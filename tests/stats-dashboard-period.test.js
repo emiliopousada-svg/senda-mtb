@@ -20,14 +20,22 @@ test('route analysis cache can be invalidated after activity metadata changes', 
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
     let analyses = 0;
+    let analysisOptions = null;
     const context = vm.createContext({
         statsHeartRateMax: 190,
         statsPowerFtp: 250,
+        statsWeightKg: 80,
+        activityTypeForRoute: route => route.activityType,
+        STATS_DEFAULT_RIDER_WEIGHT_KG: 75,
+        STATS_BIKE_AND_EQUIPMENT_MASS_KG: 16,
+        STATS_ESTIMATED_FTP_W_PER_KG: 2.5,
+        STATS_ESTIMATED_POWER_MODEL: { crr: 0.014, cda: 0.5, efficiency: 0.97 },
         STATS_HR_ZONES: [],
         STATS_POWER_ZONES: [],
         MTBStatisticsEngine: {
-            analyzeRoute(route) {
+            analyzeRoute(route, options) {
                 analyses++;
+                analysisOptions = options;
                 return { activityType: route.activityType };
             }
         }
@@ -36,11 +44,17 @@ test('route analysis cache can be invalidated after activity metadata changes', 
 
     const route = { activityType: 'mtb' };
     assert.equal(context.statsAnalyzeRoute(route).activityType, 'mtb');
+    assert.equal(analysisOptions.powerEstimate.massKg, 96);
+    assert.equal(analysisOptions.ftpWatts, 250);
     route.activityType = 'road';
     assert.equal(context.statsAnalyzeRoute(route).activityType, 'mtb');
     context.statsInvalidateRouteAnalysis(route);
     assert.equal(context.statsAnalyzeRoute(route).activityType, 'road');
     assert.equal(analyses, 2);
+
+    const hikingRoute = { activityType: 'hiking' };
+    context.statsAnalyzeRoute(hikingRoute);
+    assert.equal(analysisOptions.powerEstimate, null);
 });
 
 test('sensor statistics are part of MTB performance and the sensor tab is removed', () => {
@@ -60,6 +74,8 @@ test('sensor statistics are part of MTB performance and the sensor tab is remove
     assert.match(performance, /id="stats-hr-zones"/);
     assert.match(performance, /id="stats-power-zones"/);
     assert.match(performance, /id="stats-profile-route"/);
+    assert.match(performance, /no es una lectura de pulso/);
+    assert.match(performance, /potencia del sensor tiene prioridad/);
 });
 
 test('selecting an activity updates the profile, MTB charts and sensor summary to that activity', () => {

@@ -8,7 +8,7 @@ Los nombres siguientes se deducen de las llamadas API del cliente y los hooks in
 
 | Colección o recurso | Uso |
 | --- | --- |
-| `users` (auth) | Inicio de sesión, apodo, avatar JPEG, peso, altura y edad. La migración de perfil limita listado/lectura/edición al titular y evita que el cliente asigne `groupCode`. |
+| `users` (auth) | Inicio de sesión, apodo, avatar JPEG, foto de bici JPEG privada, peso, altura y edad. La migración de perfil limita listado/lectura/edición al titular y evita que el cliente asigne `groupCode`. |
 | `mtb_user_preferences` | Un registro privado por usuario con sus preferencias de uso, sincronizadas entre dispositivos. Incluye los contactos de emergencia (nombre y teléfono). No almacena credenciales, ubicaciones GPS, identificadores BLE ni teselas offline. |
 | `routes` | Rutas y actividades privadas sincronizadas por propietario. |
 | `map_pois` | Puntos de interés sincronizados por propietario. |
@@ -38,6 +38,8 @@ La comprobación opcional contra un servidor real se ejecuta con `npm run test:p
 La migración `pb_migrations/1794829123_create_mtb_user_preferences.js` crea `mtb_user_preferences` con reglas que limitan lectura, creación, modificación y borrado al propietario autenticado. Despliega la migración en el directorio de datos de PocketBase y ejecútala con `pocketbase migrate up` (o inicia PocketBase con las migraciones automáticas habilitadas) antes de publicar la versión web que la utiliza.
 
 La migración `pb_migrations/1794830184_add_private_user_profile_fields.js` añade, si faltan, `nickname` (máximo 32 caracteres), `weightKg` (0–250) y `age` (entero, 0–100), además de `avatar` (JPEG, máximo 256 KiB, miniaturas de 96 y 256 px). Cero representa un valor todavía no configurado; la app solo acepta peso de 25–250 kg y edad de 10–100 años. También deja el registro de `users` visible solo para su titular y permite actualizarlo solo al titular sin aceptar cambios de `groupCode`. El archivo de avatar no está protegido y puede descargarse con su URL directa, para que se muestre en grupos. No reemplaza campos ya existentes; comprueba tipos y límites en el panel PocketBase antes de aplicarla.
+
+La migración `pb_migrations/1794837002_add_private_bike_photo.js` añade `users.bikePhoto` como archivo JPEG protegido de hasta 450 KiB (una sola imagen). La foto del Garaje es independiente del avatar personal, se descarga con un token corto de PocketBase y solo el titular puede leerla o actualizarla. Haz una copia de seguridad, despliega la migración y ejecuta `pocketbase migrate up` antes de publicar la versión cliente; el rollback elimina el campo y el archivo almacenado.
 
 El apodo `SENDA-MTB` está reservado para cuentas administradas por superusuarios. Aplica la migración `pb_migrations/1794836007_enforce_user_nickname_uniqueness.js` y después `pb_migrations/1794836008_unicode_nickname_uniqueness.js`: la segunda crea la clave oculta `nicknameKey` con normalización Unicode NFKC y minúsculas, y aplica la unicidad sobre esa clave. Si dos apodos existentes colisionan tras normalizarlos, la migración se detiene; resuelve esos registros y vuelve a aplicarla.
 

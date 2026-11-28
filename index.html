@@ -295,13 +295,13 @@
                         </div>
                         <div class="card">
                             <h3>Zonas de frecuencia cardíaca</h3>
-                            <p class="hint">La FC máxima se estima como 220 − edad. Las zonas usan solo datos del sensor.</p>
+                            <p class="hint">La FC máxima se estima como 220 − edad. Sin sensor, se muestra una equivalencia lineal orientativa desde la potencia relativa al FTP; no es una lectura de pulso ni sustituye al sensor.</p>
                             <div id="stats-hr-zones" class="stats-zones"></div>
                             <p id="stats-effort-time" class="hint">Tiempo en zonas de esfuerzo: --</p>
                         </div>
                         <div class="card">
                             <h3>Zonas de potencia Coggan</h3>
-                            <p class="hint">Z1 recuperación, Z2 resistencia, Z3 tempo, Z4 umbral, Z5 VO₂ máx., Z6 anaeróbica y Z7 neuromuscular. El FTP se configura manualmente; la app no lo estima automáticamente. Las zonas requieren potencia registrada y FTP configurado.</p>
+                            <p class="hint">Z1 recuperación, Z2 resistencia, Z3 tempo, Z4 umbral, Z5 VO₂ máx., Z6 anaeróbica y Z7 neuromuscular. La potencia del sensor tiene prioridad; si falta, se estima desde GPS y altitud con 16 kg supuestos para bici/equipo. Se usa el peso del perfil (75 kg si falta); el FTP provisional es 2,5 W/kg y conviene sustituirlo por tu valor medido.</p>
                             <div id="stats-power-zones" class="stats-zones"></div>
                             <p id="stats-power-zone-time" class="hint">Tiempo en zonas de potencia: --</p>
                         </div>

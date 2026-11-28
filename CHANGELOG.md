@@ -5,6 +5,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.65] - 2026-11-28
+
+### Añadido
+* **Estadísticas:** potencia estimada desde GPS, pendiente y masa para rutas ciclistas sin muestras de potenciómetro; las zonas y el esfuerzo equivalente derivado se identifican como estimados.
+* **Garaje:** sincronización privada de la foto de la bici con la cuenta.
+
+### Mejorado
+* **Sensores:** las muestras reales de potencia y frecuencia cardíaca prevalecen sobre cualquier estimación; el FTP provisional de 2,5 W/kg se puede sustituir por uno configurado.
+
 ## [0.2.60] - 2026-11-26
 
 ### Seguridad

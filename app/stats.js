@@ -20,6 +20,14 @@ let statsHeightCm = null;
 let statsHeartRateMax = null;
 let statsPowerFtp = null;
 let statsAnalysisCache = new WeakMap();
+const STATS_DEFAULT_RIDER_WEIGHT_KG = 75;
+const STATS_BIKE_AND_EQUIPMENT_MASS_KG = 16;
+const STATS_ESTIMATED_FTP_W_PER_KG = 2.5;
+const STATS_ESTIMATED_POWER_MODEL = Object.freeze({
+    crr: 0.014,
+    cda: 0.5,
+    efficiency: 0.97
+});
 
 const STATS_PERIOD_LABELS = {
     today: 'hoy',
@@ -77,17 +85,37 @@ function statsRangeRides(period, source = savedRoutes) {
 }
 
 function statsAnalyzeRoute(route) {
-    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}`;
+    const riderWeightKg = statsRiderWeightKg();
+    const activityType = typeof activityTypeForRoute === 'function' ? activityTypeForRoute(route) : null;
+    const isCycling = activityType === null || activityType === 'mtb' || activityType === 'road';
+    const ftpWatts = statsEffectiveFtpWatts();
+    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}|${riderWeightKg}`;
     const cached = statsAnalysisCache.get(route);
     if (cached && cached.key === cacheKey) return cached.analysis;
     const analysis = MTBStatisticsEngine.analyzeRoute(route, {
         heartRateMax: statsHeartRateMax,
         hrZones: STATS_HR_ZONES,
-        ftpWatts: statsPowerFtp,
-        powerZones: STATS_POWER_ZONES
+        ftpWatts,
+        powerZones: STATS_POWER_ZONES,
+        powerEstimate: isCycling ? {
+            ...STATS_ESTIMATED_POWER_MODEL,
+            massKg: riderWeightKg + STATS_BIKE_AND_EQUIPMENT_MASS_KG
+        } : null
     });
     statsAnalysisCache.set(route, { key: cacheKey, analysis });
     return analysis;
+}
+
+function statsRiderWeightKg() {
+    return Number.isFinite(statsWeightKg) && statsWeightKg > 0
+        ? statsWeightKg
+        : STATS_DEFAULT_RIDER_WEIGHT_KG;
+}
+
+function statsEffectiveFtpWatts() {
+    return Number.isFinite(statsPowerFtp) && statsPowerFtp > 0
+        ? statsPowerFtp
+        : statsRiderWeightKg() * STATS_ESTIMATED_FTP_W_PER_KG;
 }
 
 function statsInvalidateRouteAnalysis(route) {
@@ -217,8 +245,12 @@ function statsRenderPerformance(summary, analyses) {
     statsSetText('st-hr-max', Number.isFinite(summary.maxHr) ? `${Math.round(summary.maxHr)} lpm` : 'Sin datos');
     statsSetText('st-cadence-average', Number.isFinite(summary.averageCadence) ? `${Math.round(summary.averageCadence)} rpm` : 'Sin datos');
     statsSetText('st-cadence-max', Number.isFinite(summary.maxCadence) ? `${Math.round(summary.maxCadence)} rpm` : 'Sin datos');
-    statsSetText('st-power-average', Number.isFinite(summary.averagePower) ? `${Math.round(summary.averagePower)} W` : 'Sin datos');
-    statsSetText('st-power-max', Number.isFinite(summary.maxPower) ? `${Math.round(summary.maxPower)} W` : 'Sin datos');
+    statsSetText('st-power-average', Number.isFinite(summary.averagePower)
+        ? `${Math.round(summary.averagePower)} W`
+        : (Number.isFinite(summary.estimatedAveragePower) ? `≈${Math.round(summary.estimatedAveragePower)} W est.` : 'Sin datos'));
+    statsSetText('st-power-max', Number.isFinite(summary.maxPower)
+        ? `${Math.round(summary.maxPower)} W`
+        : (Number.isFinite(summary.estimatedMaxPower) ? `≈${Math.round(summary.estimatedMaxPower)} W est.` : 'Sin datos'));
 
     if (statsWeightKg === null) {
         statsSetText('st-calories', 'Configura peso');
@@ -235,24 +267,34 @@ function statsRenderPerformance(summary, analyses) {
     const measuredSeconds = Number.isFinite(summary.zoneMeasuredSeconds)
         ? Math.max(0, summary.zoneMeasuredSeconds)
         : 0;
+    const estimatedHrSeconds = Number.isFinite(summary.estimatedHrZoneMeasuredSeconds)
+        ? Math.max(0, summary.estimatedHrZoneMeasuredSeconds)
+        : 0;
+    const usesEstimatedHrZones = measuredSeconds === 0 && estimatedHrSeconds > 0;
+    const hrZonesToDisplay = usesEstimatedHrZones ? summary.estimatedHrZoneSeconds : summary.zoneSeconds;
+    const hrZoneTotal = Array.isArray(hrZonesToDisplay)
+        ? hrZonesToDisplay.reduce((total, seconds) => total + (Number.isFinite(seconds) ? Math.max(0, seconds) : 0), 0)
+        : 0;
     STATS_HR_ZONES.forEach((zone, index) => {
-        const zoneSeconds = Array.isArray(summary.zoneSeconds) && Number.isFinite(summary.zoneSeconds[index])
-            ? Math.max(0, summary.zoneSeconds[index])
+        const zoneSeconds = Array.isArray(hrZonesToDisplay) && Number.isFinite(hrZonesToDisplay[index])
+            ? Math.max(0, hrZonesToDisplay[index])
             : 0;
         const row = document.createElement('div');
         row.className = 'stats-zone';
         const title = document.createElement('span');
         title.textContent = zone.label;
         const range = document.createElement('span');
-        range.textContent = statsHeartRateMax
+        range.textContent = statsHeartRateMax && !usesEstimatedHrZones
             ? `${Math.round(statsHeartRateMax * zone.min)}–${Math.min(240, Math.round(statsHeartRateMax * zone.max))} lpm`
             : `${Math.round(zone.min * 100)}–${Math.round(Math.min(zone.max, 1) * 100)}%`;
-        const value = statsHeartRateMax
+        const value = usesEstimatedHrZones
             ? fmtDur(zoneSeconds)
-            : (measuredSeconds ? 'Configura FC máxima' : 'Sin datos');
+            : (statsHeartRateMax
+            ? fmtDur(zoneSeconds)
+            : (measuredSeconds ? 'Configura FC máxima' : 'Sin datos'));
         const progress = document.createElement('progress');
-        progress.max = measuredSeconds || 1;
-        progress.value = statsHeartRateMax ? zoneSeconds : 0;
+        progress.max = (usesEstimatedHrZones ? estimatedHrSeconds : measuredSeconds) || 1;
+        progress.value = statsHeartRateMax || usesEstimatedHrZones ? zoneSeconds : 0;
         progress.setAttribute('aria-label', `${zone.label}: ${value}`);
         row.append(title, range, progress);
         const time = document.createElement('span');
@@ -260,33 +302,42 @@ function statsRenderPerformance(summary, analyses) {
         row.appendChild(time);
         zonesContainer.appendChild(row);
     });
-    const zoneTotal = Array.isArray(summary.zoneSeconds)
-        ? summary.zoneSeconds.reduce((total, seconds) => total + (Number.isFinite(seconds) ? Math.max(0, seconds) : 0), 0)
-        : 0;
-    statsSetText('stats-effort-time', statsHeartRateMax
-        ? `Tiempo en zonas de esfuerzo con datos de sensor: ${zoneTotal ? fmtDur(zoneTotal) : 'Sin datos'}`
-        : 'Configura tu frecuencia cardíaca máxima para calcular las zonas.');
+    statsSetText('stats-effort-time', measuredSeconds > 0
+        ? (statsHeartRateMax
+            ? `Tiempo en zonas de FC medida: ${hrZoneTotal ? fmtDur(hrZoneTotal) : 'Sin datos'}`
+            : 'Hay FC medida; configura tu FC máxima para calcular las zonas.')
+        : (usesEstimatedHrZones
+            ? `Esfuerzo equivalente estimado desde potencia (no es FC medida): ${fmtDur(estimatedHrSeconds)}`
+            : 'Conecta un sensor de FC o registra potencia para estimar el esfuerzo.'));
 
     const powerZonesContainer = $('stats-power-zones');
     powerZonesContainer.replaceChildren();
     const powerMeasuredSeconds = Number.isFinite(summary.powerZoneMeasuredSeconds)
         ? Math.max(0, summary.powerZoneMeasuredSeconds)
         : 0;
+    const powerEstimatedSeconds = Number.isFinite(summary.estimatedPowerZoneMeasuredSeconds)
+        ? Math.max(0, summary.estimatedPowerZoneMeasuredSeconds)
+        : 0;
+    const ftpWatts = statsEffectiveFtpWatts();
+    const measuredPowerZones = Array.isArray(summary.powerZoneSeconds) ? summary.powerZoneSeconds : [];
+    const estimatedPowerZones = Array.isArray(summary.estimatedPowerZoneSeconds) ? summary.estimatedPowerZoneSeconds : [];
+    const powerZonesToDisplay = STATS_POWER_ZONES.map((_, index) =>
+        (Number.isFinite(measuredPowerZones[index]) ? Math.max(0, measuredPowerZones[index]) : 0)
+        + (Number.isFinite(estimatedPowerZones[index]) ? Math.max(0, estimatedPowerZones[index]) : 0));
+    const powerZoneTotal = powerZonesToDisplay.reduce((total, seconds) => total + seconds, 0);
     STATS_POWER_ZONES.forEach((zone, index) => {
-        const zoneSeconds = Array.isArray(summary.powerZoneSeconds) && Number.isFinite(summary.powerZoneSeconds[index])
-            ? Math.max(0, summary.powerZoneSeconds[index])
-            : 0;
+        const zoneSeconds = powerZonesToDisplay[index];
         const row = document.createElement('div');
         row.className = 'stats-zone';
         const title = document.createElement('span');
         title.textContent = zone.label;
         const range = document.createElement('span');
-        if (statsPowerFtp) {
+        if (ftpWatts) {
             range.textContent = zone.min === 0
-                ? `≤${Math.round(statsPowerFtp * zone.max)} W`
+                ? `≤${Math.round(ftpWatts * zone.max)} W`
                 : (Number.isFinite(zone.max)
-                    ? `${Math.round(statsPowerFtp * zone.min)}–${Math.round(statsPowerFtp * zone.max)} W`
-                    : `>${Math.round(statsPowerFtp * zone.min)} W`);
+                    ? `${Math.round(ftpWatts * zone.min)}–${Math.round(ftpWatts * zone.max)} W`
+                    : `>${Math.round(ftpWatts * zone.min)} W`);
         } else {
             range.textContent = zone.min === 0
                 ? `≤${Math.round(zone.max * 100)}%`
@@ -294,12 +345,12 @@ function statsRenderPerformance(summary, analyses) {
                     ? `${Math.round(zone.min * 100)}–${Math.round(zone.max * 100)}%`
                     : `>${Math.round(zone.min * 100)}%`);
         }
-        const value = statsPowerFtp
+        const value = ftpWatts
             ? fmtDur(zoneSeconds)
-            : (powerMeasuredSeconds ? 'Configura FTP' : 'Sin datos');
+            : (powerMeasuredSeconds || powerEstimatedSeconds ? 'Configura FTP' : 'Sin datos');
         const progress = document.createElement('progress');
-        progress.max = powerMeasuredSeconds || 1;
-        progress.value = statsPowerFtp ? zoneSeconds : 0;
+        progress.max = (powerMeasuredSeconds + powerEstimatedSeconds) || 1;
+        progress.value = ftpWatts ? zoneSeconds : 0;
         progress.setAttribute('aria-label', `${zone.label}: ${value}`);
         row.append(title, range, progress);
         const time = document.createElement('span');
@@ -307,14 +358,16 @@ function statsRenderPerformance(summary, analyses) {
         row.appendChild(time);
         powerZonesContainer.appendChild(row);
     });
-    const powerZoneTotal = Array.isArray(summary.powerZoneSeconds)
-        ? summary.powerZoneSeconds.reduce((total, seconds) => total + (Number.isFinite(seconds) ? Math.max(0, seconds) : 0), 0)
-        : 0;
-    statsSetText('stats-power-zone-time', statsPowerFtp
-        ? `Tiempo en zonas de potencia: ${powerZoneTotal ? fmtDur(powerZoneTotal) : 'Sin datos de sensor'}`
-        : (powerMeasuredSeconds
-            ? 'Configura tu FTP para calcular el tiempo en zonas.'
-            : 'No hay intervalos de potencia registrados.'));
+    const ftpDescription = statsPowerFtp
+        ? `FTP configurado: ${Math.round(ftpWatts)} W`
+        : `FTP provisional ≈${Math.round(ftpWatts)} W (2,5 W/kg)`;
+    const powerSources = [
+        powerMeasuredSeconds ? `${fmtDur(powerMeasuredSeconds)} de sensor` : '',
+        powerEstimatedSeconds ? `${fmtDur(powerEstimatedSeconds)} estimados` : ''
+    ].filter(Boolean).join(' + ');
+    statsSetText('stats-power-zone-time', powerZoneTotal
+        ? `Tiempo en zonas: ${fmtDur(powerZoneTotal)} (${powerSources}). ${ftpDescription}.`
+        : `Sin intervalos de potencia. ${ftpDescription}.`);
 }
 
 function statsRenderMtb(analyses) {

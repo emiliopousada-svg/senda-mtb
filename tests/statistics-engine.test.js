@@ -281,6 +281,64 @@ test('calculates and aggregates Coggan power-zone time only from valid sensor in
     assert.equal(longGap.powerZoneMeasuredSeconds, 0);
 });
 
+test('estimates bounded pedal power and effort zones when power and heart-rate sensors are absent', () => {
+    const power = engine.estimatePowerW({
+        speedMs: 5,
+        prevSpeedMs: 5,
+        dt: 5,
+        slope: 5,
+        altitudeM: 100,
+        massKg: 90
+    });
+    assert.ok(power > 300 && power < 360);
+    assert.equal(engine.estimatePowerW({
+        speedMs: 5, prevSpeedMs: 5, dt: 5, slope: -10, altitudeM: 100, massKg: 90
+    }), 0);
+    assert.equal(engine.estimatePowerW({
+        speedMs: 26, prevSpeedMs: 5, dt: 5, slope: 5, altitudeM: 100, massKg: 90
+    }), null);
+    assert.equal(engine.estimateHeartRateFraction(225, 225), 0.9);
+
+    const route = {
+        startedAt: new Date(timestamp).toISOString(),
+        points: Array.from({ length: 8 }, (_, index) =>
+            trackPoint(0, index * 0.000225, 100 + index * 1.5, index * 5, [null, null, 18, null, null]))
+    };
+    const analysis = engine.analyzeRoute(route, {
+        ftpWatts: 225,
+        heartRateMax: 190,
+        powerEstimate: { massKg: 90 }
+    });
+    const summary = engine.aggregate([analysis]);
+
+    assert.equal(analysis.powerZoneMeasuredSeconds, 0);
+    assert.equal(analysis.zoneMeasuredSeconds, 0);
+    assert.ok(analysis.estimatedPowerSeconds > 0);
+    assert.ok(analysis.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0) > 0);
+    assert.ok(analysis.estimatedHrZoneMeasuredSeconds > 0);
+    assert.equal(summary.estimatedPowerSeconds, analysis.estimatedPowerSeconds);
+    assert.equal(summary.estimatedHrZoneMeasuredSeconds, analysis.estimatedHrZoneMeasuredSeconds);
+});
+
+test('real power and heart-rate samples suppress their corresponding estimates', () => {
+    const route = {
+        startedAt: new Date(timestamp).toISOString(),
+        points: Array.from({ length: 8 }, (_, index) =>
+            trackPoint(0, index * 0.000225, 100 + index * 1.5, index * 5, [140, null, 18, null, 200]))
+    };
+    const analysis = engine.analyzeRoute(route, {
+        ftpWatts: 225,
+        heartRateMax: 190,
+        powerEstimate: { massKg: 90 }
+    });
+
+    assert.ok(analysis.powerZoneMeasuredSeconds > 0);
+    assert.ok(analysis.zoneMeasuredSeconds > 0);
+    assert.equal(analysis.estimatedPowerSeconds, 0);
+    assert.equal(analysis.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0), 0);
+    assert.equal(analysis.estimatedHrZoneMeasuredSeconds, 0);
+});
+
 test('rejects invalid activity input explicitly', () => {
     assert.throws(() => engine.analyzeRoute(null), TypeError);
 });

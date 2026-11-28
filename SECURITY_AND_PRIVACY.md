@@ -59,7 +59,8 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
 2. **Anonimización de Archivos Multimedia:**
    * Las fotos adjuntadas a rutas son re-procesadas en el cliente, eliminando metadatos EXIF sensibles (marcas de cámara, fecha exacta y coordenadas de disparo incrustadas).
 3. **Perfiles de Usuario:**
-   * El perfil privado (`email`, edad, peso, avatar privado y `groupCode`) está protegido por reglas de PocketBase que impiden el listado público o la lectura por terceros no autorizados.
+   * El perfil privado (`email`, edad, peso, avatar personal y `groupCode`) está protegido por reglas de PocketBase que impiden el listado público o la lectura por terceros no autorizados.
+   * La foto de la bici del Garaje se almacena separada del avatar, como archivo JPEG protegido de `users.bikePhoto`; se recupera con un token temporal y solo el propietario puede acceder a ella.
 
 ---
 

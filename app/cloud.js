@@ -161,6 +161,10 @@ const Cloud = {
             this.sessionState = 'active';
             localStorage.setItem('mtb_pro_uid', rec.id);
             localStorage.setItem('mtb_pro_avatar_last_uid', rec.id);
+            if (typeof garageHandleAccountSession === 'function') {
+                try { garageHandleAccountSession(rec.id, this.server); }
+                catch (error) { console.warn('No se pudo actualizar la caché de la foto de la bici:', error); }
+            }
             localStorage.setItem('mtb_pro_email', rec.email || '');
             if (rec.nickname) localStorage.setItem('mtb_pro_nickname', String(rec.nickname).trim().slice(0, ROUTE_NICKNAME_LIMIT));
             else localStorage.removeItem('mtb_pro_nickname');
@@ -341,6 +345,13 @@ async function syncAccountManually() {
     manualAccountSyncInFlight = true;
     renderProfileManualSyncButton();
     try {
+        if (typeof syncPendingGaragePhoto === 'function') {
+            try { await syncPendingGaragePhoto(); }
+            catch (error) {
+                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
+                else console.warn('No se pudo sincronizar la foto de la bici:', error);
+            }
+        }
         await syncCloudPreferences();
         await syncRoutes(true);
         await restoreGroup();
@@ -501,6 +512,13 @@ async function accAuth(register) {
         }
         try { await syncPendingAccountAvatar(auth.record); }
         catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
+        if (typeof syncPendingGaragePhoto === 'function') {
+            try { await syncPendingGaragePhoto(auth.record); }
+            catch (photoError) {
+                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
+                else console.warn('No se pudo sincronizar la foto de la bici:', photoError);
+            }
+        }
         await syncCloudPreferences();
         $('acc-pass').value = '';
         $('acc-weight').value = '';
@@ -817,6 +835,12 @@ async function syncWhenOnline() {
     }
     if (Cloud.loggedIn()) {
         if (restoredSession) restoreGroup();
+        if (typeof syncPendingGaragePhoto === 'function') {
+            void syncPendingGaragePhoto(restoredSession).catch(error => {
+                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
+                else console.warn('No se pudo sincronizar la foto de la bici:', error);
+            });
+        }
         syncCloudPreferences();
         if (syncing) syncRoutes();
         else await syncRoutes();
@@ -901,6 +925,12 @@ function initAccount() {
         if (!record) return;
         renderAccountProfile(record);
         renderAccount();
+        if (typeof syncPendingGaragePhoto === 'function') {
+            void syncPendingGaragePhoto(record).catch(error => {
+                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
+                else console.warn('No se pudo sincronizar la foto de la bici:', error);
+            });
+        }
         syncCloudPreferences();
         syncRoutes();
         restoreGroup();
