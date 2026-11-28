@@ -6,9 +6,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,33 +22,31 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
-    private static final long MIN_SPLASH_DURATION_MS = 700;
+    private static final long MIN_SPLASH_DURATION_MS = 800;
     private static final long MAX_SPLASH_DURATION_MS = 15000;
+    private static final long SPLASH_FADE_DURATION_MS = 250;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable splashTimeout = this::removeStartupSplash;
     private final Runnable splashMinimumElapsed = this::removeStartupSplash;
 
     private boolean backCheckPending = false;
-    private boolean systemSplashCanExit = false;
+    private boolean splashDismissed = false;
     private long splashStartedAt;
+    private View startupSplashView;
     private WebViewListener startupWebViewListener;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
+        SplashScreen.installSplashScreen(this);
         splashStartedAt = SystemClock.elapsedRealtime();
-
-        splashScreen.setKeepOnScreenCondition(
-                () -> !systemSplashCanExit
-                        && SystemClock.elapsedRealtime() - splashStartedAt
-                        < MAX_SPLASH_DURATION_MS);
 
         registerPlugin(BatteryInfoPlugin.class);
         registerPlugin(ScreenControlPlugin.class);
 
         super.onCreate(savedInstanceState);
 
+        showStartupSplash();
         mainHandler.postDelayed(splashTimeout, MAX_SPLASH_DURATION_MS);
 
         Bridge bridge = getBridge();
@@ -70,7 +71,22 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void showStartupSplash() {
+        View content = findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+
+        View splash = LayoutInflater.from(this).inflate(
+                R.layout.layout_startup_splash,
+                (ViewGroup) content,
+                false);
+        ((ViewGroup) content).addView(splash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        startupSplashView = splash;
+    }
+
     private void scheduleStartupSplashRemoval() {
+        if (splashDismissed) return;
         long elapsed = SystemClock.elapsedRealtime() - splashStartedAt;
         long delay = Math.max(0, MIN_SPLASH_DURATION_MS - elapsed);
 
@@ -79,10 +95,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void removeStartupSplash() {
+        if (splashDismissed) return;
+        splashDismissed = true;
+
         mainHandler.removeCallbacks(splashTimeout);
         mainHandler.removeCallbacks(splashMinimumElapsed);
-
-        systemSplashCanExit = true;
 
         Bridge bridge = getBridge();
 
@@ -91,11 +108,39 @@ public class MainActivity extends BridgeActivity {
         }
 
         startupWebViewListener = null;
+
+        final View splash = startupSplashView;
+        startupSplashView = null;
+        if (splash == null) return;
+
+        splash.animate()
+                .alpha(0f)
+                .setDuration(SPLASH_FADE_DURATION_MS)
+                .withEndAction(() -> detachSplashView(splash))
+                .start();
+    }
+
+    private void detachSplashView(View splash) {
+        if (splash != null && splash.getParent() instanceof ViewGroup) {
+            ((ViewGroup) splash.getParent()).removeView(splash);
+        }
     }
 
     @Override
     public void onDestroy() {
-        removeStartupSplash();
+        mainHandler.removeCallbacks(splashTimeout);
+        mainHandler.removeCallbacks(splashMinimumElapsed);
+        if (startupSplashView != null) {
+            startupSplashView.animate().cancel();
+            detachSplashView(startupSplashView);
+            startupSplashView = null;
+        }
+        Bridge bridge = getBridge();
+        if (bridge != null && startupWebViewListener != null) {
+            bridge.removeWebViewListener(startupWebViewListener);
+        }
+        startupWebViewListener = null;
+        splashDismissed = true;
         super.onDestroy();
     }
 
