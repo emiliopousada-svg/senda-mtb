@@ -349,6 +349,28 @@ test('community publication preserves elevation peaks and profile skips missing 
     assert.ok(profile.ascentM > 0);
 });
 
+test('saving a community route locally preserves its elevation samples', () => {
+    const { context } = communityContext();
+    const route = context.communityLocalRoute(
+        { id: 'route-1', title: 'Castrelada 2', province: 'Galicia', elevationGain: 1540 },
+        [
+            [[40, -3, 100], [40.001, -3, 110]],
+            [[41, -4, null], [41.001, -4, 120]]
+        ]
+    );
+
+    assert.deepEqual(
+        Array.from(route.points, point => Array.from(point)),
+        [
+            [40, -3, 100, null, null, null],
+            [40.001, -3, 110, null, null, null],
+            [41, -4, null, null, null, 1],
+            [41.001, -4, 120, null, null, null]
+        ]
+    );
+    assert.ok(context.communityElevationProfile(context.communityRawSegments(route.points, true)));
+});
+
 test('community track simplification reduces long tracks with missing altitude and preserves profile gaps', () => {
     const { context } = communityContext();
     const points = Array.from({ length: 5000 }, (_, index) => [
