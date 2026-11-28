@@ -326,7 +326,7 @@ body::before {
 .calendar-cancel-button,.calendar-save-button { min-height:42px; padding:9px 12px; border:1px solid rgba(255,255,255,.1); border-radius:10px; font:inherit; font-size:.77rem; font-weight:760; }
 .calendar-cancel-button { background:#242c36; color:#e3eaf2; }
 .calendar-save-button { border-color:#3b82f6; background:#2563eb; color:#fff; }
-.activity-type-dialog { width:min(440px,calc(100vw - 28px)); max-width:none; max-height:calc(100dvh - 28px); overflow:auto; padding:0; border:1px solid rgba(255,255,255,.12); border-radius:20px; background:radial-gradient(ellipse at 100% 0,rgba(255,118,31,.12),transparent 44%),#151a23; color:#f2f5f9; box-shadow:0 24px 80px rgba(0,0,0,.62); }
+.activity-type-dialog { position:fixed; inset:0; width:min(440px,calc(100vw - 28px)); height:fit-content; max-width:none; max-height:calc(100dvh - 28px); box-sizing:border-box; margin:auto; overflow:auto; padding:0; border:1px solid rgba(255,255,255,.12); border-radius:20px; background:radial-gradient(ellipse at 100% 0,rgba(255,118,31,.12),transparent 44%),#151a23; color:#f2f5f9; box-shadow:0 24px 80px rgba(0,0,0,.62); }
 .activity-type-dialog::backdrop { background:rgba(3,6,10,.74); backdrop-filter:blur(5px); }
 .activity-type-dialog-content { display:grid; gap:12px; padding:20px; }
 .activity-type-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }

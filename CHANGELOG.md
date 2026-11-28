@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.72] - 2026-11-28
+
+### Corregido
+* **Grabación:** el selector de tipo de actividad queda centrado en la pantalla, también en orientación horizontal.
+
+---
+
 ## [0.2.71] - 2026-11-28
 
 ### Corregido
