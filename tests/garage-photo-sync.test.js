@@ -1,0 +1,233 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const garagePath = path.join(__dirname, '..', 'app', 'garage.js');
+const PHOTO_KEY = 'mtb_pro_garage_photo';
+const OWNER_KEY = 'mtb_pro_garage_photo_owner';
+const PENDING_PREFIX = 'mtb_pro_garage_photo_pending_';
+const REMOTE_PREFIX = 'mtb_pro_garage_photo_remote_';
+const accountIdentity = JSON.stringify(['https://pb.example', 'user-1']);
+const accountKey = encodeURIComponent(accountIdentity);
+const pendingKey = `${PENDING_PREFIX}${accountKey}`;
+const remoteKey = `${REMOTE_PREFIX}${accountKey}`;
+const photoDataUrl = 'data:image/jpeg;base64,AA==';
+
+function createStorage(entries = {}) {
+    const values = new Map(Object.entries(entries));
+    return {
+        getItem(key) { return values.has(key) ? values.get(key) : null; },
+        setItem(key, value) { values.set(key, String(value)); },
+        removeItem(key) { values.delete(key); }
+    };
+}
+
+class TestFormData {
+    constructor() { this.values = new Map(); }
+    append(name, value, filename) { this.values.set(name, { value, filename }); }
+    get(name) { return this.values.get(name)?.value; }
+    getFileName(name) { return this.values.get(name)?.filename; }
+}
+
+class TestFileReader {
+    readAsDataURL(blob) {
+        blob.arrayBuffer().then(buffer => {
+            this.result = `data:${blob.type};base64,${Buffer.from(buffer).toString('base64')}`;
+            this.onload();
+        }, error => {
+            this.error = error;
+            this.onerror();
+        });
+    }
+}
+
+function createGarageContext({
+    storageEntries = {},
+    api,
+    fetchFile,
+    sessionRecord = { id: 'user-1', bikePhoto: '' }
+} = {}) {
+    const storage = createStorage(storageEntries);
+    const Cloud = {
+        uid: 'user-1',
+        server: 'https://pb.example',
+        authGeneration: 1,
+        loggedIn() { return true; },
+        async refreshSession() {
+            return typeof sessionRecord === 'function' ? sessionRecord() : sessionRecord;
+        }
+    };
+    const fetch = async (url, options) => {
+        if (String(url).startsWith('data:image/jpeg;base64,')) {
+            const content = Buffer.from(String(url).split(',')[1], 'base64');
+            return { ok: true, blob: async () => new Blob([content], { type: 'image/jpeg' }) };
+        }
+        return fetchFile(url, options);
+    };
+    const module = { exports: {} };
+    const context = vm.createContext({
+        module,
+        Cloud,
+        localStorage: storage,
+        navigator: { onLine: true },
+        cloudApi: api,
+        fetch,
+        FormData: TestFormData,
+        Blob,
+        FileReader: TestFileReader,
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        console
+    });
+    vm.runInContext(fs.readFileSync(garagePath, 'utf8'), context);
+    return { garage: module.exports, storage, Cloud, context };
+}
+
+test('garage photo sync uploads a local photo and records the remote filename', async () => {
+    let uploadedFile;
+    const calls = [];
+    const { garage, storage } = createGarageContext({
+        storageEntries: { [PHOTO_KEY]: photoDataUrl },
+        api: async (url, method, body) => {
+            calls.push({ url, method });
+            uploadedFile = body.get('bikePhoto');
+            assert.equal(body.getFileName('bikePhoto'), 'bike-photo.jpg');
+            return { id: 'user-1', bikePhoto: 'bike-photo_abc123.jpg' };
+        },
+        fetchFile: async () => { throw new Error('Unexpected remote file request'); }
+    });
+
+    assert.equal(await garage.syncPendingGaragePhoto({ id: 'user-1', bikePhoto: '' }), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'PATCH');
+    assert.match(calls[0].url, /\/api\/collections\/users\/records\/user-1$/);
+    assert.ok(uploadedFile instanceof Blob);
+    assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
+    assert.equal(storage.getItem(OWNER_KEY), accountIdentity);
+    assert.equal(storage.getItem(remoteKey), 'bike-photo_abc123.jpg');
+    assert.equal(storage.getItem(pendingKey), null);
+});
+
+test('queued photo sync refreshes the account record after an earlier upload', async () => {
+    let remotePhoto = '';
+    let refreshCount = 0;
+    const { garage, storage } = createGarageContext({
+        storageEntries: { [PHOTO_KEY]: photoDataUrl },
+        sessionRecord: () => {
+            refreshCount++;
+            return { id: 'user-1', bikePhoto: remotePhoto };
+        },
+        api: async (_url, method) => {
+            assert.equal(method, 'PATCH');
+            remotePhoto = 'bike-photo_abc123.jpg';
+            return { id: 'user-1', bikePhoto: remotePhoto };
+        },
+        fetchFile: async () => { throw new Error('Unexpected remote file request'); }
+    });
+    const staleRecord = { id: 'user-1', bikePhoto: '' };
+
+    const results = await Promise.all([
+        garage.syncPendingGaragePhoto(staleRecord),
+        garage.syncPendingGaragePhoto(staleRecord)
+    ]);
+
+    assert.deepEqual(results, [true, true]);
+    assert.equal(refreshCount, 2);
+    assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
+    assert.equal(storage.getItem(remoteKey), remotePhoto);
+});
+
+test('garage photo sync downloads the protected file and caches it locally', async () => {
+    const calls = [];
+    const { garage, storage } = createGarageContext({
+        sessionRecord: { id: 'user-1', bikePhoto: 'bike.jpg' },
+        api: async (url, method) => {
+            calls.push({ url, method });
+            return { token: 'short-lived-token' };
+        },
+        fetchFile: async (url, options) => {
+            calls.push({ url, options });
+            return {
+                ok: true,
+                blob: async () => new Blob([Buffer.from([0])], { type: 'image/jpeg' })
+            };
+        }
+    });
+
+    assert.equal(await garage.syncPendingGaragePhoto({ id: 'user-1', bikePhoto: 'bike.jpg' }), true);
+    assert.equal(calls[0].url, '/api/files/token');
+    assert.match(calls[1].url, /\/api\/files\/users\/user-1\/bike\.jpg\?token=short-lived-token$/);
+    assert.equal(calls[1].options.credentials, 'omit');
+    assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
+    assert.equal(storage.getItem(OWNER_KEY), accountIdentity);
+    assert.equal(storage.getItem(remoteKey), 'bike.jpg');
+});
+
+test('garage photo sync clears the remote file using PocketBase multipart empty-field syntax', async () => {
+    let clearedField;
+    const { garage, storage } = createGarageContext({
+        sessionRecord: { id: 'user-1', bikePhoto: 'bike.jpg' },
+        storageEntries: {
+            [PHOTO_KEY]: photoDataUrl,
+            [OWNER_KEY]: accountIdentity,
+            [pendingKey]: JSON.stringify({ remove: true }),
+            [remoteKey]: 'bike.jpg'
+        },
+        api: async (url, method, body) => {
+            assert.equal(method, 'PATCH');
+            clearedField = body.get('bikePhoto');
+            return { id: 'user-1', bikePhoto: '' };
+        },
+        fetchFile: async () => { throw new Error('Unexpected remote file request'); }
+    });
+
+    assert.equal(await garage.syncPendingGaragePhoto({ id: 'user-1', bikePhoto: 'bike.jpg' }), true);
+    assert.equal(clearedField, '');
+    assert.equal(storage.getItem(PHOTO_KEY), null);
+    assert.equal(storage.getItem(OWNER_KEY), null);
+    assert.equal(storage.getItem(remoteKey), null);
+    assert.equal(storage.getItem(pendingKey), null);
+});
+
+test('garage photo sync keeps the pending upload when the server rejects it', async () => {
+    const { garage, storage } = createGarageContext({
+        storageEntries: {
+            [PHOTO_KEY]: photoDataUrl,
+            [OWNER_KEY]: accountIdentity,
+            [pendingKey]: JSON.stringify({ photo: photoDataUrl })
+        },
+        api: async () => {
+            const error = new Error('Temporary server error');
+            error.status = 503;
+            throw error;
+        },
+        fetchFile: async () => { throw new Error('Unexpected remote file request'); }
+    });
+
+    await assert.rejects(
+        garage.syncPendingGaragePhoto({ id: 'user-1', bikePhoto: '' }),
+        /Temporary server error/
+    );
+    assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
+    assert.equal(storage.getItem(pendingKey), JSON.stringify({ photo: photoDataUrl }));
+});
+
+test('garage photo cache is cleared when another account signs in', () => {
+    const { storage, context } = createGarageContext({
+        storageEntries: {
+            [PHOTO_KEY]: photoDataUrl,
+            [OWNER_KEY]: accountIdentity
+        },
+        api: async () => { throw new Error('Unexpected API request'); },
+        fetchFile: async () => { throw new Error('Unexpected file request'); }
+    });
+
+    context.garageHandleAccountSession('user-2', 'https://pb.example');
+    assert.equal(storage.getItem(PHOTO_KEY), null);
+    assert.equal(storage.getItem(OWNER_KEY), null);
+});

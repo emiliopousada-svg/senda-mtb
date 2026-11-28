@@ -107,6 +107,47 @@
         return values.reduce((max, value) => Math.max(max, value), -Infinity);
     }
 
+    function estimatePowerW({
+        speedMs,
+        prevSpeedMs,
+        dt,
+        slope,
+        altitudeM = 0,
+        massKg,
+        crr = 0.014,
+        cda = 0.5,
+        efficiency = 0.97
+    } = {}) {
+        const values = [speedMs, prevSpeedMs, dt, slope, altitudeM, massKg, crr, cda, efficiency];
+        if (!values.every(Number.isFinite)
+            || dt <= 0
+            || massKg <= 0
+            || crr < 0 || crr > 0.1
+            || cda <= 0 || cda > 2
+            || efficiency <= 0 || efficiency > 1
+            || Math.abs(slope) > 45
+            || speedMs < 0 || speedMs > 25
+            || prevSpeedMs < 0 || prevSpeedMs > 25) return null;
+        if (speedMs <= 0.5) return 0;
+
+        const gravity = 9.81;
+        const theta = Math.atan(slope / 100);
+        const airDensity = 1.225 * Math.exp(-altitudeM / 8434);
+        const acceleration = Math.max(-3, Math.min(3, (speedMs - prevSpeedMs) / dt));
+        const rolling = crr * massKg * gravity * Math.cos(theta) * speedMs;
+        const climbing = massKg * gravity * Math.sin(theta) * speedMs;
+        const aerodynamic = 0.5 * airDensity * cda * speedMs ** 3;
+        const accelerating = massKg * 1.02 * speedMs * acceleration;
+        const power = (rolling + climbing + aerodynamic + accelerating) / efficiency;
+        return Number.isFinite(power) && power <= 2500 ? Math.max(0, power) : null;
+    }
+
+    function estimateHeartRateFraction(powerW, ftpWatts) {
+        if (!Number.isFinite(powerW) || !Number.isFinite(ftpWatts) || powerW < 0 || ftpWatts <= 0) return null;
+        // This is a coarse effort proxy, not a reconstruction of the rider's actual pulse.
+        return Math.min(1, 0.5 + 0.4 * Math.min(powerW / ftpWatts, 1.25));
+    }
+
     function analyzeRoute(route, options = {}) {
         if (!route || typeof route !== 'object') throw new TypeError('Se requiere una actividad válida.');
         const config = { ...DEFAULTS, ...options };
@@ -115,14 +156,28 @@
         const heartRateMax = finiteNumber(options.heartRateMax);
         const ftpWatts = finiteNumber(options.ftpWatts);
         const sourcePoints = Array.isArray(route.points) ? route.points : [];
+        const powerEstimate = options.powerEstimate && typeof options.powerEstimate === 'object'
+            ? options.powerEstimate
+            : null;
+        const hasMeasuredPowerSamples = sourcePoints.some(point => {
+            const value = Array.isArray(point) ? finiteNumber(point[8]) : null;
+            return value !== null && value >= 0 && value <= 3000;
+        });
+        const hasMeasuredHeartRateSamples = sourcePoints.some(point => {
+            const value = Array.isArray(point) ? finiteNumber(point[4]) : null;
+            return value !== null && value > 0 && value <= 250;
+        });
         const profile = [];
         const mapSegments = [];
         const hrValues = [], cadenceValues = [], powerValues = [], speedValues = [];
         const zoneSeconds = Array(hrZones.length).fill(0);
+        const estimatedHrZoneSeconds = Array(hrZones.length).fill(0);
         const powerZoneSeconds = Array(powerZones.length).fill(0);
+        const estimatedPowerZoneSeconds = Array(powerZones.length).fill(0);
         const gradeDistributionKm = { steepDownhill: 0, downhill: 0, flat: 0, climb: 0, steepClimb: 0 };
         let distanceM = 0;
         let climbAscentM = 0, vamAscentM = 0, estimatedMovingTimeSec = 0;
+        let estimatedPowerWeightedSum = 0, estimatedPowerSeconds = 0, estimatedMaxPower = null;
         let longestClimbDistanceKm = 0, longestClimbAscentM = 0;
         let currentClimbDistanceKm = 0, currentClimbAscentM = 0;
         let minAltitude = Infinity, maxAltitude = -Infinity;
@@ -225,6 +280,19 @@
             const heartRate = finiteNumber(point[4]);
             const cadence = finiteNumber(point[7]);
             const power = finiteNumber(point[8]);
+            let rawSpeedMps = speed !== null && speed >= 0 && speed <= config.maxRecordedSpeedKmh
+                ? speed / 3.6
+                : null;
+            if ((rawSpeedMps === null || rawSpeedMps <= 0.5) && deltaSeconds > 0 && legMeters > 0) {
+                rawSpeedMps = legMeters / deltaSeconds;
+            }
+            let smoothedSpeedMps = rawSpeedMps;
+            if (rawSpeedMps !== null && previous && deltaSeconds > 0
+                && Number.isFinite(previous.smoothedSpeedMps)) {
+                const smoothing = 1 - Math.exp(-deltaSeconds / 5);
+                smoothedSpeedMps = previous.smoothedSpeedMps
+                    + (rawSpeedMps - previous.smoothedSpeedMps) * smoothing;
+            }
             if (speed !== null && speed >= 0 && speed <= config.maxRecordedSpeedKmh) speedValues.push(speed);
             if (heartRate !== null && heartRate > 0 && heartRate <= 250) hrValues.push(heartRate);
             if (cadence !== null && cadence > 0 && cadence <= 250) cadenceValues.push(cadence);
@@ -300,6 +368,14 @@
                 if (previousPower !== null && previousPower >= 0 && previousPower <= 3000
                     && power !== null && power >= 0 && power <= 3000) {
                     powerZoneMeasuredSeconds += deltaSeconds;
+                    if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
+                        const fraction = estimateHeartRateFraction((previousPower + power) / 2, ftpWatts);
+                        const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
+                            const min = Number(zone.min), max = Number(zone.max);
+                            return fraction >= min && fraction < max;
+                        });
+                        if (zoneIndex >= 0) estimatedHrZoneSeconds[zoneIndex] += deltaSeconds;
+                    }
                     if (ftpWatts !== null && ftpWatts > 0) {
                         const midpoint = (previousPower + power) / 2;
                         const zoneIndex = powerZones.findIndex(zone => {
@@ -307,6 +383,41 @@
                             return midpoint / ftpWatts >= min && midpoint / ftpWatts < max;
                         });
                         if (zoneIndex >= 0) powerZoneSeconds[zoneIndex] += deltaSeconds;
+                    }
+                }
+                if (!hasMeasuredPowerSamples && powerEstimate && slope !== null && smoothedAltitude !== null
+                    && previous.rawSpeedMps > 0.5 && rawSpeedMps > 0.5
+                    && Number.isFinite(previous.smoothedSpeedMps)
+                    && Number.isFinite(smoothedSpeedMps)) {
+                    const estimatedPower = estimatePowerW({
+                        ...powerEstimate,
+                        speedMs: smoothedSpeedMps,
+                        prevSpeedMs: previous.smoothedSpeedMps,
+                        dt: deltaSeconds,
+                        slope,
+                        altitudeM: smoothedAltitude
+                    });
+                    if (estimatedPower !== null && estimatedPower >= 0) {
+                        estimatedPowerWeightedSum += estimatedPower * deltaSeconds;
+                        estimatedPowerSeconds += deltaSeconds;
+                        estimatedMaxPower = estimatedMaxPower === null
+                            ? estimatedPower
+                            : Math.max(estimatedMaxPower, estimatedPower);
+                        if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
+                            const fraction = estimateHeartRateFraction(estimatedPower, ftpWatts);
+                            const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
+                                const min = Number(zone.min), max = Number(zone.max);
+                                return fraction >= min && fraction < max;
+                            });
+                            if (zoneIndex >= 0) estimatedHrZoneSeconds[zoneIndex] += deltaSeconds;
+                        }
+                        if (ftpWatts !== null && ftpWatts > 0) {
+                            const zoneIndex = powerZones.findIndex(zone => {
+                                const min = Number(zone.min), max = Number(zone.max);
+                                return estimatedPower / ftpWatts >= min && estimatedPower / ftpWatts < max;
+                            });
+                            if (zoneIndex >= 0) estimatedPowerZoneSeconds[zoneIndex] += deltaSeconds;
+                        }
                     }
                 }
             }
@@ -326,7 +437,7 @@
                 });
             }
             previousSmoothedAltitude = smoothedAltitude;
-            previous = { lat, lon, time, point };
+            previous = { lat, lon, time, point, rawSpeedMps, smoothedSpeedMps };
         });
         finishClimb();
 
@@ -403,6 +514,11 @@
             averagePower: powerValues.length ? powerValues.reduce((sum, value) => sum + value, 0) / powerValues.length : null,
             maxPower: powerValues.length ? maximum(powerValues) : null,
             powerCount: powerValues.length,
+            estimatedAveragePower: estimatedPowerSeconds
+                ? estimatedPowerWeightedSum / estimatedPowerSeconds
+                : null,
+            estimatedMaxPower,
+            estimatedPowerSeconds,
             meanGrade: gradeDistanceKm ? gradeWeightedSum / gradeDistanceKm : null,
             gradeDistanceKm,
             maxGrade,
@@ -422,8 +538,11 @@
             gradeDistributionKm,
             zoneSeconds,
             zoneMeasuredSeconds,
+            estimatedHrZoneSeconds,
+            estimatedHrZoneMeasuredSeconds: estimatedHrZoneSeconds.reduce((total, seconds) => total + seconds, 0),
             powerZoneSeconds,
             powerZoneMeasuredSeconds,
+            estimatedPowerZoneSeconds,
             rejectedGpsPoints
         };
     }
@@ -453,11 +572,29 @@
         const zoneCount = analyses.reduce((max, item) => Math.max(max, item.zoneSeconds.length), 0);
         const zoneSeconds = Array(zoneCount).fill(0);
         analyses.forEach(item => item.zoneSeconds.forEach((seconds, index) => { zoneSeconds[index] += seconds; }));
+        const estimatedHrZoneCount = analyses.reduce((max, item) =>
+            Math.max(max, Array.isArray(item.estimatedHrZoneSeconds) ? item.estimatedHrZoneSeconds.length : 0), 0);
+        const estimatedHrZoneSeconds = Array(estimatedHrZoneCount).fill(0);
+        analyses.forEach(item => {
+            if (Array.isArray(item.estimatedHrZoneSeconds)) {
+                item.estimatedHrZoneSeconds.forEach((seconds, index) => { estimatedHrZoneSeconds[index] += seconds; });
+            }
+        });
         const powerZoneCount = analyses.reduce((max, item) => Math.max(max, item.powerZoneSeconds.length), 0);
         const powerZoneSeconds = Array(powerZoneCount).fill(0);
         analyses.forEach(item => item.powerZoneSeconds.forEach((seconds, index) => {
             powerZoneSeconds[index] += seconds;
         }));
+        const estimatedPowerZoneCount = analyses.reduce((max, item) =>
+            Math.max(max, Array.isArray(item.estimatedPowerZoneSeconds) ? item.estimatedPowerZoneSeconds.length : 0), 0);
+        const estimatedPowerZoneSeconds = Array(estimatedPowerZoneCount).fill(0);
+        analyses.forEach(item => {
+            if (Array.isArray(item.estimatedPowerZoneSeconds)) {
+                item.estimatedPowerZoneSeconds.forEach((seconds, index) => {
+                    estimatedPowerZoneSeconds[index] += seconds;
+                });
+            }
+        });
         const ascentSamples = analyses.filter(item => item.ascentAvailable);
         const descentSamples = analyses.filter(item => item.descentAvailable);
         const gradeDistributionKm = {
@@ -494,6 +631,9 @@
             maxCadence: maxOf('maxCadence'),
             averagePower: sampleMean('averagePower', 'powerCount'),
             maxPower: maxOf('maxPower'),
+            estimatedAveragePower: sampleMean('estimatedAveragePower', 'estimatedPowerSeconds'),
+            estimatedMaxPower: maxOf('estimatedMaxPower'),
+            estimatedPowerSeconds: sum('estimatedPowerSeconds'),
             meanGrade: weightedMean('meanGrade', 'gradeDistanceKm'),
             maxGrade: maxOf('maxGrade'),
             gradeDistanceKm: sum('gradeDistanceKm'),
@@ -511,10 +651,21 @@
             gradeDistributionKm,
             zoneSeconds,
             zoneMeasuredSeconds: sum('zoneMeasuredSeconds'),
+            estimatedHrZoneSeconds,
+            estimatedHrZoneMeasuredSeconds: sum('estimatedHrZoneMeasuredSeconds'),
             powerZoneSeconds,
-            powerZoneMeasuredSeconds: sum('powerZoneMeasuredSeconds')
+            powerZoneMeasuredSeconds: sum('powerZoneMeasuredSeconds'),
+            estimatedPowerZoneSeconds,
+            estimatedPowerZoneMeasuredSeconds: sum('estimatedPowerSeconds')
         };
     }
 
-    return { calculateDistanceMeters, createElevationTracker, analyzeRoute, aggregate };
+    return {
+        calculateDistanceMeters,
+        createElevationTracker,
+        estimatePowerW,
+        estimateHeartRateFraction,
+        analyzeRoute,
+        aggregate
+    };
 });

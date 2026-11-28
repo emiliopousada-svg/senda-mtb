@@ -1019,7 +1019,14 @@ async function loadCommunityFavorites() {
 function communityPointsForApp(lines) {
     const points = [];
     lines.forEach(line => line.forEach((coord, index) => {
-        points.push([coord[0], coord[1], null, null, null, index === 0 && points.length ? 1 : null]);
+        points.push([
+            coord[0],
+            coord[1],
+            communityElevationValue(coord),
+            null,
+            null,
+            index === 0 && points.length ? 1 : null
+        ]);
     }));
     return points;
 }

@@ -3,11 +3,14 @@
 // ============================================================
 //  GARAJE: FOTO DE LA BICI, REVISIONES Y MANTENIMIENTO
 // ============================================================
-// Todo se guarda en este dispositivo. Los kilómetros salen de las salidas
-// grabadas (las rutas importadas no cuentan, igual que en Estadísticas).
+// El mantenimiento es local; la foto puede sincronizarse con la cuenta.
+// Los kilómetros salen de salidas grabadas, no de rutas importadas.
 
 const GARAGE_STORAGE_KEY = 'mtb_pro_garage';
 const GARAGE_PHOTO_KEY = 'mtb_pro_garage_photo';
+const GARAGE_PHOTO_OWNER_KEY = 'mtb_pro_garage_photo_owner';
+const GARAGE_PHOTO_PENDING_PREFIX = 'mtb_pro_garage_photo_pending_';
+const GARAGE_PHOTO_REMOTE_PREFIX = 'mtb_pro_garage_photo_remote_';
 const GARAGE_DEFAULT_INTERVAL_KM = 1000;
 const GARAGE_MAX_ENTRIES = 500;
 const GARAGE_USAGE_VERSION = 1;
@@ -33,6 +36,7 @@ const GARAGE_TYPES = {
 };
 
 let garageState = { bikeName: '', intervalKm: GARAGE_DEFAULT_INTERVAL_KM, entries: [], usage: null };
+let garagePhotoSyncQueue = Promise.resolve();
 
 function garageEmptyUsage() {
     const componentKm = {};
@@ -349,7 +353,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         GARAGE_TYPES, garageIsoDate, garageEntryTime, garageNormalizeEntry, garageNormalizeState,
         garageRides, garageKmSince, garageSummary, garageFormatKm, garageBuildUsage,
-        garagePreventiveAlerts, garageAddMonths
+        garagePreventiveAlerts, garageAddMonths, syncPendingGaragePhoto
     };
 }
 
@@ -458,6 +462,7 @@ function garageShowStatus(message, state = '') {
 }
 
 function garageRenderPhoto() {
+    if (typeof document === 'undefined') return;
     const image = garageElement('garage-photo');
     const placeholder = garageElement('garage-photo-placeholder');
     const remove = garageElement('garage-photo-remove');
@@ -471,6 +476,228 @@ function garageRenderPhoto() {
     if (placeholder) placeholder.hidden = !!src;
     if (remove) remove.hidden = !src;
     if (change) change.textContent = src ? 'Cambiar foto' : 'Añadir foto';
+}
+
+function garagePhotoAccountIdentity(uid, server) {
+    return uid && server ? JSON.stringify([server, uid]) : '';
+}
+
+function garagePhotoPendingKey(identity) {
+    return `${GARAGE_PHOTO_PENDING_PREFIX}${encodeURIComponent(identity)}`;
+}
+
+function garagePhotoRemoteKey(identity) {
+    return `${GARAGE_PHOTO_REMOTE_PREFIX}${encodeURIComponent(identity)}`;
+}
+
+function garageCurrentPhotoIdentity() {
+    if (typeof Cloud !== 'undefined' && Cloud.loggedIn()) {
+        return garagePhotoAccountIdentity(Cloud.uid, Cloud.server);
+    }
+    const owner = localStorage.getItem(GARAGE_PHOTO_OWNER_KEY);
+    if (owner) return owner;
+    const lastUid = localStorage.getItem('mtb_pro_avatar_last_uid');
+    return lastUid && typeof Cloud !== 'undefined'
+        ? garagePhotoAccountIdentity(lastUid, Cloud.server)
+        : '';
+}
+
+function garageRefreshPhotoViews() {
+    garageRenderPhoto();
+    if (typeof profileRender === 'function') profileRender();
+}
+
+function garageReportPhotoSyncFailure(error) {
+    console.warn('No se pudo sincronizar la foto de la bici:', error);
+    garageShowStatus(
+        `Foto guardada localmente; no se pudo sincronizar: ${error && error.message ? error.message : 'error del servidor.'}`,
+        'error'
+    );
+}
+
+function garageHandleAccountSession(uid, server) {
+    const identity = garagePhotoAccountIdentity(uid, server);
+    const owner = localStorage.getItem(GARAGE_PHOTO_OWNER_KEY);
+    if (owner && owner !== identity) {
+        localStorage.removeItem(GARAGE_PHOTO_KEY);
+        localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
+        garageRefreshPhotoViews();
+    }
+}
+
+function garagePhotoSyncIsCurrent(uid, server, generation) {
+    return typeof Cloud !== 'undefined'
+        && Cloud.loggedIn()
+        && Cloud.uid === uid
+        && Cloud.server === server
+        && Cloud.authGeneration === generation;
+}
+
+function garagePhotoBlobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error || new Error('No se pudo guardar la foto de la bici.'));
+        reader.readAsDataURL(blob);
+    });
+}
+
+async function garageCacheRemotePhoto(record, uid, server, generation, identity) {
+    const rawName = record.bikePhoto;
+    if (rawName !== undefined && rawName !== null && typeof rawName !== 'string') {
+        throw new Error('El servidor devolvió un nombre de foto no válido.');
+    }
+    const remoteName = rawName || '';
+    const photoKey = garagePhotoRemoteKey(identity);
+    const pendingKey = garagePhotoPendingKey(identity);
+    if (!remoteName) {
+        localStorage.removeItem(GARAGE_PHOTO_KEY);
+        localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
+        localStorage.removeItem(photoKey);
+        garageRefreshPhotoViews();
+        return true;
+    }
+    if (localStorage.getItem(GARAGE_PHOTO_OWNER_KEY) === identity
+        && localStorage.getItem(photoKey) === remoteName
+        && localStorage.getItem(GARAGE_PHOTO_KEY)) return true;
+
+    const tokenResult = await cloudApi('/api/files/token', 'POST', null, { server });
+    if (!garagePhotoSyncIsCurrent(uid, server, generation) || localStorage.getItem(pendingKey)) return false;
+    if (!tokenResult || typeof tokenResult.token !== 'string' || !tokenResult.token) {
+        throw new Error('El servidor no devolvió un token para descargar la foto de la bici.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+        const url = `${server}/api/files/users/${encodeURIComponent(uid)}/${encodeURIComponent(remoteName)}?token=${encodeURIComponent(tokenResult.token)}`;
+        response = await fetch(url, {
+            signal: controller.signal,
+            credentials: 'omit',
+            cache: 'no-store',
+            redirect: 'error'
+        });
+    } catch (error) {
+        if (error && (error.status === undefined || error.name === 'AbortError')) error.retryable = true;
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+    if (!response.ok) {
+        const error = new Error('No se pudo descargar la foto de la bici de la cuenta.');
+        error.status = response.status;
+        error.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        throw error;
+    }
+    const blob = await response.blob();
+    if (blob.type.toLowerCase() !== 'image/jpeg' || blob.size > GARAGE_PHOTO_MAX_BYTES) {
+        throw new Error('El servidor devolvió una foto de la bici no válida.');
+    }
+    const dataUrl = await garagePhotoBlobToDataUrl(blob);
+    if (!garagePhotoSyncIsCurrent(uid, server, generation) || localStorage.getItem(pendingKey)) return false;
+    localStorage.setItem(GARAGE_PHOTO_KEY, dataUrl);
+    localStorage.setItem(GARAGE_PHOTO_OWNER_KEY, identity);
+    localStorage.setItem(photoKey, remoteName);
+    garageRefreshPhotoViews();
+    return true;
+}
+
+function syncPendingGaragePhoto() {
+    if (typeof Cloud === 'undefined' || !Cloud.loggedIn()) return Promise.resolve(false);
+    const uid = Cloud.uid;
+    const server = Cloud.server;
+    const generation = Cloud.authGeneration;
+    const identity = garagePhotoAccountIdentity(uid, server);
+    const sync = garagePhotoSyncQueue.then(() =>
+        garageSyncPendingPhotoNow(uid, server, generation, identity));
+    garagePhotoSyncQueue = sync.catch(() => {});
+    return sync;
+}
+
+async function garageSyncPendingPhotoNow(uid, server, generation, identity) {
+    if (!identity || !navigator.onLine || !garagePhotoSyncIsCurrent(uid, server, generation)) return false;
+    const record = await Cloud.refreshSession();
+    if (!record || record.id !== uid || !garagePhotoSyncIsCurrent(uid, server, generation)) return false;
+    if (record.bikePhoto !== undefined && record.bikePhoto !== null
+        && typeof record.bikePhoto !== 'string') {
+        throw new Error('El servidor devolvió un nombre de foto no válido.');
+    }
+
+    const pendingKey = garagePhotoPendingKey(identity);
+    const remoteKey = garagePhotoRemoteKey(identity);
+    let pendingValue = localStorage.getItem(pendingKey);
+    if (!pendingValue) {
+        const localPhoto = localStorage.getItem(GARAGE_PHOTO_KEY) || '';
+        const owner = localStorage.getItem(GARAGE_PHOTO_OWNER_KEY) || '';
+        const remoteName = record.bikePhoto || '';
+        if (!remoteName && localPhoto && (!owner || owner === identity) && !localStorage.getItem(remoteKey)) {
+            pendingValue = JSON.stringify({ photo: localPhoto });
+            localStorage.setItem(pendingKey, pendingValue);
+            localStorage.setItem(GARAGE_PHOTO_OWNER_KEY, identity);
+        } else {
+            return garageCacheRemotePhoto(record, uid, server, generation, identity);
+        }
+    }
+
+    let pending;
+    try { pending = JSON.parse(pendingValue); }
+    catch (error) { throw new Error('La foto pendiente del Garaje está dañada y no se ha sincronizado.'); }
+    if (!pending || typeof pending !== 'object' || Array.isArray(pending)
+        || (pending.remove === true && Object.prototype.hasOwnProperty.call(pending, 'photo'))
+        || (pending.remove !== true && typeof pending.photo !== 'string')) {
+        throw new Error('La foto pendiente del Garaje tiene un formato no válido.');
+    }
+    if (pending.photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(pending.photo)) {
+        throw new Error('La foto pendiente del Garaje no es una imagen JPEG válida.');
+    }
+    if (pending.remove === true && !record.bikePhoto) {
+        localStorage.removeItem(pendingKey);
+        localStorage.removeItem(remoteKey);
+        localStorage.removeItem(GARAGE_PHOTO_KEY);
+        localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
+        garageRefreshPhotoViews();
+        return true;
+    }
+
+    const form = new FormData();
+    if (pending.remove === true) {
+        form.append('bikePhoto', '');
+    } else {
+        const response = await fetch(pending.photo);
+        if (!response.ok) throw new Error('No se pudo preparar la foto de la bici para subirla.');
+        const blob = await response.blob();
+        if (blob.type.toLowerCase() !== 'image/jpeg' || blob.size > GARAGE_PHOTO_MAX_BYTES) {
+            throw new Error('La foto preparada no cumple el límite de tamaño del servidor.');
+        }
+        form.append('bikePhoto', blob, 'bike-photo.jpg');
+    }
+    if (!garagePhotoSyncIsCurrent(uid, server, generation)) return false;
+    const updated = await cloudApi(
+        `/api/collections/users/records/${encodeURIComponent(uid)}`,
+        'PATCH',
+        form,
+        { server, timeoutMs: 60000 }
+    );
+    if (!garagePhotoSyncIsCurrent(uid, server, generation)
+        || localStorage.getItem(pendingKey) !== pendingValue) return false;
+    if (!updated || updated.id !== uid || !Object.prototype.hasOwnProperty.call(updated, 'bikePhoto')
+        || typeof updated.bikePhoto !== 'string'
+        || (pending.remove === true ? updated.bikePhoto !== '' : !updated.bikePhoto)) {
+        throw new Error('El servidor no confirmó el cambio de la foto de la bici.');
+    }
+
+    if (pending.remove === true) {
+        localStorage.removeItem(GARAGE_PHOTO_KEY);
+        localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
+        localStorage.removeItem(remoteKey);
+    } else {
+        localStorage.setItem(GARAGE_PHOTO_KEY, pending.photo);
+        localStorage.setItem(GARAGE_PHOTO_OWNER_KEY, identity);
+        localStorage.setItem(remoteKey, updated.bikePhoto);
+    }
+    localStorage.removeItem(pendingKey);
+    garageRefreshPhotoViews();
+    return true;
 }
 
 function garageRenderSummary() {
@@ -702,15 +929,38 @@ function garageBindUI() {
         const file = photoInput.files && photoInput.files[0];
         photoInput.value = '';
         if (!file) return;
+        let photoStoredLocally = false;
         try {
             const dataUrl = await garagePhotoToDataUrl(file);
+            const identity = garageCurrentPhotoIdentity();
             localStorage.setItem(GARAGE_PHOTO_KEY, dataUrl);
-            garageRenderPhoto();
-            garageShowStatus('Foto de la bici guardada.', 'success');
+            photoStoredLocally = true;
+            if (identity) {
+                localStorage.setItem(GARAGE_PHOTO_OWNER_KEY, identity);
+                localStorage.setItem(garagePhotoPendingKey(identity), JSON.stringify({ photo: dataUrl }));
+            }
+            garageRefreshPhotoViews();
+            if (typeof Cloud !== 'undefined' && Cloud.loggedIn()) {
+                const synced = await syncPendingGaragePhoto();
+                garageShowStatus(synced
+                    ? 'Foto de la bici guardada y sincronizada con tu cuenta.'
+                    : 'Foto guardada en este dispositivo; la sincronización queda pendiente.');
+            } else {
+                garageShowStatus(identity
+                    ? 'Foto guardada en este dispositivo; se sincronizará cuando vuelvas a iniciar sesión.'
+                    : 'Foto guardada solo en este dispositivo. Inicia sesión para guardarla en tu cuenta.');
+            }
         } catch (error) {
             console.warn('No se pudo guardar la foto de la bici:', error);
             const full = error && (error.name === 'QuotaExceededError' || error.code === 22);
-            garageShowStatus(full ? 'No queda espacio en el dispositivo para la foto.' : error.message, 'error');
+            garageShowStatus(full
+                ? photoStoredLocally
+                    ? 'Foto guardada en el dispositivo, pero no queda espacio para guardar la sincronización pendiente.'
+                    : 'No queda espacio en el dispositivo para la foto.'
+                : photoStoredLocally
+                    ? `Foto guardada localmente, pero no se pudo sincronizar: ${error.message}`
+                    : error.message,
+                'error');
         }
     });
 
@@ -719,8 +969,28 @@ function garageBindUI() {
             ? await modal({ message: '¿Quitar la foto de la bici?', ok: 'Quitar' })
             : window.confirm('¿Quitar la foto de la bici?');
         if (!ok) return;
-        try { localStorage.removeItem(GARAGE_PHOTO_KEY); } catch (error) {}
-        garageRenderPhoto();
+        try {
+            const identity = garageCurrentPhotoIdentity();
+            if (identity) {
+                localStorage.setItem(garagePhotoPendingKey(identity), JSON.stringify({ remove: true }));
+                localStorage.setItem(GARAGE_PHOTO_OWNER_KEY, identity);
+            }
+            localStorage.removeItem(GARAGE_PHOTO_KEY);
+            garageRefreshPhotoViews();
+            if (identity && typeof Cloud !== 'undefined' && Cloud.loggedIn()) {
+                const synced = await syncPendingGaragePhoto();
+                garageShowStatus(synced
+                    ? 'Foto quitada de este dispositivo y de tu cuenta.'
+                    : 'Foto quitada de este dispositivo; se borrará de tu cuenta cuando haya conexión.');
+            } else if (identity) {
+                garageShowStatus('Foto quitada de este dispositivo; se borrará de tu cuenta al volver a iniciar sesión.');
+            } else {
+                garageShowStatus('Foto quitada de este dispositivo.');
+            }
+        } catch (error) {
+            console.warn('No se pudo quitar la foto de la bici:', error);
+            garageShowStatus(`No se pudo completar la eliminación de la foto: ${error.message}`, 'error');
+        }
     });
 
     document.addEventListener('visibilitychange', () => {
