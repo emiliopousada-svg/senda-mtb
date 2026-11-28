@@ -63,8 +63,7 @@ function createGarageContext({
     };
     const fetch = async (url, options) => {
         if (String(url).startsWith('data:image/jpeg;base64,')) {
-            const content = Buffer.from(String(url).split(',')[1], 'base64');
-            return { ok: true, blob: async () => new Blob([content], { type: 'image/jpeg' }) };
+            throw new Error('The CSP blocks data: fetches');
         }
         return fetchFile(url, options);
     };
@@ -78,6 +77,8 @@ function createGarageContext({
         fetch,
         FormData: TestFormData,
         Blob,
+        Uint8Array,
+        atob,
         FileReader: TestFileReader,
         AbortController,
         setTimeout,
@@ -88,7 +89,7 @@ function createGarageContext({
     return { garage: module.exports, storage, Cloud, context };
 }
 
-test('garage photo sync uploads a local photo and records the remote filename', async () => {
+test('garage photo sync converts the pending JPEG without fetching data URLs', async () => {
     let uploadedFile;
     const calls = [];
     const { garage, storage } = createGarageContext({
@@ -107,6 +108,7 @@ test('garage photo sync uploads a local photo and records the remote filename', 
     assert.equal(calls[0].method, 'PATCH');
     assert.match(calls[0].url, /\/api\/collections\/users\/records\/user-1$/);
     assert.ok(uploadedFile instanceof Blob);
+    assert.deepEqual([...new Uint8Array(await uploadedFile.arrayBuffer())], [0]);
     assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
     assert.equal(storage.getItem(OWNER_KEY), accountIdentity);
     assert.equal(storage.getItem(remoteKey), 'bike-photo_abc123.jpg');

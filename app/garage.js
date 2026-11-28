@@ -663,9 +663,18 @@ async function garageSyncPendingPhotoNow(uid, server, generation, identity) {
     if (pending.remove === true) {
         form.append('bikePhoto', '');
     } else {
-        const response = await fetch(pending.photo);
-        if (!response.ok) throw new Error('No se pudo preparar la foto de la bici para subirla.');
-        const blob = await response.blob();
+        const base64 = pending.photo.slice('data:image/jpeg;base64,'.length);
+        let binary;
+        try {
+            binary = atob(base64);
+        } catch (error) {
+            throw new Error('La foto pendiente del Garaje no es una imagen JPEG válida.');
+        }
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) {
+            bytes[index] = binary.charCodeAt(index);
+        }
+        const blob = new Blob([bytes], { type: 'image/jpeg' });
         if (blob.type.toLowerCase() !== 'image/jpeg' || blob.size > GARAGE_PHOTO_MAX_BYTES) {
             throw new Error('La foto preparada no cumple el límite de tamaño del servidor.');
         }

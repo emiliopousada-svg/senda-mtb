@@ -5,6 +5,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.66] - 2026-11-28
+
+### Corregido
+* **Garaje:** la subida de la foto evita la política CSP al convertir localmente el JPEG antes de sincronizarlo con PocketBase.
+
 ## [0.2.65] - 2026-11-28
 
 ### Añadido
