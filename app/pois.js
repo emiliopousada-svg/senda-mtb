@@ -358,8 +358,6 @@ async function addPoi(type) {
             : poiSyncPendingMessage()}`);
 }
 
-$('btn-poi-fountain').addEventListener('click', () => addPoi('fountain'));
-$('btn-poi-bar').addEventListener('click', () => addPoi('bar'));
 window.addEventListener('online', syncSharedPois);
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncSharedPois();
