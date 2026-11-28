@@ -513,7 +513,7 @@ async function accAuth(register) {
         try { await syncPendingAccountAvatar(auth.record); }
         catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
         if (typeof syncPendingGaragePhoto === 'function') {
-            try { await syncPendingGaragePhoto(auth.record); }
+            try { await syncPendingGaragePhoto(); }
             catch (photoError) {
                 if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
                 else console.warn('No se pudo sincronizar la foto de la bici:', photoError);

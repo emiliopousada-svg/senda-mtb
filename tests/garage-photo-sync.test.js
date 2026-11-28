@@ -45,14 +45,21 @@ class TestFileReader {
     }
 }
 
-function createGarageContext({ storageEntries = {}, api, fetchFile } = {}) {
+function createGarageContext({
+    storageEntries = {},
+    api,
+    fetchFile,
+    sessionRecord = { id: 'user-1', bikePhoto: '' }
+} = {}) {
     const storage = createStorage(storageEntries);
     const Cloud = {
         uid: 'user-1',
         server: 'https://pb.example',
         authGeneration: 1,
         loggedIn() { return true; },
-        async refreshSession() { return { id: this.uid, bikePhoto: '' }; }
+        async refreshSession() {
+            return typeof sessionRecord === 'function' ? sessionRecord() : sessionRecord;
+        }
     };
     const fetch = async (url, options) => {
         if (String(url).startsWith('data:image/jpeg;base64,')) {
@@ -106,9 +113,39 @@ test('garage photo sync uploads a local photo and records the remote filename', 
     assert.equal(storage.getItem(pendingKey), null);
 });
 
+test('queued photo sync refreshes the account record after an earlier upload', async () => {
+    let remotePhoto = '';
+    let refreshCount = 0;
+    const { garage, storage } = createGarageContext({
+        storageEntries: { [PHOTO_KEY]: photoDataUrl },
+        sessionRecord: () => {
+            refreshCount++;
+            return { id: 'user-1', bikePhoto: remotePhoto };
+        },
+        api: async (_url, method) => {
+            assert.equal(method, 'PATCH');
+            remotePhoto = 'bike-photo_abc123.jpg';
+            return { id: 'user-1', bikePhoto: remotePhoto };
+        },
+        fetchFile: async () => { throw new Error('Unexpected remote file request'); }
+    });
+    const staleRecord = { id: 'user-1', bikePhoto: '' };
+
+    const results = await Promise.all([
+        garage.syncPendingGaragePhoto(staleRecord),
+        garage.syncPendingGaragePhoto(staleRecord)
+    ]);
+
+    assert.deepEqual(results, [true, true]);
+    assert.equal(refreshCount, 2);
+    assert.equal(storage.getItem(PHOTO_KEY), photoDataUrl);
+    assert.equal(storage.getItem(remoteKey), remotePhoto);
+});
+
 test('garage photo sync downloads the protected file and caches it locally', async () => {
     const calls = [];
     const { garage, storage } = createGarageContext({
+        sessionRecord: { id: 'user-1', bikePhoto: 'bike.jpg' },
         api: async (url, method) => {
             calls.push({ url, method });
             return { token: 'short-lived-token' };
@@ -134,6 +171,7 @@ test('garage photo sync downloads the protected file and caches it locally', asy
 test('garage photo sync clears the remote file using PocketBase multipart empty-field syntax', async () => {
     let clearedField;
     const { garage, storage } = createGarageContext({
+        sessionRecord: { id: 'user-1', bikePhoto: 'bike.jpg' },
         storageEntries: {
             [PHOTO_KEY]: photoDataUrl,
             [OWNER_KEY]: accountIdentity,

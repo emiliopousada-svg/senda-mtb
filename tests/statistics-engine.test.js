@@ -318,6 +318,20 @@ test('estimates bounded pedal power and effort zones when power and heart-rate s
     assert.ok(analysis.estimatedHrZoneMeasuredSeconds > 0);
     assert.equal(summary.estimatedPowerSeconds, analysis.estimatedPowerSeconds);
     assert.equal(summary.estimatedHrZoneMeasuredSeconds, analysis.estimatedHrZoneMeasuredSeconds);
+
+    const descent = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        points: Array.from({ length: 8 }, (_, index) =>
+            trackPoint(0, index * 0.000225, 200 - index * 2.5, index * 5, [null, null, 18, null, null]))
+    }, {
+        ftpWatts: 225,
+        heartRateMax: 190,
+        powerEstimate: { massKg: 90 }
+    });
+    assert.ok(descent.estimatedPowerSeconds > 0);
+    assert.equal(descent.estimatedAveragePower, 0);
+    assert.equal(descent.estimatedMaxPower, 0);
+    assert.equal(descent.estimatedPowerZoneSeconds[0], descent.estimatedPowerSeconds);
 });
 
 test('real power and heart-rate samples suppress their corresponding estimates', () => {

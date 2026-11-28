@@ -602,21 +602,21 @@ async function garageCacheRemotePhoto(record, uid, server, generation, identity)
     return true;
 }
 
-function syncPendingGaragePhoto(record = null) {
+function syncPendingGaragePhoto() {
     if (typeof Cloud === 'undefined' || !Cloud.loggedIn()) return Promise.resolve(false);
     const uid = Cloud.uid;
     const server = Cloud.server;
     const generation = Cloud.authGeneration;
     const identity = garagePhotoAccountIdentity(uid, server);
     const sync = garagePhotoSyncQueue.then(() =>
-        garageSyncPendingPhotoNow(record, uid, server, generation, identity));
+        garageSyncPendingPhotoNow(uid, server, generation, identity));
     garagePhotoSyncQueue = sync.catch(() => {});
     return sync;
 }
 
-async function garageSyncPendingPhotoNow(record, uid, server, generation, identity) {
+async function garageSyncPendingPhotoNow(uid, server, generation, identity) {
     if (!identity || !navigator.onLine || !garagePhotoSyncIsCurrent(uid, server, generation)) return false;
-    if (!record) record = await Cloud.refreshSession();
+    const record = await Cloud.refreshSession();
     if (!record || record.id !== uid || !garagePhotoSyncIsCurrent(uid, server, generation)) return false;
     if (record.bikePhoto !== undefined && record.bikePhoto !== null
         && typeof record.bikePhoto !== 'string') {

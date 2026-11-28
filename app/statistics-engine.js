@@ -397,7 +397,7 @@
                         slope,
                         altitudeM: smoothedAltitude
                     });
-                    if (estimatedPower !== null && estimatedPower > 0) {
+                    if (estimatedPower !== null && estimatedPower >= 0) {
                         estimatedPowerWeightedSum += estimatedPower * deltaSeconds;
                         estimatedPowerSeconds += deltaSeconds;
                         estimatedMaxPower = estimatedMaxPower === null
