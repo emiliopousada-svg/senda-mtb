@@ -2,11 +2,15 @@ package com.emiliopousada.sendamtb;
 
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -14,9 +18,18 @@ import androidx.core.splashscreen.SplashScreen;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
+    private static final long MAX_SPLASH_DURATION_MS = 15000;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable splashTimeout = this::removeStartupSplash;
+
     private boolean backCheckPending = false;
+    private boolean splashDismissed = false;
+    private View startupSplashView;
+    private WebViewListener startupWebViewListener;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -26,10 +39,77 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ScreenControlPlugin.class);
 
         super.onCreate(savedInstanceState);
+
+        showStartupSplash();
+        mainHandler.postDelayed(splashTimeout, MAX_SPLASH_DURATION_MS);
+
+        Bridge bridge = getBridge();
+        if (bridge == null || bridge.getWebView() == null) return;
+
+        WebView webView = bridge.getWebView();
+        startupWebViewListener = new WebViewListener() {
+            @Override
+            public void onPageLoaded(WebView view) {
+                removeStartupSplash();
+            }
+        };
+        bridge.addWebViewListener(startupWebViewListener);
+
+        if (webView.getProgress() >= 100 && webView.getUrl() != null) {
+            removeStartupSplash();
+        }
+    }
+
+    private void showStartupSplash() {
+        View content = findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+
+        View splash = LayoutInflater.from(this).inflate(
+                R.layout.layout_startup_splash,
+                (ViewGroup) content,
+                false);
+        ((ViewGroup) content).addView(splash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        startupSplashView = splash;
+    }
+
+    private void removeStartupSplash() {
+        if (splashDismissed) return;
+        splashDismissed = true;
+
+        mainHandler.removeCallbacks(splashTimeout);
+
+        Bridge bridge = getBridge();
+        if (bridge != null && startupWebViewListener != null) {
+            bridge.removeWebViewListener(startupWebViewListener);
+        }
+        startupWebViewListener = null;
+
+        if (startupSplashView != null) {
+            detachSplashView(startupSplashView);
+            startupSplashView = null;
+        }
+    }
+
+    private void detachSplashView(View splash) {
+        if (splash != null && splash.getParent() instanceof ViewGroup) {
+            ((ViewGroup) splash.getParent()).removeView(splash);
+        }
     }
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(splashTimeout);
+        if (startupSplashView != null) {
+            detachSplashView(startupSplashView);
+            startupSplashView = null;
+        }
+        Bridge bridge = getBridge();
+        if (bridge != null && startupWebViewListener != null) {
+            bridge.removeWebViewListener(startupWebViewListener);
+        }
+        startupWebViewListener = null;
         super.onDestroy();
     }
 

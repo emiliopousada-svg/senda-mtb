@@ -5,6 +5,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.70] - 2026-11-28
+
+### Mejorado
+* **Inicio:** se usa una única pantalla de carga con la ilustración de Senda-MTB y su spinner integrado.
+* **Mapa horizontal:** el panel inferior de grabación ocupa menos altura y los controles laterales secundarios quedan fuera del mapa.
+
+---
+
 ## [0.2.66] - 2026-11-28
 
 ### Corregido
