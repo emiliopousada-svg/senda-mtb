@@ -5,6 +5,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.71] - 2026-11-28
+
+### Corregido
+* **Inicio Android:** se evita un cierre al finalizar la carga del WebView retirando el listener fuera de la iteración de Capacitor.
+* **Splash Android:** el indicador de carga se anima sobre el aro de la ilustración, ocultando el aro estático y manteniendo su posición centrada en distintas proporciones de pantalla.
+
+---
+
 ## [0.2.70] - 2026-11-28
 
 ### Mejorado

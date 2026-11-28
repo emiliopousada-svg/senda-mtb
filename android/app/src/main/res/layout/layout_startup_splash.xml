@@ -8,9 +8,27 @@
     android:focusable="true">
 
     <ImageView
+        android:id="@+id/startup_splash_art"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/app_name"
-        android:scaleType="centerCrop"
+        android:scaleType="fitCenter"
         android:src="@drawable/pantalla_carga_senda_mtb" />
+
+    <FrameLayout
+        android:id="@+id/startup_splash_indicator"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="top|center_horizontal"
+        android:background="#000000"
+        android:importantForAccessibility="no">
+
+        <ProgressBar
+            style="?android:attr/progressBarStyle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            android:indeterminateTint="#00EFA5" />
+    </FrameLayout>
 </FrameLayout>
