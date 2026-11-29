@@ -7,9 +7,31 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function element() {
+    const classes = new Set();
     return {
         children: [],
         dataset: {},
+        classList: {
+            add(...names) { names.forEach(name => classes.add(name)); },
+            remove(...names) { names.forEach(name => classes.delete(name)); },
+            toggle(name, force) {
+                if (force === true) {
+                    classes.add(name);
+                    return true;
+                }
+                if (force === false) {
+                    classes.delete(name);
+                    return false;
+                }
+                if (classes.has(name)) {
+                    classes.delete(name);
+                    return false;
+                }
+                classes.add(name);
+                return true;
+            },
+            contains(name) { return classes.has(name); }
+        },
         append(...children) { this.children.push(...children); },
         appendChild(child) { this.children.push(child); return child; },
         addEventListener() {},
