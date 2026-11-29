@@ -2205,3 +2205,37 @@ button:focus-visible {
         font-size: .78rem;
     }
 }
+
+
+/* Indicadores deportivos centrados — rutas realizadas */
+.route-activity-card.is-completed-route .route-card-metrics > div {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px 5px;
+    gap: 5px;
+}
+.route-activity-card.is-completed-route .route-card-metric-icon {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 2px;
+    border: 1px solid rgba(255,153,83,.24);
+    border-radius: 10px;
+    background: linear-gradient(145deg,rgba(255,142,67,.18),rgba(255,142,67,.07));
+    color: #ff984f;
+    font-size: 1rem;
+}
+.route-activity-card.is-completed-route .route-card-metrics strong {
+    width: 100%;
+    text-align: center;
+    font-size: clamp(1.05rem,4.2vw,1.3rem);
+}
+.route-activity-card.is-completed-route .route-card-metrics > div > span:not(.route-card-metric-icon) {
+    width: 100%;
+    text-align: center;
+    font-size: .64rem;
+    letter-spacing: .01em;
+}
