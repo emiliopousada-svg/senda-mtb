@@ -695,6 +695,10 @@ function createRouteCard(route, options = {}) {
     const metrics = document.createElement('div');
     metrics.className = 'route-card-metrics';
     const distanceKm = routeDistanceKm(route);
+    const routeAnalysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
+    const maxSpeedValue = routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
+        ? routeAnalysis.maxSpeed.toFixed(1)
+        : '—';
     [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
@@ -702,17 +706,17 @@ function createRouteCard(route, options = {}) {
         [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain'],
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
-        [Number.isFinite(routeAverageSpeed(route)) ? `${routeAverageSpeed(route).toFixed(1)}` : '—', 'km/h media', 'speed']
+        [maxSpeedValue, 'km/h máx.', 'speed']
     ].forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
         metric.className = `route-card-metric route-card-metric-${icon}`;
         const marker = document.createElement('span');
         marker.className = 'route-card-metric-icon';
         marker.setAttribute('aria-hidden', 'true');
-        marker.textContent = icon === 'pin' ? '●'
+        marker.textContent = icon === 'pin' ? '⌁'
             : icon === 'mountain' ? '▲'
                 : icon === 'clock' ? '◷'
-                    : '◉';
+                    : '◔';
         const strong = document.createElement('strong');
         strong.textContent = value;
         const caption = document.createElement('span');

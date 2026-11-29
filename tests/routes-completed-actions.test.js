@@ -71,7 +71,8 @@ test('completed route cards expose activity editing and description editing', ()
         routeMovingTime: () => 0,
         routeMovingTimeLabel: (_route, label) => label,
         routeAverageSpeed: () => NaN,
-        routeCanPublishCommunity: () => false
+        routeCanPublishCommunity: () => false,
+        statsAnalyzeRoute: () => null
     });
     vm.runInContext(source.slice(start, end), context);
 
