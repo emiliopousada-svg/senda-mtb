@@ -662,19 +662,26 @@ function createRouteCard(route, options = {}) {
 
     const body = document.createElement('div');
     body.className = 'route-card-body';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'route-card-title-row';
+    const titleIcon = document.createElement('span');
+    titleIcon.className = 'route-card-title-icon';
+    titleIcon.setAttribute('aria-hidden', 'true');
+    titleIcon.textContent = activity ? activity.icon : '📍';
     const title = document.createElement('button');
     title.type = 'button';
     title.className = 'route-detail-trigger';
-    title.textContent = route.name;
+    title.textContent = activity && route.name.startsWith(activity.icon)
+        ? route.name.slice(activity.icon.length).trim().replace(/^[-·]\s*/, '')
+        : route.name;
     title.addEventListener('click', () => openSavedRouteDetail(route));
+    titleRow.append(titleIcon, title);
     const subtitle = document.createElement('p');
     subtitle.className = 'route-card-subtitle';
     const performedAt = routePerformedAt(route);
-    subtitle.textContent = [
-        activity?.label || 'Ruta',
-        route.indoor === true ? 'Indoor · Rodillo' : '',
-        performedAt ? fmtDate(performedAt) : ''
-    ].filter(Boolean).join(' · ');
+    subtitle.textContent = route.indoor === true
+        ? `Indoor · Rodillo${performedAt ? ` · ${fmtDate(performedAt)}` : ''}`
+        : (performedAt ? fmtDate(performedAt) : (activity?.label || 'Ruta'));
     if (trashed) {
         const expiry = new Date(Number(route.trashedAt) + ROUTE_TRASH_RETENTION_MS).toLocaleDateString('es-ES');
         subtitle.textContent += ` · En papelera hasta ${expiry}`;
@@ -691,18 +698,26 @@ function createRouteCard(route, options = {}) {
     [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
-            : '—', 'km'],
-        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)'],
+            : '—', 'km', 'pin'],
+        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain'],
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
-            routeMovingTimeLabel(route, 'Tiempo')],
-        [Number.isFinite(routeAverageSpeed(route)) ? `${routeAverageSpeed(route).toFixed(1)}` : '—', 'km/h media']
-    ].forEach(([value, label]) => {
+            routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
+        [Number.isFinite(routeAverageSpeed(route)) ? `${routeAverageSpeed(route).toFixed(1)}` : '—', 'km/h media', 'speed']
+    ].forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
+        metric.className = `route-card-metric route-card-metric-${icon}`;
+        const marker = document.createElement('span');
+        marker.className = 'route-card-metric-icon';
+        marker.setAttribute('aria-hidden', 'true');
+        marker.textContent = icon === 'pin' ? '●'
+            : icon === 'mountain' ? '▲'
+                : icon === 'clock' ? '◷'
+                    : '◉';
         const strong = document.createElement('strong');
         strong.textContent = value;
         const caption = document.createElement('span');
         caption.textContent = label;
-        metric.append(strong, caption);
+        metric.append(marker, strong, caption);
         metrics.appendChild(metric);
     });
 
@@ -711,7 +726,7 @@ function createRouteCard(route, options = {}) {
     viewButton.className = 'route-view-button';
     viewButton.textContent = route.indoor === true ? 'Ver actividad' : 'Ver recorrido';
     viewButton.dataset.act = 'view';
-    body.append(title, subtitle, description, metrics, viewButton);
+    body.append(titleRow, subtitle, description, metrics, viewButton);
     card.append(cover, body);
 
     const showFullActions = routesShowAll || routesTab === 'pending';
@@ -732,15 +747,23 @@ function createRouteCard(route, options = {}) {
             ['gpx', '⬇️ GPX', 'secondary'],
             ['del', '🗑️', 'danger']
         ] : routesTab === 'done' ? [
+            ['community', '🌍 Publicar', 'secondary'],
             ['edit-route', '✏️ Cambiar', 'secondary'],
             ['edit-details', 'Descripción', 'secondary'],
-            ['del', '🗑️ Eliminar', 'danger']
+            ['del', '🗑️ Eliminar', 'danger'],
+            ['group-ranking', '🏆 Grupo', 'secondary']
         ] : [];
+        if (routesTab === 'done') {
+            if (!canPublishCommunity) routeActions = routeActions.filter(([action]) => action !== 'community');
+            if (!canShareGroupRanking) routeActions = routeActions.filter(([action]) => action !== 'group-ranking');
+        }
         if (route.indoor === true) {
             routeActions = routeActions.filter(([action]) => !['follow', 'share', 'gpx'].includes(action));
         }
-        if (!trashed && canPublishCommunity) routeActions.splice(showFullActions ? 1 : 0, 0, ['community', '🌍 Publicar', 'secondary']);
-        if (!trashed && canShareGroupRanking) routeActions.push(['group-ranking', '🏆 Grupo', 'secondary']);
+        if (!trashed && canPublishCommunity && routesTab !== 'done' && !routeActions.some(([action]) => action === 'community')) {
+            routeActions.splice(showFullActions ? 1 : 0, 0, ['community', '🌍 Publicar', 'secondary']);
+        }
+        if (!trashed && canShareGroupRanking && routesTab !== 'done') routeActions.push(['group-ranking', '🏆 Grupo', 'secondary']);
         routeActions.forEach(([action, label, className]) => {
             const button = document.createElement('button');
             button.className = `btn-small ${className}`;
@@ -752,11 +775,6 @@ function createRouteCard(route, options = {}) {
     }
     return card;
 }
-
-$('btn-routes-add').addEventListener('click', () => {
-    goToPage(0);
-    setTimeout(() => btnStart.click(), 220);
-});
 
 $('routes-show-all').addEventListener('click', () => {
     routesShowAll = !routesShowAll;

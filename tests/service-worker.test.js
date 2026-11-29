@@ -150,8 +150,19 @@ test('service worker precaches every local script and stylesheet loaded by index
         ...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gi),
         ...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/gi)
     ].map(match => match[1]).filter(asset => !/^https?:\/\//i.test(asset));
-    const missing = localAssets.filter(asset => !shellUrls.has(asset));
+    const missing = localAssets
+        .map(asset => asset.split(/[?#]/, 1)[0])
+        .filter(asset => !shellUrls.has(asset));
     assert.deepEqual(missing, [], `Faltan en SHELL_URLS de sw.js: ${missing.join(', ')}`);
+});
+
+test('service worker precaches the Routes hero artwork', () => {
+    const root = path.join(__dirname, '..');
+    const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+    const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
+    const hero = 'app/routes-hero-mountains.png';
+    assert.equal(shellUrls.has(hero), true);
+    assert.equal(fs.existsSync(path.join(root, hero)), true);
 });
 
 test('service worker precaches all supplied activity illustrations', () => {

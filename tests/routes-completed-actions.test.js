@@ -48,10 +48,10 @@ function interactiveElement() {
     };
 }
 
-test('completed route cards expose activity editing, description editing, and trash actions', () => {
+test('completed route cards expose activity editing and description editing', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('function createRouteCard(');
-    const end = source.indexOf("\n$('btn-routes-add')", start);
+    const end = source.indexOf("\n$('routes-show-all')", start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
 
@@ -78,8 +78,8 @@ test('completed route cards expose activity editing, description editing, and tr
     const card = context.createRouteCard({ id: 8, name: 'Forest loop', kind: 'recorded' });
     const actions = card.children[card.children.length - 1];
 
-    assert.deepEqual(actions.children.map(button => button.dataset.act).slice(0, 3), [
-        'edit-route', 'edit-details', 'del'
+    assert.deepEqual(actions.children.map(button => button.dataset.act), [
+        'edit-route', 'edit-details', 'del', 'group-ranking'
     ]);
     assert.equal(actions.children[0].textContent, '✏️ Cambiar');
 });

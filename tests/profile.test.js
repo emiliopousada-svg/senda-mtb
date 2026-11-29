@@ -295,8 +295,9 @@ test('profile renders account identity without external social placeholders', ()
     for (const id of [
         'profile-avatar-image', 'profile-name', 'profile-location', 'profile-total-distance',
         'profile-total-ascent', 'profile-total-time', 'profile-bike-image', 'profile-achievements',
-        'profile-hr-max', 'profile-ftp', 'profile-account-details', 'profile-account-status'
+        'profile-account-details', 'profile-account-status'
     ]) assert.ok(profilePage.includes(`id="${id}"`), `${id} must be present in Profile`);
+    assert.doesNotMatch(profilePage, /Zonas de rendimiento|profile-hr-max|profile-ftp/);
     assert.doesNotMatch(profilePage, /profile-social-title|Facebook|Instagram|TikTok/);
     assert.doesNotMatch(profilePage, /Strava|Herramientas → Social/);
     assert.doesNotMatch(profilePage, /SERVICIOS EXTERNOS|Garmin Connect|Komoot|Apple Salud|Próximamente/);

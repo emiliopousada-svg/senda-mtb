@@ -16,6 +16,7 @@ const SHELL_URLS = [
   'estrella-galicia.svg',
   'app/styles.css',
   'app/dashboard.css',
+  'app/routes-hero-mountains.png',
   'app/activity-icons/mtb.png',
   'app/activity-icons/hiking.png',
   'app/activity-icons/road.png',

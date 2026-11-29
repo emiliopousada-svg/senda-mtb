@@ -18,8 +18,8 @@
     <link rel="stylesheet" href="lib/maplibre-gl.css">
     <script src="lib/chart.umd.js"></script>
 
-    <link rel="stylesheet" href="app/styles.css">
-    <link rel="stylesheet" href="app/dashboard.css">
+    <link rel="stylesheet" href="app/styles.css?v=routes-20261129">
+    <link rel="stylesheet" href="app/dashboard.css?v=routes-20261129">
 </head>
 <body>
 
@@ -540,12 +540,8 @@
             <div class="routes-sticky-block">
                 <header class="page-intro">
                     <span class="eyebrow"><i></i> senda-mtb · EXPLORACIÓN</span>
-                    <h1>Tu biblioteca MTB</h1>
-                    <p>Organiza tus recorridos, importa tracks y prepara la próxima aventura.</p>
-                </header>
-                <header class="routes-header">
-                    <h2>Mis rutas</h2>
-                    <button class="routes-add-button" id="btn-routes-add" type="button" aria-label="Empezar a grabar una ruta">+</button>
+                    <h1>RUTAS</h1>
+                    <p>Organiza, importa y prepara la próxima aventura.</p>
                 </header>
                 <div class="seg-tabs big-tabs" role="group" aria-label="Tipo de rutas">
                     <button class="seg-tab route-summary-card" type="button" id="routes-tab-done" data-routes-tab="done" aria-pressed="true">
@@ -840,18 +836,6 @@
                                         <p class="profile-panel-note" id="profile-achievements-empty">Completa tu primera salida para desbloquear una insignia.</p>
                                     </section>
 
-                                    <section class="profile-panel" aria-labelledby="profile-performance-title">
-                                        <div class="profile-section-heading">
-                                            <div>
-                                                <span class="profile-kicker">ENTRENAMIENTO</span>
-                                                <h2 id="profile-performance-title">Zonas de rendimiento</h2>
-                                            </div>
-                                        </div>
-                                        <div class="profile-performance-grid">
-                                            <div><span>Frecuencia cardíaca máxima</span><strong id="profile-hr-max">Sin configurar</strong></div>
-                                            <div><span>Umbral de potencia (FTP)</span><strong id="profile-ftp">Sin configurar</strong></div>
-                                        </div>
-                                    </section>
                 </div>
 
             </main>
@@ -1519,7 +1503,7 @@
     <script src="app/recording.js"></script>
     <script src="app/cockpit.js"></script>
     <script src="app/route-following.js"></script>
-    <script src="app/routes.js"></script>
+    <script src="app/routes.js?v=routes-20261129"></script>
     <script src="lib/fit.js"></script>
     <script src="app/route-files.js"></script>
     <script src="app/community-performance.js"></script>

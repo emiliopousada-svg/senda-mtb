@@ -769,12 +769,14 @@ input[type="file"], input[type="text"], input[type="password"], input[type="numb
     font-size: .95rem;
 }
 
-.route-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; min-width: 0; }
+.route-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; gap:6px; width:100%; min-width:0; }
 .route-actions .btn-small {
-    flex: 1 1 auto;
     min-width: 0;
-    padding: 8px 10px;
-    font-size: 0.78rem;
+    min-height:44px;
+    padding:8px 7px;
+    border:1px solid rgba(255,255,255,.09);
+    border-radius:11px;
+    font-size:.72rem;
     white-space: nowrap;
 }
 .route-item { min-width: 0; max-width: 100%; }
@@ -1629,19 +1631,19 @@ body {
     box-shadow: 0 0 0 4px rgba(255, 118, 92, .13);
 }
 
-#page-routes > .card { padding: 12px 10px; }
+#page-routes > .card { padding: 0; border:0; background:transparent; box-shadow:none; }
 .routes-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.routes-header h2 { font-size: 1rem; }
+.routes-header h2 { font-size: 1.35rem; }
 .routes-add-button {
     display: grid;
-    width: 36px;
-    height: 36px;
+    width: 64px;
+    height: 64px;
     place-items: center;
     border: 1px solid rgba(255, 106, 0, .45);
-    border-radius: 50%;
+    border-radius: 18px;
     color: var(--primary);
-    background: transparent;
-    font-size: 1.5rem;
+    background: rgba(255,106,0,.08);
+    font-size: 2.2rem;
     line-height: 1;
     cursor: pointer;
 }
@@ -1651,15 +1653,36 @@ body {
     z-index: 1100;
     width: min(100%, 1040px);
     margin-inline: auto;
-    padding: 12px 10px 10px;
-    border: 1px solid rgba(143, 166, 199, .16);
-    border-radius: 15px;
-    background: linear-gradient(145deg, #182339, #111b2e);
-    box-shadow: 0 10px 18px rgba(0, 0, 0, .35);
+    padding: 10px 10px 8px;
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 0 0 18px 18px;
+    background:
+        linear-gradient(90deg,rgba(14,18,27,.94) 0%,rgba(14,18,27,.68) 38%,rgba(14,18,27,.12) 68%,rgba(14,18,27,.18) 100%),
+        url("routes-hero-mountains.png") center 58% / cover no-repeat,
+        linear-gradient(145deg,#29354c,#111727);
+    box-shadow: 0 12px 24px rgba(0,0,0,.42);
 }
+#page-routes .routes-sticky-block .page-intro {
+    position: relative;
+    min-height: 190px;
+    margin: 0;
+    padding: 24px 18px;
+    overflow: hidden;
+    border-radius: 0;
+    background: transparent;
+}
+#page-routes .routes-sticky-block .page-intro::after {
+    display: none;
+}
+#page-routes .routes-sticky-block .page-intro > * { position: relative; z-index: 1; }
+#page-routes .routes-sticky-block .page-intro h1 { max-width: 70%; margin: 12px 0 8px; font-size: clamp(2rem,8vw,3.2rem); line-height: 1.02; }
+#page-routes .routes-sticky-block .page-intro p { max-width: 58%; margin: 0; color:#c7cfda; font-size:.95rem; line-height:1.45; }
 #page-routes .seg-tabs.big-tabs {
+    position: relative;
+    z-index: 3;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding: 8px 0 0;
+    margin-top: -18px;
+    padding: 0 8px 8px;
     background: transparent;
 }
 #page-routes .route-summary-card {
@@ -1671,21 +1694,54 @@ body {
     justify-content: center;
     gap: 3px;
     padding: 9px 5px;
-    border: 1px solid transparent;
-    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 18px;
     color: #e2eafa;
     background: #222222;
 }
 #page-routes .route-summary-card[aria-pressed="true"] {
     color: #f5f5f5;
+    border-color: #ff8a36;
     background: #44220d;
-    box-shadow: none;
+    box-shadow: inset 0 0 0 1px rgba(255,138,54,.18);
 }
 #page-routes .route-summary-card .tab-ico { display: grid; width: 23px; height: 23px; margin: 0; place-items: center; color: #a7b9d5; }
 #page-routes .route-summary-card .tab-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #page-routes .route-summary-card[aria-pressed="true"] .tab-ico { color: var(--primary); }
-.route-summary-label { font-size: .79rem; line-height: 1.2; }
+.route-summary-label { font-size: .72rem; line-height: 1.12; }
 #page-routes .route-summary-card strong { color: inherit; font-size: 1.65rem; line-height: 1.2; }
+
+@media (max-width:719px) {
+    #page-routes .routes-sticky-block {
+        padding: 6px 8px 7px;
+    }
+    #page-routes .routes-sticky-block .page-intro {
+        min-height: 150px;
+        margin-bottom: 0;
+        padding: 14px 14px;
+    }
+    #page-routes .routes-sticky-block .page-intro h1 {
+        margin: 7px 0 6px;
+        font-size: clamp(1.85rem,9vw,2.45rem);
+    }
+    #page-routes .routes-sticky-block .page-intro p {
+        max-width: 66%;
+        font-size: .78rem;
+    }
+    #page-routes .seg-tabs.big-tabs {
+        margin-top: -14px;
+        padding: 0 6px 7px;
+    }
+    #page-routes .route-summary-card {
+        min-height: 82px;
+        border-radius: 14px;
+    }
+    #page-routes .route-summary-label {
+        font-size: .62rem;
+        line-height: 1.05;
+    }
+}
+
 .routes-divider { height: 1px; margin: 0 0 14px; background: rgba(143, 166, 199, .2); }
 .routes-section-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
 .routes-section-header h3 { font-size: .9rem; }
@@ -1712,13 +1768,13 @@ body {
     margin: 0 0 12px;
     padding: 0;
     border: 1px solid rgba(143, 166, 199, .1);
-    border-radius: 14px;
-    background: #222222;
+    border-radius: 16px;
+    background: #151515;
 }
 .route-card-cover {
     position: relative;
     display: grid;
-    min-height: 165px;
+    min-height: 180px;
     aspect-ratio: 2.15 / 1;
     place-items: center;
     overflow: hidden;
@@ -1751,11 +1807,17 @@ body {
 .route-card-body { padding: 12px; }
 .route-card-body, .route-card-cover, .route-card-metrics { min-width: 0; max-width: 100%; }
 .route-card-body > .route-detail-trigger { max-width: 100%; }
+.route-card-title-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.route-card-title-icon { display:inline-grid; width:28px; height:28px; flex:0 0 28px; place-items:center; color:#ff8a36; font-size:1.45rem; line-height:1; }
+.route-card-title-row .route-detail-trigger { padding:0; border:0; background:transparent; color:#f2f5f9; font-size:1.32rem; font-weight:800; line-height:1.15; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 .route-card-subtitle { margin: 6px 0 10px; color: #aeb9ca; font-size: .74rem; }
-.route-card-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-.route-card-metrics > div { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
-.route-card-metrics strong { overflow: hidden; color: #f0f3fb; font-size: clamp(.95rem, 5vw, 1.34rem); line-height: 1.2; text-overflow: ellipsis; }
-.route-card-metrics span { color: #aeb9ca; font-size: .68rem; }
+.route-card-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:stretch; gap:0; margin:2px 0 14px; }
+.route-card-metrics > div { position:relative; display:flex; min-width:0; min-height:72px; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:4px 5px; border-left:1px solid rgba(255,255,255,.055); text-align:center; }
+.route-card-metrics > div:first-child { border-left:0; }
+.route-card-metrics strong { overflow:hidden; max-width:100%; color:#f0f3fb; font-size:clamp(.94rem,5vw,1.22rem); line-height:1.08; text-overflow:ellipsis; white-space:nowrap; }
+.route-card-metrics > div > span:not(.route-card-metric-icon) { max-width:100%; color:#aeb9ca; font-size:.58rem; line-height:1.12; text-align:center; }
+.route-card-metric-icon { display:grid; width:26px; height:26px; place-items:center; margin-bottom:1px; color:#ff8a36; font-size:1.22rem; line-height:1; }
+.route-card-metric-pin .route-card-metric-icon { color:#57a8ff; }
 .route-card-description { margin: -2px 0 10px; color: #c3cede; font-size: .77rem; line-height: 1.45; overflow-wrap: anywhere; }
 .route-card-description[hidden] { display: none; }
 .route-view-button {

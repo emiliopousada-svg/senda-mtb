@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.79] - 2026-11-29
+
+### Mejorado
+* **Perfil:** se elimina el bloque inferior de zonas de rendimiento.
+* **Página Rutas:** nuevo encabezado con fondo panorámico, bloque fijo integrado, pestañas compactas y botones de acción alineados.
+* **Tarjetas de rutas:** indicadores centrados con iconos, datos legibles y acciones visibles de publicación, edición, descripción, eliminación y grupo.
+* **Botones de actividad:** las opciones dejan una sola selección activa y utilizan las ilustraciones proporcionadas.
+
+---
+
 ## [0.2.78] - 2026-11-29
 
 ### Mejorado

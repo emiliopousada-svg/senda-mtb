@@ -309,9 +309,6 @@ function profileRender() {
     const emptyAchievements = document.getElementById('profile-achievements-empty');
     if (emptyAchievements) emptyAchievements.hidden = badges.length > 0;
 
-    const performance = profileReadPerformance(localStorage);
-    profileSetText('profile-hr-max', performance.heartRateMax ? `${performance.heartRateMax} lpm` : 'Sin configurar');
-    profileSetText('profile-ftp', performance.ftp ? `${performance.ftp} W` : 'Sin configurar');
     return summary;
 }
 

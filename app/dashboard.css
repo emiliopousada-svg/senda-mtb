@@ -116,10 +116,6 @@
 .profile-badge-copy small { color:#8d9aaa; font-size:.62rem; }
 .profile-panel-note { margin-top:10px; }
 .profile-achievements + .profile-panel-note[hidden] { display:none; }
-.profile-performance-grid { display:grid; gap:8px; margin:12px 0; }
-.profile-performance-grid > div { display:grid; gap:4px; padding:10px; border:1px solid rgba(255,255,255,.065); border-radius:11px; background:rgba(9,13,19,.35); }
-.profile-performance-grid span { color:#909eaf; font-size:.65rem; }
-.profile-performance-grid strong { color:#edf2f7; font-size:.82rem; font-variant-numeric:tabular-nums; }
 .profile-account-details { overflow:hidden; margin-top:12px; border:0; border-top:1px solid rgba(255,255,255,.075); border-radius:0; background:transparent; box-shadow:none; }
 .profile-account-details > summary { display:flex; min-height:52px; align-items:center; gap:9px; color:#e8f2fb; cursor:pointer; list-style:none; }
 .profile-account-details > summary::-webkit-details-marker { display:none; }
@@ -533,9 +529,9 @@ body::before {
 
 @media (max-width: 719px) {
     .mobile-nav { justify-content:space-around; gap:0; padding:4px 3px calc(5px + env(safe-area-inset-bottom,0px)); }
-    .mobile-nav .nav-btn { min-width:0; padding:3px 1px; font-size:.59rem; }
+    .mobile-nav .nav-btn { position:relative; min-width:0; padding:3px 1px; font-size:.59rem; }
     .mobile-nav .nav-btn .icon { color:inherit; font-size:1.15rem; }
-    .mobile-nav .nav-btn.active { color:var(--mtb-blue); }
+    .mobile-nav .nav-btn.active { color:#ff9858; }
     .dashboard-content { padding-top:calc(10px + var(--app-safe-top)); }
     .dashboard-hero { min-height:156px; flex-direction:column; align-items:flex-start; justify-content:flex-end; padding:20px 17px; }
     .hero-copy h1 { font-size:1.85rem; }
@@ -788,11 +784,11 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
     color:#aeb9c8;
 }
 #page-routes .route-summary-card[aria-pressed="true"] {
-    border-color:rgba(22,140,255,.48);
-    background:linear-gradient(145deg,rgba(22,140,255,.18),rgba(17,27,40,.96));
-    color:#66bdff;
+    border-color:rgba(255,138,54,.9);
+    background:linear-gradient(145deg,rgba(255,118,31,.23),rgba(68,34,13,.96));
+    color:#fff;
 }
-#page-routes .route-summary-card[aria-pressed="true"] .tab-ico { color:#52b4ff; }
+#page-routes .route-summary-card[aria-pressed="true"] .tab-ico { color:#ff8a36; }
 .route-detail-trigger { color:#f1f5fa; }
 .route-detail-trigger:hover,.route-detail-trigger:focus-visible { color:#55b7ff; }
 .route-card-subtitle,.route-card-metrics span,.route-card-description { color:#9eabba; }
@@ -1177,12 +1173,13 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 
 /* Barra inferior compacta, clara y adaptable en móviles pequeños y grandes. */
 @media (max-width:719px) {
-    .mobile-nav { height:calc(62px + env(safe-area-inset-bottom,0px)); padding:4px 5px calc(4px + env(safe-area-inset-bottom,0px)); border-top:1px solid rgba(255,255,255,.1); background:rgba(13,16,21,.97); box-shadow:0 -8px 24px rgba(0,0,0,.24); backdrop-filter:blur(18px) saturate(135%); }
-    .mobile-nav .nav-btn { min-height:48px; padding:2px 1px; gap:2px; color:#8f9bab; font-size:clamp(.56rem,2.6vw,.66rem); font-weight:650; }
-    .mobile-nav .nav-btn .icon { display:grid; width:42px; height:27px; place-items:center; border-radius:9px; color:inherit; font-size:1.15rem; transition:background .16s ease,color .16s ease; }
-    .mobile-nav .nav-btn .icon svg { display:block; width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+    .mobile-nav { height:calc(68px + env(safe-area-inset-bottom,0px)); padding:5px 4px calc(5px + env(safe-area-inset-bottom,0px)); border-top:1px solid rgba(255,255,255,.1); background:rgba(13,16,21,.97); box-shadow:0 -8px 24px rgba(0,0,0,.24); backdrop-filter:blur(18px) saturate(135%); }
+    .mobile-nav .nav-btn { min-height:52px; padding:3px 1px; gap:3px; color:#8f9bab; font-size:clamp(.56rem,2.6vw,.66rem); font-weight:650; }
+    .mobile-nav .nav-btn .icon { display:grid; width:44px; height:29px; place-items:center; border-radius:9px; color:inherit; font-size:1.15rem; transition:background .16s ease,color .16s ease; }
+    .mobile-nav .nav-btn .icon svg { display:block; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
     .mobile-nav .nav-btn.active { color:#ff9858; }
     .mobile-nav .nav-btn.active .icon { background:rgba(255,118,31,.14); color:#ff8b43; filter:none; box-shadow:inset 0 0 0 1px rgba(255,118,31,.12); }
+    .mobile-nav .nav-btn.active::after { position:absolute; right:18%; bottom:-5px; left:18%; height:3px; border-radius:99px 99px 0 0; content:""; background:#ff8a36; box-shadow:0 0 9px rgba(255,138,54,.45); }
     .mobile-nav .nav-btn:active .icon { transform:scale(.96); }
 }
 @media (max-width:359px) {
@@ -1858,8 +1855,7 @@ button:focus-visible {
     background: #2b3137;
     color: #f1f3f5;
 }
-.profile-bike-content, .profile-badge,
-.profile-performance-grid > div {
+.profile-bike-content, .profile-badge {
     border-color: rgba(230, 235, 240, .07);
     background: rgba(0, 0, 0, .32);
 }
