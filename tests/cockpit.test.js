@@ -232,6 +232,14 @@ test('map lower panel omits altitude and centers the remaining metric values', (
     assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/);
 });
 
+test('landscape map panel centers its compact frame and separates each metric', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'app', 'dashboard.css'), 'utf8');
+    assert.match(css, /#page-map \.map-bottom-panel\s*\{[^}]*left:50%;[^}]*right:auto;[^}]*width:min\(880px/);
+    assert.match(css, /#page-map \.map-bottom-panel-content\s*\{[^}]*gap:8px/);
+    assert.match(css, /#page-map \.map-bottom-panel \.map-live-stat\s*\{[^}]*border:1px solid[^}]*border-radius:10px;[^}]*background:/);
+    assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel\s*\{[^}]*transform:translateX\(-50%\)/);
+});
+
 test('collapsed map panel contributes to the map stack height', () => {
     const styles = new Map();
     const observers = [];

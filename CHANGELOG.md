@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.73] - 2026-11-29
+
+### Seguridad
+* **Rutas comunitarias:** solo los superusuarios de PocketBase pueden eliminar rutas publicadas; la restricción también se aplica a instalaciones existentes mediante migración.
+
+### Mejorado
+* **Mapa horizontal:** la navegación inferior se oculta inicialmente y se revela temporalmente al tocar el mapa; el panel de indicadores queda más compacto, centrado y con botones separados.
+
+### Corregido
+* **Seguimiento de rutas:** se oculta el perfil de elevación cuando la ruta no tiene suficientes altitudes válidas.
+
+---
+
 ## [0.2.72] - 2026-11-28
 
 ### Corregido

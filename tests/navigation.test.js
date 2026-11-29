@@ -15,6 +15,19 @@ function navigationContext(offsets, widths) {
     const elements = new Map();
     const queryResults = new Map();
     const queryOneResults = new Map();
+    const bodyClasses = new Set();
+    const mapPageListeners = new Map();
+    const timers = [];
+    const mapPage = {
+        addEventListener(type, callback) { mapPageListeners.set(type, callback); }
+    };
+    const body = {
+        dataset: {},
+        classList: {
+            add(name) { bodyClasses.add(name); },
+            remove(name) { bodyClasses.delete(name); }
+        }
+    };
     const navButtons = [5, 3, 0, 2, 1, 4].map(page => ({
         dataset: { page: String(page) },
         classList: { toggle() {} }
@@ -35,12 +48,18 @@ function navigationContext(offsets, widths) {
                 return selector === '.nav-btn' ? navButtons : (queryResults.get(selector) || []);
             },
             querySelector(selector) { return queryOneResults.get(selector) || null; },
-            getElementById(id) { return elements.get(id) || null; },
+            getElementById(id) { return id === 'page-map' ? mapPage : (elements.get(id) || null); },
             documentElement: { clientWidth: widths[0] },
-            body: { dataset: {} }
+            body
         },
         map: null,
         statsNeedsRefresh: false,
+        setTimeout(callback, delay) {
+            const timer = { callback, delay, cleared: false };
+            timers.push(timer);
+            return timer;
+        },
+        clearTimeout(timer) { if (timer) timer.cleared = true; },
         requestAnimationFrame(callback) { callback(); },
         ResizeObserver: undefined,
         toolsCloseWorkspaces() { context.closedToolWorkspaces += 1; },
@@ -58,12 +77,13 @@ function navigationContext(offsets, widths) {
         window: {
             addEventListener() {},
             innerWidth: widths[0],
+            matchMedia() { return { matches: true }; },
             mtbRequestAppExit() { context.exitPromptCalls += 1; }
         },
         console: { error() {}, warn() {} }
     });
     vm.runInContext(navigationSource, context);
-    return { context, swiper, elements, queryResults, queryOneResults };
+    return { context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers };
 }
 
 function requestExitContext({
@@ -364,6 +384,21 @@ test('hardware back closes an open map popup before changing tabs', () => {
     assert.equal(context.window.mtbHandleHardwareBack(), true);
     assert.equal(popupClosed, true);
     assert.equal(vm.runInContext('currentPage', context), 0);
+});
+
+test('tapping the landscape map reveals the bottom menu briefly', () => {
+    const { context, bodyClasses, mapPageListeners, timers } = navigationContext(
+        [0, 390, 780, 1170, 1560, 1950, 2340, 2730],
+        [390, 390, 390, 390, 390, 390, 390, 390]
+    );
+
+    context.goToPage(0);
+    mapPageListeners.get('click')();
+
+    assert.equal(bodyClasses.has('map-nav-visible'), true);
+    assert.equal(timers.at(-1).delay, 4000);
+    timers.at(-1).callback();
+    assert.equal(bodyClasses.has('map-nav-visible'), false);
 });
 
 test('hardware back returns from a community section to its default section', () => {

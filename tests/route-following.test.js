@@ -32,7 +32,10 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
                 style: {},
                 addEventListener() {},
                 setAttribute(name, value) { this.attributes.set(name, String(value)); },
-                classList: { add(name) { element.classes.add(name); } }
+                classList: {
+                    add(name) { element.classes.add(name); },
+                    remove(name) { element.classes.delete(name); }
+                }
             };
             elements.set(id, element);
         }
@@ -200,6 +203,22 @@ test('route profile smooths altitude spikes using the statistics elevation track
     context.renderMapRouteProfile({ name: 'Elevation spike', points, elevationGain: 0 });
 
     assert.equal(elements.get('map-route-alt').textContent, '100–100 m · +0 m');
+});
+
+test('route profile stays hidden when the followed route has no elevation data', () => {
+    const { context, elements } = routeContext();
+    const panel = context.$('map-route-profile');
+    panel.classes.add('show');
+
+    context.renderMapRouteProfile({
+        name: 'Route without elevation',
+        points: [[42, -8], [42.001, -8.001]],
+        elevationGain: 0
+    });
+
+    assert.equal(panel.classes.has('show'), false);
+    assert.equal(elements.get('map-route-alt').textContent, '');
+    assert.equal(elements.get('map-route-line').attributes.get('d'), '');
 });
 
 test('voice guidance announces a turn once when it is within 50 metres and ignores off-route fixes', () => {

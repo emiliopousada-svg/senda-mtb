@@ -203,7 +203,7 @@ migrate((app) => {
         viewRule: '@request.auth.id != "" && published = true',
         createRule: ownerCreate,
         updateRule: ownerUpdate,
-        deleteRule: ownerOnly,
+        deleteRule: null,
         fields: [
             relationField("owner", users.id),
             { name: "title", type: "text", required: true, max: 100 },

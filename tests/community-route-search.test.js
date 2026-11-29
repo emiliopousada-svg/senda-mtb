@@ -95,6 +95,24 @@ test('community routes render all supplied results and keep the global published
     assert.equal(getElement('routes-count-community').textContent, '63');
 });
 
+test('published community routes do not show deletion controls to their publisher', () => {
+    const { context, getElement } = communityContext({
+        Cloud: { loggedIn: () => true, uid: 'publisher-1', server: 'https://server.example' }
+    });
+
+    context.renderCommunityRoutes([{
+        id: 'route-1',
+        owner: 'publisher-1',
+        title: 'Published route',
+        trackJson: '[[[40,-3],[40,-2.99]]]'
+    }]);
+
+    const card = getElement('community-route-list').children[0];
+    const actions = card.children.find(child => child.className === 'community-route-actions');
+    assert.ok(actions);
+    assert.equal(actions.children.some(child => child.textContent === 'Eliminar'), false);
+});
+
 test('community author search uses the normalized nickname and counts all published routes', async () => {
     const requests = [];
     const { context, getElement } = communityContext({

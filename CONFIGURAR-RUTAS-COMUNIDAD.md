@@ -38,6 +38,10 @@ La app requiere iniciar sesión para explorar, guardar o descargar rutas comunit
 
 La migración actualiza las reglas existentes de lectura de `community_routes`, `community_segments`, `community_route_efforts`, `community_segment_efforts`, `community_route_ratings` y `community_route_comments`. Conserva los registros y exige también que la ruta relacionada siga publicada. `community_route_favorites` ya limita la lectura a su propietario. No hace falta modificar `pb_hooks/` ni editar reglas manualmente en el panel.
 
+## Borrado de rutas publicadas
+
+Las cuentas normales no pueden borrar registros de `community_routes`; solo un superusuario de PocketBase puede hacerlo desde la administración del servidor. Para aplicar esta regla en una instalación existente, copia `pb_migrations/1794837003_restrict_community_route_deletion.js` a `pb_migrations` y ejecuta `pocketbase migrate up`. La app ya no muestra la opción de borrar a quien publicó la ruta.
+
 ## Hooks
 
 La publicación y la privacidad de la ruta también dependen de los hooks del repositorio. Copia los archivos necesarios desde `pb_hooks` a la carpeta de hooks configurada en el servidor (por defecto, `pb_hooks`) y reinicia PocketBase para cargarlos. No sobrescribas hooks existentes sin revisar primero los cambios.

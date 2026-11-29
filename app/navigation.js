@@ -8,6 +8,23 @@ const swiper = $('swiper');
 const navBtns = document.querySelectorAll('.nav-btn');
 const carouselPageOrder = [5, 3, 0, 2, 1, 4, 6, 7];
 const mainMenuPageOrder = Array.from(navBtns, button => Number(button.dataset.page));
+const mapPage = document.getElementById('page-map');
+let mapNavHideTimer = null;
+
+function hideMapNavigation() {
+    document.body.classList.remove('map-nav-visible');
+    clearTimeout(mapNavHideTimer);
+    mapNavHideTimer = null;
+}
+
+function showMapNavigation() {
+    if (currentPage !== 0 || !window.matchMedia('(orientation: landscape) and (max-width: 1280px)').matches) return;
+    document.body.classList.add('map-nav-visible');
+    clearTimeout(mapNavHideTimer);
+    mapNavHideTimer = setTimeout(hideMapNavigation, 4000);
+}
+
+mapPage?.addEventListener('click', showMapNavigation);
 
 document.querySelector('.brand-lockup')?.addEventListener('click', event => {
     event.preventDefault();
@@ -44,6 +61,7 @@ setSwiperPosition(currentPage, true);
 requestAnimationFrame(() => setSwiperPosition(currentPage, true));
 
 function renderPage(index) {
+    if (index !== 0) hideMapNavigation();
     if (index !== 7 && typeof toolsCloseWorkspaces === 'function') toolsCloseWorkspaces();
     currentPage = index;
     setSwiperPosition(index);

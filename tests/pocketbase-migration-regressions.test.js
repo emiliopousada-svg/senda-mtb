@@ -346,6 +346,32 @@ test('community route access migration requires an account and restores prior ru
     }
 });
 
+test('community route deletion migration locks deletion to superusers and restores the owner rule on rollback', () => {
+    const migration = loadMigration('1794837003_restrict_community_route_deletion.js');
+    const collection = {
+        deleteRule: '(@request.auth.verified = true) && (@request.auth.id != "" && owner = @request.auth.id)'
+    };
+    let saves = 0;
+    const app = {
+        findCollectionByNameOrId(name) {
+            assert.equal(name, 'community_routes');
+            return collection;
+        },
+        save() { saves++; }
+    };
+
+    migration.up(app);
+    assert.equal(collection.deleteRule, null);
+    assert.equal(saves, 1);
+
+    migration.down(app);
+    assert.equal(
+        collection.deleteRule,
+        '(@request.auth.verified = true) && (@request.auth.id != "" && owner = @request.auth.id)'
+    );
+    assert.equal(saves, 2);
+});
+
 test('published community route track migration creates a hidden persistent lock', () => {
     const migration = loadMigration('1794836014_lock_published_community_route_tracks.js');
     const fields = [];

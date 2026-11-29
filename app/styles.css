@@ -2161,3 +2161,18 @@ html.large-controls .controls-overlay #btn-stop {
     }
     .card { padding: clamp(12px, 4vw, 18px); }
 }
+
+@media (orientation: landscape) and (max-width: 1280px) {
+    body[data-current-page="0"]:not(.map-nav-visible) > .swiper-wrapper { height: 100dvh; }
+    body[data-current-page="0"]:not(.map-nav-visible) > .mobile-nav {
+        visibility: hidden;
+        transform: translateY(100%);
+        pointer-events: none;
+        transition: transform .2s ease, visibility 0s linear .2s;
+    }
+    body[data-current-page="0"].map-nav-visible > .mobile-nav {
+        visibility: visible;
+        transform: translateY(0);
+        transition: transform .2s ease, visibility 0s;
+    }
+}

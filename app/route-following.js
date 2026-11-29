@@ -283,12 +283,12 @@ function renderMapRouteProfile(r) {
         if (smoothedAltitude !== null) valid.push({ i: index, z: smoothedAltitude });
     });
     if (valid.length < 2) {
-        $('map-route-alt').textContent = 'Sin datos de altitud';
+        $('map-route-alt').textContent = '';
         $('map-route-area').setAttribute('d', '');
         $('map-route-line').setAttribute('d', '');
         $('map-route-cursor-line').style.display = 'none';
         $('map-route-cursor').style.display = 'none';
-        panel.classList.add('show');
+        panel.classList.remove('show');
         if (typeof mapPanelSyncRouteProfile === 'function') mapPanelSyncRouteProfile();
         return;
     }

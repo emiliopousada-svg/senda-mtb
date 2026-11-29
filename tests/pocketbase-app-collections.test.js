@@ -100,6 +100,7 @@ test('PocketBase setup migration creates the active app collections and keeps ro
     const communityRoutes = byName.get('community_routes');
     assert.equal(communityRoutes.listRule, '@request.auth.id != "" && published = true');
     assert.equal(communityRoutes.viewRule, communityRoutes.listRule);
+    assert.equal(communityRoutes.deleteRule, null);
     assert.equal(communityRoutes.fields.getByName('trackJson').required, true);
     assert.equal(communityRoutes.fields.getByName('trackJson').max, 262144);
     ['community_segments', 'community_route_efforts', 'community_route_ratings', 'community_route_comments']

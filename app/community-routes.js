@@ -1136,34 +1136,6 @@ function communityPublicPoiData(route, formData) {
     return { json: JSON.stringify(pois), count: pois.length, skipped };
 }
 
-async function deleteCommunityRoute(record) {
-    if (!Cloud.loggedIn() || record.owner !== Cloud.uid) {
-        toast('Solo quien publicó esta ruta puede eliminarla.');
-        return;
-    }
-    const ok = await modal({
-        message: `¿Eliminar «${record.title || 'Ruta de la comunidad'}» de la comunidad? Las copias guardadas en dispositivos no se borrarán.`,
-        ok: 'Eliminar'
-    });
-    if (!ok) return;
-    try {
-        await cloudApi(`/api/collections/community_routes/records/${encodeURIComponent(record.id)}`, 'DELETE');
-        const layer = communityVisibleLayers.get(record.id);
-        if (layer && map) map.removeLayer(layer);
-        communityVisibleLayers.delete(record.id);
-        communityCatalogRoutes = communityCatalogRoutes.filter(route => route.id !== record.id);
-        renderCommunityRoutes(communityCatalogRoutes);
-        await refreshCommunityPublishedCount();
-        communitySetStatus('Ruta eliminada de la comunidad.');
-        toast('Ruta eliminada de la comunidad.');
-    } catch (error) {
-        console.warn('No se pudo eliminar la ruta comunitaria:', error);
-        communitySetStatus(error.status === 403
-            ? 'Solo quien publicó esta ruta puede eliminarla.'
-            : 'No se pudo eliminar la ruta: ' + (error.message || 'error de conexión'), true);
-    }
-}
-
 function communityPopup(record, lines) {
     const box = document.createElement('div');
     const title = document.createElement('strong');
@@ -1289,14 +1261,6 @@ function renderCommunityRoutes(records) {
             download(`${filename}.gpx`, routeToGpx(route), 'application/gpx+xml');
         });
         actions.append(show, follow, save, gpx);
-        if (Cloud.loggedIn() && record.owner === Cloud.uid) {
-            const remove = document.createElement('button');
-            remove.type = 'button';
-            remove.className = 'btn secondary';
-            remove.textContent = 'Eliminar';
-            remove.addEventListener('click', () => deleteCommunityRoute(record));
-            actions.append(remove);
-        }
         card.append(heading, facts, actions);
         list.append(card);
     });
