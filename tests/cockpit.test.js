@@ -217,7 +217,7 @@ test('collapsing the map panel keeps ride metrics visible and hides its actions'
     const css = fs.readFileSync(path.join(__dirname, '..', 'app', 'dashboard.css'), 'utf8');
     assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel-content\s*\{[^}]*display:flex/);
     assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.controls-overlay\s*\{[^}]*display:none/);
-    assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.map-live-stat\s*\{[^}]*min-height:46px/);
+    assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.map-live-stat\s*\{[^}]*min-height:40px/);
     assert.doesNotMatch(css, /#page-map\.panel-collapsed[^}]*\.map-bottom-panel\s*\{[^}]*opacity:0/);
 });
 
@@ -225,11 +225,14 @@ test('map lower panel omits altitude and centers the remaining metric values', (
     const css = fs.readFileSync(path.join(__dirname, '..', 'app', 'dashboard.css'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.doesNotMatch(html, /data-metric="map-altitude"|id="map-panel-altitude"/);
-    assert.match(html, /data-metric="map-total-time"[\s\S]*data-metric="map-heart-rate"[\s\S]*data-metric="map-cadence"/);
+    assert.doesNotMatch(html, /data-metric="map-total-time"|data-metric="map-power"/);
+    assert.match(html, /data-metric="map-heart-rate"[\s\S]*data-metric="map-cadence"[\s\S]*data-metric="avg-speed"/);
     assert.match(css, /\.map-bottom-panel \.map-live-stat\s*\{[^}]*align-items:center;[^}]*justify-content:center;[^}]*text-align:center;/);
     assert.match(css, /\.map-bottom-panel \.map-live-stat \.m-val,\.map-bottom-panel \.map-live-stat \.m-lbl\s*\{[^}]*width:100%;[^}]*text-align:center;/);
     assert.match(css, /\.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(var\(--recording-metric-columns,3\)/);
     assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(var\(--recording-metric-columns,1\),minmax\(0,1fr\)\)/);
+    assert.match(css, /\.map-bottom-panel \.map-live-stat\s*\{[^}]*border:1px solid[^}]*border-radius:12px/);
+    assert.match(css, /#page-map\.activity-panel-hidden \.map-bottom-panel\s*\{[^}]*opacity:0;[^}]*pointer-events:none/);
 });
 
 test('landscape map panel centers its compact frame and separates each metric', () => {

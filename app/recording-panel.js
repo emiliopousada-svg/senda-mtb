@@ -8,13 +8,11 @@ const RECORDING_PANEL_METRICS = [
     { id: 'map-distance', label: 'Distancia', area: 'summary' },
     { id: 'speed', label: 'Velocidad actual', area: 'summary' },
     { id: 'moving', label: 'Tiempo en movimiento', area: 'summary' },
-    { id: 'map-total-time', label: 'Tiempo total', area: 'panel' },
     { id: 'map-heart-rate', label: 'Pulsaciones', area: 'panel', sensor: 'hr' },
     { id: 'map-cadence', label: 'Cadencia', area: 'panel', sensor: 'cadence' },
-    { id: 'map-power', label: 'Potencia', area: 'panel', sensor: 'power' },
     { id: 'avg-speed', label: 'Velocidad media', area: 'panel' }
 ];
-const RECORDING_PANEL_NEW_METRICS = ['elev', 'map-distance', 'speed', 'moving', 'map-power', 'avg-speed'];
+const RECORDING_PANEL_NEW_METRICS = ['elev', 'map-distance', 'speed', 'moving', 'avg-speed'];
 let recordingPanelPreferences = RECORDING_PANEL_METRICS.map(metric => metric.id);
 
 function normalizeRecordingPanelPreferences(value) {
@@ -61,6 +59,7 @@ function applyRecordingPanelPreferences() {
     if (panelContent) panelContent.classList.toggle('recording-panel-no-metrics', counts.panel === 0);
     if (bar) {
         bar.style.setProperty('--recording-metric-columns', String(recordingPanelGridColumns(counts.panel)));
+        bar.style.setProperty('--recording-metric-max-width', `${Math.max(1, counts.panel) * 140}px`);
         bar.hidden = counts.panel === 0;
     }
 }
@@ -160,7 +159,9 @@ function initRecordingPanelSettings() {
             visibleMetrics = new Set(saved);
             const schema = localStorage.getItem(RECORDING_PANEL_SCHEMA_KEY);
             if (schema === '1') visibleMetrics.add('map-cadence');
-            if (schema !== '3') RECORDING_PANEL_NEW_METRICS.forEach(id => visibleMetrics.add(id));
+            if (schema !== '3' && schema !== '4') {
+                RECORDING_PANEL_NEW_METRICS.forEach(id => visibleMetrics.add(id));
+            }
         }
     } catch (error) {}
     if (!RECORDING_PANEL_METRICS.some(metric => visibleMetrics.has(metric.id))) {
@@ -173,7 +174,7 @@ function initRecordingPanelSettings() {
         if (element) element.dataset.metricVisible = String(visibleMetrics.has(metric.id));
     });
     try {
-        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, '3');
+        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, '4');
         localStorage.setItem(RECORDING_PANEL_KEY, JSON.stringify(recordingPanelPreferences));
         localStorage.setItem(RECORDING_PANEL_VISIBLE_KEY, JSON.stringify(RECORDING_PANEL_METRICS
             .filter(metric => recordingPanelMetricElement(metric)?.dataset.metricVisible !== 'false')

@@ -7,17 +7,16 @@ const CLOUD_PREFERENCES_DEBOUNCE_MS = 700;
 const CLOUD_PREFERENCES_RETRY_INITIAL_MS = 5000;
 const CLOUD_PREFERENCES_RETRY_MAX_MS = 60000;
 const CLOUD_PREFERENCE_RECORDING_METRICS = [
-    'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
-    'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+    'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'map-cadence', 'avg-speed'
 ];
 const CLOUD_PREFERENCE_NEW_RECORDING_METRICS = [
-    'elev', 'map-distance', 'speed', 'moving', 'map-power', 'avg-speed'
+    'elev', 'map-distance', 'speed', 'moving', 'avg-speed'
 ];
 const CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS = [
     ...CLOUD_PREFERENCE_RECORDING_METRICS
 ];
 const DEFAULT_CLOUD_PREFERENCES = {
-    version: 3,
+    version: 4,
     routeSound: true,
     routeVibration: true,
     routeVoice: true,
@@ -122,7 +121,7 @@ function normalizeCloudPreferences(value) {
     }
 
     return {
-        version: 3,
+        version: 4,
         routeSound: typeof source.routeSound === 'boolean' ? source.routeSound : true,
         routeVibration: typeof source.routeVibration === 'boolean' ? source.routeVibration : true,
         routeVoice: typeof source.routeVoice === 'boolean' ? source.routeVoice : true,
@@ -213,7 +212,7 @@ function applyCloudPreferences(value) {
             mtb_pro_weekly_goal_km: String(preferences.weeklyGoalKm),
             mtb_pro_recording_panel_v1: JSON.stringify(preferences.recordingMetricOrder),
             mtb_pro_recording_panel_visible_v1: JSON.stringify(preferences.recordingVisibleMetrics),
-            mtb_pro_recording_panel_schema: '3'
+            mtb_pro_recording_panel_schema: '4'
         };
         Object.entries(localValues).forEach(([key, localValue]) => localStorage.setItem(key, localValue));
         if (preferences.maxHeartRate === null) localStorage.removeItem('mtb_pro_stats_hr_max');

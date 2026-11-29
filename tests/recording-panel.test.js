@@ -32,10 +32,8 @@ function recordingPanelContext() {
         ['map-distance', makeElement()],
         ['speed', makeElement()],
         ['moving', makeElement()],
-        ['map-total-time', makeElement()],
         ['map-heart-rate', makeElement()],
         ['map-cadence', makeElement()],
-        ['map-power', makeElement()],
         ['avg-speed', makeElement()]
     ]);
     const sensors = new Map([
@@ -80,15 +78,16 @@ test('recording metrics hide inactive sensors and resize the grid', () => {
     context.applyRecordingPanelPreferences();
 
     assert.equal(metrics.get('map-cadence').hidden, true);
-    assert.equal(metrics.get('map-power').hidden, false);
     assert.equal(summary.properties['--map-live-metric-columns'], '4');
-    assert.equal(bar.properties['--recording-metric-columns'], '3');
+    assert.equal(bar.properties['--recording-metric-columns'], '2');
+    assert.equal(bar.properties['--recording-metric-max-width'], '280px');
 
     sensors.get('sensor-power-enabled').checked = false;
     sensors.get('sensor-hr-enabled').checked = false;
     context.applyRecordingPanelPreferences();
-    assert.equal(metrics.get('map-power').hidden, true);
-    assert.equal(bar.properties['--recording-metric-columns'], '2');
+    assert.equal(metrics.get('avg-speed').hidden, false);
+    assert.equal(bar.properties['--recording-metric-columns'], '1');
+    assert.equal(bar.properties['--recording-metric-max-width'], '140px');
 });
 
 test('recording heart rate uses the configured zone color and returns to neutral without a zone', () => {
@@ -107,4 +106,46 @@ test('recording heart rate uses the configured zone color and returns to neutral
     assert.equal(metric.dataset.hrZone, undefined);
     assert.equal(metric.properties['--recording-hr-zone-color'], undefined);
     assert.equal(cockpitValue.style.color, '');
+});
+
+test('recording panel schema 3 migration preserves a user-hidden selection', () => {
+    const values = new Map([
+        ['mtb_pro_recording_panel_v1', JSON.stringify(['speed'])],
+        ['mtb_pro_recording_panel_visible_v1', JSON.stringify(['speed'])],
+        ['mtb_pro_recording_panel_schema', '3']
+    ]);
+    const metricIds = [
+        'elev', 'map-distance', 'speed', 'moving',
+        'map-heart-rate', 'map-cadence', 'avg-speed'
+    ];
+    const metrics = new Map(metricIds.map(id => [id, makeElement()]));
+    const sensors = new Map(['hr', 'cadence', 'power'].map(type => [
+        `sensor-${type}-enabled`,
+        { checked: true, dataset: {}, addEventListener() {} }
+    ]));
+    const settings = { dataset: {}, addEventListener() {} };
+    const context = vm.createContext({
+        localStorage: {
+            getItem(key) { return values.get(key) || null; },
+            setItem(key, value) { values.set(key, String(value)); }
+        },
+        document: {
+            querySelector(selector) {
+                const match = selector.match(/^\[data-metric="(.+)"\]$/);
+                return match ? metrics.get(match[1]) || null : null;
+            },
+            getElementById(id) { return sensors.get(id) || null; }
+        },
+        $: id => id === 'recording-metric-config' ? settings : null
+    });
+    vm.runInContext(source, context);
+    context.renderRecordingPanelSettings = () => {};
+    context.applyRecordingPanelPreferences = () => {};
+
+    context.initRecordingPanelSettings();
+
+    assert.equal(values.get('mtb_pro_recording_panel_schema'), '4');
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_recording_panel_visible_v1')), ['speed']);
+    assert.equal(metrics.get('speed').dataset.metricVisible, 'true');
+    assert.equal(metrics.get('map-heart-rate').dataset.metricVisible, 'false');
 });

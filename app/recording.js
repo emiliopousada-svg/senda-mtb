@@ -535,8 +535,10 @@ function setBtnState(s) {
         mapPanelSetExpanded(true);
         if (typeof mapSideControlsSetVisible === 'function') mapSideControlsSetVisible(true);
     } else if (s === 'recording') {
-        if (typeof mapPanelScheduleAutoCollapse === 'function') mapPanelScheduleAutoCollapse();
+        if (typeof mapPanelSetExpanded === 'function') mapPanelSetExpanded(false);
         if (typeof mapSideControlsScheduleAutoCollapse === 'function') mapSideControlsScheduleAutoCollapse();
+    } else if (s === 'paused' || s === 'auto-paused') {
+        if (typeof mapPanelSetExpanded === 'function') mapPanelSetExpanded(true);
     }
     $('btn-route-photo').hidden = s === 'idle';
 }
@@ -814,7 +816,7 @@ async function ensureRideAccount() {
 }
 
 const MAP_RECORDING_HOLD_MS = 1000;
-const MAP_RECORDING_HOLD_MOVE_THRESHOLD_PX = 12;
+const MAP_RECORDING_HOLD_MOVE_THRESHOLD_PX = 28;
 
 function bindMapRecordingHold(button) {
     let holdTimer = null;

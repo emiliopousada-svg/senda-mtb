@@ -65,14 +65,14 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
     });
 
     assert.equal(preferences.routeSound, true);
+    assert.equal(preferences.version, 4);
     assert.equal(preferences.mapStyle, 'topographic');
     assert.equal(preferences.wheelCircumference, 2100);
     assert.equal(preferences.weeklyGoalKm, 100);
     assert.equal(preferences.maxHeartRate, null);
     assert.equal(preferences.ftpWatts, null);
     assert.deepEqual(preferences.recordingVisibleMetrics, [
-        'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
-        'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+        'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'map-cadence', 'avg-speed'
     ]);
     assert.equal(Object.hasOwn(preferences, 'dashboardCardOrder'), false);
     assert.equal(Object.hasOwn(preferences, 'adminToken'), false);
@@ -98,8 +98,7 @@ test('cloud preferences preserve valid false values and normalize ordered lists'
     assert.equal(preferences.maxHeartRate, 190);
     assert.equal(preferences.ftpWatts, 250);
     assert.deepEqual(preferences.recordingMetricOrder, [
-        'map-cadence', 'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
-        'map-heart-rate', 'map-power', 'avg-speed'
+        'map-cadence', 'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'avg-speed'
     ]);
     assert.deepEqual(preferences.recordingVisibleMetrics, ['map-cadence']);
 });
@@ -111,8 +110,7 @@ test('cloud preferences retain only supported recording metrics', () => {
         recordingVisibleMetrics: ['map-altitude', 'map-cadence', 'unknown', 'map-altitude']
     });
     assert.deepEqual(preferences.recordingMetricOrder, [
-        'map-total-time', 'elev', 'map-distance', 'speed', 'moving',
-        'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+        'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'map-cadence', 'avg-speed'
     ]);
     assert.deepEqual(preferences.recordingVisibleMetrics, ['map-cadence']);
     assert.equal(preferences.recordingMetricOrder.includes('speed'), true);
@@ -126,7 +124,7 @@ test('cloud preferences migrate the previous panel selection and add new measure
     });
 
     assert.deepEqual(preferences.recordingVisibleMetrics, [
-        'map-total-time', 'map-heart-rate', 'elev', 'map-distance', 'speed', 'moving', 'map-power', 'avg-speed'
+        'map-heart-rate', 'elev', 'map-distance', 'speed', 'moving', 'avg-speed'
     ]);
 });
 

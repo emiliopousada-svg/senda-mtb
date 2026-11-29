@@ -14,11 +14,9 @@ const METRICS = {
     power: { src: 'm-power', label: 'Potencia', unit: 'W', color: '#e8c34a' },
     'avg-speed': { src: 'm-avg-speed', label: 'Velocidad media', unit: 'km/h', color: '#55baff' },
     moving: { src: 'm-moving',   label: 'Tiempo en movimiento', unit: '' },
-    'map-total-time': { src: 'm-time', label: 'Tiempo total', unit: '' },
     'map-distance': { src: 'm-dist', label: 'Distancia', unit: 'km' },
     'map-cadence': { src: 'm-cadence', label: 'Cadencia', unit: 'rpm', color: '#48c7a0' },
-    'map-heart-rate': { src: 'm-hr', label: 'Pulso', unit: 'ppm', color: '#ef5350' },
-    'map-power': { src: 'm-power', label: 'Potencia', unit: 'W', color: '#e8c34a' }
+    'map-heart-rate': { src: 'm-hr', label: 'Pulso', unit: 'ppm', color: '#ef5350' }
 };
 let expandedMetric = null;
 let mapPanelCollapseTimer = null;
@@ -33,11 +31,18 @@ function mapPanelSetExpanded(expanded) {
     if (mapPanelCollapseTimer) clearTimeout(mapPanelCollapseTimer);
     mapPanelCollapseTimer = null;
     page.classList.toggle('panel-collapsed', !expanded);
+    page.classList.toggle('activity-panel-hidden', !expanded && isRecording);
+    panel.inert = !expanded && isRecording;
+    panel.setAttribute('aria-hidden', String(!expanded && isRecording));
     mapPanelSyncRouteProfile();
     toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.setAttribute('aria-label', expanded ? 'Plegar panel de actividad' : 'Desplegar panel de actividad');
+    toggle.setAttribute('aria-label', expanded
+        ? 'Plegar panel de actividad'
+        : isRecording ? 'Mostrar panel de actividad' : 'Desplegar panel de actividad');
     toggle.innerHTML = `<span aria-hidden="true">${expanded ? '&#8964;' : '&#8963;'}</span>`;
-    if (expanded && (isRecording || followedRoute)) mapPanelScheduleAutoCollapse(MAP_ACTIVE_OVERLAY_TIMEOUT);
+    if (expanded && (isRecording ? !isPaused : followedRoute)) {
+        mapPanelScheduleAutoCollapse(MAP_ACTIVE_OVERLAY_TIMEOUT);
+    }
 }
 
 function mapPanelSyncRouteProfile() {
@@ -87,6 +92,11 @@ function mapPanelSyncActions() {
     }
     if (stop) stop.hidden = !isRecording;
     if (actions) actions.classList.toggle('is-recording', Boolean(isRecording));
+}
+
+function mapPanelToggleHandleClick(event) {
+    event.stopPropagation();
+    mapPanelSetExpanded($('page-map').classList.contains('panel-collapsed'));
 }
 
 function updateGauge(v) {
@@ -143,11 +153,10 @@ function initMetricPanel() {
         activateMetric(e);
     });
     $('big-metric').addEventListener('click', collapseMetric);
-    $('map-panel-toggle').addEventListener('click', () => {
-        mapPanelSetExpanded($('page-map').classList.contains('panel-collapsed'));
-    });
+    $('map-panel-toggle').addEventListener('click', mapPanelToggleHandleClick);
     const mapPage = $('page-map');
     mapPage.addEventListener('click', () => {
+        if (mapPage.classList.contains('activity-panel-hidden')) mapPanelSetExpanded(true);
         if (mapPage.classList.contains('side-controls-collapsed')) mapSideControlsSetVisible(true);
     });
     $('btn-follow-route').addEventListener('click', () => {

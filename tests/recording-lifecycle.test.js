@@ -1094,7 +1094,7 @@ test('map recording tap is canceled before the one-second hold completes', () =>
 test('map recording hold cancels when the pointer moves away from the button', () => {
     const { button, timers, activations } = recordingHoldContext();
     button.dispatch('pointerdown', { pointerId: 5, clientX: 10, clientY: 10 });
-    button.dispatch('pointermove', { pointerId: 5, clientX: 23, clientY: 10 });
+    button.dispatch('pointermove', { pointerId: 5, clientX: 60, clientY: 10 });
 
     assert.equal(timers.size, 0);
     assert.equal(activations.count, 0);
