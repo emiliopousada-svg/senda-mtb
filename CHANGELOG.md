@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.77] - 2026-11-29
+
+### Añadido
+* **Selector de actividad:** Indoor / rodillo como opción junto a las actividades; ilustraciones centradas y diferenciadas por color.
+
+### Mejorado
+* **Panel del mapa:** los indicadores de pulsaciones y cadencia vuelven a mostrarse tras actualizar las preferencias y siguen siendo configurables.
+* **Controles del mapa:** iconos SVG modernos y coherentes para centrar, cambiar la capa y volver al cockpit.
+
+---
+
 ## [0.2.76] - 2026-11-29
 
 ### Añadido

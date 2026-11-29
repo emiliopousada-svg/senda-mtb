@@ -802,14 +802,17 @@ function activitySelectionContext(accountReady = true, lastActivityType = null, 
         setAttribute(name, value) { this.attributes[name] = String(value); }
         querySelectorAll() { return this.children.filter(child => child.dataset.activityType); }
         contains(element) { return this.children.includes(element); }
-        closest(selector) { return selector === 'button[data-activity-type]' && this.dataset.activityType ? this : null; }
+        closest(selector) {
+            if (selector === 'button[data-activity-type]' && this.dataset.activityType) return this;
+            if (selector === 'button[data-recording-mode="indoor"]' && this.dataset.recordingMode) return this;
+            return null;
+        }
         showModal() { this.open = true; }
         close() { this.open = false; }
     }
 
     const elements = Object.fromEntries([
         'activity-type-options',
-        'activity-type-indoor',
         'activity-type-dialog',
         'activity-type-close',
         'activity-type-cancel',
@@ -1223,7 +1226,11 @@ test('activity choice shows the supported types and starts only the confirmed se
     await elements['btn-start'].trigger('click');
 
     assert.equal(dialog.open, true);
-    assert.deepEqual(options.children.map(option => option.dataset.activityType), ['mtb', 'hiking', 'road', 'horse', 'running']);
+    assert.deepEqual(options.children.slice(0, -1).map(option => option.dataset.activityType), ['mtb', 'hiking', 'road', 'horse', 'running']);
+    assert.ok(options.children.every(option => option.children[0].innerHTML.startsWith('<svg')));
+    const indoorOption = options.children[options.children.length - 1];
+    assert.equal(indoorOption.dataset.recordingMode, 'indoor');
+    assert.equal(indoorOption.attributes['aria-pressed'], 'false');
     const mountainBike = options.children[0];
     assert.equal(mountainBike.attributes['aria-pressed'], 'true');
     assert.deepEqual(calls, []);
@@ -1232,6 +1239,7 @@ test('activity choice shows the supported types and starts only the confirmed se
     await options.trigger('click', { target: road });
     assert.equal(road.attributes['aria-pressed'], 'true');
     assert.equal(mountainBike.attributes['aria-pressed'], 'false');
+    assert.equal(indoorOption.attributes['aria-pressed'], 'false');
     assert.deepEqual(calls, []);
 
     await elements['activity-type-start'].trigger('click');
@@ -1244,10 +1252,31 @@ test('activity choice shows the supported types and starts only the confirmed se
     ]);
 });
 
+test('indoor mode combines with the selected activity and skips GPS preparation', async () => {
+    const { elements, calls } = activitySelectionContext();
+    await elements['btn-start'].trigger('click');
+    const options = elements['activity-type-options'];
+    const road = options.children.find(option => option.dataset.activityType === 'road');
+    const indoorOption = options.children.find(option => option.dataset.recordingMode === 'indoor');
+    await options.trigger('click', { target: road });
+    await options.trigger('click', { target: indoorOption });
+
+    assert.equal(road.attributes['aria-pressed'], 'true');
+    assert.equal(indoorOption.attributes['aria-pressed'], 'true');
+
+    await elements['activity-type-start'].trigger('click');
+
+    assert.deepEqual(calls, [
+        ['ensureRideAccount'],
+        ['startRecording', 'road', true]
+    ]);
+});
+
 test('indoor activity skips GPS preparation and starts in no-track mode', async () => {
     const { elements, calls } = activitySelectionContext();
     await elements['btn-start'].trigger('click');
-    elements['activity-type-indoor'].checked = true;
+    const indoorOption = elements['activity-type-options'].children.find(option => option.dataset.recordingMode === 'indoor');
+    await elements['activity-type-options'].trigger('click', { target: indoorOption });
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [

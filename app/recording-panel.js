@@ -159,6 +159,10 @@ function initRecordingPanelSettings() {
             visibleMetrics = new Set(saved);
             const schema = localStorage.getItem(RECORDING_PANEL_SCHEMA_KEY);
             if (schema === '1') visibleMetrics.add('map-cadence');
+            if (schema === '4') {
+                visibleMetrics.add('map-heart-rate');
+                visibleMetrics.add('map-cadence');
+            }
             if (schema !== '3' && schema !== '4') {
                 RECORDING_PANEL_NEW_METRICS.forEach(id => visibleMetrics.add(id));
             }
@@ -174,7 +178,7 @@ function initRecordingPanelSettings() {
         if (element) element.dataset.metricVisible = String(visibleMetrics.has(metric.id));
     });
     try {
-        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, '4');
+        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, '5');
         localStorage.setItem(RECORDING_PANEL_KEY, JSON.stringify(recordingPanelPreferences));
         localStorage.setItem(RECORDING_PANEL_VISIBLE_KEY, JSON.stringify(RECORDING_PANEL_METRICS
             .filter(metric => recordingPanelMetricElement(metric)?.dataset.metricVisible !== 'false')

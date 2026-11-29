@@ -65,7 +65,7 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
     });
 
     assert.equal(preferences.routeSound, true);
-    assert.equal(preferences.version, 4);
+    assert.equal(preferences.version, 5);
     assert.equal(preferences.mapStyle, 'topographic');
     assert.equal(preferences.wheelCircumference, 2100);
     assert.equal(preferences.weeklyGoalKm, 100);
@@ -122,10 +122,20 @@ test('cloud preferences migrate the previous panel selection and add new measure
         recordingMetricOrder: ['map-total-time', 'map-heart-rate', 'map-cadence'],
         recordingVisibleMetrics: ['map-total-time', 'map-heart-rate']
     });
-
     assert.deepEqual(preferences.recordingVisibleMetrics, [
         'map-heart-rate', 'elev', 'map-distance', 'speed', 'moving', 'avg-speed'
     ]);
+});
+
+test('version 4 cloud preferences restore heart-rate and cadence panel metrics', () => {
+    const preferences = normalizePreferences({
+        version: 4,
+        recordingMetricOrder: ['map-heart-rate', 'avg-speed'],
+        recordingVisibleMetrics: ['avg-speed']
+    });
+
+    assert.equal(preferences.version, 5);
+    assert.deepEqual(preferences.recordingVisibleMetrics, ['avg-speed', 'map-heart-rate', 'map-cadence']);
 });
 
 test('signed-in sync applies the owner preferences returned by PocketBase', async () => {

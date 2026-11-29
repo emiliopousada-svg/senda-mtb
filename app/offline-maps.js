@@ -682,15 +682,7 @@ function updateQuickMapStyleButton() {
     const button = $('btn-map-style');
     if (!button) return;
     const style = !navigator.onLine ? 'ign' : activeMapStyle || selectedMapStyle();
-    const icons = {
-        ign: '🗺️',
-        topographic: '⛰️',
-        cyclosm: '🚵',
-        osm: '🌍',
-        satellite: '🛰️'
-    };
     const name = MAP_STYLE_NAMES[style] || MAP_STYLE_NAMES[DEFAULT_MAP_STYLE];
-    button.textContent = icons[style] || '🗺️';
     button.title = `Capa actual: ${name}. Pulsa para cambiar.`;
     button.setAttribute('aria-label', `Capa actual: ${name}. Pulsa para cambiar el mapa.`);
 }

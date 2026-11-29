@@ -97,17 +97,22 @@
 
             <div class="side-controls">
                 <button class="btn-icon-only active" id="btn-center" type="button" title="Centrar y seguir mi posición" aria-label="Centrar y seguir mi posición">
-                    <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="8.5"></circle>
-                        <circle cx="12" cy="12" r="2.5"></circle>
-                        <path d="M12 2v3M22 12h-3M12 22v-3M2 12h3"></path>
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="7.5"></circle>
+                        <circle cx="12" cy="12" r="2"></circle>
+                        <path d="M12 2.5v3M21.5 12h-3M12 21.5v-3M2.5 12h3"></path>
                     </svg>
                 </button>
-                <button class="btn-icon-only" id="btn-map-style" type="button" title="Cambiar capa del mapa" aria-label="Cambiar capa del mapa">⛰️</button>
+                <button class="btn-icon-only" id="btn-map-style" type="button" title="Cambiar capa del mapa" aria-label="Cambiar capa del mapa">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m3 7 6-3 6 3 6-3v13l-6 3-6-3-6 3z"></path>
+                        <path d="M9 4v13m6-10v13M3 7l6 3 6-3 6 3"></path>
+                    </svg>
+                </button>
                 <button class="btn-icon-only cockpit-map-button" id="btn-map-cockpit" type="button" data-page="6" title="Volver al Cockpit" aria-label="Volver al Cockpit">
-                    <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4.6 18.2a9 9 0 1 1 14.8 0"></path>
-                        <path d="M12 12l4.3-4.3M12 4.2v1.5M19.8 12h-1.5"></path>
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 17a8 8 0 1 1 16 0"></path>
+                        <path d="M12 12 16.5 7.5M12 4.5v1.5M19.5 12H18"></path>
                         <circle cx="12" cy="12" r="1.5"></circle>
                     </svg>
                 </button>
@@ -1341,10 +1346,6 @@
             </header>
             <p id="activity-type-description" class="activity-type-dialog-description">Elige el tipo de actividad para empezar a grabar.</p>
             <div id="activity-type-options" class="activity-type-options" role="group" aria-label="Tipo de actividad"></div>
-            <label class="activity-type-indoor">
-                <input id="activity-type-indoor" type="checkbox">
-                <span>Indoor / rodillo sin GPS<small>La distancia y la velocidad media se calculan con el sensor de rueda y su circunferencia configurada.</small></span>
-            </label>
             <footer class="activity-type-dialog-actions">
                 <button id="activity-type-cancel" class="activity-type-cancel" type="button">Cancelar</button>
                 <button id="activity-type-start" class="activity-type-start" type="button">Iniciar actividad</button>
