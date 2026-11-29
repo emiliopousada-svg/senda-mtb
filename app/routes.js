@@ -639,11 +639,8 @@ function createRouteCard(route, options = {}) {
     const activityType = activityTypeForRoute(route);
     const activity = ACTIVITY_TYPES[activityType] || null;
     cover.dataset.activity = activityType || 'other';
-    const mapPreview = createRouteCardMap(route);
-    if (mapPreview) {
-        cover.appendChild(mapPreview);
-        observeRouteCardMap(mapPreview, route);
-    } else {
+    const completedVisual = routesTab === 'done' && !trashed;
+    if (completedVisual) {
         const photoUrl = routeCoverPhoto(route);
         if (photoUrl) {
             const photo = document.createElement('img');
@@ -652,11 +649,38 @@ function createRouteCard(route, options = {}) {
             photo.loading = 'lazy';
             cover.appendChild(photo);
         } else {
-            const coverIcon = document.createElement('span');
-            coverIcon.className = 'route-cover-icon';
-            coverIcon.setAttribute('aria-hidden', 'true');
-            coverIcon.textContent = activity ? activity.icon : '📍';
-            cover.appendChild(coverIcon);
+            const mapPreview = createRouteCardMap(route);
+            if (mapPreview) {
+                cover.appendChild(mapPreview);
+                observeRouteCardMap(mapPreview, route);
+            } else {
+                const coverIcon = document.createElement('span');
+                coverIcon.className = 'route-cover-icon';
+                coverIcon.setAttribute('aria-hidden', 'true');
+                coverIcon.textContent = activity ? activity.icon : '📍';
+                cover.appendChild(coverIcon);
+            }
+        }
+    } else {
+        const mapPreview = createRouteCardMap(route);
+        if (mapPreview) {
+            cover.appendChild(mapPreview);
+            observeRouteCardMap(mapPreview, route);
+        } else {
+            const photoUrl = routeCoverPhoto(route);
+            if (photoUrl) {
+                const photo = document.createElement('img');
+                photo.src = photoUrl;
+                photo.alt = `Foto de ${route.name}`;
+                photo.loading = 'lazy';
+                cover.appendChild(photo);
+            } else {
+                const coverIcon = document.createElement('span');
+                coverIcon.className = 'route-cover-icon';
+                coverIcon.setAttribute('aria-hidden', 'true');
+                coverIcon.textContent = activity ? activity.icon : '📍';
+                cover.appendChild(coverIcon);
+            }
         }
     }
 
@@ -699,7 +723,14 @@ function createRouteCard(route, options = {}) {
     const maxSpeedValue = routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
         ? routeAnalysis.maxSpeed.toFixed(1)
         : '—';
-    [
+    const metricEntries = completedVisual ? [
+        [distanceKm != null
+            ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
+            : '—', 'Distancia (km)', 'pin'],
+        [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
+            routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
+        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain']
+    ] : [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
             : '—', 'km', 'pin'],
@@ -707,7 +738,9 @@ function createRouteCard(route, options = {}) {
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [maxSpeedValue, 'km/h máx.', 'speed']
-    ].forEach(([value, label, icon]) => {
+    ];
+    metrics.classList.toggle('route-card-metrics-three', completedVisual);
+    metricEntries.forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
         metric.className = `route-card-metric route-card-metric-${icon}`;
         const marker = document.createElement('span');
@@ -728,9 +761,31 @@ function createRouteCard(route, options = {}) {
     const viewButton = document.createElement('button');
     viewButton.type = 'button';
     viewButton.className = 'route-view-button';
-    viewButton.textContent = route.indoor === true ? 'Ver actividad' : 'Ver recorrido';
+    viewButton.textContent = completedVisual ? '›' : (route.indoor === true ? 'Ver actividad' : 'Ver recorrido');
+    if (completedVisual) viewButton.setAttribute('aria-label', 'Ver detalles de la ruta');
     viewButton.dataset.act = 'view';
-    body.append(titleRow, subtitle, description, metrics, viewButton);
+    if (completedVisual) {
+        card.classList.add('is-completed-route');
+        const overlay = document.createElement('div');
+        overlay.className = 'route-card-overlay';
+        const dateBadge = document.createElement('span');
+        dateBadge.className = 'route-card-date';
+        dateBadge.textContent = performedAt ? fmtDate(performedAt) : (activity?.label || 'Actividad');
+        const statusBadge = document.createElement('span');
+        statusBadge.className = 'route-card-completed';
+        statusBadge.textContent = '✓ Realizada';
+        const overlayTop = document.createElement('div');
+        overlayTop.className = 'route-card-overlay-top';
+        overlayTop.append(dateBadge, statusBadge);
+        const overlayActivity = document.createElement('span');
+        overlayActivity.className = 'route-card-activity';
+        overlayActivity.textContent = activity?.label || 'Actividad';
+        overlay.append(overlayTop, overlayActivity, titleRow);
+        cover.appendChild(overlay);
+        body.append(description, metrics, viewButton);
+    } else {
+        body.append(titleRow, subtitle, description, metrics, viewButton);
+    }
     card.append(cover, body);
 
     const showFullActions = routesShowAll || routesTab === 'pending';

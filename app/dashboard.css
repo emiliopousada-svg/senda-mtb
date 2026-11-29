@@ -1953,3 +1953,394 @@ button:focus-visible {
         background: rgba(27, 31, 35, .96);
     }
 }
+
+
+/* Ficha de rutas realizadas — Adventure Photo (solo presentación) */
+.route-activity-card.is-completed-route {
+    position: relative;
+    margin: 0 0 16px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.11);
+    border-left: 4px solid #e58a42;
+    border-radius: 20px;
+    background: linear-gradient(155deg,#20242b 0%,#15191f 72%);
+    box-shadow: 0 12px 28px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.035);
+}
+.is-completed-route .route-card-cover {
+    position: relative;
+    display: block;
+    min-height: 0;
+    aspect-ratio: 1.9 / 1;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 75% 22%,rgba(229,138,66,.22),transparent 38%),
+        linear-gradient(135deg,#3b342d,#1b2026 58%,#11161d);
+}
+.is-completed-route .route-card-cover::after {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(180deg,rgba(8,11,15,.12) 0%,rgba(8,11,15,.04) 36%,rgba(8,11,15,.84) 100%);
+    content: "";
+    pointer-events: none;
+}
+.is-completed-route .route-card-cover > img,
+.is-completed-route .route-card-cover > .route-card-map {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.is-completed-route .route-card-map {
+    filter: saturate(.72) brightness(.78);
+}
+.is-completed-route .route-card-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 7px;
+    padding: 13px 14px 14px;
+}
+.is-completed-route .route-card-overlay-top {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.is-completed-route .route-card-date,
+.is-completed-route .route-card-completed {
+    display: inline-flex;
+    min-height: 29px;
+    align-items: center;
+    padding: 0 10px;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 999px;
+    background: rgba(18,22,27,.76);
+    color: #f3f4f6;
+    font-size: .68rem;
+    font-weight: 750;
+    backdrop-filter: blur(9px);
+}
+.is-completed-route .route-card-completed {
+    border-color: rgba(116,166,119,.34);
+    background: rgba(31,67,43,.78);
+    color: #d7efda;
+}
+.is-completed-route .route-card-activity {
+    color: #efb17f;
+    font-size: .62rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 5px rgba(0,0,0,.5);
+}
+.is-completed-route .route-card-title-row {
+    gap: 0;
+}
+.is-completed-route .route-card-title-icon {
+    display: none;
+}
+.is-completed-route .route-card-title-row .route-detail-trigger {
+    color: #fff;
+    font-size: clamp(1.05rem,4.6vw,1.42rem);
+    font-weight: 820;
+    letter-spacing: -.035em;
+    line-height: 1.12;
+    text-shadow: 0 2px 12px rgba(0,0,0,.55);
+}
+.is-completed-route .route-card-body {
+    position: relative;
+    padding: 12px 66px 13px 12px;
+    background: linear-gradient(145deg,#20242b,#171b21);
+}
+.is-completed-route .route-card-description {
+    margin: 0 0 9px;
+    color: #b7bec8;
+    font-size: .72rem;
+}
+.is-completed-route .route-card-description[hidden] {
+    display: none;
+}
+.is-completed-route .route-card-metrics.route-card-metrics-three {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 0;
+    margin: 0;
+}
+.is-completed-route .route-card-metrics > div {
+    display: flex;
+    min-width: 0;
+    min-height: 60px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+    padding: 3px 8px;
+    border: 0;
+    border-left: 1px solid rgba(255,255,255,.1);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: left;
+}
+.is-completed-route .route-card-metrics > div:first-child {
+    padding-left: 2px;
+    border-left: 0;
+}
+.is-completed-route .route-card-metrics > div::after {
+    display: none;
+}
+.is-completed-route .route-card-metric-icon {
+    display: none;
+}
+.is-completed-route .route-card-metrics strong {
+    color: #f5f2ee;
+    font-size: clamp(.92rem,4vw,1.12rem);
+    font-weight: 800;
+    letter-spacing: -.025em;
+    line-height: 1.1;
+    text-shadow: none;
+}
+.is-completed-route .route-card-metrics > div > span:not(.route-card-metric-icon) {
+    color: #d59a6a;
+    font-size: .62rem;
+    font-weight: 650;
+    line-height: 1.2;
+}
+.is-completed-route .route-view-button {
+    position: absolute;
+    right: 12px;
+    bottom: 20px;
+    display: grid;
+    width: 42px;
+    min-height: 42px;
+    place-items: center;
+    padding: 0 0 4px;
+    border: 1px solid rgba(255,190,135,.4);
+    border-radius: 50%;
+    background: linear-gradient(145deg,#e99a57,#c87536);
+    color: #fff;
+    box-shadow: 0 5px 13px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.22);
+    font-size: 2rem;
+    font-weight: 500;
+    line-height: 1;
+}
+.is-completed-route .route-view-button:active {
+    background: #bd6e34;
+    transform: scale(.96);
+}
+@media (max-width:360px) {
+    .is-completed-route .route-card-cover { aspect-ratio: 1.65 / 1; }
+    .is-completed-route .route-card-body { padding-right: 58px; }
+    .is-completed-route .route-card-metrics > div { padding-right: 4px; padding-left: 5px; }
+}
+
+
+/* Acciones de rutas realizadas — controles compactos y modernos.
+   Solo cambia la presentación; conserva botones, textos y data-act. */
+.route-activity-card.is-completed-route .route-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    padding: 2px 12px 14px;
+    background: linear-gradient(145deg,#171b21,#14181e);
+}
+.route-activity-card.is-completed-route .route-actions .btn-small {
+    display: inline-flex;
+    min-height: 42px;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 16px;
+    border: 1px solid rgba(220,229,238,.13);
+    border-radius: 14px;
+    background: linear-gradient(145deg,rgba(55,63,72,.88),rgba(35,41,48,.94));
+    color: #e8edf2;
+    box-shadow: 0 5px 14px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.055);
+    font-size: .83rem;
+    font-weight: 650;
+    letter-spacing: .005em;
+    transition: transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.route-activity-card.is-completed-route .route-actions .btn-small:active {
+    transform: translateY(1px) scale(.98);
+    box-shadow: 0 2px 7px rgba(0,0,0,.2);
+}
+.route-activity-card.is-completed-route .route-actions .btn-small.secondary {
+    border-color: rgba(229,153,95,.2);
+    background: linear-gradient(145deg,rgba(92,59,39,.48),rgba(43,39,37,.9));
+    color: #f0c39f;
+}
+.route-activity-card.is-completed-route .route-actions .btn-small.danger,
+.route-activity-card.is-completed-route .route-actions .btn-small:has([data-act="del"]) {
+    border-color: rgba(239,104,116,.27);
+    background: linear-gradient(145deg,rgba(112,43,54,.52),rgba(54,31,38,.94));
+    color: #ffb1b8;
+}
+@media (hover:hover) {
+    .route-activity-card.is-completed-route .route-actions .btn-small:hover {
+        transform: translateY(-2px);
+        border-color: rgba(255,176,119,.48);
+        box-shadow: 0 8px 18px rgba(0,0,0,.27),0 0 0 1px rgba(229,138,66,.08);
+    }
+    .route-activity-card.is-completed-route .route-actions .btn-small.danger:hover {
+        border-color: rgba(255,130,142,.58);
+    }
+}
+@media (max-width:380px) {
+    .route-activity-card.is-completed-route .route-actions { gap: 7px; }
+    .route-activity-card.is-completed-route .route-actions .btn-small {
+        min-height: 40px;
+        padding: 0 12px;
+        font-size: .78rem;
+    }
+}
+
+
+/* Indicadores deportivos centrados — rutas realizadas */
+.route-activity-card.is-completed-route .route-card-metrics > div {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px 5px;
+    gap: 5px;
+}
+.route-activity-card.is-completed-route .route-card-metric-icon {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 2px;
+    border: 1px solid rgba(255,153,83,.24);
+    border-radius: 10px;
+    background: linear-gradient(145deg,rgba(255,142,67,.18),rgba(255,142,67,.07));
+    color: #ff984f;
+    font-size: 1rem;
+}
+.route-activity-card.is-completed-route .route-card-metrics strong {
+    width: 100%;
+    text-align: center;
+    font-size: clamp(1.05rem,4.2vw,1.3rem);
+}
+.route-activity-card.is-completed-route .route-card-metrics > div > span:not(.route-card-metric-icon) {
+    width: 100%;
+    text-align: center;
+    font-size: .64rem;
+    letter-spacing: .01em;
+}
+
+
+/* Ajuste fiel a la propuesta aprobada: tres tarjetas independientes,
+   centradas y del mismo ancho; la flecha queda fuera de la fila de métricas. */
+.route-activity-card.is-completed-route .route-card-body {
+    padding: 14px 12px 14px;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    align-items: stretch;
+    gap: 9px;
+    margin: 0;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three::before {
+    content: "RESUMEN DE LA ACTIVIDAD";
+    grid-column: 1 / -1;
+    margin: 0 2px 1px;
+    color: #e9a16c;
+    font-size: .66rem;
+    font-weight: 750;
+    letter-spacing: .09em;
+    text-align: left;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three > div {
+    display: flex;
+    min-width: 0;
+    min-height: 116px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 12px 5px;
+    border: 1px solid rgba(255,255,255,.07);
+    border-radius: 14px;
+    background: linear-gradient(155deg,#2b3038,#22272e);
+    box-shadow: inset 0 1px rgba(255,255,255,.045),0 5px 13px rgba(0,0,0,.16);
+    text-align: center;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three > div:first-child {
+    padding-left: 5px;
+    border-left: 1px solid rgba(255,255,255,.07);
+}
+.route-activity-card.is-completed-route .route-card-metric-icon {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border: 1px solid rgba(255,153,83,.24);
+    border-radius: 11px;
+    background: linear-gradient(145deg,rgba(255,142,67,.18),rgba(255,142,67,.07));
+    color: #ff984f;
+    font-size: 1.12rem;
+}
+.route-activity-card.is-completed-route .route-card-metric-pin .route-card-metric-icon {
+    font-size: 0;
+}
+.route-activity-card.is-completed-route .route-card-metric-pin .route-card-metric-icon::before {
+    content: "↝";
+    font-size: 1.35rem;
+}
+.route-activity-card.is-completed-route .route-card-metric-clock .route-card-metric-icon {
+    font-size: 1.15rem;
+}
+.route-activity-card.is-completed-route .route-card-metric-mountain .route-card-metric-icon {
+    font-size: 1.1rem;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three strong {
+    width: 100%;
+    color: #fff;
+    font-size: clamp(1.12rem,4.4vw,1.35rem);
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+}
+.route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three > div > span:not(.route-card-metric-icon) {
+    width: 100%;
+    color: #c6a083;
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+}
+.route-activity-card.is-completed-route .route-view-button {
+    position: static;
+    display: grid;
+    width: 42px;
+    min-height: 42px;
+    margin: 10px 0 0 auto;
+}
+@media (max-width:380px) {
+    .route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three {
+        gap: 6px;
+    }
+    .route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three > div {
+        min-height: 106px;
+        padding: 9px 3px;
+    }
+    .route-activity-card.is-completed-route .route-card-metrics.route-card-metrics-three > div > span:not(.route-card-metric-icon) {
+        font-size: .61rem;
+    }
+}
