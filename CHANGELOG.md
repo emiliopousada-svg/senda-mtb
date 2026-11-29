@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.78] - 2026-11-29
+
+### Mejorado
+* **Selector de actividad:** usa las ilustraciones originales proporcionadas para MTB, senderismo, carretera, caballo, correr e indoor, también disponibles sin conexión.
+
+---
+
 ## [0.2.77] - 2026-11-29
 
 ### Añadido

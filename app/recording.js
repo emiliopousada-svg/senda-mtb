@@ -943,21 +943,26 @@ let selectedRecordingActivityType = 'mtb';
 let selectedRecordingIndoor = false;
 
 const RECORDING_ACTIVITY_ILLUSTRATIONS = {
-    mtb: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="m5 30 17-18 7 7L39 7l20 23m-42-5 5-5m17-5 14 14"/><circle class="activity-illustration-wheel" cx="13" cy="47" r="9"/><circle class="activity-illustration-wheel" cx="51" cy="47" r="9"/><path class="activity-illustration-main" d="m13 47 15-17 10 17H13l9-13h16l13 13m-23-17h-7m23-12 8-2 3 3"/><circle class="activity-illustration-accent" cx="33" cy="15" r="4.5"/><path class="activity-illustration-main" d="m30 21-6 10 9 5 7-7 7 2m-17-9 8 2 5-5"/></svg>',
-    hiking: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="m4 49 14-18 9 10 10-16 22 24m-55 6h56"/><circle class="activity-illustration-accent" cx="31" cy="12" r="4.5"/><path class="activity-illustration-main" d="m29 19-7 13 9 7 8-11 8 7m-17-3-9 12m13-6-5 15m9-14 8 14m-25-27 6 5m-10 2-4 21m38-22 5 23"/><path class="activity-illustration-pack" d="m26 21 8 2-1 13-8-3z"/></svg>',
-    road: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="M4 14h15M2 21h10M6 28h14"/><circle class="activity-illustration-wheel" cx="13" cy="47" r="9"/><circle class="activity-illustration-wheel" cx="51" cy="47" r="9"/><path class="activity-illustration-main" d="m13 47 15-17 10 17H13l9-13h16l13 13m-23-17h-7"/><circle class="activity-illustration-accent" cx="35" cy="13" r="4.5"/><path class="activity-illustration-main" d="m33 19-9 7 9 4 8-6 8 1m-23-5 8 2 5-5"/></svg>',
-    horse: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="M4 55h56"/><path class="activity-illustration-main" d="m8 39 6-10 13-3 10 3 7-7 9 2 5 8-4 4-7-4-7 7 6 6-2 12h-4l-3-11-8 1-5 10h-4l2-13-7 1-6-6-5 3-3-3zm6-9-5-7m8 4-2-7m32 5 4-7"/><path class="activity-illustration-main" d="m27 28 5-8 7-4 5 2 2 5m-13-3 7 5 8 1m-13 0-5 7m5 0 9 5"/><circle class="activity-illustration-accent" cx="37" cy="11" r="4"/><path class="activity-illustration-detail" d="m31 17 7 5 8-3"/></svg>',
-    running: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="M3 19h13M6 25h9M4 31h12m-8 24h52"/><circle class="activity-illustration-accent" cx="39" cy="11" r="4.5"/><path class="activity-illustration-main" d="m36 18-10 8 9 7 9-6 8 5m-26-6-9-2-7 6m25 3-9 11-13 6m22-15 4 12 13 5m-25-25 9-3 8 4"/></svg>',
-    indoor: '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="activity-illustration-scene" d="M8 54h48m-40 5h34"/><circle class="activity-illustration-wheel" cx="14" cy="43" r="8"/><circle class="activity-illustration-wheel" cx="49" cy="43" r="8"/><path class="activity-illustration-main" d="m14 43 14-15 9 15H14l8-12h15l12 12m-23-15h-8m-7 24v-7m39 7v-7m-27 7v-5m15 5v-5"/><circle class="activity-illustration-accent" cx="33" cy="11" r="4.5"/><path class="activity-illustration-main" d="m30 18-7 8 10 5 7-7 8 2m-18-6 8 2 5-5"/></svg>'
+    mtb: 'app/activity-icons/mtb.png',
+    hiking: 'app/activity-icons/hiking.png',
+    road: 'app/activity-icons/road.png',
+    horse: 'app/activity-icons/horse.png',
+    running: 'app/activity-icons/running.png',
+    indoor: 'app/activity-icons/indoor.png'
 };
 
 function setRecordingActivityIllustration(element, type) {
-    const illustration = RECORDING_ACTIVITY_ILLUSTRATIONS[type];
-    if (!illustration) {
+    const source = RECORDING_ACTIVITY_ILLUSTRATIONS[type];
+    if (!source) {
         console.error(`No hay ilustración para la actividad "${type}".`);
         return false;
     }
-    element.innerHTML = illustration;
+    const image = document.createElement('img');
+    image.className = 'activity-type-illustration';
+    image.src = source;
+    image.alt = '';
+    image.setAttribute('aria-hidden', 'true');
+    element.replaceChildren(image);
     return true;
 }
 
@@ -1020,14 +1025,22 @@ if (activityTypeOptions) {
     activityTypeOptions.addEventListener('click', event => {
         const indoorOption = event.target.closest('button[data-recording-mode="indoor"]');
         if (indoorOption && activityTypeOptions.contains(indoorOption)) {
-            selectedRecordingIndoor = !selectedRecordingIndoor;
-            indoorOption.setAttribute('aria-pressed', String(selectedRecordingIndoor));
+            selectedRecordingIndoor = true;
+            selectedRecordingActivityType = 'mtb';
+            indoorOption.setAttribute('aria-pressed', 'true');
+            activityTypeOptions.querySelectorAll('button[data-activity-type]').forEach(button => {
+                button.setAttribute('aria-pressed', 'false');
+            });
             return;
         }
         const option = event.target.closest('button[data-activity-type]');
         if (!option || !activityTypeOptions.contains(option)
             || !Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, option.dataset.activityType)) return;
         selectedRecordingActivityType = option.dataset.activityType;
+        selectedRecordingIndoor = false;
+        activityTypeOptions.querySelectorAll('button[data-recording-mode="indoor"]').forEach(button => {
+            button.setAttribute('aria-pressed', 'false');
+        });
         activityTypeOptions.querySelectorAll('button[data-activity-type]').forEach(button => {
             button.setAttribute('aria-pressed', String(button === option));
         });

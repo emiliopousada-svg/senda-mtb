@@ -154,6 +154,17 @@ test('service worker precaches every local script and stylesheet loaded by index
     assert.deepEqual(missing, [], `Faltan en SHELL_URLS de sw.js: ${missing.join(', ')}`);
 });
 
+test('service worker precaches all supplied activity illustrations', () => {
+    const root = path.join(__dirname, '..');
+    const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+    const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
+    const icons = ['mtb', 'hiking', 'road', 'horse', 'running', 'indoor']
+        .map(type => `app/activity-icons/${type}.png`);
+    const missing = icons.filter(icon => !shellUrls.has(icon) || !fs.existsSync(path.join(root, icon)));
+
+    assert.deepEqual(missing, [], `Faltan ilustraciones del selector en el precache: ${missing.join(', ')}`);
+});
+
 test('cloud API and route sync load before cloud startup', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const apiIndex = html.indexOf('app/cloud-api.js');
