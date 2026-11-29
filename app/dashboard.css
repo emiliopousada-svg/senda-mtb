@@ -1402,7 +1402,10 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-live-indicator { width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:#7f8993; }
 #page-map[data-recording-state="recording"] .map-live-indicator { background:#ff303b; box-shadow:0 0 0 4px rgba(255,48,59,.14),0 0 15px rgba(255,48,59,.65); }
 #page-map[data-recording-state="paused"] .map-live-indicator,#page-map[data-recording-state="auto-paused"] .map-live-indicator { background:#ffad32; box-shadow:0 0 0 4px rgba(255,173,50,.14); }
-.map-live-gps { display:flex; align-items:center; gap:6px; margin-left:auto; color:#7f8993; font-size:.72rem; font-weight:800; }
+.map-live-gps { display:flex; align-items:center; gap:6px; margin-left:auto; padding:4px 6px; border:0; border-radius:8px; color:#7f8993; background:transparent; font:inherit; font-size:.72rem; font-weight:800; cursor:pointer; }
+.map-live-gps:focus-visible { outline:2px solid #ff9858; outline-offset:2px; }
+.map-live-gps[data-location-disabled="true"] { color:#ff646b; }
+.map-live-gps[data-location-unavailable="true"] { color:#ffc247; }
 .map-live-gps[data-gps-quality="0"] { color:#7f8993; }
 .map-live-gps[data-gps-quality="1"] { color:#ff554d; }
 .map-live-gps[data-gps-quality="2"] { color:#ffc247; }

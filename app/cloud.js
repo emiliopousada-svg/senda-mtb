@@ -975,7 +975,7 @@ async function init() {
     initSettings();
 
     // 1) Arrancar GPS y recuperar borrador de inmediato (offline-first, no depende de la red)
-    startGps();
+    void gpsInitializeAtStartup();
     await maybeRestoreDraft();
 
     // Render the home statistics after the core modules, local routes and any

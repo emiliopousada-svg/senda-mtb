@@ -48,7 +48,9 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
     };
     const mapGps = {
         attributes: {},
-        setAttribute(name, value) { this.attributes[name] = value; }
+        label: { textContent: '' },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        querySelector(selector) { return selector === '[data-gps-status-label]' ? this.label : null; }
     };
     const network = {
         classes: {},
@@ -241,14 +243,14 @@ test('latest route metrics use route analysis and hide when no route exists', ()
     assert.equal(elements['home-latest-route-metrics'].hidden, true);
 });
 
-test('home GPS status shows signal quality as up to four bars', () => {
+test('home GPS status shows signal quality and actionable location state', () => {
     const { context, gps, mapGps } = dashboardContext('TrailRider');
     context.firstFix = true;
     context.lastAccuracy = 4;
     context.dashboardUpdateGpsStatus();
     assert.equal(gps.attributes['data-gps-quality'], '4');
     assert.equal(mapGps.attributes['data-gps-quality'], '4');
-    assert.equal(mapGps.attributes['aria-label'], 'Calidad GPS: Excelente');
+    assert.equal(mapGps.attributes['aria-label'], 'Calidad GPS: Excelente. Toca para actualizar.');
     assert.match(gps.innerHTML.replace(/<[^>]+>/g, ''), /GPS · Excelente/);
     assert.match(gps.innerHTML, /class="gps-status-detail"/);
     assert.equal((gps.innerHTML.match(/class="active"/g) || []).length, 4);
@@ -270,6 +272,13 @@ test('home GPS status shows signal quality as up to four bars', () => {
     context.firstFix = false;
     context.dashboardUpdateGpsStatus();
     assert.equal(mapGps.attributes['data-gps-quality'], '0');
+
+    context.gpsLocationServiceDisabled = true;
+    context.gpsLocationSettingsResolutionAvailable = false;
+    context.dashboardUpdateGpsStatus();
+    assert.equal(mapGps.attributes['data-location-disabled'], 'true');
+    assert.equal(mapGps.label.textContent, 'Ajustes GPS');
+    assert.equal(mapGps.attributes['aria-label'], 'GPS desactivado. Toca para activarlo.');
 });
 
 test('map banner exposes every top metric as an accessible expand control', () => {

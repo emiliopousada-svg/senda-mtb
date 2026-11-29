@@ -39,6 +39,7 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
 
         registerPlugin(BatteryInfoPlugin.class);
+        registerPlugin(LocationSettingsPlugin.class);
         registerPlugin(ScreenControlPlugin.class);
         super.onCreate(savedInstanceState);
 

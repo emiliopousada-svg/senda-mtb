@@ -23,6 +23,8 @@ let gpsWatchId = null, gpsRetryTimer = null, gpsRetryDelay = 2000;
 let gpsHighAccuracyMode = null;
 let gpsPermissionDenied = false, gpsPermissionNoticeShown = false;
 let gpsOneShotPending = false, gpsResumeCheckPending = false;
+let gpsLocationServiceDisabled = false, gpsLocationUnavailable = false;
+let gpsLocationSettingsResolutionAvailable = true, gpsLocationCheckPromise = null;
 let gpsCallbackToken = 0, gpsAppExitPrepared = false;
 let gpsRecenterPending = true;
 let lastGpsSpeedFix = null;
@@ -30,6 +32,140 @@ let lastElevationFix = null;
 let pendingGpsVisualState = null, gpsVisualTimer = null, gpsVisualFrame = null;
 let routeRenderFrame = null;
 let lastGpsVisualUpdateAt = 0;
+
+function gpsLocationSettingsPlugin() {
+    const plugins = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins;
+    return plugins && plugins.LocationSettings || null;
+}
+
+function gpsCheckLocationServices() {
+    const plugin = gpsLocationSettingsPlugin();
+    if (!plugin || typeof plugin.ensureLocationEnabled !== 'function') return Promise.resolve(null);
+    if (gpsLocationCheckPromise) return gpsLocationCheckPromise;
+
+    gpsLocationCheckPromise = plugin.ensureLocationEnabled()
+        .then(result => {
+            if (!result || typeof result.enabled !== 'boolean') {
+                throw new Error('El sistema no devolvió el estado de la ubicación.');
+            }
+            gpsLocationServiceDisabled = !result.enabled;
+            gpsLocationSettingsResolutionAvailable = result.resolutionAvailable !== false;
+            gpsLocationUnavailable = false;
+            if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
+            return result.enabled;
+        })
+        .catch(error => {
+            console.error('No se pudo comprobar si la ubicación está activada:', error);
+            toast('No se pudo comprobar el GPS. Puedes reintentarlo desde el indicador GPS.', 6000);
+            return null;
+        })
+        .finally(() => { gpsLocationCheckPromise = null; });
+    return gpsLocationCheckPromise;
+}
+
+async function gpsInitializeAtStartup() {
+    if (!gpsLocationSettingsPlugin()) {
+        startGps();
+        return;
+    }
+    const enabled = await gpsCheckLocationServices();
+    if (enabled !== false) startGps();
+}
+
+async function gpsPrepareForRecording() {
+    const plugin = gpsLocationSettingsPlugin();
+    if (plugin) {
+        const enabled = await gpsCheckLocationServices();
+        if (enabled === false && !gpsLocationSettingsResolutionAvailable
+            && typeof plugin.openLocationSettings === 'function') {
+            try {
+                const result = await plugin.openLocationSettings();
+                if (!result || typeof result.enabled !== 'boolean') {
+                    throw new Error('El sistema no devolvió el estado de la ubicación.');
+                }
+                gpsLocationServiceDisabled = !result.enabled;
+                gpsLocationUnavailable = false;
+                dashboardUpdateGpsStatus();
+                if (result.enabled) startGps(true);
+                else toast('No se inició la actividad porque la ubicación sigue desactivada.', 6000);
+                return result.enabled;
+            } catch (error) {
+                console.error('No se pudieron abrir los ajustes de ubicación:', error);
+                toast('No se pudo abrir la configuración de ubicación.', 6000);
+                return false;
+            }
+        }
+        if (enabled === false) {
+            toast('No se inició la actividad porque la ubicación sigue desactivada.', 6000);
+            return false;
+        }
+        return true;
+    }
+
+    if (gpsLocationUnavailable) {
+        const retry = await modal({
+            title: 'GPS sin señal',
+            message: 'Comprueba que la ubicación del teléfono esté activada y que Senda MTB tenga permiso. Después puedes reintentar.',
+            ok: 'Reintentar GPS',
+            cancel: 'Ahora no'
+        });
+        if (!retry) return false;
+        gpsLocationUnavailable = false;
+        startGps(true);
+    }
+    return true;
+}
+
+async function gpsRequestLocationActivation() {
+    const plugin = gpsLocationSettingsPlugin();
+    if (plugin) {
+        const enabled = await gpsCheckLocationServices();
+        if (enabled === true) {
+            gpsPermissionDenied = false;
+            gpsPermissionNoticeShown = false;
+            startGps(true);
+            return true;
+        }
+        if (enabled === false && !gpsLocationSettingsResolutionAvailable
+            && typeof plugin.openLocationSettings === 'function') {
+            try {
+                const result = await plugin.openLocationSettings();
+                if (!result || typeof result.enabled !== 'boolean') {
+                    throw new Error('El sistema no devolvió el estado de la ubicación.');
+                }
+                gpsLocationServiceDisabled = !result.enabled;
+                gpsLocationUnavailable = false;
+                dashboardUpdateGpsStatus();
+                if (result.enabled) startGps(true);
+                return result.enabled;
+            } catch (error) {
+                console.error('No se pudieron abrir los ajustes de ubicación:', error);
+                toast('No se pudo abrir la configuración de ubicación.', 6000);
+                return false;
+            }
+        }
+        if (enabled === false) {
+            toast('Activa la ubicación del teléfono para usar el GPS.', 6000);
+        }
+        return false;
+    }
+
+    if (firstFix) {
+        startGps(true);
+        return true;
+    }
+    const retry = await modal({
+        title: 'GPS sin señal',
+        message: 'Comprueba que la ubicación del teléfono esté activada y que el navegador tenga permiso para usarla. Después puedes reintentar.',
+        ok: 'Reintentar GPS',
+        cancel: 'Ahora no'
+    });
+    if (!retry) return false;
+    gpsLocationUnavailable = false;
+    if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
+    startGps(true);
+    return true;
+}
 
 function gpsSpeedFromFix(position, timestamp, accuracy) {
     if (!Number.isFinite(timestamp) || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > GPS_MAX_ACC_M) return null;
@@ -258,6 +394,10 @@ function handleGpsError(error) {
         }
         return;
     }
+    if (!gpsLocationSettingsPlugin()) {
+        gpsLocationUnavailable = true;
+        if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
+    }
     // POSITION_UNAVAILABLE y TIMEOUT: sustituir la vigilancia para que Android vuelva a solicitar una posición.
     scheduleGpsRetry();
 }
@@ -343,6 +483,12 @@ async function resumeGpsAfterForeground() {
 }
 
 if (typeof document !== 'undefined') {
+    const mapGpsStatus = typeof document.getElementById === 'function'
+        ? document.getElementById('map-live-gps')
+        : null;
+    mapGpsStatus?.addEventListener('click', () => {
+        void gpsRequestLocationActivation();
+    });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
             pauseGpsVisualUpdates();
@@ -422,6 +568,8 @@ function onPos(pos) {
     if (!pos || !pos.coords || !Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)) return;
     const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    gpsLocationServiceDisabled = false;
+    gpsLocationUnavailable = false;
     const ll = [lat, lon];
     lastLat = lat;
     lastLon = lon;

@@ -983,6 +983,7 @@ if (activityTypeStart && activityTypeDialog) {
             const activityType = selectedRecordingActivityType;
             activityTypeDialog.close();
             if (!(await ensureRideAccount())) return;
+            if (typeof gpsPrepareForRecording === 'function' && !(await gpsPrepareForRecording())) return;
             startRecording(activityType);
         } finally {
             recordingActionPending = false;

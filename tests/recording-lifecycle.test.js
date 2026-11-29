@@ -700,7 +700,7 @@ function recordingHoldContext() {
     return { button, timers, activations };
 }
 
-function activitySelectionContext(accountReady = true, lastActivityType = null) {
+function activitySelectionContext(accountReady = true, lastActivityType = null, gpsReady = true) {
     class Element {
         constructor() {
             this.children = [];
@@ -750,6 +750,10 @@ function activitySelectionContext(accountReady = true, lastActivityType = null) 
         ensureRideAccount: async () => {
             calls.push(['ensureRideAccount']);
             return accountReady;
+        },
+        gpsPrepareForRecording: async () => {
+            calls.push(['gpsPrepareForRecording']);
+            return gpsReady;
         },
         startRecording: activityType => calls.push(['startRecording', activityType]),
         pauseRecording: () => calls.push(['pauseRecording']),
@@ -1125,7 +1129,11 @@ test('activity choice shows the supported types and starts only the confirmed se
     await elements['activity-type-start'].trigger('click');
 
     assert.equal(dialog.open, false);
-    assert.deepEqual(calls, [['ensureRideAccount'], ['startRecording', 'road']]);
+    assert.deepEqual(calls, [
+        ['ensureRideAccount'],
+        ['gpsPrepareForRecording'],
+        ['startRecording', 'road']
+    ]);
 });
 
 test('canceling activity choice does not start or authenticate', async () => {
@@ -1148,6 +1156,15 @@ test('activity choice still requires a ride account before recording', async () 
 
     assert.equal(dialog.open, false);
     assert.deepEqual(calls, [['ensureRideAccount']]);
+});
+
+test('activity choice does not start recording when GPS services remain disabled', async () => {
+    const { elements, calls } = activitySelectionContext(true, null, false);
+
+    await elements['btn-start'].trigger('click');
+    await elements['activity-type-start'].trigger('click');
+
+    assert.deepEqual(calls, [['ensureRideAccount'], ['gpsPrepareForRecording']]);
 });
 
 test('activity chooser defaults to the last saved activity and falls back for unknown values', async () => {

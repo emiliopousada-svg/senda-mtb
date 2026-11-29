@@ -60,6 +60,8 @@ function dashboardUpdateNav(page = currentPage) {
 function dashboardUpdateGpsStatus() {
     const status = $('dashboard-gps-status');
     const accuracy = Number(lastAccuracy);
+    const locationDisabled = typeof gpsLocationServiceDisabled !== 'undefined' && gpsLocationServiceDisabled;
+    const locationUnavailable = typeof gpsLocationUnavailable !== 'undefined' && gpsLocationUnavailable;
     const quality = !firstFix || !Number.isFinite(accuracy) || accuracy < 0
         ? 0
         : accuracy <= 5 ? 4
@@ -69,7 +71,20 @@ function dashboardUpdateGpsStatus() {
     const mapStatus = $('map-live-gps');
     if (mapStatus) {
         mapStatus.setAttribute('data-gps-quality', String(quality));
-        mapStatus.setAttribute('aria-label', `Calidad GPS: ${labels[quality]}`);
+        mapStatus.setAttribute('data-location-disabled', String(locationDisabled));
+        mapStatus.setAttribute('data-location-unavailable', String(locationUnavailable));
+        const mapStatusLabel = mapStatus.querySelector('[data-gps-status-label]');
+        if (mapStatusLabel) {
+            mapStatusLabel.textContent = locationDisabled
+                ? (typeof gpsLocationSettingsResolutionAvailable !== 'undefined'
+                    && !gpsLocationSettingsResolutionAvailable ? 'Ajustes GPS' : 'Activar GPS')
+                : locationUnavailable ? 'Sin señal' : 'GPS';
+        }
+        mapStatus.setAttribute('aria-label', locationDisabled
+            ? 'GPS desactivado. Toca para activarlo.'
+            : locationUnavailable
+                ? 'Sin señal GPS. Toca para comprobar y reintentar.'
+                : `Calidad GPS: ${labels[quality]}. Toca para actualizar.`);
     }
     if (!status) return;
     const bars = Array.from({ length: 4 }, (_, index) =>
@@ -77,8 +92,11 @@ function dashboardUpdateGpsStatus() {
     ).join('');
     status.classList.toggle('ready', quality > 0);
     status.setAttribute('data-gps-quality', String(quality));
-    status.setAttribute('aria-label', `Calidad GPS: ${labels[quality]}${quality ? `, ${quality} de 4 barras` : ''}`);
-    status.innerHTML = `<span class="gps-signal-bars" aria-hidden="true">${bars}</span><span>GPS<span class="gps-status-detail"> · ${labels[quality]}</span></span>`;
+    const statusLabel = locationDisabled ? 'Desactivado' : locationUnavailable ? 'Sin señal' : labels[quality];
+    status.setAttribute('aria-label', locationDisabled
+        ? 'GPS desactivado'
+        : locationUnavailable ? 'GPS sin señal' : `Calidad GPS: ${labels[quality]}${quality ? `, ${quality} de 4 barras` : ''}`);
+    status.innerHTML = `<span class="gps-signal-bars" aria-hidden="true">${bars}</span><span>GPS<span class="gps-status-detail"> · ${statusLabel}</span></span>`;
 }
 
 function dashboardUpdateNetworkStatus() {
