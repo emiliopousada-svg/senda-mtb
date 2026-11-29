@@ -12,6 +12,7 @@ let autoPaused = false, autoPauseInterval = null;
 let autoPauseAnchor = null, autoPauseLastPosition = null, autoPauseLastMovementAt = null;
 let autoPauseResumeCandidate = null;
 let recordingActivityType = 'mtb';
+let recordingIndoor = false;
 let movingMs = 0, segStart = null, timerInterval = null, draftInterval = null;
 let totalDistance = 0, elev = makeElevTracker();
 let points = [], lastAccepted = null, resumeBreak = false, startedAt = null;

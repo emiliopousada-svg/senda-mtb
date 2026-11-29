@@ -430,7 +430,7 @@ const DB = {
 
 /*
  Modelo de ruta:
- { id, kind: 'recorded' | 'imported', activityType?, name, startedAt (ISO), movingTimeSec,
+ { id, kind: 'recorded' | 'imported', activityType?, indoor?, name, startedAt (ISO), movingTimeSec,
    distanceKm (número), elevationGain (m), hrAvg,
    points: [ [lat, lon, alt|null, tiempoMs|null, bpm|null, (1 = inicio de tramo nuevo), speedKmh?, cadenceRpm?, powerWatts?] ] }
 */

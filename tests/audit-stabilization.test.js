@@ -68,6 +68,7 @@ test('modal queues concurrent calls instead of hanging the first promise', async
 test('pauseRecording ignores duplicate calls and negative elapsed deltas', () => {
     const recordingSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'recording.js'), 'utf8');
     const context = vm.createContext({
+        recordingIndoor: false,
         isRecording: true,
         isPaused: false,
         autoPaused: false,

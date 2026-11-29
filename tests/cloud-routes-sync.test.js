@@ -57,6 +57,29 @@ test('private route sync carries description, photo POIs, activity type, and poi
     assert.deepEqual(Array.from(track.points[0]), [1, 2, 100]);
 });
 
+test('private route sync carries indoor mode with an empty GPS track', async () => {
+    const context = routeFormContext();
+    vm.runInContext(
+        `${functionSource('async function routeForm(', '\nasync function flushPendingDeletes')}\nglobalThis.testRouteForm = routeForm;`,
+        context
+    );
+
+    const form = await context.testRouteForm({
+        id: 22,
+        name: 'Indoor session',
+        kind: 'recorded',
+        activityType: 'mtb',
+        indoor: true,
+        distanceKm: 12.5,
+        movingTimeSec: 3600,
+        points: []
+    });
+    const track = JSON.parse(await form.get('track').text());
+
+    assert.equal(track.indoor, true);
+    assert.deepEqual(track.points, []);
+});
+
 test('private route sync transmits every supported activity type', async () => {
     const context = routeFormContext();
     vm.runInContext(
@@ -88,6 +111,27 @@ test('remote track normalization preserves imported cumulative elevation values'
     ]);
 
     assert.equal(normalized[0][9], 235);
+});
+
+test('remote indoor track normalization accepts an empty GPS track', () => {
+    const context = vm.createContext({
+        ACTIVITY_TYPES: { mtb: {} },
+        routePoisFromSync: value => Array.isArray(value) ? value : []
+    });
+    vm.runInContext(
+        `${functionSource('function normalizeRemoteTrack(', '\nasync function putLocal')}\nglobalThis.testRouteDataFromSync = routeDataFromSync;`,
+        context
+    );
+
+    const result = context.testRouteDataFromSync({
+        format: 2,
+        activityType: 'mtb',
+        indoor: true,
+        points: []
+    });
+
+    assert.equal(result.indoor, true);
+    assert.deepEqual(Array.from(result.points), []);
 });
 
 test('remote track normalization preserves recorded segment breaks and accepts continuous tracks', () => {

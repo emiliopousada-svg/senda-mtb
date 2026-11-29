@@ -56,6 +56,9 @@ function normalizeRemoteTrack(raw) {
         try { value = JSON.parse(value); }
         catch (_) { return null; }
     }
+    if (value && typeof value === 'object' && !Array.isArray(value)
+        && value.format === 2 && value.indoor === true
+        && Array.isArray(value.points) && value.points.length === 0) return [];
 
     let geoJson = false;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -147,6 +150,7 @@ function routeDataFromSync(trackData) {
             && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, trackData.activityType)
             ? trackData.activityType
             : null,
+        indoor: hasPrivateMetadata && trackData.indoor === true,
         description: hasPrivateMetadata ? String(trackData.description || '').slice(0, 500) : null,
         pois: hasPrivateMetadata ? routePoisFromSync(trackData.pois) : null
     };
@@ -167,6 +171,7 @@ async function routeForm(r) {
     const trackBlob = new Blob([JSON.stringify({
         format: 2,
         activityType,
+        indoor: route.indoor === true,
         points,
         description: String(route.description || '').slice(0, 500),
         pois
@@ -357,7 +362,7 @@ async function syncRoutes(manual = false) {
             }
         }
     };
-    const hasPendingGroupRanking = route => route.kind === 'recorded' && (
+    const hasPendingGroupRanking = route => route.kind === 'recorded' && route.indoor !== true && (
         route.groupRankingPending
         || (route.groupRankingOwnerId === retryUid
             && route.groupRankingServer === retryServer
@@ -691,6 +696,7 @@ async function syncRoutes(manual = false) {
                 let remoteActivity = (Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
                     ? matched.activityType
                     : null) || activityTypeFromName(remoteName) || localActivity || 'mtb';
+                let remoteIndoor = r.indoor === true;
                 const remoteCreator = nickname;
                 let remoteTrackChanged = false;
                 let replacePhotos = false;
@@ -707,6 +713,7 @@ async function syncRoutes(manual = false) {
                             remoteActivity = routeData.activityType;
                         }
                         if (routeData.hasPrivateMetadata) {
+                            remoteIndoor = routeData.indoor === true;
                             r.description = routeData.description;
                             r.pois = routeData.pois;
                             replacePhotos = true;
@@ -738,9 +745,12 @@ async function syncRoutes(manual = false) {
                 const changed = remoteIdChanged || previousRemoteServer !== retryServer
                     || previousRemoteOwnerId !== retryUid
                     || r.name !== remoteName || r.activityType !== remoteActivity
-                    || previousCreator !== remoteCreator || remoteTrackChanged || pendingDeletionCleared;
+                    || previousCreator !== remoteCreator || remoteTrackChanged || pendingDeletionCleared
+                    || (r.indoor === true) !== remoteIndoor;
                 r.name = remoteName;
                 r.activityType = remoteActivity;
+                if (remoteIndoor) r.indoor = true;
+                else delete r.indoor;
                 if (remoteCreator) r.createdBy = remoteCreator;
                 r.dirty = uploadLocalMetadata;
                 if (changed) {
@@ -875,6 +885,7 @@ async function syncRoutes(manual = false) {
                         activityType: Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, rec.activityType)
                             ? rec.activityType
                             : routeData.activityType || activityTypeFromName(rec.name) || 'mtb',
+                        indoor: routeData.indoor === true,
                         movingTimeSec: rec.movingTimeSec || 0, distanceKm: rec.distanceKm || 0,
                         elevationGain: rec.elevationGain || 0, hrAvg: rec.hrAvg || null,
                         description: routeData.description || '',

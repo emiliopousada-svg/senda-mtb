@@ -151,6 +151,22 @@ test('uses stored metrics when legacy activity tracks lack usable GPS or altitud
     assert.equal(result.descentM, 0);
 });
 
+test('indoor activities use stored wheel distance for average speed and have no elevation profile', () => {
+    const result = engine.analyzeRoute({
+        kind: 'recorded',
+        indoor: true,
+        distanceKm: 12.5,
+        elevationGain: 0,
+        movingTimeSec: 3600,
+        points: []
+    });
+
+    assert.equal(result.distanceKm, 12.5);
+    assert.equal(result.averageSpeed, 12.5);
+    assert.equal(result.ascentAvailable, false);
+    assert.equal(result.descentAvailable, false);
+});
+
 test('heart-rate samples above 250 bpm do not contribute to GPS route zones', () => {
     const route = {
         startedAt: new Date(timestamp).toISOString(),

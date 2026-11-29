@@ -64,7 +64,8 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
         clearTimeout: () => {},
         currentHr: null, currentCadence: null, currentPower: null, currentBleSpeed: null, currentBleSpeedAt: 0,
-        isRecording: false, isPaused: false, recordingActivityType: 'mtb', totalDistance: 0
+        isRecording: false, isPaused: false, recordingIndoor: false,
+        recordingActivityType: 'mtb', totalDistance: 0
     });
     vm.runInContext(source, context);
     vm.runInContext('globalThis.sensorStatesForTest = sensorStates;', context);
@@ -254,6 +255,22 @@ test('BLE wheel readings update speed without changing GPS route distance', () =
     assert.ok(Math.abs(ctx.context.currentBleSpeed - 7.56) < 0.01);
     assert.equal(ctx.context.totalDistance, 0);
     assert.equal(displayUpdates, 1);
+});
+
+test('BLE wheel revolutions are passed to indoor recording distance accumulation', () => {
+    const ctx = sensorsContext();
+    const state = ctx.context.sensorStatesForTest.speed;
+    const received = [];
+    ctx.context.recordingIndoor = true;
+    ctx.context.isRecording = true;
+    ctx.context.recordingRegisterIndoorWheelMovement = () => true;
+    ctx.context.recordingAddWheelRevolutions = (revolutions, circumference) =>
+        received.push([revolutions, circumference]);
+    state.previous = { wheelRevolutions: 100, wheelEventTime: 1000 };
+
+    ctx.context.applyCscReading('speed', { wheelRevolutions: 103, wheelEventTime: 4072 });
+
+    assert.deepEqual(received, [[3, 2100]]);
 });
 
 test('BLE wheel readings reconstruct a 64-second event-time wrap after a long notification gap', () => {

@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.76] - 2026-11-29
+
+### Añadido
+* **Grabación indoor / rodillo:** registra distancia con el sensor de rueda y la circunferencia configurada, guarda actividades sin track GPS y permite recuperar borradores indoor.
+
+### Mejorado
+* **Grabación indoor:** la pausa automática responde al movimiento de la rueda; la velocidad media usa la distancia registrada y el tiempo en movimiento.
+* **Rutas indoor:** se identifican como actividades sin mapa ni perfil de desnivel y se sincronizan sin incluirlas en rankings de grupo.
+
+---
+
 ## [0.2.74] - 2026-11-29
 
 ### Añadido

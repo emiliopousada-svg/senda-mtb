@@ -475,7 +475,9 @@
         const elapsedTimeSec = Math.max(trackElapsedTimeSec, movingTimeSec);
         const stoppedTimeSec = Math.max(0, elapsedTimeSec - movingTimeSec);
         const calculatedDistanceKm = distanceM / 1000;
-        const distanceKm = route.kind === 'imported' && storedDistanceKm > 0
+        const distanceKm = route.indoor === true
+            ? Math.max(0, storedDistanceKm || 0)
+            : route.kind === 'imported' && storedDistanceKm > 0
             ? storedDistanceKm
             : calculatedDistanceKm > 0
                 ? calculatedDistanceKm
@@ -542,7 +544,7 @@
             stoppedTimeSec,
             ascentM,
             descentM: elevationTracker.loss,
-            ascentAvailable: validAltitudeCount >= 2 || recordedAscent !== null,
+            ascentAvailable: route.indoor !== true && (validAltitudeCount >= 2 || recordedAscent !== null),
             descentAvailable: validAltitudeCount >= 2,
             averageSpeed,
             maxSpeed: speedValues.length ? maximum(speedValues) : null,

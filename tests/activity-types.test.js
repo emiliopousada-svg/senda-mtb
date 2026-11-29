@@ -99,5 +99,6 @@ test('recorded activities can be published as community routes', () => {
     );
 
     assert.equal(context.testRouteCanPublishCommunity({ kind: 'recorded', activityType: 'mtb' }), true);
+    assert.equal(context.testRouteCanPublishCommunity({ kind: 'recorded', activityType: 'mtb', indoor: true }), false);
     assert.equal(context.testRouteCanPublishCommunity({ kind: 'community', activityType: 'mtb' }), false);
 });

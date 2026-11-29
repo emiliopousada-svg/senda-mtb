@@ -608,6 +608,12 @@ function applyCscReading(type, reading) {
                     currentBleSpeedAt = now;
                     $('sensor-speed-status').textContent = `${currentBleSpeed.toFixed(1)} km/h`;
                     if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
+                    if (recordingIndoor && isRecording && revolutions > 0
+                        && typeof recordingRegisterIndoorWheelMovement === 'function'
+                        && recordingRegisterIndoorWheelMovement(now)
+                        && typeof recordingAddWheelRevolutions === 'function') {
+                        recordingAddWheelRevolutions(revolutions, circumference);
+                    }
                 }
             }
         }

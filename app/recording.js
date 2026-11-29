@@ -470,9 +470,10 @@ async function prepareAppExit() {
 }
 
 // Empieza a recibir posiciones: en segundo plano si se puede; si no, pantalla encendida
-async function beginTracking(showToast) {
+async function beginTracking(showToast, useGps = true) {
     if (appExitInProgress) return false;
     await acquireWake();
+    if (!useGps) return true;
     let ok = false;
     try { ok = await startBgWatcher(); }
     catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
@@ -503,6 +504,27 @@ function updateTimerDisplay() {
     $('m-time').textContent = fmtClock(totalSec());
     const movingHours = elapsedSec() / 3600;
     $('m-avg-speed').textContent = movingHours > 0 ? (totalDistance / movingHours).toFixed(1) : '0.0';
+}
+
+function recordingAddWheelRevolutions(revolutions, circumferenceMm) {
+    if (!recordingIndoor || !isRecording || isPaused
+        || !Number.isFinite(revolutions) || revolutions <= 0
+        || !Number.isFinite(circumferenceMm) || circumferenceMm < 500 || circumferenceMm > 3000) return;
+    totalDistance += revolutions * circumferenceMm / 1000000;
+    $('m-dist').textContent = totalDistance.toFixed(2);
+    updateTimerDisplay();
+    scheduleDraftSave();
+}
+
+function recordingRegisterIndoorWheelMovement(at = Date.now()) {
+    if (!recordingIndoor || !isRecording) return false;
+    if (isPaused) {
+        if (!autoPaused) return false;
+        resumeRecording(true);
+    }
+    if (isPaused) return false;
+    autoPauseLastMovementAt = at;
+    return true;
 }
 
 function startTimers() {
@@ -540,7 +562,7 @@ function setBtnState(s) {
     } else if (s === 'paused' || s === 'auto-paused') {
         if (typeof mapPanelSetExpanded === 'function') mapPanelSetExpanded(true);
     }
-    $('btn-route-photo').hidden = s === 'idle';
+    $('btn-route-photo').hidden = s === 'idle' || recordingIndoor;
 }
 
 function autoPauseMovementThreshold(accuracy) {
@@ -611,6 +633,7 @@ function resetAutoPauseState() {
 function resetRecordingState() {
     resetAutoPauseState();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
+    recordingIndoor = false;
     points = [];
     draftSavedPointCount = 0;
     totalDistance = 0;
@@ -696,7 +719,7 @@ if (typeof $ === 'function') {
     });
 }
 
-function startRecording(activityType) {
+function startRecording(activityType, indoor = false) {
     if (appExitInProgress) return false;
     unlockOffRouteSound();
     if (navigator.vibrate && localStorage.getItem('mtb_pro_recording_haptics') !== '0') navigator.vibrate([45, 35, 65]);
@@ -705,10 +728,12 @@ function startRecording(activityType) {
     batteryPollAt = 0;
     $('ride-battery').textContent = '🔋 --';
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, activityType) ? activityType : 'mtb';
+    recordingIndoor = indoor === true;
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
     isPaused = false;
-    refreshGpsMode();
+    if (recordingIndoor) autoPauseLastMovementAt = Date.now();
+    if (!recordingIndoor) refreshGpsMode();
     startedAt = new Date().toISOString();
     segStart = Date.now();
     $('m-dist').textContent = '0.00';
@@ -726,8 +751,8 @@ function startRecording(activityType) {
     }
     if (typeof safetyRender === 'function') safetyRender();
     if (typeof sensorsReconnectNow === 'function') sensorsReconnectNow();
-    publishMyLocation(true);
-    beginTracking(true);
+    if (!recordingIndoor) publishMyLocation(true);
+    beginTracking(true, !recordingIndoor);
 }
 
 function pauseRecording(automatic = false) {
@@ -743,13 +768,13 @@ function pauseRecording(automatic = false) {
     autoPaused = automatic;
     resetCadenceDisplay();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
-    refreshGpsMode();
+    if (!recordingIndoor) refreshGpsMode();
     stopAutoPauseMonitor();
     pauseTimers();
     stopRideAdvisories();
     releaseWake();
     if (!automatic) {
-        stopBgWatcher();
+        stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
     } else if (autoPauseLastPosition) {
         autoPauseAnchor = autoPauseLastPosition;
         autoPauseResumeCandidate = null;
@@ -768,20 +793,20 @@ function resumeRecording(automatic = false, position = null) {
     unlockOffRouteSound();
     isPaused = false;
     autoPaused = false;
-    refreshGpsMode();
+    if (!recordingIndoor) refreshGpsMode();
     segStart = Date.now();
     resumeBreak = !automatic; // la pausa automática mantiene el track unido; la manual inicia otro tramo
     autoPauseAnchor = position;
     autoPauseLastPosition = position;
-    autoPauseLastMovementAt = position ? Date.now() : null;
+    autoPauseLastMovementAt = recordingIndoor || position ? Date.now() : null;
     autoPauseResumeCandidate = null;
     setBtnState('recording');
     if (!automatic && navigator.vibrate && localStorage.getItem('mtb_pro_recording_haptics') !== '0') navigator.vibrate([40, 30, 55]);
     startTimers();
     startAutoPauseMonitor();
     startRideAdvisories();
-    publishMyLocation(true);
-    beginTracking(false);
+    if (!recordingIndoor) publishMyLocation(true);
+    beginTracking(false, !recordingIndoor);
     if (typeof safetyRender === 'function') safetyRender();
     if (automatic) toast('Grabación reanudada automáticamente.');
 }
@@ -950,6 +975,8 @@ function openActivityTypeDialog() {
         console.error('No se puede seleccionar la actividad: falta la lista de actividades.');
         return;
     }
+    const indoorOption = $('activity-type-indoor');
+    if (indoorOption) indoorOption.checked = false;
     dialog.showModal();
 }
 
@@ -983,10 +1010,12 @@ if (activityTypeStart && activityTypeDialog) {
         recordingActionPending = true;
         try {
             const activityType = selectedRecordingActivityType;
+            const indoorOption = $('activity-type-indoor');
+            const indoor = Boolean(indoorOption && indoorOption.checked);
             activityTypeDialog.close();
             if (!(await ensureRideAccount())) return;
-            if (typeof gpsPrepareForRecording === 'function' && !(await gpsPrepareForRecording())) return;
-            startRecording(activityType);
+            if (!indoor && typeof gpsPrepareForRecording === 'function' && !(await gpsPrepareForRecording())) return;
+            startRecording(activityType, indoor);
         } finally {
             recordingActionPending = false;
         }
@@ -1025,7 +1054,9 @@ if (typeof btnStop !== 'undefined' && btnStop) {
 }
 
 async function finishRecording() {
-    const hasRoute = points.length > 1 && totalDistance >= 0.05;
+    const hasGpsTrack = points.length > 1 && totalDistance >= 0.05 && !recordingIndoor;
+    const hasIndoorActivity = recordingIndoor && totalDistance >= 0.05;
+    const hasRoute = hasGpsTrack || hasIndoorActivity;
     let routeName = null;
     if (hasRoute) {
         routeName = await promptRequiredRouteName(fmtDate(startedAt));
@@ -1061,16 +1092,18 @@ async function finishRecording() {
                 id: Date.now(),
                 kind: 'recorded',
                 activityType: recordingActivityType,
+                indoor: recordingIndoor,
                 name: `${routeActivityPrefix(recordingActivityType)}${routeName}`,
                 createdBy: (typeof getRouteNickname === 'function' && getRouteNickname()) || 'Usuario local',
                 startedAt,
                 movingTimeSec: sec,
                 distanceKm: +totalDistance.toFixed(3),
-                elevationGain: Math.round(elev.gain),
+                elevationGain: recordingIndoor ? 0 : Math.round(elev.gain),
                 hrAvg: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null,
-                followedImportedRoute: followedRoute && followedRoute.kind === 'imported' ? followedRoute.name : null,
+                followedImportedRoute: !recordingIndoor && followedRoute && followedRoute.kind === 'imported'
+                    ? followedRoute.name : null,
                 pois: recordingPois.slice(),
-                points: routePoints
+                points: recordingIndoor ? [] : routePoints
             };
             if (!await saveRoute(route)) {
                 saveDraft();
@@ -1078,9 +1111,13 @@ async function finishRecording() {
                 return;
             }
             routeSaved = true;
-            toast(`✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m`, 5000);
+            toast(recordingIndoor
+                ? `✅ Actividad indoor guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)}`
+                : `✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m`, 5000);
         } else {
-            toast('La ruta es muy corta y no se ha guardado.');
+            toast(recordingIndoor
+                ? 'No se guardó la actividad indoor: no hay distancia suficiente del sensor de rueda.'
+                : 'La ruta es muy corta y no se ha guardado.');
         }
     } finally {
         if (routeSaved) {
@@ -1095,6 +1132,7 @@ async function finishRecording() {
             };
             isRecording = false;
             isPaused = false;
+            recordingIndoor = false;
             await runCleanup('desconectar los sensores Bluetooth', async () => {
                 if (typeof sensorsDisconnectForIdle === 'function') await sensorsDisconnectForIdle();
             });
@@ -1228,6 +1266,7 @@ function saveDraft() {
                 pointChunkCount: Math.ceil(points.length / DRAFT_POINTS_CHUNK_SIZE),
                 startedAt,
                 activityType: recordingActivityType,
+                indoor: recordingIndoor,
                 movingMs: movingMsSnapshot,
                 totalDistance,
                 pois: recordingPois.slice(),
@@ -1315,6 +1354,7 @@ function restoreDraft(d) {
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, d.activityType)
         ? d.activityType
         : activityTypeFromName(d.name) || 'mtb';
+    recordingIndoor = d.indoor === true;
     showRoutePoisOnMap([...(followedRoute ? followedRoute.pois : []), ...recordingPois]);
     movingMs = d.movingMs || 0;
     totalDistance = d.totalDistance || 0;
@@ -1352,7 +1392,7 @@ function isDraftRecoverable(d) {
     const isGpsPoint = point => Array.isArray(point)
         && Number.isFinite(point[0]) && Number.isFinite(point[1]);
     return !!(hasValidDistance && Array.isArray(d.points)
-        && d.points.some(isGpsPoint)
+        && (d.points.some(isGpsPoint) || (d.indoor === true && d.points.length === 0))
         && d.points.every(point => point === null || isGpsPoint(point)));
 }
 

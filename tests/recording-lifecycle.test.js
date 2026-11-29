@@ -59,6 +59,7 @@ function recordingFinishContext({
         startedAt: '2026-11-24T10:00:00Z',
         isRecording: true,
         isPaused: false,
+        recordingIndoor: false,
         recordingActivityType: activityType,
         elev: { gain: 10 },
         getRouteNickname: () => 'Rider',
@@ -261,6 +262,84 @@ test('preparing app exit pauses and saves a recording before stopping both GPS w
     assert.equal(context.appExitInProgress, true);
 });
 
+test('indoor wheel revolutions update distance, average speed, and the recoverable draft', () => {
+    const elements = new Map([
+        ['m-moving', { textContent: '' }],
+        ['m-time', { textContent: '' }],
+        ['m-avg-speed', { textContent: '' }],
+        ['m-dist', { textContent: '' }]
+    ]);
+    let draftSaves = 0;
+    const context = vm.createContext({
+        recordingIndoor: true,
+        isRecording: true,
+        isPaused: false,
+        totalDistance: 0,
+        movingMs: 1800000,
+        segStart: null,
+        startedAt: '2026-11-24T10:00:00Z',
+        fmtClock: value => String(value),
+        $: id => elements.get(id),
+        scheduleDraftSave() { draftSaves++; }
+    });
+    const start = recordingSource.indexOf('function elapsedSec() {');
+    const end = recordingSource.indexOf('\nfunction startTimers()', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.recordingAddWheelRevolutions(300, 2100);
+
+    assert.equal(context.totalDistance, 0.63);
+    assert.equal(elements.get('m-dist').textContent, '0.63');
+    assert.equal(elements.get('m-avg-speed').textContent, '1.3');
+    assert.equal(draftSaves, 1);
+});
+
+test('indoor wheel movement resumes auto-pause but respects a manual pause', () => {
+    let resumes = 0;
+    const state = {
+        recordingIndoor: true,
+        isRecording: true,
+        isPaused: true,
+        autoPaused: true,
+        autoPauseLastMovementAt: null,
+        resumeRecording(automatic) {
+            assert.equal(automatic, true);
+            resumes++;
+            state.isPaused = false;
+        }
+    };
+    const context = vm.createContext(state);
+    const start = recordingSource.indexOf('function recordingRegisterIndoorWheelMovement(');
+    const end = recordingSource.indexOf('\nfunction startTimers()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    assert.equal(context.recordingRegisterIndoorWheelMovement(1234), true);
+    assert.equal(context.autoPauseLastMovementAt, 1234);
+    assert.equal(resumes, 1);
+
+    context.isPaused = true;
+    context.autoPaused = false;
+    assert.equal(context.recordingRegisterIndoorWheelMovement(2345), false);
+    assert.equal(resumes, 1);
+});
+
+test('finishing an indoor activity saves distance and time without GPS points', async () => {
+    const { context, calls, savedRoutes } = recordingFinishContext();
+    context.recordingIndoor = true;
+    context.points = [];
+    context.totalDistance = 12.5;
+
+    await context.finishRecording();
+
+    const saved = calls.find(([name]) => name === 'put')[1];
+    assert.equal(saved.indoor, true);
+    assert.equal(saved.distanceKm, 12.5);
+    assert.deepEqual(Array.from(saved.points), []);
+    assert.equal(savedRoutes.length, 1);
+});
+
 test('app exit does not stop GPS or close with an unsaved recording draft', async () => {
     const { context, calls } = appExitPreparationContext({ saveResult: false });
 
@@ -308,9 +387,9 @@ test('recording cannot start or resume while app exit is in progress', async () 
         isRecording: false,
         isPaused: true
     });
-    const beginStart = recordingSource.indexOf('async function beginTracking(showToast) {');
+    const beginStart = recordingSource.indexOf('async function beginTracking(showToast, useGps = true) {');
     const beginEnd = recordingSource.indexOf('\nfunction elapsedSec()', beginStart);
-    const startStart = recordingSource.indexOf('function startRecording(activityType) {');
+    const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
     const startEnd = recordingSource.indexOf('\nfunction pauseRecording(', startStart);
     const resumeStart = recordingSource.indexOf('function resumeRecording(', startEnd);
     const resumeEnd = recordingSource.indexOf('\n// Grabar una ruta exige', resumeStart);
@@ -588,6 +667,7 @@ function draftSaveContext(initialPoints) {
         segStart: null,
         startedAt: '2026-11-24T10:00:00Z',
         recordingActivityType: 'mtb',
+        recordingIndoor: false,
         recordingPois: [],
         draftSaveTimer: null,
         draftSaveMaxWaitTimer: null,
@@ -729,6 +809,7 @@ function activitySelectionContext(accountReady = true, lastActivityType = null, 
 
     const elements = Object.fromEntries([
         'activity-type-options',
+        'activity-type-indoor',
         'activity-type-dialog',
         'activity-type-close',
         'activity-type-cancel',
@@ -755,7 +836,7 @@ function activitySelectionContext(accountReady = true, lastActivityType = null, 
             calls.push(['gpsPrepareForRecording']);
             return gpsReady;
         },
-        startRecording: activityType => calls.push(['startRecording', activityType]),
+        startRecording: (activityType, indoor) => calls.push(['startRecording', activityType, indoor]),
         pauseRecording: () => calls.push(['pauseRecording']),
         resumeRecording: () => calls.push(['resumeRecording']),
         isRecording: false,
@@ -895,6 +976,8 @@ test('isDraftRecoverable validates raw draft objects before user recovery prompt
     assert.equal(isDraftRecoverable(undefined), false);
     assert.equal(isDraftRecoverable({}), false);
     assert.equal(isDraftRecoverable({ points: [] }), false);
+    assert.equal(isDraftRecoverable({ points: [], indoor: true }), true);
+    assert.equal(isDraftRecoverable({ points: [], indoor: true, totalDistance: -1 }), false);
     assert.equal(isDraftRecoverable({ points: 'not an array' }), false);
     assert.equal(isDraftRecoverable({ points: [[NaN, -8.6]] }), false);
     assert.equal(isDraftRecoverable({ points: [[42.1, null]] }), false);
@@ -1157,7 +1240,19 @@ test('activity choice shows the supported types and starts only the confirmed se
     assert.deepEqual(calls, [
         ['ensureRideAccount'],
         ['gpsPrepareForRecording'],
-        ['startRecording', 'road']
+        ['startRecording', 'road', false]
+    ]);
+});
+
+test('indoor activity skips GPS preparation and starts in no-track mode', async () => {
+    const { elements, calls } = activitySelectionContext();
+    await elements['btn-start'].trigger('click');
+    elements['activity-type-indoor'].checked = true;
+    await elements['activity-type-start'].trigger('click');
+
+    assert.deepEqual(calls, [
+        ['ensureRideAccount'],
+        ['startRecording', 'mtb', true]
     ]);
 });
 
@@ -1244,7 +1339,7 @@ test('starting a route remembers its normalized activity type', () => {
         publishMyLocation() {},
         beginTracking() { calls.push(['tracking']); }
     });
-    const start = recordingSource.indexOf('function startRecording(activityType) {');
+    const start = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
     const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);

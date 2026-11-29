@@ -634,6 +634,15 @@ function renderCommunityElevationProfile(lines, record = null) {
     const area = $('community-detail-elevation-area');
     const profileLine = $('community-detail-elevation-line');
     const summary = $('community-detail-elevation-summary');
+    if (record && record.indoor === true) {
+        section.hidden = true;
+        empty.hidden = true;
+        chart.setAttribute('hidden', '');
+        area.setAttribute('d', '');
+        profileLine.setAttribute('d', '');
+        summary.textContent = '';
+        return;
+    }
     const profile = communityElevationProfile(lines);
 
     section.hidden = false;

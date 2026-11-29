@@ -636,7 +636,8 @@ function onPos(pos) {
     let kmh = preferredSpeedKmh(gpsSpeed, now);
     if (isPaused || kmh < 0.5) kmh = 0;
 
-    if (isRecording && accuracy <= AUTO_PAUSE_MAX_ACCURACY_M) {
+    const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
+    if (isRecording && !indoorRecording && accuracy <= AUTO_PAUSE_MAX_ACCURACY_M) {
         if (isPaused && autoPaused && autoPauseAnchor) {
             updateAutoPauseResume(ll, accuracy);
         } else if (!isPaused) {
@@ -647,7 +648,7 @@ function onPos(pos) {
     const visualState = { ll, speedKmh: lastGpsSpeedKmh, heading: visualHeading, followedMatch };
     scheduleGpsVisualUpdate(visualState);
 
-    if (!isRecording || isPaused) return;
+    if (!isRecording || isPaused || indoorRecording) return;
 
     if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
     const t = pos.timestamp;

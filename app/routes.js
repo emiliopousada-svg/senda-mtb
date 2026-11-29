@@ -54,7 +54,8 @@ function routesHandleAccountStateChange() {
 }
 
 function routeCanPublishCommunity(route) {
-    return route.kind !== 'community' && (route.kind !== 'imported' || !route.communityRouteId);
+    return route.indoor !== true && route.kind !== 'community'
+        && (route.kind !== 'imported' || !route.communityRouteId);
 }
 
 function routeCoverPhoto(route) {
@@ -348,6 +349,7 @@ function sortRoutesForList(routes, order, tab) {
 }
 
 function routeHasElevationData(route) {
+    if (route.indoor === true) return false;
     const stored = route.elevationGain == null ? null : Number(route.elevationGain);
     if (Number.isFinite(stored) && (stored > 0 || route.kind !== 'imported')) return true;
     const points = Array.isArray(route.points) ? route.points : [];
@@ -668,7 +670,11 @@ function createRouteCard(route, options = {}) {
     const subtitle = document.createElement('p');
     subtitle.className = 'route-card-subtitle';
     const performedAt = routePerformedAt(route);
-    subtitle.textContent = [activity?.label || 'Ruta', performedAt ? fmtDate(performedAt) : ''].filter(Boolean).join(' · ');
+    subtitle.textContent = [
+        activity?.label || 'Ruta',
+        route.indoor === true ? 'Indoor · Rodillo' : '',
+        performedAt ? fmtDate(performedAt) : ''
+    ].filter(Boolean).join(' · ');
     if (trashed) {
         const expiry = new Date(Number(route.trashedAt) + ROUTE_TRASH_RETENTION_MS).toLocaleDateString('es-ES');
         subtitle.textContent += ` · En papelera hasta ${expiry}`;
@@ -703,14 +709,14 @@ function createRouteCard(route, options = {}) {
     const viewButton = document.createElement('button');
     viewButton.type = 'button';
     viewButton.className = 'route-view-button';
-    viewButton.textContent = 'Ver recorrido';
+    viewButton.textContent = route.indoor === true ? 'Ver actividad' : 'Ver recorrido';
     viewButton.dataset.act = 'view';
     body.append(title, subtitle, description, metrics, viewButton);
     card.append(cover, body);
 
     const showFullActions = routesShowAll || routesTab === 'pending';
     const canPublishCommunity = routeCanPublishCommunity(route);
-    const canShareGroupRanking = route.kind === 'recorded';
+    const canShareGroupRanking = route.kind === 'recorded' && route.indoor !== true;
     if (trashed || showFullActions || routesTab === 'done') {
         const actions = document.createElement('div');
         actions.className = 'route-actions';
@@ -730,6 +736,9 @@ function createRouteCard(route, options = {}) {
             ['edit-details', 'Descripción', 'secondary'],
             ['del', '🗑️ Eliminar', 'danger']
         ] : [];
+        if (route.indoor === true) {
+            routeActions = routeActions.filter(([action]) => !['follow', 'share', 'gpx'].includes(action));
+        }
         if (!trashed && canPublishCommunity) routeActions.splice(showFullActions ? 1 : 0, 0, ['community', '🌍 Publicar', 'secondary']);
         if (!trashed && canShareGroupRanking) routeActions.push(['group-ranking', '🏆 Grupo', 'secondary']);
         routeActions.forEach(([action, label, className]) => {
@@ -763,7 +772,7 @@ async function openSavedRouteDetail(route, options = {}) {
     if (route.communityRouteId
         && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
     const lines = communityRawSegments(route.points, true);
-    if (!lines.length) {
+    if (!lines.length && route.indoor !== true) {
         toast('Esta ruta no contiene un trazado que se pueda mostrar.');
         return;
     }
@@ -815,6 +824,7 @@ async function openSavedRouteDetail(route, options = {}) {
         ['Fecha de realización', performedAt ? fmtDate(performedAt) : 'No disponible']
     ];
     if (route.description) values.push(['Descripción', route.description]);
+    if (route.indoor === true) values.push(['Modalidad', 'Indoor · Rodillo']);
     const heartRateZones = route.kind !== 'imported' && routeAnalysis
         ? {
             zones: typeof STATS_HR_ZONES !== 'undefined' && Array.isArray(routeAnalysis.zoneSeconds)
@@ -827,7 +837,7 @@ async function openSavedRouteDetail(route, options = {}) {
             heartRateMax: typeof statsHeartRateMax === 'number' ? statsHeartRateMax : null
         }
         : null;
-    openCommunityDetail({ title: route.name, elevationGain: route.elevationGain }, lines, {
+    openCommunityDetail({ title: route.name, elevationGain: route.elevationGain, indoor: route.indoor === true }, lines, {
         viewOnly,
         returnOnTap: !viewOnly,
         backLabel: options.backLabel || 'Volver a mis rutas',
@@ -843,7 +853,7 @@ async function openSavedRouteDetail(route, options = {}) {
             followRoute(route);
         },
         values,
-        actions: viewOnly ? [] : [
+        actions: viewOnly || route.indoor === true ? [] : [
             ['Compartir', () => shareSavedRoute(route)]
         ]
     });
