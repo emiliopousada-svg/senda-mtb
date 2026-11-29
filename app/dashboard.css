@@ -2142,3 +2142,66 @@ button:focus-visible {
     .is-completed-route .route-card-body { padding-right: 58px; }
     .is-completed-route .route-card-metrics > div { padding-right: 4px; padding-left: 5px; }
 }
+
+
+/* Acciones de rutas realizadas — controles compactos y modernos.
+   Solo cambia la presentación; conserva botones, textos y data-act. */
+.route-activity-card.is-completed-route .route-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    padding: 2px 12px 14px;
+    background: linear-gradient(145deg,#171b21,#14181e);
+}
+.route-activity-card.is-completed-route .route-actions .btn-small {
+    display: inline-flex;
+    min-height: 42px;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 16px;
+    border: 1px solid rgba(220,229,238,.13);
+    border-radius: 14px;
+    background: linear-gradient(145deg,rgba(55,63,72,.88),rgba(35,41,48,.94));
+    color: #e8edf2;
+    box-shadow: 0 5px 14px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.055);
+    font-size: .83rem;
+    font-weight: 650;
+    letter-spacing: .005em;
+    transition: transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.route-activity-card.is-completed-route .route-actions .btn-small:active {
+    transform: translateY(1px) scale(.98);
+    box-shadow: 0 2px 7px rgba(0,0,0,.2);
+}
+.route-activity-card.is-completed-route .route-actions .btn-small.secondary {
+    border-color: rgba(229,153,95,.2);
+    background: linear-gradient(145deg,rgba(92,59,39,.48),rgba(43,39,37,.9));
+    color: #f0c39f;
+}
+.route-activity-card.is-completed-route .route-actions .btn-small.danger,
+.route-activity-card.is-completed-route .route-actions .btn-small:has([data-act="del"]) {
+    border-color: rgba(239,104,116,.27);
+    background: linear-gradient(145deg,rgba(112,43,54,.52),rgba(54,31,38,.94));
+    color: #ffb1b8;
+}
+@media (hover:hover) {
+    .route-activity-card.is-completed-route .route-actions .btn-small:hover {
+        transform: translateY(-2px);
+        border-color: rgba(255,176,119,.48);
+        box-shadow: 0 8px 18px rgba(0,0,0,.27),0 0 0 1px rgba(229,138,66,.08);
+    }
+    .route-activity-card.is-completed-route .route-actions .btn-small.danger:hover {
+        border-color: rgba(255,130,142,.58);
+    }
+}
+@media (max-width:380px) {
+    .route-activity-card.is-completed-route .route-actions { gap: 7px; }
+    .route-activity-card.is-completed-route .route-actions .btn-small {
+        min-height: 40px;
+        padding: 0 12px;
+        font-size: .78rem;
+    }
+}
