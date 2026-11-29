@@ -640,24 +640,47 @@ function createRouteCard(route, options = {}) {
     const activity = ACTIVITY_TYPES[activityType] || null;
     cover.dataset.activity = activityType || 'other';
     const completedVisual = routesTab === 'done' && !trashed;
-    const photoUrl = routeCoverPhoto(route);
-    if (photoUrl) {
-        const photo = document.createElement('img');
-        photo.src = photoUrl;
-        photo.alt = `Foto de ${route.name}`;
-        photo.loading = 'lazy';
-        cover.appendChild(photo);
+    if (completedVisual) {
+        const photoUrl = routeCoverPhoto(route);
+        if (photoUrl) {
+            const photo = document.createElement('img');
+            photo.src = photoUrl;
+            photo.alt = `Foto de ${route.name}`;
+            photo.loading = 'lazy';
+            cover.appendChild(photo);
+        } else {
+            const mapPreview = createRouteCardMap(route);
+            if (mapPreview) {
+                cover.appendChild(mapPreview);
+                observeRouteCardMap(mapPreview, route);
+            } else {
+                const coverIcon = document.createElement('span');
+                coverIcon.className = 'route-cover-icon';
+                coverIcon.setAttribute('aria-hidden', 'true');
+                coverIcon.textContent = activity ? activity.icon : '📍';
+                cover.appendChild(coverIcon);
+            }
+        }
     } else {
         const mapPreview = createRouteCardMap(route);
         if (mapPreview) {
             cover.appendChild(mapPreview);
             observeRouteCardMap(mapPreview, route);
         } else {
-            const coverIcon = document.createElement('span');
-            coverIcon.className = 'route-cover-icon';
-            coverIcon.setAttribute('aria-hidden', 'true');
-            coverIcon.textContent = activity ? activity.icon : '📍';
-            cover.appendChild(coverIcon);
+            const photoUrl = routeCoverPhoto(route);
+            if (photoUrl) {
+                const photo = document.createElement('img');
+                photo.src = photoUrl;
+                photo.alt = `Foto de ${route.name}`;
+                photo.loading = 'lazy';
+                cover.appendChild(photo);
+            } else {
+                const coverIcon = document.createElement('span');
+                coverIcon.className = 'route-cover-icon';
+                coverIcon.setAttribute('aria-hidden', 'true');
+                coverIcon.textContent = activity ? activity.icon : '📍';
+                cover.appendChild(coverIcon);
+            }
         }
     }
 
@@ -700,15 +723,22 @@ function createRouteCard(route, options = {}) {
     const maxSpeedValue = routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
         ? routeAnalysis.maxSpeed.toFixed(1)
         : '—';
-    const metricEntries = [
+    const metricEntries = completedVisual ? [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
             : '—', 'Distancia (km)', 'pin'],
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain']
+    ] : [
+        [distanceKm != null
+            ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
+            : '—', 'km', 'pin'],
+        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain'],
+        [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
+            routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
+        [maxSpeedValue, 'km/h máx.', 'speed']
     ];
-    if (!completedVisual) metricEntries.push([maxSpeedValue, 'km/h máx.', 'speed']);
     metrics.classList.toggle('route-card-metrics-three', completedVisual);
     metricEntries.forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
