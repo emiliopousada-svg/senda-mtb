@@ -7,13 +7,17 @@ const CLOUD_PREFERENCES_DEBOUNCE_MS = 700;
 const CLOUD_PREFERENCES_RETRY_INITIAL_MS = 5000;
 const CLOUD_PREFERENCES_RETRY_MAX_MS = 60000;
 const CLOUD_PREFERENCE_RECORDING_METRICS = [
-    'map-total-time', 'map-heart-rate', 'map-cadence'
+    'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
+    'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+];
+const CLOUD_PREFERENCE_NEW_RECORDING_METRICS = [
+    'elev', 'map-distance', 'speed', 'moving', 'map-power', 'avg-speed'
 ];
 const CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS = [
-    'map-total-time', 'map-heart-rate', 'map-cadence'
+    ...CLOUD_PREFERENCE_RECORDING_METRICS
 ];
 const DEFAULT_CLOUD_PREFERENCES = {
-    version: 2,
+    version: 3,
     routeSound: true,
     routeVibration: true,
     routeVoice: true,
@@ -106,15 +110,19 @@ function normalizeCloudPreferences(value) {
             CLOUD_PREFERENCE_RECORDING_METRICS.includes(id)
             && source.recordingVisibleMetrics.indexOf(id) === index)
         : DEFAULT_CLOUD_PREFERENCES.recordingVisibleMetrics.slice();
+    const version = Number(source.version) || 1;
     if (!visible.length) visible = CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS.slice();
-    else if (!Number.isFinite(Number(source.version)) || Number(source.version) < 2) {
-        // Version 1 showed distance in the lower panel; migrate that slot to cadence.
-        visible.push('map-cadence');
+    else {
+        if (version < 2) {
+            // Version 1 showed distance in the lower panel; preserve it in the summary and add cadence.
+            visible.push('map-cadence');
+        }
+        if (version < 3) visible.push(...CLOUD_PREFERENCE_NEW_RECORDING_METRICS);
         visible = visible.filter((id, index) => visible.indexOf(id) === index);
     }
 
     return {
-        version: 2,
+        version: 3,
         routeSound: typeof source.routeSound === 'boolean' ? source.routeSound : true,
         routeVibration: typeof source.routeVibration === 'boolean' ? source.routeVibration : true,
         routeVoice: typeof source.routeVoice === 'boolean' ? source.routeVoice : true,
@@ -148,7 +156,7 @@ function readLocalCloudPreferences() {
         if (!visibleMetrics.length) visibleMetrics = CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS;
     }
     return normalizeCloudPreferences({
-        version: localStorage.getItem('mtb_pro_recording_panel_schema') === '2' ? 2 : 1,
+        version: Number(localStorage.getItem('mtb_pro_recording_panel_schema')) || 1,
         routeSound: localStorage.getItem('mtb_pro_route_sound') !== '0',
         routeVibration: localStorage.getItem('mtb_pro_route_vibration') !== '0',
         routeVoice: localStorage.getItem('mtb_pro_route_voice') !== '0',
@@ -205,7 +213,7 @@ function applyCloudPreferences(value) {
             mtb_pro_weekly_goal_km: String(preferences.weeklyGoalKm),
             mtb_pro_recording_panel_v1: JSON.stringify(preferences.recordingMetricOrder),
             mtb_pro_recording_panel_visible_v1: JSON.stringify(preferences.recordingVisibleMetrics),
-            mtb_pro_recording_panel_schema: '2'
+            mtb_pro_recording_panel_schema: '3'
         };
         Object.entries(localValues).forEach(([key, localValue]) => localStorage.setItem(key, localValue));
         if (preferences.maxHeartRate === null) localStorage.removeItem('mtb_pro_stats_hr_max');

@@ -59,6 +59,7 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
         weeklyGoalKm: 1001,
         maxHeartRate: 99,
         ftpWatts: 900,
+        version: 3,
         recordingVisibleMetrics: [],
         adminToken: 'must not be kept'
     });
@@ -69,13 +70,17 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
     assert.equal(preferences.weeklyGoalKm, 100);
     assert.equal(preferences.maxHeartRate, null);
     assert.equal(preferences.ftpWatts, null);
-    assert.deepEqual(preferences.recordingVisibleMetrics, ['map-total-time', 'map-heart-rate', 'map-cadence']);
+    assert.deepEqual(preferences.recordingVisibleMetrics, [
+        'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
+        'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+    ]);
     assert.equal(Object.hasOwn(preferences, 'dashboardCardOrder'), false);
     assert.equal(Object.hasOwn(preferences, 'adminToken'), false);
 });
 
 test('cloud preferences preserve valid false values and normalize ordered lists', () => {
     const preferences = normalizePreferences({
+        version: 3,
         routeSound: false,
         mapStyle: 'osm',
         wheelCircumference: 2200,
@@ -92,18 +97,37 @@ test('cloud preferences preserve valid false values and normalize ordered lists'
     assert.equal(preferences.weeklyGoalKm, 50);
     assert.equal(preferences.maxHeartRate, 190);
     assert.equal(preferences.ftpWatts, 250);
-    assert.deepEqual(preferences.recordingMetricOrder, ['map-cadence', 'map-total-time', 'map-heart-rate']);
+    assert.deepEqual(preferences.recordingMetricOrder, [
+        'map-cadence', 'elev', 'map-distance', 'speed', 'moving', 'map-total-time',
+        'map-heart-rate', 'map-power', 'avg-speed'
+    ]);
     assert.deepEqual(preferences.recordingVisibleMetrics, ['map-cadence']);
 });
 
-test('cloud preferences retain only supported map metrics', () => {
+test('cloud preferences retain only supported recording metrics', () => {
     const preferences = normalizePreferences({
-        recordingMetricOrder: ['map-total-time', 'speed', 'map-distance'],
-        recordingVisibleMetrics: ['map-total-time', 'speed', 'map-distance']
+        version: 3,
+        recordingMetricOrder: ['map-total-time', 'map-altitude', 'map-total-time', 'unknown'],
+        recordingVisibleMetrics: ['map-altitude', 'map-cadence', 'unknown', 'map-altitude']
     });
-    assert.deepEqual(preferences.recordingMetricOrder, ['map-total-time', 'map-heart-rate', 'map-cadence']);
-    assert.deepEqual(preferences.recordingVisibleMetrics, ['map-total-time', 'map-cadence']);
-    assert.equal(preferences.recordingMetricOrder.includes('speed'), false);
+    assert.deepEqual(preferences.recordingMetricOrder, [
+        'map-total-time', 'elev', 'map-distance', 'speed', 'moving',
+        'map-heart-rate', 'map-cadence', 'map-power', 'avg-speed'
+    ]);
+    assert.deepEqual(preferences.recordingVisibleMetrics, ['map-cadence']);
+    assert.equal(preferences.recordingMetricOrder.includes('speed'), true);
+});
+
+test('cloud preferences migrate the previous panel selection and add new measurements', () => {
+    const preferences = normalizePreferences({
+        version: 2,
+        recordingMetricOrder: ['map-total-time', 'map-heart-rate', 'map-cadence'],
+        recordingVisibleMetrics: ['map-total-time', 'map-heart-rate']
+    });
+
+    assert.deepEqual(preferences.recordingVisibleMetrics, [
+        'map-total-time', 'map-heart-rate', 'elev', 'map-distance', 'speed', 'moving', 'map-power', 'avg-speed'
+    ]);
 });
 
 test('signed-in sync applies the owner preferences returned by PocketBase', async () => {

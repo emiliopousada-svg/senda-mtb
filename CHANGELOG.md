@@ -5,6 +5,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.74] - 2026-11-29
+
+### Añadido
+* **Centro de control:** configuración y orden de las métricas del resumen y del panel de grabación; el panel se adapta a los sensores activados y colorea las pulsaciones según la zona.
+* **Rutas realizadas:** perfil de elevación, zonas de frecuencia cardíaca y potencia media estimada con aviso de fiabilidad.
+
+### Mejorado
+* **Sensores Bluetooth:** conexión inicial al abrir la app, reintentos durante la actividad y conexión mantenida durante las pausas; se desconectan al finalizar.
+* **Potencia estimada:** se excluyen estimaciones con cobertura GPS/altitud insuficiente o valores incoherentes.
+
+### Corregido
+* **GPS:** se solicita activar la ubicación al iniciar cuando el teléfono la tiene desactivada.
+
+---
+
 ## [0.2.73] - 2026-11-29
 
 ### Seguridad

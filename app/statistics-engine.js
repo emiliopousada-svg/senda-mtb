@@ -14,6 +14,12 @@
         maxRecordedSpeedKmh: 90,
         maxTimeDeltaSec: 30
     };
+    const POWER_ESTIMATE_QUALITY = {
+        minimumEstimatedSeconds: 300,
+        minimumAltitudeCoverage: 0.75,
+        minimumMovingTimeCoverage: 0.60,
+        maximumEstimatedPeakPower: 1500
+    };
     const DEFAULT_HR_ZONES = [
         { min: 0.50, max: 0.60 },
         { min: 0.60, max: 0.70 },
@@ -192,7 +198,7 @@
         });
         let gradeAnchor = null, currentSlope = null;
         let previousSmoothedAltitude = null, breakPending = false;
-        let validAltitudeCount = 0, rejectedGpsPoints = 0;
+        let validGpsPointCount = 0, validAltitudeCount = 0, rejectedGpsPoints = 0;
 
         const startTime = route.startedAt == null ? NaN : new Date(route.startedAt).getTime();
         const finishClimb = () => {
@@ -230,6 +236,7 @@
                 breakPending = true;
                 return;
             }
+            validGpsPointCount++;
 
             const startsSegment = index === 0 || point[5] === 1 || breakPending;
             breakPending = false;
@@ -487,6 +494,40 @@
             const value = Array.isArray(point) ? finiteNumber(point[4]) : null;
             return value !== null && value > 0 && value <= 250 ? Math.max(max, value) : max;
         }, -Infinity);
+        const estimatedPowerCandidateSeconds = estimatedPowerSeconds;
+        const altitudeCoverage = validGpsPointCount
+            ? validAltitudeCount / validGpsPointCount
+            : 0;
+        const estimatedPowerCoverage = movingTimeSec > 0
+            ? Math.min(1, estimatedPowerCandidateSeconds / movingTimeSec)
+            : 0;
+        const estimatedPowerConfidenceReasons = [];
+        if (!hasMeasuredPowerSamples && powerEstimate && estimatedPowerCandidateSeconds > 0) {
+            if (estimatedPowerCandidateSeconds < POWER_ESTIMATE_QUALITY.minimumEstimatedSeconds) {
+                estimatedPowerConfidenceReasons.push('insufficient-duration');
+            }
+            if (altitudeCoverage < POWER_ESTIMATE_QUALITY.minimumAltitudeCoverage) {
+                estimatedPowerConfidenceReasons.push('insufficient-altitude-coverage');
+            }
+            if (estimatedPowerCoverage < POWER_ESTIMATE_QUALITY.minimumMovingTimeCoverage) {
+                estimatedPowerConfidenceReasons.push('insufficient-estimate-coverage');
+            }
+            if (estimatedMaxPower > POWER_ESTIMATE_QUALITY.maximumEstimatedPeakPower) {
+                estimatedPowerConfidenceReasons.push('implausible-estimated-peak');
+            }
+        }
+        const estimatedPowerConfidence = estimatedPowerConfidenceReasons.length
+            ? 'low'
+            : estimatedPowerCandidateSeconds > 0 && !hasMeasuredPowerSamples && powerEstimate
+                ? 'high'
+                : 'unavailable';
+        if (estimatedPowerConfidence !== 'high') {
+            estimatedPowerWeightedSum = 0;
+            estimatedPowerSeconds = 0;
+            estimatedMaxPower = null;
+            estimatedPowerZoneSeconds.fill(0);
+            if (!hasMeasuredPowerSamples) estimatedHrZoneSeconds.fill(0);
+        }
 
         return {
             route,
@@ -519,6 +560,11 @@
                 : null,
             estimatedMaxPower,
             estimatedPowerSeconds,
+            estimatedPowerCandidateSeconds,
+            estimatedPowerConfidence,
+            estimatedPowerConfidenceReasons,
+            estimatedPowerCoverage,
+            altitudeCoverage,
             meanGrade: gradeDistanceKm ? gradeWeightedSum / gradeDistanceKm : null,
             gradeDistanceKm,
             maxGrade,
@@ -656,7 +702,8 @@
             powerZoneSeconds,
             powerZoneMeasuredSeconds: sum('powerZoneMeasuredSeconds'),
             estimatedPowerZoneSeconds,
-            estimatedPowerZoneMeasuredSeconds: sum('estimatedPowerSeconds')
+            estimatedPowerZoneMeasuredSeconds: sum('estimatedPowerSeconds'),
+            unreliablePowerEstimateCount: analyses.filter(item => item.estimatedPowerConfidence === 'low').length
         };
     }
 

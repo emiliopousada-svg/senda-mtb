@@ -26,6 +26,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
     const timers = [];
     const toasts = [];
     const connects = [];
+    const disconnects = [];
     let disconnectHandlers = {};
     const ble = {
         init: async () => {},
@@ -39,7 +40,9 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         },
         async connectCsc(id, onValue, onDisconnect) { connects.push(['csc', id]); disconnectHandlers.csc = onDisconnect; return { id }; },
         async connectPower(id, onValue, onDisconnect) { connects.push(['power', id]); return { id }; },
-        async disconnectCharacteristic() {}
+        async disconnectCharacteristic(id, service, characteristic, subscription) {
+            disconnects.push([id, service, characteristic, subscription]);
+        }
     };
     const document = {
         hidden: false,
@@ -70,7 +73,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         for (const timer of pending) await timer.fn();
         await new Promise(resolve => setImmediate(resolve));
     };
-    return { context, values, elements, timers, toasts, connects, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
+    return { context, values, elements, timers, toasts, connects, disconnects, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
 }
 
 test('sensor registry keeps valid entries and migrates the legacy heart-rate device', () => {
@@ -96,11 +99,71 @@ test('registered sensors connect on start-up without opening the device picker',
     });
     context.initSensorConnections();
     assert.equal(elements.get('sensor-hr-enabled').checked, true);
-    assert.match(elements.get('sensor-hr-status').textContent, /Esperando a Polar H10/);
+    assert.match(elements.get('sensor-hr-status').textContent, /Intentando conectar con Polar H10/);
     await runTimers();
     assert.deepEqual(connects, [['hr', 'HR:01']]);
     assert.equal(elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
     assert.equal(elements.get('sensor-cadence-enabled').checked, false);
+});
+
+test('a failed start-up connection is retried only after an activity starts', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) },
+        available: false
+    });
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 1);
+    assert.equal(ctx.timers.length, 0);
+    assert.match(ctx.elements.get('sensor-hr-status').textContent, /se reintentará al iniciar una actividad/);
+
+    ctx.setAvailable(true);
+    ctx.context.sensorsReconnectNow();
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 1);
+
+    ctx.context.isRecording = true;
+    ctx.context.sensorsReconnectNow();
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
+});
+
+test('a sensor disconnected while idle waits for the next activity before reconnecting', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) }
+    });
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+    ctx.disconnectHandlers().hr('HR:01');
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 1);
+    assert.match(ctx.elements.get('sensor-hr-status').textContent, /al iniciar una actividad/);
+
+    ctx.context.isRecording = true;
+    ctx.context.sensorsReconnectNow();
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 2);
+});
+
+test('ending a recording disconnects registered sensors without disabling or forgetting them', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) }
+    });
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+    const disconnectHandler = ctx.disconnectHandlers().hr;
+
+    await ctx.context.sensorsDisconnectForIdle();
+    assert.equal(ctx.disconnects.length, 1);
+    assert.equal(ctx.context.sensorStatesForTest.hr.connected, false);
+    assert.equal(JSON.parse(ctx.values.get('mtb_pro_ble_sensors_v1')).hr.enabled, true);
+    assert.equal(ctx.elements.get('sensor-hr-enabled').checked, true);
+
+    disconnectHandler('HR:01');
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 1);
+    assert.match(ctx.elements.get('sensor-hr-status').textContent, /al iniciar una actividad/);
 });
 
 test('a lost sensor keeps retrying until it is available again', async () => {
@@ -109,6 +172,7 @@ test('a lost sensor keeps retrying until it is available again', async () => {
     });
     ctx.context.initSensorConnections();
     await ctx.runTimers();
+    ctx.context.isRecording = true;
     ctx.setAvailable(false);
     ctx.disconnectHandlers().hr('HR:01');
     assert.match(ctx.elements.get('sensor-hr-status').textContent, /Esperando a Polar H10/);

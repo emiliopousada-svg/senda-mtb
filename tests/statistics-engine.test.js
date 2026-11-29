@@ -10,6 +10,15 @@ function trackPoint(lat, lon, altitude, seconds, extras = []) {
     return [lat, lon, altitude, timestamp + seconds * 1000, ...extras];
 }
 
+function steadyClimbRoute({ altitudeMissingFrom = Infinity } = {}) {
+    return {
+        startedAt: new Date(timestamp).toISOString(),
+        points: Array.from({ length: 121 }, (_, index) =>
+            trackPoint(0, index * 0.00027, index >= altitudeMissingFrom ? null : 100 + index * 1.8,
+                index * 6, [null, null, 18, null, null]))
+    };
+}
+
 test('calculates GPS distance with the Haversine formula', () => {
     const distance = engine.calculateDistanceMeters([0, 0], [0, 1]);
     assert.ok(Math.abs(distance - 111194.9) < 1);
@@ -281,7 +290,7 @@ test('calculates and aggregates Coggan power-zone time only from valid sensor in
     assert.equal(longGap.powerZoneMeasuredSeconds, 0);
 });
 
-test('estimates bounded pedal power and effort zones when power and heart-rate sensors are absent', () => {
+test('marks short power estimates as unreliable instead of presenting them as ride power', () => {
     const power = engine.estimatePowerW({
         speedMs: 5,
         prevSpeedMs: 5,
@@ -313,11 +322,14 @@ test('estimates bounded pedal power and effort zones when power and heart-rate s
 
     assert.equal(analysis.powerZoneMeasuredSeconds, 0);
     assert.equal(analysis.zoneMeasuredSeconds, 0);
-    assert.ok(analysis.estimatedPowerSeconds > 0);
-    assert.ok(analysis.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0) > 0);
-    assert.ok(analysis.estimatedHrZoneMeasuredSeconds > 0);
-    assert.equal(summary.estimatedPowerSeconds, analysis.estimatedPowerSeconds);
-    assert.equal(summary.estimatedHrZoneMeasuredSeconds, analysis.estimatedHrZoneMeasuredSeconds);
+    assert.equal(analysis.estimatedPowerConfidence, 'low');
+    assert.ok(analysis.estimatedPowerCandidateSeconds > 0);
+    assert.equal(analysis.estimatedPowerSeconds, 0);
+    assert.equal(analysis.estimatedAveragePower, null);
+    assert.equal(analysis.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0), 0);
+    assert.equal(analysis.estimatedHrZoneMeasuredSeconds, 0);
+    assert.equal(summary.unreliablePowerEstimateCount, 1);
+    assert.equal(summary.estimatedPowerSeconds, 0);
 
     const descent = engine.analyzeRoute({
         startedAt: new Date(timestamp).toISOString(),
@@ -328,10 +340,32 @@ test('estimates bounded pedal power and effort zones when power and heart-rate s
         heartRateMax: 190,
         powerEstimate: { massKg: 90 }
     });
-    assert.ok(descent.estimatedPowerSeconds > 0);
-    assert.equal(descent.estimatedAveragePower, 0);
-    assert.equal(descent.estimatedMaxPower, 0);
-    assert.equal(descent.estimatedPowerZoneSeconds[0], descent.estimatedPowerSeconds);
+    assert.equal(descent.estimatedPowerConfidence, 'low');
+    assert.equal(descent.estimatedAveragePower, null);
+});
+
+test('keeps estimates only when altitude and moving-time coverage are sufficient', () => {
+    const reliable = engine.analyzeRoute(steadyClimbRoute(), {
+        ftpWatts: 225,
+        heartRateMax: 190,
+        powerEstimate: { massKg: 90 }
+    });
+    assert.equal(reliable.estimatedPowerConfidence, 'high');
+    assert.ok(reliable.estimatedPowerCoverage >= 0.6);
+    assert.ok(reliable.altitudeCoverage >= 0.75);
+    assert.ok(reliable.estimatedPowerSeconds >= 300);
+    assert.ok(Number.isFinite(reliable.estimatedAveragePower));
+    assert.ok(reliable.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0) > 0);
+
+    const incomplete = engine.analyzeRoute(steadyClimbRoute({ altitudeMissingFrom: 70 }), {
+        ftpWatts: 225,
+        heartRateMax: 190,
+        powerEstimate: { massKg: 90 }
+    });
+    assert.equal(incomplete.estimatedPowerConfidence, 'low');
+    assert.ok(incomplete.altitudeCoverage < 0.75);
+    assert.equal(incomplete.estimatedAveragePower, null);
+    assert.equal(incomplete.estimatedPowerSeconds, 0);
 });
 
 test('real power and heart-rate samples suppress their corresponding estimates', () => {

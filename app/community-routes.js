@@ -393,6 +393,7 @@ function openCommunityDetail(record, lines, options = {}) {
         stats.append(item);
     });
     renderCommunityElevationProfile(communityElevationLines(record, lines), record);
+    renderCommunityHeartRateZones(options.heartRateZones || null);
     const showCommunityTools = Boolean(communityDetailRecord);
     $('community-social').hidden = !showCommunityTools;
     $('community-segments-section').hidden = !showCommunityTools;
@@ -637,7 +638,8 @@ function renderCommunityElevationProfile(lines, record = null) {
 
     section.hidden = false;
     empty.hidden = Boolean(profile);
-    chart.hidden = !profile;
+    if (profile) chart.removeAttribute('hidden');
+    else chart.setAttribute('hidden', '');
     area.setAttribute('d', '');
     profileLine.setAttribute('d', '');
     summary.textContent = '';
@@ -669,6 +671,59 @@ function renderCommunityElevationProfile(lines, record = null) {
     });
     profileLine.setAttribute('d', linePaths.join(' '));
     area.setAttribute('d', areaPaths.join(' '));
+}
+
+function renderCommunityHeartRateZones(data) {
+    const section = $('community-detail-hr-zones');
+    const empty = $('community-detail-hr-zones-empty');
+    const list = $('community-detail-hr-zone-list');
+    const summary = $('community-detail-hr-zones-summary');
+    section.hidden = !data;
+    list.replaceChildren();
+    empty.hidden = true;
+    summary.textContent = '';
+    if (!data) return;
+
+    const measuredSeconds = Number.isFinite(data.measuredSeconds)
+        ? Math.max(0, data.measuredSeconds)
+        : 0;
+    if (!measuredSeconds) {
+        empty.textContent = 'Esta ruta no contiene datos de frecuencia cardiaca medidos.';
+        empty.hidden = false;
+        return;
+    }
+
+    summary.textContent = `${fmtDur(measuredSeconds)} con frecuencia cardiaca medida`;
+    const heartRateMax = Number(data.heartRateMax);
+    if (!Number.isFinite(heartRateMax) || heartRateMax <= 0) {
+        empty.textContent = 'Configura tu frecuencia cardiaca máxima para calcular las zonas.';
+        empty.hidden = false;
+        return;
+    }
+
+    const zones = Array.isArray(data.zones) ? data.zones : [];
+    if (!zones.length) {
+        empty.textContent = 'No hay intervalos suficientes para calcular las zonas.';
+        empty.hidden = false;
+        return;
+    }
+    zones.forEach(zone => {
+        const seconds = Number.isFinite(zone.seconds) ? Math.max(0, zone.seconds) : 0;
+        const row = document.createElement('div');
+        row.className = 'community-detail-hr-zone';
+        const title = document.createElement('strong');
+        title.textContent = zone.label;
+        const range = document.createElement('span');
+        range.textContent = `${Math.round(heartRateMax * zone.min)}–${Math.min(240, Math.round(heartRateMax * zone.max))} lpm`;
+        const duration = document.createElement('span');
+        duration.textContent = fmtDur(seconds);
+        const progress = document.createElement('progress');
+        progress.max = measuredSeconds;
+        progress.value = seconds;
+        progress.setAttribute('aria-label', `${zone.label}: ${fmtDur(seconds)}`);
+        row.append(title, range, duration, progress);
+        list.appendChild(row);
+    });
 }
 
 function communityTrimStart(lines, meters) {

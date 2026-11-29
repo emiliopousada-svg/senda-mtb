@@ -12,12 +12,14 @@ function onHrChange(e) {
         currentHr = null;
         sensorStates.hr.lastReadingAt = 0;
         $('m-hr').textContent = '--';
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
         setHrConnectionState(true, true, 'Conectado · sin lectura válida, revisa el sensor');
         return;
     }
     currentHr = bpm;
     sensorStates.hr.lastReadingAt = Date.now();
     $('m-hr').textContent = bpm;
+    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
     const hrStatus = $('sensor-hr-status');
     if (hrStatus && hrStatus.textContent.includes('sin lectura válida')) {
         setHrConnectionState(true, true, `Conectado: ${(bleDevice && bleDevice.name) || 'Pulsómetro'}`);
@@ -92,8 +94,8 @@ function onBleDisconnected(e) {
 }
 
 // ---- Sensores Bluetooth nativos (solo dentro del APK) ----
-// Cada sensor conectado queda registrado (id y nombre). Mientras esté activado, la app intenta
-// reconectarlo sola: al abrirla, al volver a primer plano, al empezar a grabar y tras una desconexión.
+// Cada sensor conectado queda registrado. Al abrir la app se hace un intento; los reintentos
+// automáticos posteriores solo se permiten mientras hay una actividad en curso.
 const isNativeApp = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const SENSOR_REGISTRY_KEY = 'mtb_pro_ble_sensors_v1';
 const SENSOR_LEGACY_HR_KEY = 'mtb_pro_hr_device';
@@ -170,6 +172,7 @@ function setSensorStatus(type, connected, detail) {
     // El interruptor refleja si el sensor está activado (se conecta solo), no solo si está conectado ahora.
     $(`sensor-${type}-enabled`).checked = connected || Boolean(entry && entry.enabled);
     $(`sensor-${type}-status`).textContent = detail || (connected ? 'Conectado' : 'Desconectado');
+    if (typeof applyRecordingPanelPreferences === 'function') applyRecordingPanelPreferences();
 }
 
 function clearSensorReading(type) {
@@ -180,7 +183,11 @@ function clearSensorReading(type) {
     if (type === 'cadence') state.lastCadenceAt = 0;
     state.previous = null;
     state.previousReceivedAt = 0;
-    if (type === 'hr') { currentHr = null; $('m-hr').textContent = '--'; }
+    if (type === 'hr') {
+        currentHr = null;
+        $('m-hr').textContent = '--';
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    }
     if (type === 'cadence') updateCadence(null);
     if (type === 'power') updatePower(null);
     if (type === 'speed') {
@@ -234,6 +241,7 @@ function onSensorValue(type, value) {
     if (type === 'hr' && value === null) {
         currentHr = null;
         $('m-hr').textContent = '--';
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
         setSensorStatus('hr', true, `Conectado: ${state.deviceName || sensorLabel('hr')} · sin lectura válida, revisa el sensor`);
         return;
     }
@@ -241,6 +249,7 @@ function onSensorValue(type, value) {
     if (type === 'hr') {
         currentHr = value;
         $('m-hr').textContent = value;
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
         if ($('sensor-hr-status').textContent.includes('sin lectura válida')) {
             setSensorStatus('hr', true, `Conectado: ${state.deviceName || sensorLabel('hr')}`);
         }
@@ -271,9 +280,14 @@ function endSensorConnection(type, generation) {
     state.connectingGeneration = null;
     // Si el usuario lo reactivó mientras otra operación terminaba, se vuelve a intentar.
     const entry = sensorRegistry[type];
-    if (entry && entry.enabled && !state.connected && state.timer === null && generation !== state.generation) {
+    if (entry && entry.enabled && !state.connected && state.timer === null
+        && generation !== state.generation && isRideActive()) {
         scheduleSensorReconnect(type, 0, 300);
     }
+}
+
+function isRideActive() {
+    return typeof isRecording !== 'undefined' && isRecording;
 }
 
 async function connectSensorDevice(type, device, generation) {
@@ -327,41 +341,48 @@ function onSensorDisconnected(type, deviceId, generation) {
         setSensorStatus(type, false, 'Desconectado');
         return;
     }
+    if (!isRideActive()) {
+        setSensorStatus(type, false, 'Desconectado; se reconectará al iniciar una actividad');
+        return;
+    }
     setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}…`);
     if (!state.alerted) {
         state.alerted = true;
-        toast(`⚠️ ${sensorConfigs[type].name} desconectado. Se reconectará cuando esté disponible.`);
+        toast(`⚠️ ${sensorConfigs[type].name} desconectado. ${
+            isRideActive() ? 'Se reconectará cuando esté disponible.' : 'Se reconectará al iniciar una actividad.'
+        }`);
     }
     scheduleSensorReconnect(type, 0);
 }
 
-function scheduleSensorReconnect(type, attempt, delay = sensorReconnectDelay(attempt)) {
+function scheduleSensorReconnect(type, attempt, delay = sensorReconnectDelay(attempt), allowWhileIdle = false) {
     const state = sensorStates[type];
     clearSensorTimer(type);
     state.attempt = attempt;
     state.timer = setTimeout(() => {
         state.timer = null;
-        attemptSensorReconnect(type);
+        attemptSensorReconnect(type, allowWhileIdle);
     }, delay);
 }
 
-async function attemptSensorReconnect(type) {
+async function attemptSensorReconnect(type, allowWhileIdle = false) {
     const state = sensorStates[type];
     const entry = sensorRegistry[type];
     if (!isNativeApp() || !entry || !entry.enabled || state.connected || state.connecting) return;
-    // Sin grabar y con la app en segundo plano no se gasta batería buscando sensores.
-    if (typeof document !== 'undefined' && document.hidden && !(typeof isRecording !== 'undefined' && isRecording)) {
-        scheduleSensorReconnect(type, state.attempt, SENSOR_RECONNECT_MAX_MS);
-        return;
-    }
+    if (!allowWhileIdle && !isRideActive()) return;
+    if (typeof document !== 'undefined' && document.hidden && !isRideActive()) return;
     const generation = state.generation;
     beginSensorConnection(type, generation);
     try {
         const ble = await loadNativeBle();
         await ble.init();
         if (!(await ble.isEnabled())) {
-            if (generation === state.generation) setSensorStatus(type, false, 'Bluetooth apagado: se conectará al activarlo');
-            scheduleSensorReconnect(type, state.attempt + 1);
+            if (generation === state.generation) {
+                setSensorStatus(type, false, isRideActive()
+                    ? 'Bluetooth apagado; se reintentará durante la actividad'
+                    : 'Bluetooth apagado; se reintentará al iniciar una actividad');
+            }
+            if (isRideActive()) scheduleSensorReconnect(type, state.attempt + 1);
             return;
         }
         if (generation !== state.generation) return;
@@ -375,14 +396,19 @@ async function attemptSensorReconnect(type) {
     } finally {
         endSensorConnection(type, generation);
     }
-    if (generation !== state.generation || state.connected || !sensorRegistry[type] || !sensorRegistry[type].enabled) return;
+    if (generation !== state.generation || state.connected
+        || !sensorRegistry[type] || !sensorRegistry[type].enabled) return;
+    if (!isRideActive()) {
+        setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}; se reintentará al iniciar una actividad`);
+        return;
+    }
     setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}…`);
     scheduleSensorReconnect(type, state.attempt + 1);
 }
 
-// Reintenta ya los sensores activados que estén esperando (app en primer plano o inicio de grabación).
+// Reintenta los sensores activados que estén esperando cuando comienza una actividad.
 function sensorsReconnectNow() {
-    if (!isNativeApp()) return;
+    if (!isNativeApp() || !isRideActive()) return;
     SENSOR_TYPES.forEach(type => {
         const state = sensorStates[type];
         const entry = sensorRegistry[type];
@@ -439,9 +465,8 @@ async function enableSensor(type) {
         console.warn(`No se pudo conectar ${config.name}:`, error);
         if (!/cancel|no device|not found|notfound/i.test(message)) toast(`No se pudo conectar ${config.name}: ${message}`, 6000);
         if (sensorRegistry[type] && sensorRegistry[type].enabled) {
-            // Sigue activado: se conectará solo cuando el sensor registrado esté disponible.
             setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}…`);
-            scheduleSensorReconnect(type, 0);
+            if (isRideActive()) scheduleSensorReconnect(type, 0);
         } else {
             setSensorStatus(type, false, 'Desconectado');
         }
@@ -449,6 +474,34 @@ async function enableSensor(type) {
         toggle.disabled = false;
         endSensorConnection(type, generation);
     }
+}
+
+async function sensorsDisconnectForIdle() {
+    if (!isNativeApp()) return;
+    const failures = [];
+    for (const type of SENSOR_TYPES) {
+        const state = sensorStates[type], config = sensorConfigs[type];
+        state.generation++;
+        clearSensorTimer(type);
+        const deviceId = state.deviceId, subscription = state.subscription;
+        state.deviceId = null;
+        state.subscription = null;
+        state.alerted = false;
+        state.connected = false;
+        clearSensorReading(type);
+        setSensorStatus(type, false, sensorRegistry[type] && sensorRegistry[type].enabled
+            ? 'Desconectado; se conectará al iniciar una actividad'
+            : 'Desconectado');
+        if (!deviceId || !subscription) continue;
+        try {
+            const ble = await loadNativeBle();
+            await ble.disconnectCharacteristic(deviceId, config.service, config.characteristic, subscription);
+        } catch (error) {
+            console.warn(`No se pudo desconectar ${config.name}:`, error);
+            failures.push(config.name);
+        }
+    }
+    if (failures.length) throw new Error(`No se pudieron desconectar los sensores: ${failures.join(', ')}`);
 }
 
 async function disableSensor(type, { forget = false } = {}) {
@@ -594,15 +647,15 @@ function initSensorConnections() {
     });
     renderRegisteredSensors();
     if (!isNativeApp()) return;
-    // Al abrir la app, los sensores registrados y activados se conectan solos cuando estén disponibles.
+    // Al abrir la app se intenta una vez; el ciclo de reintentos se activa al iniciar una actividad.
     SENSOR_TYPES.forEach((type, index) => {
         const entry = sensorRegistry[type];
         if (!entry || !entry.enabled) return;
-        setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}…`);
-        scheduleSensorReconnect(type, 0, 1500 + index * 700);
+        setSensorStatus(type, false, `Intentando conectar con ${sensorLabel(type)}…`);
+        scheduleSensorReconnect(type, 0, 1500 + index * 700, true);
     });
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) sensorsReconnectNow();
+        if (!document.hidden && isRideActive()) sensorsReconnectNow();
     });
 }
 
@@ -628,6 +681,8 @@ function setHrConnectionState(connected, desiredConnected, detail = '') {
     hrToggle.checked = desiredConnected;
     $('sensor-hr-status').textContent = detail || (connected ? 'Conectado' : 'Desconectado');
     if (!connected) { $('m-hr').textContent = '--'; currentHr = null; }
+    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    if (typeof applyRecordingPanelPreferences === 'function') applyRecordingPanelPreferences();
 }
 
 async function toggleWebHr(shouldConnect = hrToggle.checked) {

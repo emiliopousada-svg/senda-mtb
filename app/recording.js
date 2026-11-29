@@ -1093,6 +1093,9 @@ async function finishRecording() {
             };
             isRecording = false;
             isPaused = false;
+            await runCleanup('desconectar los sensores Bluetooth', async () => {
+                if (typeof sensorsDisconnectForIdle === 'function') await sensorsDisconnectForIdle();
+            });
             await runCleanup('detener la protección de grabación', async () => {
                 if (typeof safetyOnRecordingStopped === 'function') await safetyOnRecordingStopped();
             });

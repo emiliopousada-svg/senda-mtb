@@ -54,7 +54,9 @@
                 <div class="map-live-banner-head">
                     <span class="map-live-indicator" aria-hidden="true"></span>
                     <strong id="map-live-title">Lista para grabar</strong>
-                    <span id="map-live-gps" class="map-live-gps" aria-live="polite" aria-label="Calidad GPS: Buscando"><i aria-hidden="true"></i> GPS</span>
+                    <button id="map-live-gps" class="map-live-gps" type="button" aria-live="polite" aria-label="Calidad GPS: Buscando">
+                        <i aria-hidden="true"></i><span data-gps-status-label>GPS</span>
+                    </button>
                 </div>
                 <div class="map-live-metrics">
                     <div class="map-live-metric" data-metric="elev" role="button" tabindex="0" aria-label="Desnivel positivo"><span class="map-live-icon" aria-hidden="true">▲</span><strong><span id="m-elevation">0</span><small> m</small></strong><span>Desnivel +</span></div>
@@ -110,9 +112,6 @@
                     </svg>
                 </button>
             </div>
-            <div class="map-legacy-metric-values" aria-hidden="true">
-                <span id="m-avg-speed">0.0</span><span id="m-power">--</span>
-            </div>
             <div class="map-bottom-panel" id="map-bottom-panel">
                 <div id="map-route-profile" aria-live="polite">
                     <div class="route-profile-head">
@@ -135,13 +134,23 @@
                     </div>
                     <div class="map-live-stat m-box" data-metric="map-heart-rate" role="button">
                         <span class="map-live-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5-8.8 11-8.8 11s-8.8-6-8.8-11A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"></path></svg></span>
-                        <div class="m-val" style="color: #ef5350;"><span id="m-hr">--</span><small> ppm</small></div>
+                        <div class="m-val"><span id="m-hr">--</span><small> ppm</small></div>
                         <div class="m-lbl">PULSACIONES</div>
                     </div>
                     <div class="map-live-stat m-box" data-metric="map-cadence" role="button">
                         <span class="map-live-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"></circle><path d="M12 9.8 8.5 5.5M12 14.2l4.2 4.2M9.8 12H4"></path><circle cx="7.1" cy="4.2" r="1.5"></circle><circle cx="17.8" cy="19.5" r="1.5"></circle></svg></span>
                         <div class="m-val"><span id="m-cadence">--</span><small> rpm</small></div>
                         <div class="m-lbl">CADENCIA</div>
+                    </div>
+                    <div class="map-live-stat m-box" data-metric="map-power" role="button">
+                        <span class="map-live-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m13 2-3 8h6l-5 12 1-9H6l7-11Z"></path></svg></span>
+                        <div class="m-val"><span id="m-power">--</span><small> W</small></div>
+                        <div class="m-lbl">POTENCIA</div>
+                    </div>
+                    <div class="map-live-stat m-box" data-metric="avg-speed" role="button">
+                        <span class="map-live-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 13l4-4M7 17h10"></path></svg></span>
+                        <div class="m-val"><span id="m-avg-speed">0.0</span><small> km/h</small></div>
+                        <div class="m-lbl">VELOCIDAD MEDIA</div>
                     </div>
                 </div>
                 <div class="controls-overlay map-recording-actions">
@@ -1046,7 +1055,7 @@
                     <button class="safety-back" type="button" data-tools-back>← Centro de control</button>
                     <section class="card">
                         <h2 id="recording-settings-title">🎛️ Panel de grabación</h2>
-                        <p class="hint">El banner superior muestra desnivel, distancia, velocidad y tiempo en movimiento. Aquí puedes elegir y ordenar las métricas del panel inferior: tiempo total, pulsaciones, altitud y cadencia.</p>
+                        <p class="hint">Elige qué mediciones aparecen en el resumen superior y en el panel inferior. Pulsaciones, cadencia y potencia se muestran cuando su sensor está activado; el panel se reorganiza según las métricas disponibles.</p>
                         <div id="recording-metric-config" class="recording-metric-config" role="group" aria-label="Métricas del panel de grabación"></div>
                     </section>
                 </section>
@@ -1418,6 +1427,14 @@
                         <path id="community-detail-elevation-area" class="community-detail-elevation-area"></path>
                         <path id="community-detail-elevation-line" class="community-detail-elevation-line"></path>
                     </svg>
+                </section>
+                <section id="community-detail-hr-zones" class="community-detail-hr-zones" hidden aria-labelledby="community-detail-hr-zones-title">
+                    <div class="community-detail-elevation-head">
+                        <h3 id="community-detail-hr-zones-title">Zonas de frecuencia cardiaca</h3>
+                        <span id="community-detail-hr-zones-summary"></span>
+                    </div>
+                    <p id="community-detail-hr-zones-empty" role="status" hidden></p>
+                    <div id="community-detail-hr-zone-list" class="community-detail-hr-zone-list"></div>
                 </section>
                 <div id="community-detail-stats" class="community-detail-stats"></div>
                 <div id="community-detail-custom-actions" class="community-detail-actions"></div>

@@ -229,7 +229,7 @@ test('map lower panel omits altitude and centers the remaining metric values', (
     assert.match(css, /\.map-bottom-panel \.map-live-stat\s*\{[^}]*align-items:center;[^}]*justify-content:center;[^}]*text-align:center;/);
     assert.match(css, /\.map-bottom-panel \.map-live-stat \.m-val,\.map-bottom-panel \.map-live-stat \.m-lbl\s*\{[^}]*width:100%;[^}]*text-align:center;/);
     assert.match(css, /\.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(var\(--recording-metric-columns,3\)/);
-    assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/);
+    assert.match(css, /#page-map\.panel-collapsed \.map-bottom-panel \.metrics-bar\s*\{[^}]*repeat\(var\(--recording-metric-columns,1\),minmax\(0,1fr\)\)/);
 });
 
 test('landscape map panel centers its compact frame and separates each metric', () => {

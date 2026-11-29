@@ -812,6 +812,31 @@ test('a cleanup error does not prevent clearing the draft after saving', async (
     assert.ok(calls.some(([name]) => name === 'warn'));
 });
 
+test('finishing a saved recording disconnects its sensors after recording stops', async () => {
+    const { context } = recordingFinishContext();
+    let recordingStateAtDisconnect;
+    context.sensorsDisconnectForIdle = async () => {
+        recordingStateAtDisconnect = context.isRecording;
+    };
+
+    await context.finishRecording();
+
+    assert.equal(recordingStateAtDisconnect, false);
+});
+
+test('a failed route save keeps its sensors connected for a retry', async () => {
+    const { context } = recordingFinishContext({ failDatabasePut: true });
+    let disconnected = false;
+    context.sensorsDisconnectForIdle = async () => {
+        disconnected = true;
+    };
+
+    await context.finishRecording();
+
+    assert.equal(context.isRecording, true);
+    assert.equal(disconnected, false);
+});
+
 test('a storage failure preserves the paused recording and draft for retry', async () => {
     const { context, calls, savedRoutes } = recordingFinishContext({ failDatabasePut: true });
 

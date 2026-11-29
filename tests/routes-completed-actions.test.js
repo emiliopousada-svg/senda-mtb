@@ -343,4 +343,104 @@ test('saved route details retain altitude samples for the elevation profile', as
     });
 
     assert.equal(detail[1][0][0][2], 125);
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Potencia media estimada' && value === 'No disponible'));
+});
+
+test('completed route details include measured heart-rate zone times', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        DB: { async loadRoutePhotos() {} },
+        communityRawSegments: points => [points],
+        activityTypeForRoute: () => 'mtb',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 10,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => true,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 3600,
+        routeAverageSpeed: () => 10,
+        statsAnalyzeRoute: () => ({
+            maxSpeed: 30,
+            averageHr: 150,
+            estimatedAveragePower: 175.6,
+            estimatedPowerConfidence: 'high',
+            zoneSeconds: [300, 900],
+            zoneMeasuredSeconds: 1200
+        }),
+        statsHeartRateMax: 190,
+        STATS_HR_ZONES: [
+            { label: 'Z1', min: 0.5, max: 0.6 },
+            { label: 'Z2', min: 0.6, max: 0.7 }
+        ],
+        fmtDur: () => '1h 0m',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 2,
+        name: 'Forest loop',
+        kind: 'recorded',
+        points: [[40, -3, 125, 1000, 130]],
+        elevationGain: 125
+    });
+
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Potencia media estimada' && value === '≈176 W'));
+    assert.deepEqual(JSON.parse(JSON.stringify(detail[2].heartRateZones)), {
+        zones: [
+            { label: 'Z1', min: 0.5, max: 0.6, seconds: 300 },
+            { label: 'Z2', min: 0.6, max: 0.7, seconds: 900 }
+        ],
+        measuredSeconds: 1200,
+        heartRateMax: 190
+    });
+});
+
+test('completed route details hide watts when estimated-power data is unreliable', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        DB: { async loadRoutePhotos() {} },
+        communityRawSegments: points => [points],
+        activityTypeForRoute: () => 'mtb',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 10,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => true,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 3600,
+        routeAverageSpeed: () => 10,
+        statsAnalyzeRoute: () => ({
+            maxSpeed: 30,
+            estimatedAveragePower: null,
+            estimatedPowerConfidence: 'low'
+        }),
+        fmtDur: () => '',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 3,
+        name: 'Incomplete track',
+        kind: 'recorded',
+        points: [[40, -3, 125, 1000]],
+        elevationGain: 125
+    });
+
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Potencia media estimada' && value === 'No fiable (datos insuficientes)'));
 });

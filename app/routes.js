@@ -783,6 +783,15 @@ async function openSavedRouteDetail(route, options = {}) {
     const autonomousCommunity = typeof communityAutonomousCommunity === 'function'
         ? communityAutonomousCommunity(route.province)
         : route.province || '';
+    const routeAnalysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
+    const estimatedPowerValue = !routeAnalysis
+        || routeAnalysis.estimatedPowerConfidence === 'unavailable'
+        ? 'No disponible'
+        : routeAnalysis.estimatedPowerConfidence === 'low'
+            ? 'No fiable (datos insuficientes)'
+            : Number.isFinite(routeAnalysis.estimatedAveragePower)
+                ? `≈${Math.round(routeAnalysis.estimatedAveragePower)} W`
+                : 'No disponible';
     const values = [
         ...(imported ? [
             ['Distancia desde tu posición', Number.isFinite(distanceFromPositionKm)
@@ -794,17 +803,30 @@ async function openSavedRouteDetail(route, options = {}) {
         [routeMovingTimeLabel(route, 'Tiempo en movimiento'),
             routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
         ['Velocidad media', Number.isFinite(routeAverageSpeed(route)) ? `${routeAverageSpeed(route).toFixed(1)} km/h` : 'No disponible'],
-        ['Velocidad máxima', typeof statsAnalyzeRoute === 'function' && Number.isFinite(statsAnalyzeRoute(route).maxSpeed)
-            ? `${statsAnalyzeRoute(route).maxSpeed.toFixed(1)} km/h` : 'No disponible'],
+        ['Velocidad máxima', routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
+            ? `${routeAnalysis.maxSpeed.toFixed(1)} km/h` : 'No disponible'],
+        ['Potencia media estimada', estimatedPowerValue],
         ['Actividad', activity],
         ...(route.kind !== 'imported' ? [['Frecuencia cardiaca media',
-            typeof statsAnalyzeRoute === 'function' && Number.isFinite(statsAnalyzeRoute(route).averageHr)
-                ? `${Math.round(statsAnalyzeRoute(route).averageHr)} bpm`
+            routeAnalysis && Number.isFinite(routeAnalysis.averageHr)
+                ? `${Math.round(routeAnalysis.averageHr)} bpm`
                 : Number(route.hrAvg) > 0 ? `${Math.round(Number(route.hrAvg))} bpm` : 'No disponible']] : []),
         [route.kind === 'imported' ? 'Importada por' : 'Realizada por', creator],
         ['Fecha de realización', performedAt ? fmtDate(performedAt) : 'No disponible']
     ];
     if (route.description) values.push(['Descripción', route.description]);
+    const heartRateZones = route.kind !== 'imported' && routeAnalysis
+        ? {
+            zones: typeof STATS_HR_ZONES !== 'undefined' && Array.isArray(routeAnalysis.zoneSeconds)
+                ? STATS_HR_ZONES.map((zone, index) => ({
+                    ...zone,
+                    seconds: routeAnalysis.zoneSeconds[index]
+                }))
+                : [],
+            measuredSeconds: routeAnalysis.zoneMeasuredSeconds,
+            heartRateMax: typeof statsHeartRateMax === 'number' ? statsHeartRateMax : null
+        }
+        : null;
     openCommunityDetail({ title: route.name, elevationGain: route.elevationGain }, lines, {
         viewOnly,
         returnOnTap: !viewOnly,
@@ -815,6 +837,7 @@ async function openSavedRouteDetail(route, options = {}) {
             setRoutesTab(returnRoutesTab);
         }),
         pois: Array.isArray(route.pois) ? route.pois : [],
+        heartRateZones,
         onFollow: () => {
             closeCommunityDialog();
             followRoute(route);

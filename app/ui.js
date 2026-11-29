@@ -17,7 +17,8 @@ const METRICS = {
     'map-total-time': { src: 'm-time', label: 'Tiempo total', unit: '' },
     'map-distance': { src: 'm-dist', label: 'Distancia', unit: 'km' },
     'map-cadence': { src: 'm-cadence', label: 'Cadencia', unit: 'rpm', color: '#48c7a0' },
-    'map-heart-rate': { src: 'm-hr', label: 'Pulso', unit: 'ppm', color: '#ef5350' }
+    'map-heart-rate': { src: 'm-hr', label: 'Pulso', unit: 'ppm', color: '#ef5350' },
+    'map-power': { src: 'm-power', label: 'Potencia', unit: 'W', color: '#e8c34a' }
 };
 let expandedMetric = null;
 let mapPanelCollapseTimer = null;

@@ -38,11 +38,11 @@ const STATS_PERIOD_LABELS = {
 };
 const STATS_MET_VALUES = { mtb: 6.8, hiking: 5.3, road: 8, horse: 4, running: 8.3 };
 const STATS_HR_ZONES = [
-    { label: 'Z1', min: 0.50, max: 0.60 },
-    { label: 'Z2', min: 0.60, max: 0.70 },
-    { label: 'Z3', min: 0.70, max: 0.80 },
-    { label: 'Z4', min: 0.80, max: 0.90 },
-    { label: 'Z5', min: 0.90, max: Infinity }
+    { label: 'Z1', min: 0.50, max: 0.60, color: '#4fc3f7' },
+    { label: 'Z2', min: 0.60, max: 0.70, color: '#66bb6a' },
+    { label: 'Z3', min: 0.70, max: 0.80, color: '#ffca28' },
+    { label: 'Z4', min: 0.80, max: 0.90, color: '#ff7043' },
+    { label: 'Z5', min: 0.90, max: Infinity, color: '#ef5350' }
 ];
 const STATS_POWER_ZONES = [
     { label: 'Z1', min: 0, max: 0.55 },
@@ -182,6 +182,7 @@ function statsLoadPreferences() {
     $('stats-age').textContent = statsAge === null ? 'Sin configurar' : `${statsAge} años`;
     $('stats-hr-max-config').value = statsHeartRateMax ?? '';
     $('stats-power-ftp').value = statsPowerFtp ?? '';
+    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
 }
 
 function statsSavePreferences(ageChanged = false, syncCloud = true) {
@@ -205,6 +206,7 @@ function statsSavePreferences(ageChanged = false, syncCloud = true) {
     if (syncCloud && typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
     statsAnalysisCache = new WeakMap();
     refreshStats();
+    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
 }
 
 function statsApplyAccountProfile(weightKg, age, heightCm) {
@@ -361,13 +363,21 @@ function statsRenderPerformance(summary, analyses) {
     const ftpDescription = statsPowerFtp
         ? `FTP configurado: ${Math.round(ftpWatts)} W`
         : `FTP provisional ≈${Math.round(ftpWatts)} W (2,5 W/kg)`;
+    const unreliablePowerEstimateCount = Number.isFinite(summary.unreliablePowerEstimateCount)
+        ? Math.max(0, summary.unreliablePowerEstimateCount)
+        : 0;
+    const unreliablePowerEstimateNote = unreliablePowerEstimateCount
+        ? ` ${unreliablePowerEstimateCount} estimación(es) excluida(s) por datos GPS/altitud insuficientes o incoherentes.`
+        : '';
     const powerSources = [
         powerMeasuredSeconds ? `${fmtDur(powerMeasuredSeconds)} de sensor` : '',
         powerEstimatedSeconds ? `${fmtDur(powerEstimatedSeconds)} estimados` : ''
     ].filter(Boolean).join(' + ');
     statsSetText('stats-power-zone-time', powerZoneTotal
-        ? `Tiempo en zonas: ${fmtDur(powerZoneTotal)} (${powerSources}). ${ftpDescription}.`
-        : `Sin intervalos de potencia. ${ftpDescription}.`);
+        ? `Tiempo en zonas: ${fmtDur(powerZoneTotal)} (${powerSources}). ${ftpDescription}.${unreliablePowerEstimateNote}`
+        : unreliablePowerEstimateCount
+            ? `Sin intervalos de potencia fiables.${unreliablePowerEstimateNote} ${ftpDescription}.`
+            : `Sin intervalos de potencia. ${ftpDescription}.`);
 }
 
 function statsRenderMtb(analyses) {

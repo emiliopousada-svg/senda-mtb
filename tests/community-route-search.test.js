@@ -16,7 +16,10 @@ function makeElement() {
         append(...elements) { this.children.push(...elements); },
         appendChild(element) { this.children.push(element); return element; },
         replaceChildren(...elements) { this.children = elements; },
-        setAttribute() {},
+        attributes: {},
+        setAttribute(name, value) { this.attributes[name] = value; },
+        removeAttribute(name) { delete this.attributes[name]; },
+        hasAttribute(name) { return name in this.attributes; },
         focus() {},
         value: '',
         textContent: ''
@@ -494,8 +497,14 @@ test('community server route uses the stored accumulated ascent in its profile s
 
     context.renderCommunityElevationProfile(lines, { elevationGain: 3667 });
 
-    assert.equal(getElement('community-detail-elevation-chart').hidden, false);
+    const chart = getElement('community-detail-elevation-chart');
+    assert.equal(chart.hasAttribute('hidden'), false);
     assert.match(getElement('community-detail-elevation-summary').textContent, /\+3667 m/);
+
+    context.renderCommunityElevationProfile([[[40, -3], [40.001, -3]]]);
+
+    assert.equal(chart.hasAttribute('hidden'), true);
+    assert.equal(getElement('community-detail-elevation-empty').hidden, false);
 });
 
 test('community server detail can recover its owner route profile without exposing it to others', () => {
