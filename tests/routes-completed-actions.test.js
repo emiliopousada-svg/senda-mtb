@@ -34,7 +34,14 @@ function element() {
         },
         append(...children) { this.children.push(...children); },
         appendChild(child) { this.children.push(child); return child; },
-        addEventListener() {},
+        listeners: {},
+        addEventListener(type, listener) {
+            if (!this.listeners[type]) this.listeners[type] = [];
+            this.listeners[type].push(listener);
+        },
+        dispatch(type, event) {
+            for (const listener of this.listeners[type] || []) listener(event);
+        },
         setAttribute() {},
         textContent: ''
     };
@@ -161,17 +168,19 @@ test('route preview maps are destroyed offscreen and recreated when visible agai
     assert.equal(context.routeCardMaps.size, 1);
 });
 
-test('completed route cards expose activity editing and description editing', () => {
+test('completed route cards center follow and editing actions and open details from the card', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('function createRouteCard(');
     const end = source.indexOf("\n$('routes-show-all')", start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
 
+    const openedRoutes = [];
     const context = vm.createContext({
         document: { createElement: element },
         routesTab: 'done',
         routesShowAll: false,
+        ROUTE_TRASH_RETENTION_MS: 30 * 24 * 60 * 60 * 1000,
         ACTIVITY_TYPES: { mtb: { icon: '🚵', label: 'MTB' } },
         activityTypeForRoute: () => 'mtb',
         createRouteCardMap: () => null,
@@ -185,17 +194,69 @@ test('completed route cards expose activity editing and description editing', ()
         routeMovingTimeLabel: (_route, label) => label,
         routeAverageSpeed: () => NaN,
         routeCanPublishCommunity: () => false,
-        statsAnalyzeRoute: () => null
+        routeCanBeFollowed: route => route.indoor !== true
+            && Array.isArray(route.points) && route.points.length >= 2,
+        statsAnalyzeRoute: () => null,
+        openSavedRouteDetail: route => openedRoutes.push(route)
     });
     vm.runInContext(source.slice(start, end), context);
 
-    const card = context.createRouteCard({ id: 8, name: 'Forest loop', kind: 'recorded' });
+    const route = {
+        id: 8,
+        name: 'Forest loop',
+        kind: 'recorded',
+        points: [[42, -8], [42.01, -8.01]]
+    };
+    const card = context.createRouteCard(route);
     const actions = card.children[card.children.length - 1];
 
     assert.deepEqual(actions.children.map(button => button.dataset.act), [
-        'edit-route', 'edit-details', 'del', 'group-ranking'
+        'follow', 'group-ranking', 'edit-route', 'gpx', 'del'
     ]);
-    assert.equal(actions.children[0].textContent, '✏️ Cambiar');
+    assert.equal(actions.children[0].textContent, 'Seguir');
+    assert.equal(card.children[1].children.some(child => child.className === 'route-view-button'), false);
+    assert.ok(card.className.includes('route-card-designed'));
+    assert.ok(card.children[0].children.some(child => child.className === 'route-card-overlay'));
+
+    card.dispatch('click', { target: { closest: () => null } });
+    assert.deepEqual(openedRoutes, [route]);
+    card.dispatch('click', {
+        target: { closest: selector => selector === '.route-actions' ? actions : null }
+    });
+    assert.deepEqual(openedRoutes, [route]);
+
+    const indoorCard = context.createRouteCard({ ...route, id: 9, indoor: true });
+    const indoorActions = indoorCard.children[indoorCard.children.length - 1];
+    assert.equal(indoorActions.children.some(button => button.dataset.act === 'follow'), false);
+
+    context.routesTab = 'pending';
+    const savedCard = context.createRouteCard({ ...route, id: 10 });
+    assert.ok(savedCard.className.includes('route-card-designed'));
+    assert.deepEqual(savedCard.children[savedCard.children.length - 1].children.map(button => button.dataset.act), [
+        'follow', 'share', 'group-ranking', 'edit-route', 'gpx', 'del'
+    ]);
+    const savedMetrics = savedCard.children[1].children.find(child => child.className === 'route-card-metrics');
+    assert.equal(savedMetrics.children.length, 3);
+    assert.equal(savedMetrics.classList.contains('route-card-metrics-three'), true);
+    assert.deepEqual(savedMetrics.children.map(metric => metric.children[2].textContent), [
+        'Distancia (km)', 'Tiempo', 'Desnivel (m)'
+    ]);
+    const savedOverlay = savedCard.children[0].children.find(child => child.className === 'route-card-overlay');
+    assert.equal(savedOverlay.children[0].children.find(child => child.className.includes('is-saved'))
+        .textContent, 'Guardada');
+
+    context.routesTab = 'trash';
+    const trashedCard = context.createRouteCard({ ...route, id: 11 }, { trashed: true });
+    assert.ok(trashedCard.className.includes('route-card-designed'));
+    assert.deepEqual(trashedCard.children[trashedCard.children.length - 1].children.map(button => button.dataset.act), [
+        'trash-export', 'trash-restore', 'trash-delete'
+    ]);
+    const trashedMetrics = trashedCard.children[1].children.find(child => child.className === 'route-card-metrics');
+    assert.equal(trashedMetrics.children.length, 4);
+    assert.equal(trashedMetrics.children[3].children[2].textContent, 'km/h máx.');
+    const trashedOverlay = trashedCard.children[0].children.find(child => child.className === 'route-card-overlay');
+    assert.equal(trashedOverlay.children[0].children.find(child => child.className.includes('is-trash'))
+        .textContent, 'En papelera');
 });
 
 test('route editor saves the new name and activity type together', async () => {

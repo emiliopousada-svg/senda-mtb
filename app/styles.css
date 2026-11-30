@@ -769,16 +769,23 @@ input[type="file"], input[type="text"], input[type="password"], input[type="numb
     font-size: .95rem;
 }
 
-.route-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; gap:6px; width:100%; min-width:0; }
+.route-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; gap:8px; width:100%; min-width:0; }
 .route-actions .btn-small {
     min-width: 0;
-    min-height:44px;
-    padding:8px 7px;
+    width:100%;
+    height:46px;
+    min-height:46px;
+    box-sizing:border-box;
+    padding:4px;
     border:1px solid rgba(255,255,255,.09);
     border-radius:11px;
     font-size:.72rem;
-    white-space: nowrap;
+    line-height:1.15;
+    white-space:normal;
+    overflow-wrap:anywhere;
 }
+.route-activity-card:not(.is-trashed) { cursor:pointer; }
+.route-activity-card:focus-visible { outline:3px solid #55b7ff; outline-offset:3px; }
 .route-item { min-width: 0; max-width: 100%; }
 
 .btn-small {
@@ -1632,6 +1639,7 @@ body {
 }
 
 #page-routes > .card { padding: 0; border:0; background:transparent; box-shadow:none; }
+#page-routes { padding-top: 0; }
 .routes-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .routes-header h2 { font-size: 1.35rem; }
 .routes-add-button {
@@ -1653,7 +1661,7 @@ body {
     z-index: 1100;
     width: min(100%, 1040px);
     margin-inline: auto;
-    padding: 10px 10px 8px;
+    padding: 34px 10px 8px;
     border: 1px solid rgba(255,255,255,.08);
     border-radius: 0 0 18px 18px;
     background:
@@ -1713,7 +1721,7 @@ body {
 
 @media (max-width:719px) {
     #page-routes .routes-sticky-block {
-        padding: 6px 8px 7px;
+        padding: 18px 8px 7px;
     }
     #page-routes .routes-sticky-block .page-intro {
         min-height: 150px;
@@ -1739,6 +1747,12 @@ body {
     #page-routes .route-summary-label {
         font-size: .62rem;
         line-height: 1.05;
+    }
+}
+
+@media (min-width:1100px) {
+    #page-routes .routes-sticky-block {
+        padding-top: 36px;
     }
 }
 
@@ -1822,25 +1836,8 @@ body {
 .route-card-metric-mountain .route-card-metric-icon { color:#74cf4c; }
 .route-card-metric-clock .route-card-metric-icon { color:#ff9d32; }
 .route-card-metric-speed .route-card-metric-icon { color:#9a86ff; }
-.route-view-button {
-    width: 100%;
-    min-height:38px;
-    border:0;
-    border-radius:22px;
-    color:#ffffff;
-    background:#ff6a00;
-    box-shadow:none;
-    font-size:.8rem;
-    font-weight:700;
-    cursor:pointer;
-}
-.route-view-button:active {
-    transform:none;
-    background:#d95500;
-    box-shadow:none;
-}
-.route-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-.route-actions .btn-small { min-width:0; min-height:44px; margin:0; border-radius:10px; font-size:.76rem; font-weight:700; overflow-wrap:anywhere; }
+.route-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; justify-content:center; gap:8px; }
+.route-actions .btn-small { min-width:0; width:100%; height:46px; min-height:46px; margin:0; padding:4px; border-radius:10px; font-size:.76rem; font-weight:700; }
 .route-actions .btn-small {
     border:1px solid rgba(143,166,199,.24);
     box-shadow:none;
@@ -1849,14 +1846,9 @@ body {
     transform:none;
     box-shadow:none;
 }
-.route-actions .danger { grid-column:1 / span 2; background:#9e1733; border-color:#be2948; box-shadow:none; }
+.route-actions .danger { background:#9e1733; border-color:#be2948; box-shadow:none; }
 .route-card-description { margin: -2px 0 10px; color: #c3cede; font-size: .77rem; line-height: 1.45; overflow-wrap: anywhere; }
 .route-card-description[hidden] { display: none; }
-.route-view-button {
-    width: 100%;
-    color: #ffffff;
-    cursor: pointer;
-}
 .route-activity-card .route-actions { padding: 0 12px 12px; }
 .route-activity-card { width: 100%; min-width: 0; max-width: 100%; }
 
@@ -2046,7 +2038,7 @@ body > nav {
         min-height:32px;
         font-size:1.55rem;
     }
-    .route-actions { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .route-actions { gap:8px; }
 }
 .community-detail-section {
     margin-top: 16px;

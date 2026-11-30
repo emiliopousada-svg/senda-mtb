@@ -1276,22 +1276,86 @@ function renderCommunityRoutes(records) {
         const lines = communityRecordLines(record);
         if (!lines) return;
         const card = document.createElement('article');
-        card.className = 'community-route-card';
+        card.className = 'community-route-card route-card-designed';
+        const activity = ACTIVITY_TYPES[record.activityType || 'mtb'];
+        const cover = document.createElement('div');
+        cover.className = 'route-card-cover';
+        if (typeof createRouteCardMap === 'function') {
+            const mapPreview = createRouteCardMap(communityLocalRoute(record, lines));
+            if (mapPreview) cover.appendChild(mapPreview);
+        }
+        if (!cover.children.length) {
+            const coverIcon = document.createElement('span');
+            coverIcon.className = 'route-cover-icon';
+            coverIcon.setAttribute('aria-hidden', 'true');
+            coverIcon.textContent = activity ? activity.icon : '📍';
+            cover.appendChild(coverIcon);
+        }
+        const overlay = document.createElement('div');
+        overlay.className = 'route-card-overlay';
+        const overlayTop = document.createElement('div');
+        overlayTop.className = 'route-card-overlay-top';
+        const dateBadge = document.createElement('span');
+        dateBadge.className = 'route-card-date';
+        const performedAt = String(record.performedAt || '').slice(0, 10);
+        dateBadge.textContent = /^\d{4}-\d{2}-\d{2}$/.test(performedAt)
+            ? (typeof fmtDate === 'function' ? fmtDate(performedAt) : performedAt)
+            : 'Comunidad';
+        const statusBadge = document.createElement('span');
+        statusBadge.className = 'route-card-completed is-community';
+        statusBadge.textContent = COMMUNITY_DIFFICULTIES[record.difficulty] || 'Publicada';
+        overlayTop.append(dateBadge, statusBadge);
+        const overlayActivity = document.createElement('span');
+        overlayActivity.className = 'route-card-activity';
+        overlayActivity.textContent = activity ? activity.label : 'Ruta';
         const heading = document.createElement('button');
         heading.type = 'button';
-        heading.className = 'community-route-title';
+        heading.className = 'community-route-title route-detail-trigger';
         heading.textContent = record.title || 'Ruta de la comunidad';
         heading.addEventListener('click', () => openCommunityDetail(record, lines));
+        const titleRow = document.createElement('div');
+        titleRow.className = 'route-card-title-row';
+        titleRow.append(heading);
+        overlay.append(overlayTop, overlayActivity, titleRow);
+        cover.appendChild(overlay);
+
         const facts = document.createElement('p');
+        facts.className = 'community-route-facts';
         const poiCount = communityPoisFromRecord(record).length;
         const difficulty = COMMUNITY_DIFFICULTIES[record.difficulty];
-        facts.textContent = (record.createdBy ? `Por ${record.createdBy} · ` : '') +
-            (record.proximityKm != null ? `A ${record.proximityKm.toFixed(1)} km · ` : '') +
-            [record.locality, communityAutonomousCommunity(record.province)].filter(Boolean).join(', ') + ' · ' +
-            ((Number(record.distanceKm) || 0).toFixed(1)) + ' km · ' +
-            (Number(record.elevationGain) > 0 ? `+${Math.round(Number(record.elevationGain))} m` : 'desnivel no disponible') +
-            (difficulty ? ` · ${difficulty}` : '') +
-            (poiCount ? ` · 📷 ${poiCount} POI` : '');
+        const location = [record.locality, communityAutonomousCommunity(record.province)]
+            .filter(Boolean).join(', ');
+        facts.textContent = [
+            record.createdBy ? `Por ${record.createdBy}` : '',
+            record.proximityKm != null ? `A ${record.proximityKm.toFixed(1)} km` : '',
+            location,
+            poiCount ? `📷 ${poiCount} POI` : ''
+        ].filter(Boolean).join(' · ');
+        facts.hidden = !facts.textContent;
+
+        const metrics = document.createElement('div');
+        metrics.className = 'route-card-metrics route-card-metrics-three community-route-metrics';
+        const distanceKm = Number(record.distanceKm);
+        const elevationGain = Number(record.elevationGain);
+        [
+            [Number.isFinite(distanceKm) ? distanceKm.toFixed(1) : '—', 'Distancia (km)', 'pin'],
+            [elevationGain > 0 ? `+${Math.round(elevationGain)}` : '—', 'Desnivel (m)', 'mountain'],
+            [difficulty || '—', 'Dificultad', 'speed']
+        ].forEach(([value, label, icon]) => {
+            const metric = document.createElement('div');
+            metric.className = `route-card-metric route-card-metric-${icon}`;
+            const marker = document.createElement('span');
+            marker.className = 'route-card-metric-icon';
+            marker.setAttribute('aria-hidden', 'true');
+            marker.textContent = icon === 'pin' ? '⌁' : icon === 'mountain' ? '▲' : '◔';
+            const strong = document.createElement('strong');
+            strong.textContent = value;
+            const caption = document.createElement('span');
+            caption.textContent = label;
+            metric.append(marker, strong, caption);
+            metrics.appendChild(metric);
+        });
+
         const actions = document.createElement('div');
         actions.className = 'community-route-actions';
         const show = document.createElement('button');
@@ -1325,7 +1389,10 @@ function renderCommunityRoutes(records) {
             download(`${filename}.gpx`, routeToGpx(route), 'application/gpx+xml');
         });
         actions.append(show, follow, save, gpx);
-        card.append(heading, facts, actions);
+        const body = document.createElement('div');
+        body.className = 'route-card-body community-route-body';
+        body.append(metrics, facts);
+        card.append(cover, body, actions);
         list.append(card);
     });
     updateCommunityRoutesCount();

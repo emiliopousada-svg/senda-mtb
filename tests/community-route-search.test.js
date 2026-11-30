@@ -111,8 +111,13 @@ test('published community routes do not show deletion controls to their publishe
     }]);
 
     const card = getElement('community-route-list').children[0];
+    assert.ok(card.className.includes('route-card-designed'));
+    assert.equal(card.children[0].className, 'route-card-cover');
     const actions = card.children.find(child => child.className === 'community-route-actions');
     assert.ok(actions);
+    assert.deepEqual(actions.children.map(button => button.textContent), [
+        'Mostrar en mapa', 'Seguir', 'Guardar', 'Descargar GPX'
+    ]);
     assert.equal(actions.children.some(child => child.textContent === 'Eliminar'), false);
 });
 
