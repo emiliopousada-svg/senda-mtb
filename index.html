@@ -1348,13 +1348,15 @@
     <dialog id="route-edit-dialog" class="route-edit-dialog" aria-labelledby="route-edit-title">
         <form id="route-edit-form" class="route-edit-form">
             <header>
-                <h2 id="route-edit-title">Cambiar actividad</h2>
+                <h2 id="route-edit-title">Editar ruta</h2>
                 <button id="route-edit-close" class="calendar-dialog-close" type="button" aria-label="Cerrar">×</button>
             </header>
             <label for="route-edit-name">Nombre</label>
             <input id="route-edit-name" type="text" maxlength="80" required>
             <label for="route-edit-activity-type">Tipo de actividad</label>
             <select id="route-edit-activity-type" required></select>
+            <label for="route-edit-description">Descripción (opcional)</label>
+            <textarea id="route-edit-description" maxlength="500" rows="4"></textarea>
             <footer>
                 <button id="route-edit-cancel" class="calendar-cancel-button" type="button">Cancelar</button>
                 <button class="calendar-save-button" type="submit">Guardar cambios</button>

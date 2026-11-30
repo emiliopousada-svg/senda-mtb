@@ -58,6 +58,10 @@ function routeCanPublishCommunity(route) {
         && (route.kind !== 'imported' || !route.communityRouteId);
 }
 
+function routeCanBeFollowed(route) {
+    return route.indoor !== true && Array.isArray(route.points) && route.points.length >= 2;
+}
+
 function routeCoverPhoto(route) {
     const poi = Array.isArray(route.pois) && route.pois.find(item =>
         item && (item.photo instanceof Blob || (typeof item.photoUrl === 'string' && /^https:\/\//i.test(item.photoUrl)))
@@ -447,16 +451,18 @@ function openRouteEditDialog(route) {
     const form = $('route-edit-form');
     const nameInput = $('route-edit-name');
     const activitySelect = $('route-edit-activity-type');
+    const descriptionInput = $('route-edit-description');
     const closeButton = $('route-edit-close');
     const cancelButton = $('route-edit-cancel');
     if (!dialog || typeof dialog.showModal !== 'function' || !form || !nameInput
-        || !activitySelect || !closeButton || !cancelButton) {
-        console.error('No se puede cambiar la actividad: falta el formulario de edición.');
-        toast('No se puede abrir el formulario para cambiar la actividad.');
+        || !activitySelect || !descriptionInput || !closeButton || !cancelButton) {
+        console.error('No se puede editar la ruta: falta el formulario de edición.');
+        toast('No se puede abrir el formulario para editar la ruta.');
         return Promise.resolve(null);
     }
 
     nameInput.value = routeNameWithoutActivity(route);
+    descriptionInput.value = String(route.description || '');
     nameInput.setCustomValidity('');
     const currentType = activityTypeForRoute(route);
     activitySelect.replaceChildren(...Object.entries(ACTIVITY_TYPES).map(([type, activity]) => {
@@ -483,7 +489,11 @@ function openRouteEditDialog(route) {
         const onClose = () => {
             cleanup();
             resolve(dialog.returnValue === 'save'
-                ? { name: nameInput.value.trim().slice(0, 80), activityType: activitySelect.value }
+                ? {
+                    name: nameInput.value.trim().slice(0, 80),
+                    activityType: activitySelect.value,
+                    description: descriptionInput.value.trim().slice(0, 500)
+                }
                 : null);
         };
         const onSubmit = event => {
@@ -518,7 +528,8 @@ async function editSavedRoute(route) {
     if (!changes) return;
     await routeSaveEditedMetadata(route, {
         activityType: changes.activityType,
-        name: `${routeActivityPrefix(changes.activityType)}${changes.name}`
+        name: `${routeActivityPrefix(changes.activityType)}${changes.name}`,
+        description: changes.description
     });
 }
 
@@ -658,8 +669,22 @@ function renderSavedRoutes() {
 function createRouteCard(route, options = {}) {
     const trashed = Boolean(options.trashed);
     const card = document.createElement('article');
-    card.className = 'route-item route-activity-card';
+    card.className = `route-item route-activity-card route-card-designed${trashed ? ' is-trashed' : ''}`;
     card.dataset.id = route.id;
+    const detailOptions = trashed
+        ? { viewOnly: true, backLabel: 'Volver a la papelera' }
+        : {};
+    card.tabIndex = 0;
+    card.setAttribute('aria-label', `Abrir ficha completa de ${route.name || 'la ruta'}`);
+    card.addEventListener('click', event => {
+        if (event.target.closest && event.target.closest('.route-actions')) return;
+        void openSavedRouteDetail(route, detailOptions);
+    });
+    card.addEventListener('keydown', event => {
+        if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        void openSavedRouteDetail(route, detailOptions);
+    });
 
     const cover = document.createElement('div');
     cover.className = 'route-card-cover';
@@ -667,6 +692,7 @@ function createRouteCard(route, options = {}) {
     const activity = ACTIVITY_TYPES[activityType] || null;
     cover.dataset.activity = activityType || 'other';
     const completedVisual = routesTab === 'done' && !trashed;
+    const compactMetrics = completedVisual || (!trashed && routesTab === 'pending');
     if (completedVisual) {
         const photoUrl = routeCoverPhoto(route);
         if (photoUrl) {
@@ -725,20 +751,18 @@ function createRouteCard(route, options = {}) {
     title.textContent = activity && route.name.startsWith(activity.icon)
         ? route.name.slice(activity.icon.length).trim().replace(/^[-·]\s*/, '')
         : route.name;
-    title.addEventListener('click', () => openSavedRouteDetail(route));
     titleRow.append(titleIcon, title);
     const subtitle = document.createElement('p');
     subtitle.className = 'route-card-subtitle';
     const performedAt = routePerformedAt(route);
-    subtitle.textContent = route.indoor === true
-        ? `Indoor · Rodillo${performedAt ? ` · ${fmtDate(performedAt)}` : ''}`
-        : (performedAt ? fmtDate(performedAt) : (activity?.label || 'Ruta'));
+    subtitle.textContent = route.indoor === true ? 'Indoor · Rodillo' : '';
     if (trashed) {
         const expiry = new Date(Number(route.trashedAt) + ROUTE_TRASH_RETENTION_MS).toLocaleDateString('es-ES');
-        subtitle.textContent += ` · En papelera hasta ${expiry}`;
+        subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}En papelera hasta ${expiry}`;
     } else if (route.remoteDeletionPending) {
-        subtitle.textContent += ' · Pendiente de revisar en la sincronización';
+        subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}Pendiente de revisar en la sincronización`;
     }
+    subtitle.hidden = !subtitle.textContent;
     const description = document.createElement('p');
     description.className = 'route-card-description';
     description.textContent = String(route.description || '');
@@ -750,7 +774,7 @@ function createRouteCard(route, options = {}) {
     const maxSpeedValue = routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
         ? routeAnalysis.maxSpeed.toFixed(1)
         : '—';
-    const metricEntries = completedVisual ? [
+    const metricEntries = compactMetrics ? [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
             : '—', 'Distancia (km)', 'pin'],
@@ -766,7 +790,7 @@ function createRouteCard(route, options = {}) {
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [maxSpeedValue, 'km/h máx.', 'speed']
     ];
-    metrics.classList.toggle('route-card-metrics-three', completedVisual);
+    metrics.classList.toggle('route-card-metrics-three', compactMetrics);
     metricEntries.forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
         metric.className = `route-card-metric route-card-metric-${icon}`;
@@ -785,33 +809,29 @@ function createRouteCard(route, options = {}) {
         metrics.appendChild(metric);
     });
 
-    const viewButton = document.createElement('button');
-    viewButton.type = 'button';
-    viewButton.className = 'route-view-button';
-    viewButton.textContent = completedVisual ? '›' : (route.indoor === true ? 'Ver actividad' : 'Ver recorrido');
-    if (completedVisual) viewButton.setAttribute('aria-label', 'Ver detalles de la ruta');
-    viewButton.dataset.act = 'view';
+    if (completedVisual) card.classList.add('is-completed-route');
+    const overlay = document.createElement('div');
+    overlay.className = 'route-card-overlay';
+    const dateBadge = document.createElement('span');
+    dateBadge.className = 'route-card-date';
+    dateBadge.textContent = performedAt
+        ? fmtDate(performedAt)
+        : route.kind === 'imported' ? 'Importada' : (activity?.label || 'Ruta');
+    const statusBadge = document.createElement('span');
+    statusBadge.className = `route-card-completed${completedVisual ? '' : trashed ? ' is-trash' : ' is-saved'}`;
+    statusBadge.textContent = completedVisual ? '✓ Realizada' : trashed ? 'En papelera' : 'Guardada';
+    const overlayTop = document.createElement('div');
+    overlayTop.className = 'route-card-overlay-top';
+    overlayTop.append(dateBadge, statusBadge);
+    const overlayActivity = document.createElement('span');
+    overlayActivity.className = 'route-card-activity';
+    overlayActivity.textContent = activity?.label || 'Ruta';
+    overlay.append(overlayTop, overlayActivity, titleRow);
+    cover.appendChild(overlay);
     if (completedVisual) {
-        card.classList.add('is-completed-route');
-        const overlay = document.createElement('div');
-        overlay.className = 'route-card-overlay';
-        const dateBadge = document.createElement('span');
-        dateBadge.className = 'route-card-date';
-        dateBadge.textContent = performedAt ? fmtDate(performedAt) : (activity?.label || 'Actividad');
-        const statusBadge = document.createElement('span');
-        statusBadge.className = 'route-card-completed';
-        statusBadge.textContent = '✓ Realizada';
-        const overlayTop = document.createElement('div');
-        overlayTop.className = 'route-card-overlay-top';
-        overlayTop.append(dateBadge, statusBadge);
-        const overlayActivity = document.createElement('span');
-        overlayActivity.className = 'route-card-activity';
-        overlayActivity.textContent = activity?.label || 'Actividad';
-        overlay.append(overlayTop, overlayActivity, titleRow);
-        cover.appendChild(overlay);
-        body.append(description, metrics, viewButton);
+        body.append(description, metrics);
     } else {
-        body.append(titleRow, subtitle, description, metrics, viewButton);
+        body.append(subtitle, description, metrics);
     }
     card.append(cover, body);
 
@@ -827,29 +847,37 @@ function createRouteCard(route, options = {}) {
             ['trash-delete', 'Eliminar definitivamente', 'danger']
         ] : showFullActions ? [
             ['follow', 'Seguir', ''],
-            ['edit-details', 'Descripción', 'secondary'],
             ['share', 'Compartir', 'secondary'],
             ['edit-route', '✏️ Cambiar', 'secondary'],
             ['gpx', '⬇️ GPX', 'secondary'],
             ['del', '🗑️', 'danger']
         ] : routesTab === 'done' ? [
+            ['follow', 'Seguir', ''],
             ['community', '🌍 Publicar', 'secondary'],
+            ['group-ranking', '🏆 Grupo', 'secondary'],
             ['edit-route', '✏️ Cambiar', 'secondary'],
-            ['edit-details', 'Descripción', 'secondary'],
-            ['del', '🗑️ Eliminar', 'danger'],
-            ['group-ranking', '🏆 Grupo', 'secondary']
+            ['gpx', '⬇️ GPX', 'secondary'],
+            ['del', '🗑️ Eliminar', 'danger']
         ] : [];
         if (routesTab === 'done') {
             if (!canPublishCommunity) routeActions = routeActions.filter(([action]) => action !== 'community');
             if (!canShareGroupRanking) routeActions = routeActions.filter(([action]) => action !== 'group-ranking');
         }
+        if (!routeCanBeFollowed(route)) routeActions = routeActions.filter(([action]) => action !== 'follow');
         if (route.indoor === true) {
-            routeActions = routeActions.filter(([action]) => !['follow', 'share', 'gpx'].includes(action));
+            routeActions = routeActions.filter(([action]) => !['share', 'gpx'].includes(action));
         }
         if (!trashed && canPublishCommunity && routesTab !== 'done' && !routeActions.some(([action]) => action === 'community')) {
             routeActions.splice(showFullActions ? 1 : 0, 0, ['community', '🌍 Publicar', 'secondary']);
         }
-        if (!trashed && canShareGroupRanking && routesTab !== 'done') routeActions.push(['group-ranking', '🏆 Grupo', 'secondary']);
+        if (!trashed && canShareGroupRanking && routesTab !== 'done'
+            && !routeActions.some(([action]) => action === 'group-ranking')) {
+            const firstEditIndex = routeActions.findIndex(([action]) =>
+                ['edit-route', 'gpx', 'del'].includes(action)
+            );
+            routeActions.splice(firstEditIndex < 0 ? routeActions.length : firstEditIndex, 0,
+                ['group-ranking', '🏆 Grupo', 'secondary']);
+        }
         routeActions.forEach(([action, label, className]) => {
             const button = document.createElement('button');
             button.className = `btn-small ${className}`;
@@ -1047,9 +1075,7 @@ $('saved-routes-list').addEventListener('click', async e => {
     if (r.communityRouteId
         && !requireSignedIn('Inicia sesión o crea una cuenta para acceder a rutas comunitarias.')) return;
 
-    if (btn.dataset.act === 'view') {
-        await openSavedRouteDetail(r);
-    } else if (btn.dataset.act === 'follow') {
+    if (btn.dataset.act === 'follow') {
         followRoute(r);
         // Las fotos de los POI son accesorias; no deben retrasar la vuelta al mapa.
         DB.loadRoutePhotos(r).then(() => {
