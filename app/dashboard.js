@@ -129,7 +129,6 @@ function dashboardSetServerStatus(state, server) {
     }[state];
     if (!status) return;
 
-    if (state === 'connected') dashboardServerHealthCheckId++;
     indicator.classList.toggle('connected', state === 'connected');
     indicator.classList.toggle('offline', state === 'offline');
     indicator.setAttribute('aria-label', status[1]);
@@ -139,8 +138,18 @@ function dashboardSetServerStatus(state, server) {
 }
 
 let dashboardServerHealthCheckId = 0;
+let dashboardServerHealthRequest = null;
 let dashboardServerHealthPoll = null;
 const DASHBOARD_SERVER_HEALTH_INTERVAL_MS = 30000;
+
+function dashboardCancelServerHealthRequest() {
+    const request = dashboardServerHealthRequest;
+    if (!request) return;
+    dashboardServerHealthRequest = null;
+    dashboardServerHealthCheckId++;
+    clearTimeout(request.timeout);
+    request.controller.abort();
+}
 
 async function dashboardCheckServerStatus() {
     if (typeof Cloud === 'undefined') return false;
@@ -148,40 +157,54 @@ async function dashboardCheckServerStatus() {
     let server;
     try { server = Cloud.server; }
     catch (error) {
+        dashboardCancelServerHealthRequest();
         dashboardSetServerStatus('offline');
         return false;
     }
     if (!server) {
+        dashboardCancelServerHealthRequest();
         dashboardSetServerStatus('offline');
         return false;
     }
 
+    if (dashboardServerHealthRequest && dashboardServerHealthRequest.server === server) {
+        return dashboardServerHealthRequest.promise;
+    }
+    dashboardCancelServerHealthRequest();
+
     const checkId = ++dashboardServerHealthCheckId;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
-    try {
-        const response = await fetch(`${server}/api/health`, {
-            method: 'GET',
-            signal: controller.signal,
-            credentials: 'omit',
-            cache: 'no-store',
-            redirect: 'error'
-        });
-        if (checkId !== dashboardServerHealthCheckId || Cloud.server !== server) return false;
-        dashboardSetServerStatus(response.ok ? 'connected' : 'offline', server);
-        return response.ok;
-    } catch (error) {
-        if (checkId !== dashboardServerHealthCheckId) return false;
+    const request = { server, controller, timeout, promise: null };
+    dashboardServerHealthRequest = request;
+    request.promise = (async () => {
         try {
-            if (Cloud.server !== server) return false;
-        } catch (serverError) {
-            // The configured server is invalid; show the same unavailable state.
+            const response = await fetch(`${server}/api/health`, {
+                method: 'GET',
+                signal: controller.signal,
+                credentials: 'omit',
+                cache: 'no-store',
+                redirect: 'error'
+            });
+            if (checkId !== dashboardServerHealthCheckId
+                || dashboardServerHealthRequest !== request || Cloud.server !== server) return false;
+            dashboardSetServerStatus(response.ok ? 'connected' : 'offline', server);
+            return response.ok;
+        } catch (error) {
+            if (checkId !== dashboardServerHealthCheckId || dashboardServerHealthRequest !== request) return false;
+            try {
+                if (Cloud.server !== server) return false;
+            } catch (serverError) {
+                // The configured server is invalid; show the same unavailable state.
+            }
+            dashboardSetServerStatus('offline');
+            return false;
+        } finally {
+            clearTimeout(request.timeout);
+            if (dashboardServerHealthRequest === request) dashboardServerHealthRequest = null;
         }
-        dashboardSetServerStatus('offline');
-        return false;
-    } finally {
-        clearTimeout(timeout);
-    }
+    })();
+    return request.promise;
 }
 
 function dashboardStartServerStatusUpdates() {

@@ -236,7 +236,9 @@ routerAdd("GET", "/api/mtb/groups/live", (e) => {
             if (profile) {
                 item.nickname = profile.getString("nickname").trim();
                 if (item.nickname) item.name = item.nickname;
-                item.avatar = profile.getString("avatar");
+                item.avatar = profile.getBool("avatarPublic")
+                    ? profile.getString("publicAvatar")
+                    : "";
             }
             return item;
         });
@@ -271,7 +273,15 @@ routerAdd("GET", "/api/mtb/groups/rankings", (e) => {
                 ownerParams[key] = id;
                 return `owner = {:${key}}`;
             }).join(" || ");
-            if (ownerFilter) segmentEfforts.push(...findAllRecordsByFilter("community_segment_efforts", ownerFilter, "", $app, ownerParams));
+            if (ownerFilter) {
+                segmentEfforts.push(...findAllRecordsByFilter(
+                    "community_segment_efforts",
+                    `verified = true && (${ownerFilter})`,
+                    "",
+                    $app,
+                    ownerParams
+                ));
+            }
         }
         const segmentLeads = segmentLeadsByUser(segmentEfforts);
         const memberById = new Map(findRecordsByIds($app, "users", memberIds).map(member => [member.id, member]));

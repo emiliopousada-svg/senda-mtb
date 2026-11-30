@@ -1259,6 +1259,7 @@ test('registration uploads an optional compressed avatar with the account record
         ['acc-age', { value: '' }],
         ['acc-home-location', { value: 'Ribeira' }],
         ['acc-register-avatar-file', avatarInput],
+        ['acc-register-avatar-public', { checked: false }],
         ['acc-account-nickname', { value: '' }]
     ]);
     context.$ = id => fields.get(id) || null;
@@ -1294,11 +1295,71 @@ test('registration uploads an optional compressed avatar with the account record
     assert.ok(calls[0].body instanceof FormData);
     assert.equal(calls[0].body.get('nickname'), 'Rider');
     assert.equal(calls[0].body.get('homeLocation'), 'Ribeira');
+    assert.equal(calls[0].body.get('avatarPublic'), 'false');
     assert.equal(calls[0].body.get('avatar').name, 'avatar.jpg');
+    assert.equal(calls[0].body.get('publicAvatar'), null);
     assert.equal(await calls[0].body.get('avatar').text(), 'compressed avatar');
     assert.equal(calls[1].requestPath, '/api/collections/users/request-verification');
     assert.equal(calls[1].body.email, 'rider@example.com');
     assert.equal(avatarInput.value, '');
+});
+
+test('registration uploads a separate public avatar only after explicit opt-in', async () => {
+    const calls = [];
+    const sourceFile = { type: 'image/png', size: 1024 };
+    const jpeg = new Blob(['consented avatar'], { type: 'image/jpeg' });
+    const { context } = cloudContext(async (requestPath, method, body) => {
+        calls.push({ requestPath, method, body });
+        if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
+        if (requestPath === '/api/collections/users/request-verification') return {};
+        if (requestPath === '/api/collections/users/auth-with-password') {
+            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider' } };
+        }
+        throw new Error(`Unexpected request: ${requestPath}`);
+    });
+    const avatarInput = { files: [sourceFile], value: 'avatar.png' };
+    const fields = new Map([
+        ['acc-nickname', { value: 'Rider' }],
+        ['acc-email', { value: 'rider@example.com' }],
+        ['acc-pass', { value: 'secure-password' }],
+        ['acc-weight', { value: '' }],
+        ['acc-height', { value: '' }],
+        ['acc-age', { value: '' }],
+        ['acc-home-location', { value: '' }],
+        ['acc-register-avatar-file', avatarInput],
+        ['acc-register-avatar-public', { checked: true }],
+        ['acc-account-nickname', { value: '' }]
+    ]);
+    context.$ = id => fields.get(id) || null;
+    context.FormData = FormData;
+    context.accountAvatarToJpeg = async () => jpeg;
+    context.Cloud.clearSession = function () {
+        this.sessionActive = false;
+        this.authGeneration++;
+    };
+    context.renderAccountProfile = () => {};
+    context.syncPendingAccountAvatar = async () => {};
+    context.syncCloudPreferences = async () => {};
+    context.renderAccount = () => {};
+    context.restoreGroup = async () => {};
+    context.syncRoutes = () => {};
+    context.syncSharedPois = async () => true;
+    context.pendingSharedPoiCount = () => 0;
+    context.poiSyncPendingMessage = () => '';
+    context.toast = () => {};
+    context.console = { warn() {} };
+    vm.runInContext(
+        sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
+        context
+    );
+
+    await context.accAuth(true);
+
+    const registration = calls[0].body;
+    assert.equal(registration.get('avatarPublic'), 'true');
+    assert.equal(registration.get('avatar').name, 'avatar.jpg');
+    assert.equal(registration.get('publicAvatar').name, 'avatar.jpg');
+    assert.equal(await registration.get('publicAvatar').text(), 'consented avatar');
 });
 
 test('registration remains usable when verification email delivery fails and reports the failure', async () => {

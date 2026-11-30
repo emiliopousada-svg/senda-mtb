@@ -45,6 +45,52 @@ let offlineDbPromise = null;
 let stopOfflineDownload = false;
 let offlineDownloadRunning = false;
 let pendingMapStyleTransition = null;
+const mapTileResources = new WeakMap();
+
+function trackMapTileResource(tile) {
+    const resource = { active: true, cleanup: null };
+    mapTileResources.set(tile, resource);
+    return resource;
+}
+
+function releaseMapTileResource(tile) {
+    const resource = mapTileResources.get(tile);
+    if (!resource) return;
+    resource.active = false;
+    if (resource.cleanup) resource.cleanup();
+    mapTileResources.delete(tile);
+}
+
+function attachMapTileResourceCleanup(layer) {
+    layer.on('tileunload', event => releaseMapTileResource(event.tile));
+    return layer;
+}
+
+function setMapTileImageSource(resource, image, source, onLoad, onError) {
+    if (!resource.active) return false;
+    if (resource.cleanup) resource.cleanup();
+
+    const objectUrl = typeof Blob !== 'undefined' && source instanceof Blob
+        ? URL.createObjectURL(source)
+        : null;
+    const cleanup = () => {
+        image.onload = null;
+        image.onerror = null;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        if (resource.cleanup === cleanup) resource.cleanup = null;
+    };
+    resource.cleanup = cleanup;
+    image.onload = () => {
+        cleanup();
+        onLoad();
+    };
+    image.onerror = () => {
+        cleanup();
+        onError(new Error('Error mostrando tesela de mapa'));
+    };
+    image.src = objectUrl || source;
+    return true;
+}
 
 function offlineMapsUpdateAccessState() {
     const hasAccount = typeof Cloud !== 'undefined' && Cloud.loggedIn();
@@ -363,6 +409,7 @@ function createOfflineTileLayer() {
             const img = document.createElement('img');
             img.alt = '';
             img.setAttribute('role', 'presentation');
+            const resource = trackMapTileResource(img);
             const tileSize = this.getTileSize().x;
             const sourceCoords = { ...coords, z: coords.z + MAP_TILE_ZOOM_OFFSET };
             img.style.width = `${tileSize}px`;
@@ -375,44 +422,48 @@ function createOfflineTileLayer() {
                 if (!layer._map || !currentTile || currentTile.el !== img) return;
                 done(err, img);
             };
+            const isCurrentTile = () => {
+                const currentTile = layer._tiles && layer._tiles[tileKey];
+                return resource.active && layer._map && currentTile && currentTile.el === img;
+            };
             (async () => {
                 try {
                     const blob = await getOfflineTile(sourceCoords.z, sourceCoords.x, sourceCoords.y);
+                    if (!isCurrentTile()) return;
                     if (blob) {
-                        const objectUrl = URL.createObjectURL(blob);
-                        img.onload = () => { URL.revokeObjectURL(objectUrl); finish(null); };
-                        img.onerror = () => { URL.revokeObjectURL(objectUrl); finish(new Error('Error mostrando mapa guardado')); };
-                        img.src = objectUrl;
+                        setMapTileImageSource(resource, img, blob, () => finish(null),
+                            () => finish(new Error('Error mostrando mapa guardado')));
                         return;
                     }
                     const response = await fetch(ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y), { mode: 'cors' });
+                    if (!isCurrentTile()) return;
                     if (!response.ok) throw new Error('Tesela no disponible');
                     const blobOnline = await response.blob();
+                    if (!isCurrentTile()) return;
                     // Guarda automáticamente las teselas que se van viendo, además de las descargadas manualmente.
                     saveOfflineTile(sourceCoords.z, sourceCoords.x, sourceCoords.y, blobOnline, true).catch(error => {
                         console.warn('No se pudo guardar la tesela IGN en caché:', error);
                     });
-                    const objectUrl = URL.createObjectURL(blobOnline);
-                    img.onload = () => { URL.revokeObjectURL(objectUrl); finish(null); };
-                    img.onerror = () => { URL.revokeObjectURL(objectUrl); finish(new Error('Error mostrando mapa')); };
-                    img.src = objectUrl;
+                    setMapTileImageSource(resource, img, blobOnline, () => finish(null),
+                        () => finish(new Error('Error mostrando mapa')));
                 } catch (err) {
+                    if (!isCurrentTile()) return;
                     // Último intento directo: permite ver el mapa si el servidor admite la carga como imagen.
-                    img.onload = () => finish(null);
-                    img.onerror = () => finish(err);
-                    img.src = ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y);
+                    setMapTileImageSource(resource, img,
+                        ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y),
+                        () => finish(null), () => finish(err));
                 }
             })();
             return img;
         }
     });
-    return new Layer({
+    return attachMapTileResourceCleanup(new Layer({
         tileSize: MAP_TILE_SIZE,
         minZoom: 5,
         maxZoom: MAP_MAX_ZOOM,
         maxNativeZoom: 17 - MAP_TILE_ZOOM_OFFSET,
         attribution: 'Cartografía: © Instituto Geográfico Nacional (IGN), CC BY 4.0'
-    });
+    }));
 }
 
 function createCachedOnlineTileLayer(style, urlTemplate, options) {
@@ -424,6 +475,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
             const img = document.createElement('img');
             img.alt = '';
             img.setAttribute('role', 'presentation');
+            const resource = trackMapTileResource(tile);
             const tileSize = this.getTileSize().x;
             const sourceCoords = { ...coords, z: coords.z + MAP_TILE_ZOOM_OFFSET };
             tile.style.width = `${tileSize}px`;
@@ -440,17 +492,19 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                 if (!layer._map || !currentTile || currentTile.el !== tile) return;
                 done(err, tile);
             };
+            const isCurrentTile = () => {
+                const currentTile = layer._tiles && layer._tiles[tileKey];
+                return resource.active && layer._map && currentTile && currentTile.el === tile;
+            };
             const showBlob = (blob, sourceZoom = sourceCoords.z, sourceX = sourceCoords.x, sourceY = sourceCoords.y) => {
+                if (!isCurrentTile()) return false;
                 const scale = Math.pow(2, Math.max(0, sourceCoords.z - sourceZoom));
                 const sourceTileSize = tileSize * scale;
                 img.style.width = `${sourceTileSize}px`;
                 img.style.height = `${sourceTileSize}px`;
                 img.style.left = `${-(sourceCoords.x % scale) * tileSize}px`;
                 img.style.top = `${-(sourceCoords.y % scale) * tileSize}px`;
-                const objectUrl = URL.createObjectURL(blob);
-                img.onload = () => { URL.revokeObjectURL(objectUrl); finish(null); };
-                img.onerror = () => { URL.revokeObjectURL(objectUrl); finish(new Error('Error mostrando tesela guardada')); };
-                img.src = objectUrl;
+                return setMapTileImageSource(resource, img, blob, () => finish(null), finish);
             };
             const tileUrl = L.Util.template(urlTemplate, {
                 ...sourceCoords,
@@ -467,11 +521,12 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                 return null;
             };
             const fallbackToCachedStyle = async () => {
-                if (!ONLINE_TILE_OFFLINE_CACHE_ENABLED) return false;
+                if (!ONLINE_TILE_OFFLINE_CACHE_ENABLED || !isCurrentTile()) return false;
                 try {
                     const ancestor = await findCachedAncestor((zoom, x, y) =>
                         getCachedOnlineTile(style, zoom, x, y)
                     );
+                    if (!isCurrentTile()) return false;
                     if (ancestor) {
                         showBlob(ancestor.blob, ancestor.zoom, ancestor.x, ancestor.y);
                         return true;
@@ -482,12 +537,14 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                 return false;
             };
             const fallbackToIgn = async () => {
+                if (!isCurrentTile()) return;
                 try {
                     const ancestor = await findCachedAncestor(
                         (zoom, x, y) => zoom <= 17 ? getOfflineTile(zoom, x, y) : Promise.resolve(null),
                         5,
                         true
                     );
+                    if (!isCurrentTile()) return;
                     if (ancestor) {
                         showBlob(ancestor.blob, ancestor.zoom, ancestor.x, ancestor.y);
                         return;
@@ -498,6 +555,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                         const scale = Math.pow(2, sourceCoords.z - igZoom);
                         const igX = Math.floor(sourceCoords.x / scale), igY = Math.floor(sourceCoords.y / scale);
                         const blob = await fetchAndStoreTile(igZoom, igX, igY, true);
+                        if (!isCurrentTile()) return;
                         showBlob(blob, igZoom, igX, igY);
                         return;
                     }
@@ -509,8 +567,10 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
             };
             const fetchAndCache = async () => {
                 const response = await fetch(tileUrl, { mode: 'cors' });
+                if (!isCurrentTile()) return null;
                 if (!response.ok) throw new Error(`El servidor de mapas respondió ${response.status}`);
                 const blob = await response.blob();
+                if (!isCurrentTile()) return null;
                 if (!blob.size) throw new Error('El servidor de mapas devolvió una tesela vacía');
                 if (ONLINE_TILE_OFFLINE_CACHE_ENABLED) {
                     await saveCachedOnlineTile(style, sourceCoords.z, sourceCoords.x, sourceCoords.y, blob).catch(error => {
@@ -528,6 +588,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                         console.warn(`No se pudo leer la caché ${style}:`, error);
                     }
                 }
+                if (!isCurrentTile()) return;
                 if (cached) {
                     showBlob(cached);
                     if (navigator.onLine) fetchAndCache().catch(() => {});
@@ -539,31 +600,31 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                     return;
                 }
                 try {
-                    showBlob(await fetchAndCache());
+                    const blob = await fetchAndCache();
+                    if (blob && isCurrentTile()) showBlob(blob);
                 } catch (error) {
+                    if (!isCurrentTile()) return;
                     img.style.width = `${tileSize}px`;
                     img.style.height = `${tileSize}px`;
                     img.style.left = '0';
                     img.style.top = '0';
-                    img.onload = () => finish(null);
-                    img.onerror = async () => {
+                    setMapTileImageSource(resource, img, tileUrl, () => finish(null), async () => {
                         if (await fallbackToCachedStyle()) return;
                         await fallbackToIgn();
-                    };
-                    img.src = tileUrl;
+                    });
                 }
             })();
             return tile;
         }
     });
     const sourceMaxZoom = options.maxNativeZoom;
-    return new Layer({
+    return attachMapTileResourceCleanup(new Layer({
         tileSize: MAP_TILE_SIZE,
         ...options,
         maxZoom: MAP_MAX_ZOOM,
         maxNativeZoom: sourceMaxZoom - MAP_TILE_ZOOM_OFFSET,
         attribution: `${options.attribution} | Teselas offline de respaldo: © Instituto Geográfico Nacional (IGN), CC BY 4.0`
-    });
+    }));
 }
 
 function createMapStyleLayer(style) {
@@ -1069,7 +1130,11 @@ if (typeof module !== 'undefined' && module.exports) {
         isTileProviderRateLimit,
         ignTileUrl,
         tileKey,
-        onlineTileKey
+        onlineTileKey,
+        trackMapTileResource,
+        releaseMapTileResource,
+        attachMapTileResourceCleanup,
+        setMapTileImageSource
     };
 }
 

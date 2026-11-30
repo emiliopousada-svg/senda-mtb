@@ -5,15 +5,115 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const clientMatcher = require('../app/community-performance.js');
+const serverUtils = require('../pb_hooks/community_performance_utils.js');
 
-function loadHandlers() {
+const communityLines = [[[0, 0], [0, 0.003]]];
+const activityPoints = Array.from({ length: 8 }, (_, index) => [
+    0,
+    0.003 * index / 7,
+    0,
+    1700000000000 + index * 5000
+]);
+
+function createRecord(id, values) {
+    return {
+        id,
+        values: { ...values },
+        get(name) { return this.values[name]; },
+        getString(name) { return String(this.values[name] || ''); },
+        getBool(name) { return Boolean(this.values[name]); },
+        set(name, value) { this.values[name] = value; }
+    };
+}
+
+function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) {
     const sources = {};
-    const hookContext = vm.createContext({
-        onRecordCreateRequest(handler, ...collections) {
-            for (const collection of collections) sources[`create:${collection}`] = handler.toString();
+    let apiHandler;
+    let savedRecord = null;
+    const privateRoute = createRecord('privateRoute123', { kind: 'recorded', track: 'track.json' });
+    const user = createRecord('user123', { nickname: 'Rider', verified: true });
+    const communityRoute = createRecord('communityRoute123', {
+        published: true,
+        trackJson: JSON.stringify(communityLines)
+    });
+    const segment = createRecord('segment123', {
+        route: communityRoute.id,
+        trackJson: JSON.stringify(communityLines)
+    });
+    const collections = new Map();
+
+    class FakeRecord {
+        constructor(collection) {
+            this.collection = collection;
+            this.id = 'newEffort123';
+            this.values = {};
+        }
+        get(name) { return this.values[name]; }
+        getString(name) { return String(this.values[name] || ''); }
+        getBool(name) { return Boolean(this.values[name]); }
+        set(name, value) { this.values[name] = value; }
+    }
+
+    const txApp = {
+        findRecordById(collection, id) {
+            if (collection === 'users') return user;
+            if (collection === 'community_segments' && id === segment.id) return segment;
+            if (collection === 'community_routes' && id === communityRoute.id) return communityRoute;
+            throw new Error(`Unexpected record lookup: ${collection}/${id}`);
         },
-        onRecordUpdateRequest(handler, ...collections) {
-            for (const collection of collections) sources[`update:${collection}`] = handler.toString();
+        findRecordsByFilter(collection) {
+            if (collection === 'routes') return privateRouteFound ? [privateRoute] : [];
+            if (collection === 'community_segment_efforts') return existingEffort ? [existingEffort] : [];
+            throw new Error(`Unexpected collection query: ${collection}`);
+        },
+        findCollectionByNameOrId(name) {
+            if (!collections.has(name)) collections.set(name, { name });
+            return collections.get(name);
+        },
+        save(record) { savedRecord = record; }
+    };
+    const app = {
+        runInTransaction(callback) { callback(txApp); }
+    };
+    const fakeUtils = {
+        clientError: serverUtils.clientError,
+        matchActivity: serverUtils.matchActivity,
+        readSynchronizedRouteTrack() { return { points: activityPoints }; }
+    };
+    const hookContext = vm.createContext({
+        BadRequestError: class BadRequestError extends Error {},
+        DynamicModel: class DynamicModel {
+            constructor(values) { Object.assign(this, values); }
+        },
+        Record: FakeRecord,
+        __hooks: 'pb_hooks',
+        $app: app,
+        $apis: { requireAuth() { return null; } },
+        require(name) {
+            if (name.endsWith('groups_utils.js')) {
+                return {
+                    requireSafeValue(value) {
+                        const id = String(value || '');
+                        if (!/^[A-Za-z0-9_-]+$/.test(id)) throw serverUtils.clientError('ID inválido.');
+                        return id;
+                    },
+                    requireVerifiedCommunityUser(record) {
+                        if (!record.getBool('verified')) throw serverUtils.clientError('Cuenta sin verificar.', 403);
+                    }
+                };
+            }
+            if (name.endsWith('community_performance_utils.js')) return fakeUtils;
+            throw new Error(`Unexpected module: ${name}`);
+        },
+        onRecordCreateRequest(handler, ...names) {
+            for (const name of names) sources[`create:${name}`] = handler.toString();
+        },
+        onRecordUpdateRequest(handler, ...names) {
+            for (const name of names) sources[`update:${name}`] = handler.toString();
+        },
+        routerAdd(method, route, handler) {
+            if (method === 'POST' && route === '/api/mtb/community/efforts') apiHandler = handler;
         }
     });
     vm.runInContext(
@@ -21,92 +121,59 @@ function loadHandlers() {
         hookContext
     );
 
-    const app = {
-        findRecordById(collection) {
-            if (collection === 'users') {
-                return { getString: name => name === 'nickname' ? 'Rider' : '' };
-            }
-            if (collection === 'community_routes') {
-                return {
-                    getBool: name => name === 'published',
-                    getString: name => name === 'trackJson'
-                        ? JSON.stringify([[[0, 0], [0, 0.01]]])
-                        : ''
-                };
-            }
-            if (collection === 'community_segments') {
-                return {
-                    getString: name => ({
-                        route: 'route123',
-                        trackJson: JSON.stringify([[[0, 0], [0, 0.01]]])
-                    })[name] || ''
-                };
-            }
-            throw new Error(`Unexpected collection: ${collection}`);
-        }
-    };
-
-    return Object.fromEntries(Object.entries(sources).map(([key, source]) => [
-        key,
-        vm.runInContext(`(${source})`, vm.createContext({
-            BadRequestError: class BadRequestError extends Error {},
-            $app: app
-        }))
-    ]));
-}
-
-function createEvent(collection, { elapsedSeconds = 60, originalElapsedSeconds = null } = {}) {
-    const values = {
-        owner: 'user123',
-        route: 'route123',
-        segment: 'segment123',
-        elapsedSeconds
-    };
     return {
-        collection: { name: collection },
-        hasSuperuserAuth: () => false,
-        auth: { id: 'user123' },
-        record: {
-            getString: name => values[name] || '',
-            get: name => values[name],
-            set(name, value) { values[name] = value; },
-            isNew: () => originalElapsedSeconds === null,
-            original: () => ({
-                get: name => name === 'elapsedSeconds' ? originalElapsedSeconds : values[name]
-            })
+        apiHandler(body) {
+            const event = {
+                auth: { id: user.id },
+                bindBody(target) { Object.assign(target, body); },
+                json(status, data) { return { status, data }; }
+            };
+            return apiHandler(event);
         },
-        values,
-        nextCalled: false,
-        next() { this.nextCalled = true; }
+        directCreate: vm.runInContext(`(${sources['create:community_segment_efforts']})`, vm.createContext({
+            BadRequestError: class BadRequestError extends Error {}
+        })),
+        get savedRecord() { return savedRecord; }
     };
 }
 
-test('community effort hooks calculate route and segment distances in isolated handlers', () => {
-    const handlers = loadHandlers();
-
-    for (const collection of ['community_route_efforts', 'community_segment_efforts']) {
-        const event = createEvent(collection);
-        handlers[`create:${collection}`](event);
-        assert.equal(event.values.alias, 'Rider');
-        assert.equal(event.nextCalled, true);
-    }
+test('server and client use the same matching algorithm for verified efforts', () => {
+    const activity = { points: activityPoints };
+    assert.deepEqual(
+        serverUtils.matchActivity(activity, communityLines),
+        clientMatcher.matchActivity(activity, communityLines)
+    );
 });
 
-test('segment effort updates cannot worsen the saved personal best', () => {
-    const handler = loadHandlers()['update:community_segment_efforts'];
-    const slower = createEvent('community_segment_efforts', {
-        elapsedSeconds: 80,
-        originalElapsedSeconds: 60
+test('effort endpoint replaces an unverified declaration with time recalculated from the private track', () => {
+    const legacy = createRecord('legacyEffort', {
+        owner: 'user123',
+        segment: 'segment123',
+        elapsedSeconds: 1,
+        verified: false
     });
-    assert.throws(() => handler(slower), /no se puede empeorar/);
+    const handlers = loadHandlers({ existingEffort: legacy });
+    const response = handlers.apiHandler({ kind: 'segment', targetId: 'segment123', clientId: 42 });
 
-    const faster = createEvent('community_segment_efforts', {
-        elapsedSeconds: 50,
-        originalElapsedSeconds: 60
-    });
-    handler(faster);
-    assert.equal(faster.values.elapsedSeconds, 50);
-    assert.equal(faster.nextCalled, true);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.elapsedSeconds, 35);
+    assert.equal(response.data.verified, true);
+    assert.equal(handlers.savedRecord.values.sourceRoute, 'privateRoute123');
+    assert.equal(handlers.savedRecord.values.elapsedSeconds, 35);
+    assert.equal(handlers.savedRecord.values.verified, true);
+});
+
+test('effort endpoint rejects a route that is not synchronized to the authenticated owner', () => {
+    const handlers = loadHandlers({ privateRouteFound: false });
+    const response = handlers.apiHandler({ kind: 'segment', targetId: 'segment123', clientId: 42 });
+    assert.equal(response.status, 404);
+    assert.match(response.data.message, /ruta grabada y sincronizada/);
+    assert.equal(handlers.savedRecord, null);
+});
+
+test('direct client effort writes are rejected', () => {
+    const handler = loadHandlers().directCreate;
+    assert.throws(() => handler({ hasSuperuserAuth: () => false }), /deben registrarse desde una ruta sincronizada/);
 });
 
 test('segment effort migration installs a database guard against concurrent regressions', () => {

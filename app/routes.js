@@ -7,7 +7,7 @@ let routesShowAll = false;
 const routeSortByTab = { done: 'recent', pending: 'recent' };
 let trashedRoutes = [];
 let routeCardImageUrls = [];
-let routeCardMaps = [];
+const routeCardMaps = new Map();
 let routeCardMapObserver = null;
 let communitySavedRouteDetailOpen = false;
 let routesAccessState = null;
@@ -71,6 +71,33 @@ function routeCoverPhoto(route) {
     return poi.photoUrl;
 }
 
+function routeCardSampleSegments(segments, maxSegments = 250, maxPoints = 500) {
+    const segmentLimit = Math.max(1, maxSegments);
+    const visibleSegments = segments.length <= segmentLimit
+        ? segments
+        : Array.from({ length: segmentLimit }, (_, index) =>
+            segments[Math.round(index * (segments.length - 1) / Math.max(1, segmentLimit - 1))]
+        );
+    const endpointCount = visibleSegments.reduce((count, item) =>
+        count + Math.min(item.length, 2), 0);
+    const interiorCount = visibleSegments.reduce((count, item) =>
+        count + Math.max(0, item.length - 2), 0);
+    const interiorBudget = Math.max(0, maxPoints - endpointCount);
+    const samplingStep = interiorBudget
+        ? Math.max(1, Math.ceil(interiorCount / interiorBudget))
+        : Infinity;
+    let interiorIndex = 0;
+    return visibleSegments.map(item => {
+        if (item.length <= 2) return item;
+        const sampled = [item[0]];
+        for (let index = 1; index < item.length - 1; index++, interiorIndex++) {
+            if (interiorBudget && interiorIndex % samplingStep === 0) sampled.push(item[index]);
+        }
+        sampled.push(item[item.length - 1]);
+        return sampled;
+    });
+}
+
 function createRouteCardMap(route) {
     const points = Array.isArray(route.points) ? route.points : [];
     const segments = [];
@@ -91,20 +118,8 @@ function createRouteCardMap(route) {
     });
     finishSegment();
 
-    const routePoints = segments.reduce((count, item) => count + item.length, 0);
-    if (!routePoints) return null;
-
-    const segmentLimit = 250;
-    const segmentStep = Math.max(1, Math.ceil(segments.length / segmentLimit));
-    const visibleSegments = segments.filter((_, index) =>
-        index % segmentStep === 0 || index === segments.length - 1
-    );
-    const samplingStep = Math.max(1, Math.ceil(routePoints / 500));
-    const sampledSegments = visibleSegments.map(item => {
-        const step = samplingStep;
-        const sampled = item.filter((_, index) => index % step === 0 || index === item.length - 1);
-        return sampled;
-    }).filter(item => item.length);
+    if (!segments.length) return null;
+    const sampledSegments = routeCardSampleSegments(segments);
     const allPoints = sampledSegments.flat();
     const referenceLatitude = allPoints.reduce((sum, point) => sum + point[0], 0) / allPoints.length;
     const longitudeScale = Math.max(0.01, Math.cos(referenceLatitude * Math.PI / 180));
@@ -164,7 +179,7 @@ function createRouteCardMap(route) {
 
 function showRouteCardMap(container, route) {
     if (typeof L === 'undefined' || typeof communityRawSegments !== 'function') return;
-    const lines = communityRawSegments(route.points, true);
+    const lines = routeCardSampleSegments(communityRawSegments(route.points, true));
     if (!lines.length) return;
     let previewMap = null;
     try {
@@ -206,7 +221,7 @@ function showRouteCardMap(container, route) {
         previewMap.invalidateSize({ pan: false });
         container.removeAttribute('role');
         container.removeAttribute('aria-label');
-        routeCardMaps.push(previewMap);
+        routeCardMaps.set(container, previewMap);
     } catch (error) {
         if (previewMap) previewMap.remove();
         console.warn('No se pudo cargar el mapa de vista previa de la ruta:', error);
@@ -221,10 +236,17 @@ function observeRouteCardMap(container, route) {
     if (!routeCardMapObserver) {
         routeCardMapObserver = new IntersectionObserver(entries => {
             entries.forEach(entry => {
-                if (!entry.isIntersecting) return;
-                routeCardMapObserver.unobserve(entry.target);
-                showRouteCardMap(entry.target, entry.target.routePreviewData);
-                delete entry.target.routePreviewData;
+                    if (entry.isIntersecting) {
+                        if (!routeCardMaps.has(entry.target)) {
+                            showRouteCardMap(entry.target, entry.target.routePreviewData);
+                        }
+                        return;
+                    }
+                    const previewMap = routeCardMaps.get(entry.target);
+                    if (previewMap) {
+                        previewMap.remove();
+                        routeCardMaps.delete(entry.target);
+                    }
             });
         });
     }
@@ -236,7 +258,15 @@ function clearRouteCardMaps() {
     if (routeCardMapObserver) routeCardMapObserver.disconnect();
     routeCardMapObserver = null;
     routeCardMaps.forEach(previewMap => previewMap.remove());
-    routeCardMaps = [];
+    routeCardMaps.clear();
+}
+
+function routesDisposePageResources() {
+    clearRouteCardMaps();
+    routeCardImageUrls.forEach(url => URL.revokeObjectURL(url));
+    routeCardImageUrls = [];
+    const list = $('saved-routes-list');
+    if (list) list.replaceChildren();
 }
 
 function routeTimeSummary(seconds) {
@@ -568,10 +598,7 @@ function routesFillActivityFilter(select) {
 
 function renderSavedRoutes() {
     const c = $('saved-routes-list');
-    clearRouteCardMaps();
-    c.textContent = '';
-    routeCardImageUrls.forEach(url => URL.revokeObjectURL(url));
-    routeCardImageUrls = [];
+    routesDisposePageResources();
     const pendingTab = routesTab === 'pending';
     const communityTab = routesTab === 'community';
     const trashTab = routesTab === 'trash';
@@ -853,6 +880,7 @@ async function openSavedRouteDetail(route, options = {}) {
         toast('Esta ruta no contiene un trazado que se pueda mostrar.');
         return;
     }
+    routesDisposePageResources();
     communitySavedRouteDetailOpen = Boolean(route.communityRouteId);
     const creator = routeCreatorName(route);
     const activity = ACTIVITY_TYPES[activityTypeForRoute(route)]?.label || 'No disponible';

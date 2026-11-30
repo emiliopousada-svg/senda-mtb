@@ -312,6 +312,10 @@ test('profile renders account identity without external social placeholders', ()
     const registrationAvatar = profilePage.indexOf('<label for="acc-register-avatar-file">Foto de perfil (opcional)</label>');
     assert.ok(registrationAvatar > registrationLocation && registrationAvatar < profilePage.indexOf('</form>', registrationLocation));
     assert.match(profilePage, /id="acc-register-avatar-file" accept="image\/jpeg,image\/png,image\/webp"/);
+    assert.match(profilePage, /id="acc-register-avatar-public"/);
+    assert.match(profilePage, /id="acc-avatar-public"/);
+    assert.match(profilePage, /cualquiera que conozca la URL podrá verla y descargarla/);
+    assert.doesNotMatch(profilePage, /id="acc-register-avatar-public"[^>]*checked/);
     assert.doesNotMatch(profilePage, /id="acc-avatar-file"/);
     assert.match(profilePage, /id="profile-account-edit" type="button">Editar datos físicos<\/button>/);
     assert.doesNotMatch(localityEditor, /<label for="profile-location-input">Localidad habitual<\/label>/);

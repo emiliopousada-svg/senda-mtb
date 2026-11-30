@@ -911,7 +911,7 @@ async function syncRoutes(manual = false) {
             savedRoutes.sort((a, b) => b.id - a.id);
         }
 
-        if (pulled > 0 && typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
+        if ((pulled > 0 || pushed > 0) && typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
             communityScheduleAutomaticSegmentEffortScan();
         }
         if (!isCurrentSync()) return;

@@ -48,6 +48,15 @@ test('account profile applies the saved locality even without performance fields
     assert.equal(inputs['acc-profile-age'].value, '');
 });
 
+test('account profile restores the avatar public-consent setting', () => {
+    const { context, inputs } = accountProfileContext();
+    inputs['acc-avatar-public'] = { checked: false };
+
+    context.renderAccountProfile({ avatarPublic: true });
+
+    assert.equal(inputs['acc-avatar-public'].checked, true);
+});
+
 test('corrupt pending account profile falls back to server data and reports the read error', () => {
     const warnings = [];
     const { context, inputs } = accountProfileContext({ pendingValue: '{invalid', warnings });
@@ -90,6 +99,88 @@ test('account avatar uses the app icon when no uploaded avatar exists', () => {
     assert.equal(context.getAccountAvatarUrl(), 'icon-512.png');
     context.Cloud.uid = '';
     assert.equal(context.getAccountAvatarUrl(), 'icon-512.png');
+});
+
+test('avatar image processing caps the encoded image at 256 pixels', async () => {
+    let canvasSize;
+    const context = vm.createContext({
+        createImageBitmap: async () => ({
+            width: 1024,
+            height: 512,
+            close() {}
+        }),
+        document: {
+            createElement() {
+                return {
+                    getContext: () => ({ drawImage() {} }),
+                    toBlob(callback) {
+                        callback(new Blob(['avatar'], { type: 'image/jpeg' }));
+                    },
+                    set width(value) { this._width = value; },
+                    get width() { return this._width; },
+                    set height(value) {
+                        this._height = value;
+                        canvasSize = [this._width, value];
+                    },
+                    get height() { return this._height; }
+                };
+            }
+        },
+        Blob
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    await context.accountAvatarToJpeg({ type: 'image/jpeg', size: 100 });
+
+    assert.deepEqual(canvasSize, [256, 128]);
+});
+
+test('account avatar preview URLs are recreated and revoked with the account page lifecycle', () => {
+    const input = { files: [{ name: 'avatar.jpg' }] };
+    const image = { src: '', hidden: false };
+    const placeholder = { hidden: true };
+    const created = [];
+    const revoked = [];
+    let urlId = 0;
+    const storage = new Map([
+        ['mtb_pro_uid', 'user-1'],
+        ['mtb_pro_avatar_user-1', 'cached-avatar']
+    ]);
+    const context = vm.createContext({
+        Cloud: { uid: 'user-1' },
+        URL: {
+            createObjectURL() {
+                const url = `blob:avatar-${++urlId}`;
+                created.push(url);
+                return url;
+            },
+            revokeObjectURL(url) { revoked.push(url); }
+        },
+        window: { addEventListener() {} },
+        document: { activeElement: null },
+        $: id => id === 'acc-avatar-file' ? input
+            : id === 'acc-avatar-image' ? image
+                : id === 'acc-avatar-placeholder' ? placeholder : null,
+        localStorage: {
+            getItem(key) { return storage.get(key) || null; }
+        }
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    context.accountAvatarRestorePreview();
+    assert.equal(image.src, 'blob:avatar-1');
+    context.accountAvatarDisposePreview();
+    assert.deepEqual(revoked, ['blob:avatar-1']);
+    assert.equal(image.src, 'cached-avatar');
+    context.accountAvatarRestorePreview();
+    assert.equal(image.src, 'blob:avatar-2');
+    assert.deepEqual(created, ['blob:avatar-1', 'blob:avatar-2']);
 });
 
 test('deleting an account clears its local avatar cache without touching other accounts', () => {
@@ -170,4 +261,147 @@ test('physical profile can still be saved when the avatar editor is absent', asy
     assert.equal(pending.heightCm, '178');
     assert.equal(pending.age, '34');
     assert.equal(save.disabled, false);
+});
+
+test('profile save records explicit public-avatar consent and reuses the local image', async () => {
+    const storage = new Map([
+        ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,private-avatar']
+    ]);
+    const save = {
+        disabled: false,
+        addEventListener(type, listener) {
+            if (type === 'click') this.onClick = listener;
+        }
+    };
+    const inputs = {
+        'acc-profile-save': save,
+        'acc-profile-weight': { value: '' },
+        'acc-profile-height': { value: '' },
+        'acc-profile-age': { value: '' },
+        'acc-avatar-public': { checked: true }
+    };
+    const context = vm.createContext({
+        Cloud: { uid: 'user-1' },
+        $: id => inputs[id] || null,
+        document: { activeElement: null },
+        localStorage: {
+            getItem(key) { return storage.get(key) || null; },
+            setItem(key, value) { storage.set(key, String(value)); },
+            removeItem(key) { storage.delete(key); }
+        },
+        navigator: { onLine: false },
+        renderAccountAvatar() {},
+        statsApplyAccountProfile() {},
+        toast() {},
+        console: { warn() {} }
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+    context.initAccountAvatar();
+
+    await save.onClick();
+
+    const pending = JSON.parse(storage.get('mtb_pro_avatar_pending_user-1'));
+    assert.equal(pending.avatar, 'data:image/jpeg;base64,private-avatar');
+    assert.equal(pending.avatarPublic, true);
+});
+
+test('avatar sync uploads public copies only with consent and removes them after opt-out', async () => {
+    for (const avatarPublic of [true, false]) {
+        const storage = new Map([[
+            'mtb_pro_avatar_pending_user-1',
+            JSON.stringify({ avatar: 'data:image/jpeg;base64,avatar', avatarPublic })
+        ]]);
+        let upload;
+        const context = vm.createContext({
+            Blob,
+            Cloud: { uid: 'user-1' },
+            FormData,
+            localStorage: {
+                getItem(key) { return storage.get(key) || null; },
+                setItem(key, value) { storage.set(key, String(value)); },
+                removeItem(key) { storage.delete(key); }
+            },
+            navigator: { onLine: true },
+            fetch: async () => ({ async blob() { return new Blob(['avatar'], { type: 'image/jpeg' }); } }),
+            async cloudApi(_url, _method, body) {
+                upload = body;
+                return { avatar: 'private.jpg' };
+            },
+            renderAccountProfile() {}
+        });
+        vm.runInContext(
+            fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+            context
+        );
+
+        await context.syncPendingAccountAvatarNow();
+
+        assert.equal(upload.get('avatar').name, 'avatar.jpg');
+        assert.equal(upload.get('avatarPublic'), String(avatarPublic));
+        if (avatarPublic) {
+            assert.equal(upload.get('publicAvatar').name, 'avatar.jpg');
+            assert.equal(upload.get('publicAvatar-'), null);
+        } else {
+            assert.equal(upload.get('publicAvatar'), null);
+            assert.equal(upload.get('publicAvatar-'), '');
+        }
+        assert.equal(storage.has('mtb_pro_avatar_pending_user-1'), false);
+    }
+});
+
+test('private legacy avatar downloads authenticate with the owner token', async () => {
+    const storage = new Map();
+    let requestOptions;
+    const requestUrls = [];
+    const context = vm.createContext({
+        AbortController,
+        Blob,
+        Cloud: {
+            uid: 'user-1',
+            server: 'https://server.example',
+            async getSessionToken() { return 'owner-bearer'; }
+        },
+        FileReader: class {
+            readAsDataURL() {
+                this.result = 'data:image/jpeg;base64,private-avatar';
+                this.onload();
+            }
+        },
+        document: { activeElement: null },
+        $: () => null,
+        localStorage: {
+            getItem(key) { return storage.get(key) || null; },
+            setItem(key, value) { storage.set(key, String(value)); },
+            removeItem(key) { storage.delete(key); }
+        },
+        async fetch(url, options) {
+            requestUrls.push(url);
+            requestOptions = options;
+            return {
+                ok: true,
+                async blob() { return new Blob(['avatar'], { type: 'image/jpeg' }); }
+            };
+        },
+        async accountAvatarDataUrl() { return 'data:image/jpeg;base64,private-avatar'; },
+        updateGpsAvatarMarkers() {},
+        dashboardUpdateGreeting() {},
+        setTimeout,
+        clearTimeout
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    await context.cacheRemoteAccountAvatar({ avatar: 'private.jpg', updated: 'version-1' });
+    await context.cacheRemoteAccountAvatar({ avatar: 'private.jpg', updated: 'version-2' });
+
+    assert.equal(requestOptions.headers.Authorization, 'owner-bearer');
+    assert.equal(requestUrls.length, 2);
+    assert.match(requestUrls[0], /thumb=256x256/);
+    assert.equal(storage.get('mtb_pro_avatar_remote_user-1'), 'private.jpg:version-2');
+    assert.equal(storage.get('mtb_pro_avatar_user-1'), 'data:image/jpeg;base64,private-avatar');
 });

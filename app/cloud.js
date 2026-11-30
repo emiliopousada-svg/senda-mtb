@@ -459,6 +459,7 @@ async function accAuth(register) {
         ? profileNormalizeLocation($('acc-home-location')?.value || '')
         : String($('acc-home-location')?.value || '').trim().slice(0, 80);
     const registrationAvatarFile = register ? $('acc-register-avatar-file')?.files?.[0] : null;
+    const registrationAvatarPublic = register && $('acc-register-avatar-public')?.checked === true;
     if (weightKg && (!Number.isFinite(Number(weightKg)) || Number(weightKg) < 25 || Number(weightKg) > 250)) { toast('El peso debe estar entre 25 y 250 kg.'); return; }
     if (heightCm && (!Number.isInteger(Number(heightCm)) || Number(heightCm) < 120 || Number(heightCm) > 230)) { toast('La altura debe estar entre 120 y 230 cm.'); return; }
     if (age && (!Number.isInteger(Number(age)) || Number(age) < 10 || Number(age) > 100)) { toast('La edad debe estar entre 10 y 100 años.'); return; }
@@ -469,7 +470,13 @@ async function accAuth(register) {
         if (clearing && typeof clearing.then === 'function') await clearing;
         const authGeneration = Cloud.authGeneration;
         if (register) {
-            const profile = { email, password: pass, passwordConfirm: pass, nickname };
+            const profile = {
+                email,
+                password: pass,
+                passwordConfirm: pass,
+                nickname,
+                avatarPublic: registrationAvatarPublic
+            };
             if (weightKg) profile.weightKg = Number(weightKg);
             if (heightCm) profile.heightCm = Number(heightCm);
             if (age) profile.age = Number(age);
@@ -480,6 +487,7 @@ async function accAuth(register) {
                 const form = new FormData();
                 Object.entries(profile).forEach(([key, value]) => form.append(key, String(value)));
                 form.append('avatar', avatar, 'avatar.jpg');
+                if (registrationAvatarPublic) form.append('publicAvatar', avatar, 'avatar.jpg');
                 await cloudApi('/api/collections/users/records', 'POST', form);
             } else {
                 await cloudApi('/api/collections/users/records', 'POST', profile);
@@ -526,6 +534,7 @@ async function accAuth(register) {
         $('acc-age').value = '';
         if ($('acc-home-location')) $('acc-home-location').value = '';
         if ($('acc-register-avatar-file')) $('acc-register-avatar-file').value = '';
+        if ($('acc-register-avatar-public')) $('acc-register-avatar-public').checked = false;
         renderAccount();
         if (!Cloud.nickname && nickname) $('acc-account-nickname').value = nickname;
         await restoreGroup();

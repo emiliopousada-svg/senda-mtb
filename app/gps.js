@@ -295,6 +295,7 @@ function pauseGpsVisualUpdates() {
 }
 
 function renderGpsVisualUpdate(state) {
+    if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
     if (state.followedMatch) updateMapRouteProfilePosition(state.followedMatch);
     if (state.heading !== null && Number.isFinite(state.heading)) applyMapHeading(state.heading);
     $('m-speed').textContent = displayedSpeedKmh(state.speedKmh).toFixed(1);
@@ -574,7 +575,6 @@ function onPos(pos) {
     lastLat = lat;
     lastLon = lon;
     lastAccuracy = accuracy;
-    if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
     lastPositionAt = Date.now();
     if (typeof document !== 'undefined' && document.getElementById('safety-workspace')?.hidden === false
         && typeof safetyRenderLocation === 'function') safetyRenderLocation();
