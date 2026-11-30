@@ -197,7 +197,7 @@ test('completed route cards center follow and editing actions and open details f
         routeCanBeFollowed: route => route.indoor !== true
             && Array.isArray(route.points) && route.points.length >= 2,
         statsAnalyzeRoute: () => null,
-        openSavedRouteDetail: route => openedRoutes.push(route)
+        openSavedRouteDetail: (route, options) => openedRoutes.push({ route, options })
     });
     vm.runInContext(source.slice(start, end), context);
 
@@ -219,11 +219,12 @@ test('completed route cards center follow and editing actions and open details f
     assert.ok(card.children[0].children.some(child => child.className === 'route-card-overlay'));
 
     card.dispatch('click', { target: { closest: () => null } });
-    assert.deepEqual(openedRoutes, [route]);
+    assert.equal(openedRoutes.length, 1);
+    assert.equal(openedRoutes[0].route, route);
     card.dispatch('click', {
         target: { closest: selector => selector === '.route-actions' ? actions : null }
     });
-    assert.deepEqual(openedRoutes, [route]);
+    assert.equal(openedRoutes.length, 1);
 
     const indoorCard = context.createRouteCard({ ...route, id: 9, indoor: true });
     const indoorActions = indoorCard.children[indoorCard.children.length - 1];
@@ -257,9 +258,22 @@ test('completed route cards center follow and editing actions and open details f
     const trashedOverlay = trashedCard.children[0].children.find(child => child.className === 'route-card-overlay');
     assert.equal(trashedOverlay.children[0].children.find(child => child.className.includes('is-trash'))
         .textContent, 'En papelera');
+    const trashedTitle = trashedOverlay.children[2].children[1];
+    assert.equal(trashedCard.tabIndex, 0);
+    trashedCard.dispatch('click', { target: trashedTitle });
+    assert.equal(openedRoutes.length, 2);
+    assert.equal(openedRoutes[1].route.id, 11);
+    assert.equal(openedRoutes[1].options.viewOnly, true);
+    assert.equal(openedRoutes[1].options.backLabel, 'Volver a la papelera');
+    trashedCard.dispatch('keydown', {
+        target: trashedCard,
+        key: 'Enter',
+        preventDefault() {}
+    });
+    assert.equal(openedRoutes.length, 3);
 });
 
-test('route editor saves the new name and activity type together', async () => {
+test('route editor saves the name, activity type, and description together', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('const routeMetadataSaveQueues = new WeakMap();');
     const end = source.indexOf('\nasync function shareSavedRoute(', start);
@@ -271,6 +285,7 @@ test('route editor saves the new name and activity type together', async () => {
         ['route-edit-form', interactiveElement()],
         ['route-edit-name', interactiveElement()],
         ['route-edit-activity-type', interactiveElement()],
+        ['route-edit-description', interactiveElement()],
         ['route-edit-close', interactiveElement()],
         ['route-edit-cancel', interactiveElement()]
     ]);
@@ -301,12 +316,15 @@ test('route editor saves the new name and activity type together', async () => {
         id: 8,
         name: '🚵 MTB · Bosque',
         activityType: 'mtb',
+        description: 'Old description',
         remoteId: 'remote-8',
         dirty: false
     };
     const edit = context.testEditSavedRoute(route);
     const nameInput = elements.get('route-edit-name');
     const activitySelect = elements.get('route-edit-activity-type');
+    const descriptionInput = elements.get('route-edit-description');
+    assert.equal(descriptionInput.value, 'Old description');
     assert.deepEqual(activitySelect.children.map(option => option.value), ['mtb', 'road']);
     nameInput.value = '   ';
     elements.get('route-edit-form').dispatch('submit', { preventDefault() {} });
@@ -315,17 +333,26 @@ test('route editor saves the new name and activity type together', async () => {
     nameInput.dispatch('input');
     assert.equal(nameInput.validationMessage, '');
     activitySelect.value = 'road';
+    descriptionInput.value = '  New description  ';
     elements.get('route-edit-form').dispatch('submit', { preventDefault() {} });
     await edit;
 
     assert.equal(route.name, '🚴 Carretera · Costa');
     assert.equal(route.activityType, 'road');
+    assert.equal(route.description, 'New description');
     assert.equal(route.dirty, true);
     assert.equal(saved.length, 1);
     assert.equal(saved[0].name, route.name);
     assert.equal(saved[0].activityType, route.activityType);
+    assert.equal(saved[0].description, route.description);
     assert.equal(invalidations, 1);
     assert.equal(statsRefreshes, 1);
+
+    const clearDescription = context.testEditSavedRoute(route);
+    descriptionInput.value = '   ';
+    elements.get('route-edit-form').dispatch('submit', { preventDefault() {} });
+    await clearDescription;
+    assert.equal(route.description, '');
 });
 
 test('route editor leaves existing metadata unchanged when saving fails', async () => {
@@ -337,6 +364,7 @@ test('route editor leaves existing metadata unchanged when saving fails', async 
         ['route-edit-form', interactiveElement()],
         ['route-edit-name', interactiveElement()],
         ['route-edit-activity-type', interactiveElement()],
+        ['route-edit-description', interactiveElement()],
         ['route-edit-close', interactiveElement()],
         ['route-edit-cancel', interactiveElement()]
     ]);
@@ -356,15 +384,23 @@ test('route editor leaves existing metadata unchanged when saving fails', async 
     });
     vm.runInContext(`${source.slice(start, end)}\nglobalThis.testEditSavedRoute = editSavedRoute;`, context);
 
-    const route = { id: 9, name: '🚵 MTB · Bosque', activityType: 'mtb', dirty: false };
+    const route = {
+        id: 9,
+        name: '🚵 MTB · Bosque',
+        activityType: 'mtb',
+        description: 'Existing description',
+        dirty: false
+    };
     const edit = context.testEditSavedRoute(route);
     elements.get('route-edit-name').value = 'Costa';
     elements.get('route-edit-activity-type').value = 'road';
+    elements.get('route-edit-description').value = 'Changed description';
     elements.get('route-edit-form').dispatch('submit', { preventDefault() {} });
     await edit;
 
     assert.equal(route.name, '🚵 MTB · Bosque');
     assert.equal(route.activityType, 'mtb');
+    assert.equal(route.description, 'Existing description');
     assert.equal(route.dirty, false);
 });
 

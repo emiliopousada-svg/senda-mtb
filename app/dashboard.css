@@ -316,7 +316,8 @@ body::before {
 .calendar-form h2,.route-edit-form h2 { margin:0; font-size:1.05rem; }
 .calendar-dialog-close { width:34px; height:34px; border:0; border-radius:10px; background:#242c38; color:#dce5ef; font-size:1.35rem; line-height:1; }
 .calendar-form > label,.route-edit-form > label,.calendar-date-time label { display:grid; gap:6px; color:#c4cedb; font-size:.74rem; font-weight:700; }
-.calendar-form input,.calendar-form select,.route-edit-form input,.route-edit-form select { width:100%; min-height:42px; padding:9px 11px; border:1px solid rgba(255,255,255,.12); border-radius:10px; background:#0d1219; color:#f2f5f9; font:inherit; font-size:.8rem; color-scheme:dark; }
+.calendar-form input,.calendar-form select,.route-edit-form input,.route-edit-form select,.route-edit-form textarea { width:100%; min-height:42px; padding:9px 11px; border:1px solid rgba(255,255,255,.12); border-radius:10px; background:#0d1219; color:#f2f5f9; font:inherit; font-size:.8rem; color-scheme:dark; }
+.route-edit-form textarea { min-height:96px; resize:vertical; }
 .calendar-date-time { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
 .calendar-form footer,.route-edit-form footer { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px; }
 .calendar-cancel-button,.calendar-save-button { min-height:42px; padding:9px 12px; border:1px solid rgba(255,255,255,.1); border-radius:10px; font:inherit; font-size:.77rem; font-weight:760; }

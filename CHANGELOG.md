@@ -8,7 +8,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.82] - 2026-11-30
 
 ### Mejorado
-* **Tarjetas de rutas:** diseño unificado en Realizadas, Guardadas, Comunidad y Papelera, conservando las acciones de cada sección y abriendo el detalle al tocar la ficha.
+* **Tarjetas de rutas:** diseño unificado en Realizadas, Guardadas, Comunidad y Papelera, conservando las acciones de cada sección, abriendo el detalle al tocar la ficha y permitiendo editar la descripción junto al nombre y la actividad.
 * **Rutas guardadas:** distancia, tiempo y desnivel alineados en tres métricas.
 * **Página Rutas:** el encabezado adhesivo cubre hasta el borde superior para ocultar las fichas al desplazarse.
 

@@ -451,16 +451,18 @@ function openRouteEditDialog(route) {
     const form = $('route-edit-form');
     const nameInput = $('route-edit-name');
     const activitySelect = $('route-edit-activity-type');
+    const descriptionInput = $('route-edit-description');
     const closeButton = $('route-edit-close');
     const cancelButton = $('route-edit-cancel');
     if (!dialog || typeof dialog.showModal !== 'function' || !form || !nameInput
-        || !activitySelect || !closeButton || !cancelButton) {
-        console.error('No se puede cambiar la actividad: falta el formulario de edición.');
-        toast('No se puede abrir el formulario para cambiar la actividad.');
+        || !activitySelect || !descriptionInput || !closeButton || !cancelButton) {
+        console.error('No se puede editar la ruta: falta el formulario de edición.');
+        toast('No se puede abrir el formulario para editar la ruta.');
         return Promise.resolve(null);
     }
 
     nameInput.value = routeNameWithoutActivity(route);
+    descriptionInput.value = String(route.description || '');
     nameInput.setCustomValidity('');
     const currentType = activityTypeForRoute(route);
     activitySelect.replaceChildren(...Object.entries(ACTIVITY_TYPES).map(([type, activity]) => {
@@ -487,7 +489,11 @@ function openRouteEditDialog(route) {
         const onClose = () => {
             cleanup();
             resolve(dialog.returnValue === 'save'
-                ? { name: nameInput.value.trim().slice(0, 80), activityType: activitySelect.value }
+                ? {
+                    name: nameInput.value.trim().slice(0, 80),
+                    activityType: activitySelect.value,
+                    description: descriptionInput.value.trim().slice(0, 500)
+                }
                 : null);
         };
         const onSubmit = event => {
@@ -522,7 +528,8 @@ async function editSavedRoute(route) {
     if (!changes) return;
     await routeSaveEditedMetadata(route, {
         activityType: changes.activityType,
-        name: `${routeActivityPrefix(changes.activityType)}${changes.name}`
+        name: `${routeActivityPrefix(changes.activityType)}${changes.name}`,
+        description: changes.description
     });
 }
 
@@ -664,19 +671,20 @@ function createRouteCard(route, options = {}) {
     const card = document.createElement('article');
     card.className = `route-item route-activity-card route-card-designed${trashed ? ' is-trashed' : ''}`;
     card.dataset.id = route.id;
-    if (!trashed) {
-        card.tabIndex = 0;
-        card.setAttribute('aria-label', `Abrir ficha completa de ${route.name || 'la ruta'}`);
-        card.addEventListener('click', event => {
-            if (event.target.closest && event.target.closest('.route-actions')) return;
-            void openSavedRouteDetail(route);
-        });
-        card.addEventListener('keydown', event => {
-            if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
-            event.preventDefault();
-            void openSavedRouteDetail(route);
-        });
-    }
+    const detailOptions = trashed
+        ? { viewOnly: true, backLabel: 'Volver a la papelera' }
+        : {};
+    card.tabIndex = 0;
+    card.setAttribute('aria-label', `Abrir ficha completa de ${route.name || 'la ruta'}`);
+    card.addEventListener('click', event => {
+        if (event.target.closest && event.target.closest('.route-actions')) return;
+        void openSavedRouteDetail(route, detailOptions);
+    });
+    card.addEventListener('keydown', event => {
+        if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        void openSavedRouteDetail(route, detailOptions);
+    });
 
     const cover = document.createElement('div');
     cover.className = 'route-card-cover';
