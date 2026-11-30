@@ -14,6 +14,8 @@ jobs:
   android-debug:
     if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[release-only]') }}
     runs-on: ubuntu-24.04
+    environment:
+      name: pocketbase-staging
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,6 +39,9 @@ jobs:
       - name: Run test suite
         run: npm test
       - name: Prepare Capacitor Android project
+        env:
+          MTB_APP_ENV: staging
+          MTB_CLOUD_SERVER: ${{ vars.MTB_STAGING_SERVER }}
         run: npm run build
       - name: Assemble Android debug APK
         run: gradle -p android assembleDebug

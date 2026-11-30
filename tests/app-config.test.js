@@ -117,3 +117,10 @@ test('los caracteres $ de la URL se copian literalmente en config.js', () => {
         assert.equal(DEFAULT_CLOUD_SERVER, server);
     }
 });
+
+test('el APK debug CI se prepara contra el entorno protegido de staging', () => {
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/senda-mtb-checks.yml'), 'utf8');
+    assert.match(workflow, /environment:\s*\n\s+name:\s*pocketbase-staging/);
+    assert.match(workflow, /MTB_APP_ENV:\s*staging/);
+    assert.match(workflow, /MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}/);
+});
