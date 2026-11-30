@@ -2,9 +2,65 @@ function collectionExists(app, name) {
     return app.findAllCollections().find(collection => collection.name === name) || null
 }
 
-function createCollectionIfMissing(app, definition) {
+function fieldType(field) {
+    return typeof field.type === "function" ? field.type() : field.type
+}
+
+function createField(definition) {
+    const constructors = {
+        autodate: AutodateField,
+        bool: BoolField,
+        date: DateField,
+        file: FileField,
+        number: NumberField,
+        relation: RelationField,
+        select: SelectField,
+        text: TextField,
+    }
+    const Field = constructors[definition.type]
+    if (!Field) throw new Error(`Unsupported field type "${definition.type}" for "${definition.name}"`)
+    return new Field(definition)
+}
+
+function reconcileExistingCollection(app, collection, definition) {
+    let changed = false
+    for (const fieldDefinition of definition.fields || []) {
+        let field = collection.fields.getByName(fieldDefinition.name)
+        if (!field) {
+            collection.fields.add(createField(fieldDefinition))
+            changed = true
+            continue
+        }
+        if (fieldType(field) !== fieldDefinition.type) {
+            throw new Error(`Cannot reconcile ${definition.name}.${fieldDefinition.name}: expected ${fieldDefinition.type}, found ${fieldType(field)}`)
+        }
+        for (const property of ["hidden", "protected"]) {
+            if (fieldDefinition[property] === true && field[property] !== true) {
+                field[property] = true
+                changed = true
+            }
+        }
+        for (const [property, value] of Object.entries(fieldDefinition)) {
+            if (property === "name" || property === "type" || property === "hidden" || property === "protected") continue
+            if (JSON.stringify(field[property]) !== JSON.stringify(value)) {
+                throw new Error(`Cannot reconcile ${definition.name}.${fieldDefinition.name}.${property}: a data-aware migration is required`)
+            }
+        }
+    }
+
+    for (const rule of ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]) {
+        if (Object.prototype.hasOwnProperty.call(definition, rule) && collection[rule] !== definition[rule]) {
+            collection[rule] = definition[rule]
+            changed = true
+        }
+    }
+    if (changed) app.save(collection)
+    return collection
+}
+
+function ensureCollection(app, definition) {
     const existing = collectionExists(app, definition.name)
-    if (existing) return existing
+    if (existing) return reconcileExistingCollection(app, existing, definition)
 
     const collection = new Collection(definition)
     app.save(collection)
@@ -42,7 +98,7 @@ migrate((app) => {
     const liveLocationCreateRule = '@request.auth.id != "" && @request.auth.groupCode != "" && @request.body.owner = @request.auth.id && @request.body.groupCode = @request.auth.groupCode && @collection.mtb_group_members.group ?= @request.body.groupCode && @collection.mtb_group_members.user ?= @request.auth.id'
     const liveLocationUpdateRule = '@request.auth.id != "" && owner = @request.auth.id && groupCode = @request.auth.groupCode && @request.body.owner:changed = false && @request.body.groupCode:changed = false && @collection.mtb_group_members.group ?= groupCode && @collection.mtb_group_members.user ?= @request.auth.id'
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "routes",
         listRule: ownerOnly,
@@ -78,7 +134,7 @@ migrate((app) => {
     })
     const routes = app.findCollectionByNameOrId("routes")
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "map_pois",
         listRule: '@request.auth.id != ""',
@@ -105,7 +161,7 @@ migrate((app) => {
         ],
     })
 
-    const groups = createCollectionIfMissing(app, {
+    const groups = ensureCollection(app, {
         type: "base",
         name: "mtb_groups",
         listRule: null,
@@ -130,7 +186,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "mtb_group_members",
         listRule: null,
@@ -148,7 +204,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "live_locations",
         listRule: liveLocationMemberRule,
@@ -172,7 +228,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "mtb_group_ranking_entries",
         listRule: null,
@@ -196,7 +252,7 @@ migrate((app) => {
         ],
     })
 
-    const communityRoutes = createCollectionIfMissing(app, {
+    const communityRoutes = ensureCollection(app, {
         type: "base",
         name: "community_routes",
         listRule: '@request.auth.id != "" && published = true',
@@ -241,7 +297,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_segments",
         listRule: '@request.auth.id != "" && route.published = true',
@@ -261,45 +317,49 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_route_efforts",
-        listRule: '@request.auth.id != "" && route.published = true',
-        viewRule: '@request.auth.id != "" && route.published = true',
-        createRule: '@request.auth.id != "" && @request.body.owner = @request.auth.id && route.published = true',
-        updateRule: ownerUpdate,
+        listRule: '@request.auth.id != "" && verified = true && route.published = true',
+        viewRule: '@request.auth.id != "" && verified = true && route.published = true',
+        createRule: null,
+        updateRule: null,
         deleteRule: ownerOnly,
         fields: [
             relationField("owner", users.id),
             relationField("route", communityRoutes.id),
+            relationField("sourceRoute", routes.id, false),
             { name: "alias", type: "text", required: true, max: 32 },
             numberField("elapsedSeconds", 1, 86400, true),
+            { name: "verified", type: "bool", hidden: true },
         ],
         indexes: [
             "CREATE UNIQUE INDEX idx_community_route_efforts_owner_route ON community_route_efforts (owner, route)",
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_segment_efforts",
-        listRule: '@request.auth.id != "" && segment.route.published = true',
-        viewRule: '@request.auth.id != "" && segment.route.published = true',
-        createRule: '@request.auth.id != "" && @request.body.owner = @request.auth.id && segment.route.published = true',
-        updateRule: ownerUpdate,
+        listRule: '@request.auth.id != "" && verified = true && segment.route.published = true',
+        viewRule: '@request.auth.id != "" && verified = true && segment.route.published = true',
+        createRule: null,
+        updateRule: null,
         deleteRule: ownerOnly,
         fields: [
             relationField("owner", users.id),
             relationField("segment", app.findCollectionByNameOrId("community_segments").id),
+            relationField("sourceRoute", routes.id, false),
             { name: "alias", type: "text", required: true, max: 32 },
             numberField("elapsedSeconds", 1, 86400, true),
+            { name: "verified", type: "bool", hidden: true },
         ],
         indexes: [
             "CREATE UNIQUE INDEX idx_community_segment_efforts_owner_segment ON community_segment_efforts (owner, segment)",
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_route_favorites",
         listRule: ownerOnly,
@@ -316,7 +376,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_route_ratings",
         listRule: '@request.auth.id != "" && route.published = true',
@@ -334,7 +394,7 @@ migrate((app) => {
         ],
     })
 
-    createCollectionIfMissing(app, {
+    ensureCollection(app, {
         type: "base",
         name: "community_route_comments",
         listRule: '@request.auth.id != "" && route.published = true',

@@ -70,6 +70,97 @@ function interactiveElement() {
     };
 }
 
+test('disposing route page resources removes maps, observer, object URLs and card DOM', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function clearRouteCardMaps() {');
+    const end = source.indexOf('\nfunction routeTimeSummary(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    let observerDisconnects = 0;
+    let mapRemovals = 0;
+    let domClears = 0;
+    const revokedUrls = [];
+    const context = vm.createContext({
+        routeCardMapObserver: { disconnect() { observerDisconnects++; } },
+        routeCardMaps: new Map([
+            ['first', { remove() { mapRemovals++; } }],
+            ['second', { remove() { mapRemovals++; } }]
+        ]),
+        routeCardImageUrls: ['blob:route-1', 'blob:route-2'],
+        URL: { revokeObjectURL(url) { revokedUrls.push(url); } },
+        $(id) {
+            assert.equal(id, 'saved-routes-list');
+            return { replaceChildren() { domClears++; } };
+        }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    context.routesDisposePageResources();
+    context.routesDisposePageResources();
+
+    assert.equal(observerDisconnects, 1);
+    assert.equal(mapRemovals, 2);
+    assert.deepEqual(revokedUrls, ['blob:route-1', 'blob:route-2']);
+    assert.equal(domClears, 2);
+    assert.equal(vm.runInContext('routeCardMapObserver', context), null);
+    assert.equal(vm.runInContext('routeCardMaps.size + routeCardImageUrls.length', context), 0);
+});
+
+test('route preview sampling preserves segment endpoints within its geometry budget', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function routeCardSampleSegments(');
+    const end = source.indexOf('\nfunction createRouteCardMap(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(start, end), context);
+
+    const dense = Array.from({ length: 2000 }, (_, index) => [index, -index]);
+    const sampledDense = context.routeCardSampleSegments([dense]);
+    const manySegments = Array.from({ length: 300 }, (_, index) => [[index, 0], [index, 1]]);
+    const sampledSegments = context.routeCardSampleSegments(manySegments);
+
+    assert.equal(sampledDense[0][0][0], 0);
+    assert.equal(sampledDense[0][sampledDense[0].length - 1][0], 1999);
+    assert.ok(sampledDense.flat().length <= 500);
+    assert.ok(sampledSegments.length <= 250);
+    assert.ok(sampledSegments.flat().length <= 500);
+});
+
+test('route preview maps are destroyed offscreen and recreated when visible again', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function observeRouteCardMap(');
+    const end = source.indexOf('\nfunction clearRouteCardMaps(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    let observer;
+    let mapRemovals = 0;
+    class TestIntersectionObserver {
+        constructor(callback) { this.callback = callback; observer = this; }
+        observe() {}
+    }
+    const context = vm.createContext({
+        IntersectionObserver: TestIntersectionObserver,
+        routeCardMapObserver: null,
+        routeCardMaps: new Map(),
+        showRouteCardMap(container) {
+            context.routeCardMaps.set(container, { remove() { mapRemovals++; } });
+        }
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const container = {};
+    context.observeRouteCardMap(container, { id: 1 });
+    observer.callback([{ target: container, isIntersecting: true }]);
+    assert.equal(context.routeCardMaps.size, 1);
+    observer.callback([{ target: container, isIntersecting: false }]);
+    assert.equal(context.routeCardMaps.size, 0);
+    assert.equal(mapRemovals, 1);
+    observer.callback([{ target: container, isIntersecting: true }]);
+    assert.equal(context.routeCardMaps.size, 1);
+});
+
 test('completed route cards expose activity editing and description editing', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('function createRouteCard(');
@@ -338,6 +429,7 @@ test('saved route details retain altitude samples for the elevation profile', as
     let detail;
     const context = vm.createContext({
         routesTab: 'done',
+        routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
         communityRawSegments(points, includeElevation) {
             return includeElevation ? [points] : [points.map(point => point.slice(0, 2))];
@@ -377,6 +469,7 @@ test('completed route details include measured heart-rate zone times', async () 
     let detail;
     const context = vm.createContext({
         routesTab: 'done',
+        routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
         communityRawSegments: points => [points],
         activityTypeForRoute: () => 'mtb',
@@ -434,6 +527,7 @@ test('completed route details hide watts when estimated-power data is unreliable
     let detail;
     const context = vm.createContext({
         routesTab: 'done',
+        routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
         communityRawSegments: points => [points],
         activityTypeForRoute: () => 'mtb',

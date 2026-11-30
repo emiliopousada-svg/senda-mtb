@@ -79,11 +79,17 @@ test('automatic scan only saves faster personal records and sends no activity tr
     };
     context.navigator = { onLine: true };
     context.savedRoutes = [{
-        id: 'activity-1',
+        id: 42,
+        remoteId: 'private-route-42',
+        remoteServer: 'https://cloud.example',
+        remoteOwnerId: 'user-1',
         points: [[40, -3, 100, 1_800_000_000_000], [40, -2.99, 100, 1_800_000_001_000]],
         segmentTimes: { 'segment-1': 50, 'segment-2': 80, 'segment-3': 120 }
     }, {
-        id: 'imported-activity',
+        id: 43,
+        remoteId: 'private-route-43',
+        remoteServer: 'https://cloud.example',
+        remoteOwnerId: 'user-1',
         kind: 'imported',
         points: [[40, -3, 100, 1_700_000_000_000], [40, -2.99, 100, 1_700_000_001_000]],
         segmentTimes: { 'segment-1': 10, 'segment-2': 10, 'segment-3': 10 }
@@ -113,30 +119,33 @@ test('automatic scan only saves faster personal records and sends no activity tr
                 totalPages: 1
             };
         }
-        if (method === 'PATCH') return { id: 'effort-1', segment: 'segment-1', alias: payload.alias, elapsedSeconds: payload.elapsedSeconds };
-        if (method === 'POST') return { id: 'effort-2', segment: payload.segment, alias: payload.alias, elapsedSeconds: payload.elapsedSeconds };
+        if (method === 'POST') return {
+            id: `effort-${payload.targetId}`,
+            segment: payload.targetId,
+            alias: 'Ciclista',
+            elapsedSeconds: payload.targetId === 'segment-1' ? 50 : 80,
+            verified: true
+        };
         throw new Error(`Unexpected request: ${method || 'GET'} ${url}`);
     };
 
     await context.communityScanAutomaticSegmentEfforts();
 
-    const writes = calls.filter(call => call.method === 'PATCH' || call.method === 'POST');
+    const writes = calls.filter(call => call.method === 'POST');
     assert.equal(writes.length, 2);
-    const update = writes.find(call => call.method === 'PATCH');
-    assert.equal(update.url, '/api/collections/community_segment_efforts/records/effort-1');
-    assert.deepEqual(Object.keys(update.payload).sort(), ['alias', 'elapsedSeconds']);
-    assert.equal(update.payload.elapsedSeconds, 50);
-    const create = writes.find(call => call.method === 'POST');
-    assert.deepEqual(Object.keys(create.payload).sort(), ['alias', 'elapsedSeconds', 'owner', 'segment']);
-    assert.equal(create.payload.segment, 'segment-2');
-    assert.equal(create.payload.elapsedSeconds, 80);
-    assert.ok(writes.every(call => !JSON.stringify(call.payload).includes('activity-1')));
-    assert.ok(writes.every(call => !JSON.stringify(call.payload).includes('imported-activity')));
+    assert.ok(writes.every(call => call.url === '/api/mtb/community/efforts'));
+    const payloads = writes.map(call => JSON.parse(JSON.stringify(call.payload)))
+        .sort((a, b) => a.targetId.localeCompare(b.targetId));
+    assert.deepEqual(payloads, [
+        { kind: 'segment', targetId: 'segment-1', clientId: 42 },
+        { kind: 'segment', targetId: 'segment-2', clientId: 42 }
+    ]);
+    assert.ok(writes.every(call => !JSON.stringify(call.payload).includes('points')));
 });
 
-test('automatic scan is scheduled after downloaded routes are added to the library', () => {
+test('automatic scan is scheduled after routes are downloaded or synchronized', () => {
     const routeSync = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-routes-sync.js'), 'utf8');
-    assert.match(routeSync, /if \(pulled > 0 && typeof communityScheduleAutomaticSegmentEffortScan === 'function'\)\s*\{\s*communityScheduleAutomaticSegmentEffortScan\(\);/);
+    assert.match(routeSync, /if \(\(pulled > 0 \|\| pushed > 0\) && typeof communityScheduleAutomaticSegmentEffortScan === 'function'\)\s*\{\s*communityScheduleAutomaticSegmentEffortScan\(\);/);
 });
 
 test('automatic scan is scheduled after local route history is restored', () => {

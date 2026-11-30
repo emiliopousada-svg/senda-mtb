@@ -22,9 +22,10 @@ const COLLECTION_NAMES = [
     'community_route_comments'
 ];
 
-function runMigration(existingNames = []) {
+function runMigration(existingNames = [], existingFields = {}) {
     let up;
     const collections = [];
+    let saveCount = 0;
     class FakeCollection {
         constructor(definition) {
             Object.assign(this, definition);
@@ -39,6 +40,18 @@ function runMigration(existingNames = []) {
     class FakeTextField {
         constructor(definition) { Object.assign(this, { type: 'text' }, definition); }
     }
+    const makeField = type => class {
+        constructor(definition) { Object.assign(this, { type }, definition); }
+    };
+    const fieldConstructors = {
+        AutodateField: makeField('autodate'),
+        BoolField: makeField('bool'),
+        DateField: makeField('date'),
+        FileField: makeField('file'),
+        NumberField: makeField('number'),
+        RelationField: makeField('relation'),
+        SelectField: makeField('select'),
+    };
     const users = new FakeCollection({
         type: 'auth',
         name: 'users',
@@ -46,7 +59,12 @@ function runMigration(existingNames = []) {
         fields: []
     });
     collections.push(users);
-    existingNames.forEach(name => collections.push(new FakeCollection({ type: 'base', name, id: `${name}_existing` })));
+    existingNames.forEach(name => collections.push(new FakeCollection({
+        type: 'base',
+        name,
+        id: `${name}_existing`,
+        fields: existingFields[name] || []
+    })));
     const app = {
         findAllCollections() { return collections.slice(); },
         findCollectionByNameOrId(name) {
@@ -55,6 +73,7 @@ function runMigration(existingNames = []) {
             return collection;
         },
         save(collection) {
+            saveCount++;
             if (!collection.id) collection.id = `${collection.name}_id`;
             if (!collections.includes(collection)) collections.push(collection);
         }
@@ -62,6 +81,7 @@ function runMigration(existingNames = []) {
     const context = vm.createContext({
         Collection: FakeCollection,
         TextField: FakeTextField,
+        ...fieldConstructors,
         migrate(callback) { up = callback; }
     });
     vm.runInContext(
@@ -72,7 +92,7 @@ function runMigration(existingNames = []) {
         context
     );
     up(app);
-    return { collections, users };
+    return { collections, users, saveCount };
 }
 
 test('PocketBase setup migration creates the active app collections and keeps routes private', () => {
@@ -110,8 +130,12 @@ test('PocketBase setup migration creates the active app collections and keeps ro
             assert.equal(collection.viewRule, collection.listRule);
         });
     const segmentEfforts = byName.get('community_segment_efforts');
-    assert.equal(segmentEfforts.listRule, '@request.auth.id != "" && segment.route.published = true');
+    assert.equal(segmentEfforts.listRule, '@request.auth.id != "" && verified = true && segment.route.published = true');
     assert.equal(segmentEfforts.viewRule, segmentEfforts.listRule);
+    assert.equal(segmentEfforts.createRule, null);
+    assert.equal(segmentEfforts.updateRule, null);
+    assert.equal(segmentEfforts.fields.getByName('sourceRoute').collectionId, routes.id);
+    assert.equal(segmentEfforts.fields.getByName('verified').hidden, true);
 
     const ranking = byName.get('mtb_group_ranking_entries');
     assert.equal(ranking.fields.getByName('route').collectionId, routes.id);
@@ -127,7 +151,23 @@ test('PocketBase setup migration creates the active app collections and keeps ro
     assert.equal(liveLocations.fields.getByName('updated').type, 'autodate');
 });
 
-test('PocketBase setup migration preserves collections that already exist', () => {
+test('PocketBase setup migration reconciles existing collection rules and missing fields', () => {
     const { collections } = runMigration(['routes']);
+    const routes = collections.find(collection => collection.name === 'routes');
     assert.equal(collections.filter(collection => collection.name === 'routes').length, 1);
+    assert.equal(routes.listRule, '@request.auth.id != "" && owner = @request.auth.id');
+    assert.equal(routes.fields.getByName('owner').type, 'relation');
+    assert.equal(routes.fields.getByName('track').protected, true);
+});
+
+test('PocketBase setup migration rejects incompatible existing field types', () => {
+    assert.throws(() => runMigration(['routes'], {
+        routes: [{ name: 'owner', type: 'text' }]
+    }), /Cannot reconcile routes\.owner/);
+});
+
+test('PocketBase setup migration requires a data-aware migration for incompatible field constraints', () => {
+    assert.throws(() => runMigration(['routes'], {
+        routes: [{ name: 'name', type: 'text', required: true, max: 119 }]
+    }), /routes\.name\.max: a data-aware migration is required/);
 });

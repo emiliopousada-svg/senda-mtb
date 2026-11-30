@@ -241,7 +241,7 @@ test('BLE speed expiry timer uses the remaining five-second reading lifetime', (
     assert.ok(timers[0].ms <= 200);
 });
 
-test('BLE wheel readings update speed without changing GPS route distance', () => {
+test('BLE wheel readings update speed without changing GPS route distance', async () => {
     let displayUpdates = 0;
     const ctx = sensorsContext();
     ctx.context.isRecording = true;
@@ -254,6 +254,8 @@ test('BLE wheel readings update speed without changing GPS route distance', () =
 
     assert.ok(Math.abs(ctx.context.currentBleSpeed - 7.56) < 0.01);
     assert.equal(ctx.context.totalDistance, 0);
+    assert.equal(displayUpdates, 0);
+    await ctx.runTimers();
     assert.equal(displayUpdates, 1);
 });
 

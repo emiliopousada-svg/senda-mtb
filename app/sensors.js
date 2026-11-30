@@ -102,9 +102,12 @@ const SENSOR_LEGACY_HR_KEY = 'mtb_pro_hr_device';
 const SENSOR_TYPES = ['hr', 'cadence', 'power', 'speed'];
 const SENSOR_RECONNECT_MIN_MS = 5000;
 const SENSOR_RECONNECT_MAX_MS = 30000;
+const SENSOR_UI_UPDATE_INTERVAL_MS = 250;
 const CSC_EVENT_TICKS_PER_WRAP = 65536;
 const CSC_EVENT_TICKS_PER_SECOND = 1024;
 let nativeBleLoading = null;
+let sensorUiTimer = null;
+const pendingSensorUiTypes = new Set();
 const sensorStates = Object.fromEntries(SENSOR_TYPES.map(type => [type, {
     connected: false, connecting: false, generation: 0, deviceId: null, deviceName: '',
     subscription: null, lastReadingAt: 0, lastCadenceAt: 0, previous: null, previousReceivedAt: 0, timer: null, readingTimer: null, attempt: 0, alerted: false,
@@ -240,23 +243,60 @@ function onSensorValue(type, value) {
     const state = sensorStates[type];
     if (type === 'hr' && value === null) {
         currentHr = null;
-        $('m-hr').textContent = '--';
-        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+        scheduleSensorUiUpdate('hr');
         setSensorStatus('hr', true, `Conectado: ${state.deviceName || sensorLabel('hr')} · sin lectura válida, revisa el sensor`);
         return;
     }
     state.lastReadingAt = Date.now();
     if (type === 'hr') {
         currentHr = value;
-        $('m-hr').textContent = value;
-        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+        scheduleSensorUiUpdate('hr');
         if ($('sensor-hr-status').textContent.includes('sin lectura válida')) {
             setSensorStatus('hr', true, `Conectado: ${state.deviceName || sensorLabel('hr')}`);
         }
     }
-    else if (type === 'power') updatePower(value);
+    else if (type === 'power') updatePower(value, true);
     else applyCscReading(type, value);
     if (type === 'speed') scheduleSensorReadingExpiry(type);
+}
+
+function scheduleSensorUiUpdate(type) {
+    pendingSensorUiTypes.add(type);
+    if (sensorUiTimer !== null) return;
+    sensorUiTimer = setTimeout(() => {
+        sensorUiTimer = null;
+        const types = [...pendingSensorUiTypes];
+        pendingSensorUiTypes.clear();
+        types.forEach(renderSensorUiValue);
+    }, SENSOR_UI_UPDATE_INTERVAL_MS);
+}
+
+function renderSensorUiValue(type) {
+    if (type === 'hr') {
+        $('m-hr').textContent = currentHr === null ? '--' : String(currentHr);
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    } else if (type === 'cadence') {
+        $('m-cadence').textContent = currentCadence === null ? '--' : String(currentCadence);
+        if (sensorStates.cadence.connected) {
+            $('sensor-cadence-status').textContent = currentCadence === null
+                ? `Conectado${sensorStates.cadence.deviceName ? ': ' + sensorStates.cadence.deviceName : ''}`
+                : `${currentCadence} rpm`;
+        }
+    } else if (type === 'power') {
+        $('m-power').textContent = currentPower === null ? '--' : String(currentPower);
+        if (sensorStates.power.connected) {
+            $('sensor-power-status').textContent = currentPower === null
+                ? `Conectado${sensorStates.power.deviceName ? ': ' + sensorStates.power.deviceName : ''}`
+                : `${currentPower} W`;
+        }
+    } else if (type === 'speed') {
+        $('sensor-speed-status').textContent = Number.isFinite(currentBleSpeed)
+            ? `${currentBleSpeed.toFixed(1)} km/h`
+            : sensorStates.speed.connected
+                ? `Conectado${sensorStates.speed.deviceName ? ': ' + sensorStates.speed.deviceName : ''}`
+                : 'Desconectado';
+        if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
+    }
 }
 
 function clearSensorTimer(type) {
@@ -553,24 +593,16 @@ function renderRegisteredSensors() {
     });
 }
 
-function updateCadence(value) {
+function updateCadence(value, deferUi = false) {
     currentCadence = Number.isFinite(value) && value >= 0 && value <= 250 ? Math.round(value) : null;
-    $('m-cadence').textContent = currentCadence === null ? '--' : String(currentCadence);
-    if (sensorStates.cadence.connected) {
-        $('sensor-cadence-status').textContent = currentCadence === null
-            ? `Conectado${sensorStates.cadence.deviceName ? ': ' + sensorStates.cadence.deviceName : ''}`
-            : `${currentCadence} rpm`;
-    }
+    if (deferUi) scheduleSensorUiUpdate('cadence');
+    else renderSensorUiValue('cadence');
 }
 
-function updatePower(value) {
+function updatePower(value, deferUi = false) {
     currentPower = Number.isFinite(value) ? Math.max(0, Math.round(value)) : null;
-    $('m-power').textContent = currentPower === null ? '--' : String(currentPower);
-    if (sensorStates.power.connected) {
-        $('sensor-power-status').textContent = currentPower === null
-            ? `Conectado${sensorStates.power.deviceName ? ': ' + sensorStates.power.deviceName : ''}`
-            : `${currentPower} W`;
-    }
+    if (deferUi) scheduleSensorUiUpdate('power');
+    else renderSensorUiValue('power');
 }
 
 function applyCscReading(type, reading) {
@@ -583,7 +615,7 @@ function applyCscReading(type, reading) {
             const ticks = (reading.crankEventTime - state.previous.crankEventTime + 65536) % 65536;
             if (ticks > 0) {
                 state.lastCadenceAt = now;
-                updateCadence(revolutions * 60 * 1024 / ticks);
+                updateCadence(revolutions * 60 * 1024 / ticks, true);
                 scheduleSensorReadingExpiry(type);
             }
         }
@@ -606,8 +638,7 @@ function applyCscReading(type, reading) {
                 if (Number.isFinite(speedKmh) && speedKmh >= 0 && speedKmh <= 90) {
                     currentBleSpeed = speedKmh;
                     currentBleSpeedAt = now;
-                    $('sensor-speed-status').textContent = `${currentBleSpeed.toFixed(1)} km/h`;
-                    if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
+                    scheduleSensorUiUpdate('speed');
                     if (recordingIndoor && isRecording && revolutions > 0
                         && typeof recordingRegisterIndoorWheelMovement === 'function'
                         && recordingRegisterIndoorWheelMovement(now)

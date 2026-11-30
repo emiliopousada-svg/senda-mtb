@@ -18,6 +18,7 @@ function navigationContext(offsets, widths) {
     const bodyClasses = new Set();
     const mapPageListeners = new Map();
     const timers = [];
+    const routeResourceEvents = [];
     const mapPage = {
         addEventListener(type, callback) { mapPageListeners.set(type, callback); }
     };
@@ -62,6 +63,8 @@ function navigationContext(offsets, widths) {
         clearTimeout(timer) { if (timer) timer.cleared = true; },
         requestAnimationFrame(callback) { callback(); },
         ResizeObserver: undefined,
+        routesDisposePageResources() { routeResourceEvents.push('dispose'); },
+        renderSavedRoutes() { routeResourceEvents.push('render'); },
         toolsCloseWorkspaces() { context.closedToolWorkspaces += 1; },
         closedToolWorkspaces: 0,
         toolsHandleBackButton() {
@@ -83,7 +86,10 @@ function navigationContext(offsets, widths) {
         console: { error() {}, warn() {} }
     });
     vm.runInContext(navigationSource, context);
-    return { context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers };
+    return {
+        context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers,
+        routeResourceEvents
+    };
 }
 
 function requestExitContext({
@@ -193,6 +199,19 @@ test('page navigation translates to each page actual offset', () => {
         context.setSwiperPosition(index);
         assert.equal(swiper.style.transform, `translate3d(-${offset}px,0,0)`);
     });
+});
+
+test('route page resources are released on exit and refreshed on return', () => {
+    const { context, routeResourceEvents } = navigationContext(
+        [0, 390, 780, 1170, 1560, 1950, 2340, 2730],
+        [390, 390, 390, 390, 390, 390, 390, 390]
+    );
+
+    context.goToPage(3);
+    context.goToPage(0);
+    context.goToPage(3);
+
+    assert.deepEqual(routeResourceEvents, ['render', 'dispose', 'render']);
 });
 
 test('swiping from home follows the first route in carousel order', () => {

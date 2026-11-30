@@ -374,6 +374,43 @@ test('server indicator reflects the PocketBase health endpoint response', async 
     assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: sin conexión');
 });
 
+test('overlapping health checks for the same server share one request', async () => {
+    const { context } = dashboardContext('TrailRider');
+    let resolveHealth;
+    let requestCount = 0;
+    context.fetch = () => {
+        requestCount++;
+        return new Promise(resolve => { resolveHealth = resolve; });
+    };
+
+    const first = context.dashboardCheckServerStatus();
+    const second = context.dashboardCheckServerStatus();
+    assert.equal(requestCount, 1);
+    resolveHealth({ ok: true });
+    assert.deepEqual(await Promise.all([first, second]), [true, true]);
+});
+
+test('changing servers aborts the old health request and ignores its late response', async () => {
+    const { context, accountIndicator } = dashboardContext('TrailRider');
+    const requests = [];
+    context.fetch = (url, options) => new Promise(resolve => {
+        requests.push({ url, options, resolve });
+    });
+
+    const oldCheck = context.dashboardCheckServerStatus();
+    context.Cloud.server = 'https://other.example';
+    const newCheck = context.dashboardCheckServerStatus();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].options.signal.aborted, true);
+    assert.equal(requests[1].url, 'https://other.example/api/health');
+
+    requests[1].resolve({ ok: true });
+    assert.equal(await newCheck, true);
+    requests[0].resolve({ ok: false });
+    assert.equal(await oldCheck, false);
+    assert.equal(accountIndicator.label.textContent, 'Conectado');
+});
+
 test('profile hides the synchronization server URL and shows the illuminated server status', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.doesNotMatch(html, /id="acc-server"|Servidor de sincronización:/);

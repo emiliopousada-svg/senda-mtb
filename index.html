@@ -16,7 +16,7 @@
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
     <link rel="stylesheet" href="lib/maplibre-gl.css">
-    <script src="lib/chart.umd.js"></script>
+    <script defer src="lib/chart.umd.js"></script>
 
     <link rel="stylesheet" href="app/styles.css?v=routes-20261129">
     <link rel="stylesheet" href="app/dashboard.css?v=routes-20261129">
@@ -711,6 +711,10 @@
                                                 <label for="acc-register-avatar-file">Foto de perfil (opcional)</label>
                                                 <input type="file" id="acc-register-avatar-file" accept="image/jpeg,image/png,image/webp">
                                                 <p class="hint">Se ajusta a 512 × 512 y se comprime a un máximo de 256 KB.</p>
+                                                <label class="setting-toggle">
+                                                    <input type="checkbox" id="acc-register-avatar-public">
+                                                    <span>Hacer pública mi foto de perfil<small class="hint">Si lo marcas, cualquiera que conozca la URL podrá verla y descargarla, incluso fuera de tus grupos. Puedes retirar el consentimiento después.</small></span>
+                                                </label>
                                                 <p class="hint">Se guardan en tu cuenta. Si ya completaste tu perfil, no hace falta volver a introducirlos.</p>
                                                 <button class="btn" id="acc-login" type="submit">Entrar</button>
                                                 <button class="btn secondary" id="acc-register" type="button">Crear cuenta</button>
@@ -747,6 +751,10 @@
                                                                     <input type="number" id="acc-profile-height" min="120" max="230" step="1" inputmode="numeric">
                                                                     <label for="acc-profile-age">Edad (años)</label>
                                                                     <input type="number" id="acc-profile-age" min="10" max="100" step="1" inputmode="numeric">
+                                                                    <label class="setting-toggle">
+                                                                        <input type="checkbox" id="acc-avatar-public">
+                                                                        <span>Hacer pública mi foto de perfil<small class="hint">Al activarlo, cualquiera que conozca la URL podrá verla y descargarla. Desactívalo para retirarla de publicación.</small></span>
+                                                                    </label>
                                                                     <button class="btn secondary" id="acc-profile-save" type="button">Guardar perfil</button>
                                                                 </div>
                                                                 <button class="btn secondary" id="acc-profile-edit" type="button" hidden>Modificar perfil</button>
@@ -1485,54 +1493,54 @@
         </section>
     </div>
 
-    <script src="lib/leaflet/leaflet.js"></script>
-    <script src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
-    <script src="lib/maplibre-gl.js"></script>
+    <script defer src="lib/leaflet/leaflet.js"></script>
+    <script defer src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
+    <script defer src="lib/maplibre-gl.js"></script>
     <!-- Ordered classic scripts share app state. -->
-    <script src="app/config.js"></script>
-    <script src="app/statistics-engine.js"></script>
-    <script src="app/storage.js"></script>
-    <script src="app/navigation.js"></script>
-    <script src="app/state.js"></script>
-    <script src="app/offline-maps.js"></script>
-    <script src="app/map.js"></script>
-    <script src="app/recording-panel.js"></script>
-    <script src="app/route-photos.js"></script>
-    <script src="app/account-avatar.js"></script>
-    <script src="app/gps.js"></script>
-    <script src="app/recording.js"></script>
-    <script src="app/cockpit.js"></script>
-    <script src="app/route-following.js"></script>
-    <script src="app/routes.js?v=routes-20261129"></script>
-    <script src="lib/fit.js"></script>
-    <script src="app/route-files.js"></script>
-    <script src="app/community-performance.js"></script>
-    <script src="app/stats.js"></script>
-    <script src="app/route-relief.js"></script>
-    <script src="app/dashboard.js"></script>
-    <script src="app/sensors.js"></script>
-    <script src="app/pois.js"></script>
-    <script src="app/group-rankings.js"></script>
-    <script src="app/groups.js"></script>
-    <script src="app/safety.js"></script>
-    <script src="app/garage.js"></script>
-    <script src="app/calendar.js"></script>
-    <script src="app/tools.js"></script>
-    <script src="app/ui.js"></script>
-    <script src="lib/native-app.js"></script>
-    <script src="app/cloud-api.js"></script>
-    <script src="app/cloud-routes-sync.js"></script>
-    <script src="app/cloud-preferences.js"></script>
-    <script src="app/cloud.js"></script>
-    <script src="app/profile.js"></script>
-    <script src="app/community-social.js"></script>
-    <script src="app/community-performance-ui.js"></script>
-    <script src="app/community-segments.js"></script>
-    <script src="app/community-routes.js"></script>
-    <script src="app/community-league.js"></script>
-    <script src="app/community-hub.js"></script>
-    <script src="app/screen-activity.js"></script>
-    <script src="app/back-button.js"></script>
+    <script defer src="app/config.js"></script>
+    <script defer src="app/statistics-engine.js"></script>
+    <script defer src="app/storage.js"></script>
+    <script defer src="app/navigation.js"></script>
+    <script defer src="app/state.js"></script>
+    <script defer src="app/offline-maps.js"></script>
+    <script defer src="app/map.js"></script>
+    <script defer src="app/recording-panel.js"></script>
+    <script defer src="app/route-photos.js"></script>
+    <script defer src="app/account-avatar.js"></script>
+    <script defer src="app/gps.js"></script>
+    <script defer src="app/recording.js"></script>
+    <script defer src="app/cockpit.js"></script>
+    <script defer src="app/route-following.js"></script>
+    <script defer src="app/routes.js?v=routes-20261129"></script>
+    <script defer src="lib/fit.js"></script>
+    <script defer src="app/route-files.js"></script>
+    <script defer src="app/community-performance.js"></script>
+    <script defer src="app/stats.js"></script>
+    <script defer src="app/route-relief.js"></script>
+    <script defer src="app/dashboard.js"></script>
+    <script defer src="app/sensors.js"></script>
+    <script defer src="app/pois.js"></script>
+    <script defer src="app/group-rankings.js"></script>
+    <script defer src="app/groups.js"></script>
+    <script defer src="app/safety.js"></script>
+    <script defer src="app/garage.js"></script>
+    <script defer src="app/calendar.js"></script>
+    <script defer src="app/tools.js"></script>
+    <script defer src="app/ui.js"></script>
+    <script defer src="lib/native-app.js"></script>
+    <script defer src="app/cloud-api.js"></script>
+    <script defer src="app/cloud-routes-sync.js"></script>
+    <script defer src="app/cloud-preferences.js"></script>
+    <script defer src="app/cloud.js"></script>
+    <script defer src="app/profile.js"></script>
+    <script defer src="app/community-social.js"></script>
+    <script defer src="app/community-performance-ui.js"></script>
+    <script defer src="app/community-segments.js"></script>
+    <script defer src="app/community-routes.js"></script>
+    <script defer src="app/community-league.js"></script>
+    <script defer src="app/community-hub.js"></script>
+    <script defer src="app/screen-activity.js"></script>
+    <script defer src="app/back-button.js"></script>
 </body>
 </html>
 

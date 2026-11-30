@@ -14,8 +14,69 @@ const {
     isTileProviderRateLimit,
     ignTileUrl,
     tileKey,
-    onlineTileKey
+    onlineTileKey,
+    trackMapTileResource,
+    releaseMapTileResource,
+    attachMapTileResourceCleanup,
+    setMapTileImageSource
 } = require('../app/offline-maps.js');
+
+test('tileunload revokes temporary tile URLs and detaches handlers across 200 tile cycles', () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const createdUrls = [];
+    const revokedUrls = [];
+    const listeners = new Map();
+    URL.createObjectURL = () => {
+        const url = `blob:tile-${createdUrls.length}`;
+        createdUrls.push(url);
+        return url;
+    };
+    URL.revokeObjectURL = url => revokedUrls.push(url);
+    try {
+        const layer = {
+            on(eventName, listener) { listeners.set(eventName, listener); }
+        };
+        attachMapTileResourceCleanup(layer);
+        for (let index = 0; index < 200; index++) {
+            const tile = {};
+            const image = { onload: null, onerror: null, src: '' };
+            const resource = trackMapTileResource(tile);
+            assert.equal(setMapTileImageSource(resource, image, new Blob(['tile']), () => {}, () => {}), true);
+
+            listeners.get('tileunload')({ tile });
+
+            assert.equal(image.onload, null);
+            assert.equal(image.onerror, null);
+        }
+
+        assert.equal(createdUrls.length, 200);
+        assert.deepEqual(revokedUrls, createdUrls);
+    } finally {
+        URL.createObjectURL = originalCreateObjectURL;
+        URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+});
+
+test('a tile unloaded before an async blob resolves never creates a temporary URL', () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    let createdUrls = 0;
+    URL.createObjectURL = () => {
+        createdUrls++;
+        return 'blob:unexpected';
+    };
+    try {
+        const tile = {};
+        const image = { onload: null, onerror: null, src: '' };
+        const resource = trackMapTileResource(tile);
+        releaseMapTileResource(tile);
+
+        assert.equal(setMapTileImageSource(resource, image, new Blob(['tile']), () => {}, () => {}), false);
+        assert.equal(createdUrls, 0);
+    } finally {
+        URL.createObjectURL = originalCreateObjectURL;
+    }
+});
 
 test('REGION_BOUNDS defines valid bounding boxes for all 18 supported regions', () => {
     const expectedRegions = [

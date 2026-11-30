@@ -2,20 +2,27 @@
 
 const ACCOUNT_AVATAR_MAX_BYTES = 256 * 1024;
 const ACCOUNT_AVATAR_MAX_INPUT_BYTES = 20 * 1024 * 1024;
+const ACCOUNT_AVATAR_MAX_DIMENSION = 256;
 const ACCOUNT_AVATAR_FETCH_TIMEOUT_MS = 10000;
 const ACCOUNT_AVATAR_DEFAULT_URL = 'icon-512.png';
 const ACCOUNT_AVATAR_CACHE_PREFIX = 'mtb_pro_avatar_';
 const ACCOUNT_AVATAR_PENDING_PREFIX = 'mtb_pro_avatar_pending_';
 const ACCOUNT_AVATAR_REMOTE_PREFIX = 'mtb_pro_avatar_remote_';
 let accountAvatarPreviewUrl = '';
-let accountProfileSnapshot = { uid: '', weightKg: undefined, heightCm: undefined, age: undefined };
+let accountProfileSnapshot = {
+    uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+};
 let accountAvatarSyncQueue = Promise.resolve();
 const accountAvatarUploadGenerations = new Map();
 
 function accountAvatarKey(uid) { return `${ACCOUNT_AVATAR_CACHE_PREFIX}${uid}`; }
 function accountAvatarPendingKey(uid) { return `${ACCOUNT_AVATAR_PENDING_PREFIX}${uid}`; }
 function accountAvatarDefaultUrl() { return ACCOUNT_AVATAR_DEFAULT_URL; }
-function resetAccountProfileCache() { accountProfileSnapshot = { uid: '', weightKg: undefined, heightCm: undefined, age: undefined }; }
+function resetAccountProfileCache() {
+    accountProfileSnapshot = {
+        uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+    };
+}
 
 function clearDeletedAccountAvatar(uid) {
     if (!uid) return;
@@ -70,7 +77,7 @@ function accountAvatarToJpeg(file) {
         }
         createImageBitmap(file).then(image => {
             try {
-                const scale = Math.min(1, 512 / Math.max(image.width, image.height));
+                const scale = Math.min(1, ACCOUNT_AVATAR_MAX_DIMENSION / Math.max(image.width, image.height));
                 const canvas = document.createElement('canvas');
                 canvas.width = Math.max(1, Math.round(image.width * scale));
                 canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -128,8 +135,13 @@ async function syncPendingAccountAvatarNow(record = null, uid = Cloud.uid, queue
     if (pending.avatar) {
         const blob = await (await fetch(pending.avatar)).blob();
         form.append('avatar', blob, 'avatar.jpg');
+        if (pending.avatarPublic === true) form.append('publicAvatar', blob, 'avatar.jpg');
     }
     if (Cloud.uid !== uid) return;
+    if (typeof pending.avatarPublic === 'boolean') {
+        form.append('avatarPublic', String(pending.avatarPublic));
+        if (!pending.avatarPublic) form.append('publicAvatar-', '');
+    }
     if (pending.weightKg !== undefined && pending.weightKg !== '') form.append('weightKg', pending.weightKg);
     if (pending.heightCm !== undefined && pending.heightCm !== '') form.append('heightCm', pending.heightCm);
     if (pending.age !== undefined && pending.age !== '') form.append('age', pending.age);
@@ -147,15 +159,16 @@ async function syncPendingAccountAvatarNow(record = null, uid = Cloud.uid, queue
 
 function renderAccountProfile(record = {}, force = false, submittedSnapshot = null) {
     const uid = Cloud.uid;
-    if (!uid || !record
-        || (!Object.prototype.hasOwnProperty.call(record, 'weightKg')
-            && !Object.prototype.hasOwnProperty.call(record, 'heightCm')
-            && !Object.prototype.hasOwnProperty.call(record, 'age')
-            && !Object.prototype.hasOwnProperty.call(record, 'homeLocation'))) return;
+    const hasPhysicalProfile = record && (
+        Object.prototype.hasOwnProperty.call(record, 'weightKg')
+        || Object.prototype.hasOwnProperty.call(record, 'heightCm')
+        || Object.prototype.hasOwnProperty.call(record, 'age')
+    );
+    const hasAvatarConsent = record && Object.prototype.hasOwnProperty.call(record, 'avatarPublic');
+    if (!uid || !record || (!hasPhysicalProfile && !hasAvatarConsent
+        && !Object.prototype.hasOwnProperty.call(record, 'homeLocation'))) return;
     if (typeof profileApplyAccountLocation === 'function') profileApplyAccountLocation(record);
-    if (!Object.prototype.hasOwnProperty.call(record, 'weightKg')
-        && !Object.prototype.hasOwnProperty.call(record, 'heightCm')
-        && !Object.prototype.hasOwnProperty.call(record, 'age')) return;
+    if (!hasPhysicalProfile && !hasAvatarConsent) return;
     const weight = $('acc-profile-weight');
     const height = $('acc-profile-height');
     const age = $('acc-profile-age');
@@ -175,9 +188,14 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
         if (pendingClears.has(field)) profileRecord[field] = 0;
         else if (pendingProfile && pendingProfile[field] !== undefined && pendingProfile[field] !== '') profileRecord[field] = pendingProfile[field];
     });
+    if (typeof pendingProfile?.avatarPublic === 'boolean') {
+        profileRecord.avatarPublic = pendingProfile.avatarPublic;
+    }
     const sameProfile = accountProfileSnapshot.uid === uid;
     if (!sameProfile) {
-        accountProfileSnapshot = { uid, weightKg: undefined, heightCm: undefined, age: undefined };
+        accountProfileSnapshot = {
+            uid, weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+        };
     }
     const weightKg = Number(profileRecord.weightKg);
     const heightCm = Number(profileRecord.heightCm);
@@ -209,6 +227,19 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
         age.value = nextAge;
         accountProfileSnapshot.age = nextAge;
     } else if (force) accountProfileSnapshot.age = nextAge;
+    const avatarPublicInput = $('acc-avatar-public');
+    const nextAvatarPublic = profileRecord.avatarPublic === true;
+    const avatarPublicDirty = sameProfile && avatarPublicInput
+        && accountProfileSnapshot.avatarPublic !== undefined
+        && avatarPublicInput.checked !== accountProfileSnapshot.avatarPublic;
+    const avatarPublicUnchangedSinceSubmit = !submittedSnapshot
+        || typeof submittedSnapshot.avatarPublic !== 'boolean'
+        || avatarPublicInput?.checked === submittedSnapshot.avatarPublic;
+    if (avatarPublicInput && document.activeElement !== avatarPublicInput
+        && (force ? avatarPublicUnchangedSinceSubmit : !avatarPublicDirty)) {
+        avatarPublicInput.checked = nextAvatarPublic;
+        accountProfileSnapshot.avatarPublic = nextAvatarPublic;
+    } else if (force) accountProfileSnapshot.avatarPublic = nextAvatarPublic;
     if (typeof statsApplyAccountProfile === 'function') {
         statsApplyAccountProfile(
             (force ? weightUnchangedSinceSubmit : !weightDirty) ? profileRecord.weightKg : undefined,
@@ -221,6 +252,10 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
 async function cacheRemoteAccountAvatar(record) {
     const uid = Cloud.uid;
     if (!uid || !record) return;
+    const server = Cloud.server;
+    const generation = Cloud.authGeneration;
+    const isCurrent = () => Cloud.uid === uid
+        && Cloud.server === server && Cloud.authGeneration === generation;
     localStorage.setItem('mtb_pro_avatar_last_uid', uid);
     // Conserva la imagen elegida localmente hasta que se confirme su subida.
     if (hasPendingLocalAccountAvatar(uid)) {
@@ -235,13 +270,23 @@ async function cacheRemoteAccountAvatar(record) {
         renderAccountAvatar();
         return;
     }
-    if (localStorage.getItem(remoteKey) === remoteName && localStorage.getItem(accountAvatarKey(uid))) return;
-    const url = `${Cloud.server}/api/files/users/${encodeURIComponent(uid)}/${encodeURIComponent(remoteName)}?thumb=256x256`;
+    const remoteVersion = `${remoteName}:${String(record.updated || '')}`;
+    if (localStorage.getItem(remoteKey) === remoteVersion && localStorage.getItem(accountAvatarKey(uid))) return;
+    const url = `${server}/api/files/users/${encodeURIComponent(uid)}/${encodeURIComponent(remoteName)}?thumb=256x256`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ACCOUNT_AVATAR_FETCH_TIMEOUT_MS);
     let blob;
     try {
-        const response = await fetch(url, { signal: controller.signal });
+        const token = await Cloud.getSessionToken();
+        if (!token) throw new Error('No hay una sesión válida para descargar el avatar privado.');
+        if (!isCurrent()) return;
+        const response = await fetch(url, {
+            headers: { Authorization: token },
+            credentials: 'omit',
+            cache: 'no-store',
+            redirect: 'error',
+            signal: controller.signal
+        });
         if (!response.ok) {
             const error = new Error('No se pudo descargar el avatar de la cuenta.');
             error.status = response.status;
@@ -257,13 +302,42 @@ async function cacheRemoteAccountAvatar(record) {
     }
     if (!blob.type.startsWith('image/')) throw new Error('El servidor devolvió un archivo de avatar no válido.');
     const dataUrl = await accountAvatarDataUrl(blob);
-    if (Cloud.uid !== uid || hasPendingLocalAccountAvatar(uid)) {
+    if (!isCurrent() || hasPendingLocalAccountAvatar(uid)) {
         renderAccountAvatar();
         return;
     }
     localStorage.setItem(accountAvatarKey(uid), dataUrl);
-    localStorage.setItem(remoteKey, remoteName);
+    localStorage.setItem(remoteKey, remoteVersion);
     renderAccountAvatar();
+}
+
+function accountAvatarDisposePreview() {
+    if (!accountAvatarPreviewUrl) return;
+    URL.revokeObjectURL(accountAvatarPreviewUrl);
+    accountAvatarPreviewUrl = '';
+    const image = $('acc-avatar-image');
+    const placeholder = $('acc-avatar-placeholder');
+    const avatarUrl = getAccountAvatarUrl();
+    if (image && placeholder) {
+        image.src = avatarUrl || '';
+        image.hidden = !avatarUrl;
+        placeholder.hidden = !!avatarUrl;
+    }
+}
+
+function accountAvatarRestorePreview() {
+    const input = $('acc-avatar-file');
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    if (accountAvatarPreviewUrl) URL.revokeObjectURL(accountAvatarPreviewUrl);
+    accountAvatarPreviewUrl = URL.createObjectURL(file);
+    const image = $('acc-avatar-image');
+    const placeholder = $('acc-avatar-placeholder');
+    if (image && placeholder) {
+        image.src = accountAvatarPreviewUrl;
+        image.hidden = false;
+        placeholder.hidden = true;
+    }
 }
 
 function initAccountAvatar() {
@@ -292,6 +366,7 @@ function initAccountAvatar() {
         const weightInput = $('acc-profile-weight');
         const heightInput = $('acc-profile-height');
         const ageInput = $('acc-profile-age');
+        const avatarPublicInput = $('acc-avatar-public');
         const weight = weightInput.value.trim();
         const height = heightInput ? heightInput.value.trim() : '';
         const age = ageInput.value.trim();
@@ -300,9 +375,14 @@ function initAccountAvatar() {
         if (age && (!Number.isInteger(Number(age)) || Number(age) < 10 || Number(age) > 100)) { toast('La edad debe estar entre 10 y 100 años.'); return; }
         save.disabled = true;
         try {
-            const dataUrl = file ? await accountAvatarDataUrl(await accountAvatarToJpeg(file)) : '';
             const uid = Cloud.uid;
             if (!uid) throw new Error('Inicia sesión para guardar el avatar.');
+            const avatarPublic = avatarPublicInput?.checked === true;
+            let dataUrl = file ? await accountAvatarDataUrl(await accountAvatarToJpeg(file)) : '';
+            if (!dataUrl && avatarPublic) {
+                const cachedAvatar = localStorage.getItem(accountAvatarKey(uid)) || '';
+                if (cachedAvatar.startsWith('data:image/jpeg')) dataUrl = cachedAvatar;
+            }
             if (dataUrl) localStorage.setItem(accountAvatarKey(uid), dataUrl);
             localStorage.setItem('mtb_pro_avatar_last_uid', uid);
             const pendingKey = accountAvatarPendingKey(uid);
@@ -319,7 +399,14 @@ function initAccountAvatar() {
             if (weight === '' && (hadValue(previousProfileValue('weightKg')) || hadValue(previousPending.weightKg) || wasPendingClear('weightKg'))) clearedFields.push('weightKg');
             if (height === '' && (hadValue(previousProfileValue('heightCm')) || hadValue(previousPending.heightCm) || wasPendingClear('heightCm'))) clearedFields.push('heightCm');
             if (age === '' && (hadValue(previousProfileValue('age')) || hadValue(previousPending.age) || wasPendingClear('age'))) clearedFields.push('age');
-            localStorage.setItem(pendingKey, JSON.stringify({ avatar: dataUrl, weightKg: weight, heightCm: height, age, clearedFields }));
+            localStorage.setItem(pendingKey, JSON.stringify({
+                avatar: dataUrl,
+                avatarPublic,
+                weightKg: weight,
+                heightCm: height,
+                age,
+                clearedFields
+            }));
             if (typeof statsApplyAccountProfile === 'function') {
                 statsApplyAccountProfile(
                     clearedFields.includes('weightKg') ? 0 : weight,
@@ -345,4 +432,8 @@ function initAccountAvatar() {
             toast(error.message || 'No se pudo guardar el avatar.');
         } finally { save.disabled = false; }
     });
+}
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', accountAvatarDisposePreview);
 }

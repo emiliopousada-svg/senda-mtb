@@ -55,6 +55,7 @@ async function communityFindAutomaticSegmentEffortImprovements(activities, segme
             ? storedTime
             : Infinity;
         let bestMatch = null;
+        let bestActivity = null;
         for (const activity of tracks) {
             if (!shouldContinue()) return null;
             const match = MTBCommunityPerformance.matchActivity(activity, lines);
@@ -63,6 +64,7 @@ async function communityFindAutomaticSegmentEffortImprovements(activities, segme
                 && match.elapsedSeconds < bestTime) {
                 bestTime = match.elapsedSeconds;
                 bestMatch = match;
+                bestActivity = activity;
             }
             checked++;
             if (checked % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
@@ -71,6 +73,7 @@ async function communityFindAutomaticSegmentEffortImprovements(activities, segme
             segment,
             segmentId: segment.id,
             existing,
+            clientId: Number(bestActivity.id),
             elapsedSeconds: bestTime
         });
     }
@@ -110,11 +113,12 @@ function communityAutomaticEffortScanSignature(segments, activities, effortsBySe
 async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
     if (!Cloud.loggedIn() || !String(Cloud.nickname || '').trim() || !navigator.onLine) return;
     const uid = Cloud.uid, server = Cloud.server, generation = Cloud.authGeneration;
-    const alias = String(Cloud.nickname).trim().slice(0, 32);
     const isCurrent = () => Cloud.loggedIn() && Cloud.uid === uid
         && Cloud.server === server && Cloud.authGeneration === generation;
     const activities = (Array.isArray(savedRoutes) ? savedRoutes : [])
         .filter(activity => activity && activity.kind !== 'imported'
+            && activity.remoteId && activity.remoteServer === server && activity.remoteOwnerId === uid
+            && Number.isSafeInteger(Number(activity.id)) && Number(activity.id) > 0
             && Array.isArray(activity.points) && activity.points.length > 1);
     if (!activities.length) return;
 
@@ -154,19 +158,12 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
     let updated = 0, failed = 0;
     for (const improvement of improvements) {
         if (!isCurrent()) return;
-        const payload = {
-            owner: uid,
-            segment: improvement.segmentId,
-            alias,
-            elapsedSeconds: improvement.elapsedSeconds
-        };
         try {
-            const saved = improvement.existing
-                ? await cloudApi(`/api/collections/community_segment_efforts/records/${encodeURIComponent(improvement.existing.id)}`, 'PATCH', {
-                    alias,
-                    elapsedSeconds: improvement.elapsedSeconds
-                })
-                : await cloudApi('/api/collections/community_segment_efforts/records', 'POST', payload);
+            const saved = await cloudApi('/api/mtb/community/efforts', 'POST', {
+                kind: 'segment',
+                targetId: improvement.segmentId,
+                clientId: improvement.clientId
+            });
             if (!isCurrent()) return;
             if (!saved || !saved.id) throw new Error('El servidor no devolvió la marca guardada.');
             effortsBySegment.set(improvement.segmentId, saved);

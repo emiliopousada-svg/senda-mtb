@@ -61,8 +61,15 @@ setSwiperPosition(currentPage, true);
 requestAnimationFrame(() => setSwiperPosition(currentPage, true));
 
 function renderPage(index) {
+    const previousPage = currentPage;
     if (index !== 0) hideMapNavigation();
     if (index !== 7 && typeof toolsCloseWorkspaces === 'function') toolsCloseWorkspaces();
+    if (previousPage === 3 && index !== 3 && typeof routesDisposePageResources === 'function') {
+        routesDisposePageResources();
+    }
+    if (previousPage === 4 && index !== 4 && typeof accountAvatarDisposePreview === 'function') {
+        accountAvatarDisposePreview();
+    }
     currentPage = index;
     setSwiperPosition(index);
     const navPage = index === 6 ? 0 : index;
@@ -74,6 +81,7 @@ function renderPage(index) {
     if (index === 6 && typeof cockpitRender === 'function') cockpitRender();
     if (index === 1 && statsNeedsRefresh) requestAnimationFrame(refreshStats);
     if (index === 2 && typeof loadGroupRankings === 'function') loadGroupRankings();
+    if (index === 3 && previousPage !== 3 && typeof renderSavedRoutes === 'function') renderSavedRoutes();
     if (index === 0 && map) setTimeout(() => map.invalidateSize(), 150);
     if (index === 0 && typeof syncSharedPois === 'function') syncSharedPois();
     if ((index === 0 || index === 2) && typeof refreshFriends === 'function') refreshFriends();
@@ -82,6 +90,7 @@ function renderPage(index) {
         if (typeof dashboardRender === 'function') dashboardRender();
     }
     if (index === 4) {
+        if (typeof accountAvatarRestorePreview === 'function') accountAvatarRestorePreview();
         if (typeof renderAccount === 'function') renderAccount();
         if (typeof profileRender === 'function') profileRender();
         if (typeof profileOpenEditorOnFirstVisit === 'function') profileOpenEditorOnFirstVisit();
