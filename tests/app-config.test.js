@@ -26,6 +26,18 @@ function buildConfig(env) {
     return applyBuildEnvironment(configSource, resolveBuildEnvironment(env, configSource));
 }
 
+function getIndentedBlock(lines, headerIndex) {
+    const headerIndent = lines[headerIndex].match(/^[ \t]*/)[0].length;
+    let end = headerIndex + 1;
+    while (end < lines.length) {
+        const line = lines[end];
+        const indent = line.match(/^[ \t]*/)[0].length;
+        if (line.trim() && indent <= headerIndent) break;
+        end++;
+    }
+    return lines.slice(headerIndex, end);
+}
+
 test('sin compilar, la app usa producción y el servidor mtbpro.ddns.net', () => {
     const { APP_CONFIG, DEFAULT_CLOUD_SERVER } = loadRuntime(configSource);
     assert.equal(APP_CONFIG.env, 'production');
@@ -120,7 +132,18 @@ test('los caracteres $ de la URL se copian literalmente en config.js', () => {
 
 test('el APK debug CI se prepara contra el entorno protegido de staging', () => {
     const workflow = fs.readFileSync(path.join(root, '.github/workflows/senda-mtb-checks.yml'), 'utf8');
-    assert.match(workflow, /environment:\s*\n\s+name:\s*pocketbase-staging/);
-    assert.match(workflow, /MTB_APP_ENV:\s*staging/);
-    assert.match(workflow, /MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}/);
+    const lines = workflow.split(/\r?\n/);
+    const jobIndex = lines.indexOf('  android-debug:');
+    assert.notEqual(jobIndex, -1, 'el workflow debe definir el job android-debug');
+
+    const job = getIndentedBlock(lines, jobIndex);
+    assert.match(job.join('\n'), /^    environment:\r?\n      name:\s*pocketbase-staging\s*$/m);
+
+    const buildStepIndex = job.indexOf('      - name: Prepare Capacitor Android project');
+    assert.notEqual(buildStepIndex, -1, 'el job android-debug debe preparar el proyecto Android');
+    const buildStep = getIndentedBlock(job, buildStepIndex).join('\n');
+    assert.match(
+        buildStep,
+        /^        env:\r?\n          MTB_APP_ENV:\s*staging\r?\n          MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
+    );
 });
