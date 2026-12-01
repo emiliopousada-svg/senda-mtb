@@ -514,5 +514,5 @@ if (typeof module !== 'undefined' && module.exports) {
 
 if (typeof document !== 'undefined') {
     safetyLoadState();
-    safetyBindUI();
+    document.addEventListener('DOMContentLoaded', safetyBindUI, { once: true });
 }

@@ -1000,7 +1000,12 @@ async function init() {
     restoreGroup();
 }
 
-init();
+document.addEventListener('DOMContentLoaded', () => {
+    void init().catch(error => {
+        console.error('No se pudo iniciar la aplicación:', error);
+        toast('No se pudo completar el inicio de la aplicación. Recarga para intentarlo de nuevo.', 7000);
+    });
+}, { once: true });
 
 // Service Worker: abre la app sin conexión y guarda las teselas ya vistas
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

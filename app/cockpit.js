@@ -134,4 +134,4 @@ if (typeof MutationObserver !== 'undefined') {
     }));
 }
 
-cockpitRender();
+document.addEventListener('DOMContentLoaded', cockpitRender, { once: true });

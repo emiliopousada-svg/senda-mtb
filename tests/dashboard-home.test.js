@@ -118,6 +118,7 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
         return intervalCallbacks.length;
     };
     vm.runInContext(dashboardSource, context);
+    for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
     return {
         context, greeting, avatar, avatarImage, avatarPlaceholder, avatarPreview,
         avatarDialog, avatarCloseButton, gps, mapGps, network, accountIndicator,
@@ -476,6 +477,7 @@ test('profile hides the synchronization server URL and shows the illuminated ser
 
 test('dashboard loads before cloud.js without errors and keeps network listeners', () => {
     const listeners = [];
+    const documentListeners = [];
     const greeting = { textContent: '' };
     const network = {
         classList: { toggle() {} },
@@ -489,7 +491,9 @@ test('dashboard loads before cloud.js without errors and keeps network listeners
         localStorage: { getItem: () => null },
         window: { addEventListener(type) { listeners.push(type); } },
         document: {
-            addEventListener() {},
+            addEventListener(name, listener) {
+                if (name === 'DOMContentLoaded') documentListeners.push(listener);
+            },
             querySelectorAll() { return []; }
         },
         $(id) {
@@ -499,6 +503,7 @@ test('dashboard loads before cloud.js without errors and keeps network listeners
         }
     });
     assert.doesNotThrow(() => vm.runInContext(dashboardSource, context));
+    documentListeners.forEach(listener => listener());
     assert.equal(greeting.textContent, '¡Hola, Biker!');
     assert.ok(listeners.includes('online'), 'falta el listener online');
     assert.ok(listeners.includes('offline'), 'falta el listener offline');
