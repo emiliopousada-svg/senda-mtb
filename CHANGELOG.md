@@ -14,6 +14,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Mejorado
 * **Rendimiento:** carga diferida de dominios, cancelación/coalescencia de trabajos obsoletos y limpieza de recursos de rutas.
 * **Marcas comunitarias:** las marcas antiguas no verificadas pueden recalcularse desde tracks privados, con validaciones adicionales para segmentos cortos.
+* **Dependencias:** actualizadas `cross-spawn` y `glob`; `npm audit` ya no reporta vulnerabilidades.
 * **Release Android:** la preparación de versiones se hace mediante PR para respetar la protección de `main`.
 
 ---
