@@ -1257,7 +1257,7 @@ test('registration uploads an optional compressed avatar with the account record
         ['acc-weight', { value: '' }],
         ['acc-height', { value: '' }],
         ['acc-age', { value: '' }],
-        ['acc-home-location', { value: 'Ribeira' }],
+        ['profile-location-input', { value: 'Ribeira' }],
         ['acc-register-avatar-file', avatarInput],
         ['acc-register-avatar-public', { checked: false }],
         ['acc-account-nickname', { value: '' }]
@@ -1325,7 +1325,7 @@ test('registration uploads a separate public avatar only after explicit opt-in',
         ['acc-weight', { value: '' }],
         ['acc-height', { value: '' }],
         ['acc-age', { value: '' }],
-        ['acc-home-location', { value: '' }],
+        ['profile-location-input', { value: '' }],
         ['acc-register-avatar-file', avatarInput],
         ['acc-register-avatar-public', { checked: true }],
         ['acc-account-nickname', { value: '' }]
@@ -1383,7 +1383,7 @@ test('registration remains usable when verification email delivery fails and rep
         ['acc-weight', { value: '' }],
         ['acc-height', { value: '' }],
         ['acc-age', { value: '' }],
-        ['acc-home-location', { value: '' }],
+        ['profile-location-input', { value: '' }],
         ['acc-register-avatar-file', { files: [], value: '' }]
     ]);
     context.$ = id => fields.get(id) || null;

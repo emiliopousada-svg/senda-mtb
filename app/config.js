@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.88'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.89'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -102,17 +102,29 @@ function activityTypeForRoute(route) {
         : activityTypeFromName(route.name);
 }
 
-function routeActivityPrefix(type) {
+function routeActivityPrefix(type, indoor = false) {
+    if (indoor === true) return 'Virtual · ';
     const activity = ACTIVITY_TYPES[type];
     return activity ? `${activity.icon} ${activity.label} · ` : '';
+}
+
+function routeActivityLabel(route) {
+    if (route && route.indoor === true) return 'Virtual';
+    const activity = ACTIVITY_TYPES[activityTypeForRoute(route)];
+    return activity ? activity.label : null;
 }
 
 function routeNameWithoutActivity(route) {
     if (!route || typeof route !== 'object') return '';
     const name = String(route.name ?? '');
     const type = activityTypeForRoute(route);
-    const prefix = type ? routeActivityPrefix(type) : '';
-    return prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+    const prefix = routeActivityPrefix(type, route.indoor === true);
+    if (prefix && name.startsWith(prefix)) return name.slice(prefix.length);
+    if (route.indoor === true && type) {
+        const legacyPrefix = routeActivityPrefix(type);
+        if (name.startsWith(legacyPrefix)) return name.slice(legacyPrefix.length);
+    }
+    return name;
 }
 
 async function promptRequiredRouteName(suggestion) {

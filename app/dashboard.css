@@ -19,12 +19,7 @@
 
 .profile-page-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .profile-page-title > div { min-width:0; }
-.profile-edit-button {
-    display:grid; width:42px; height:42px; flex:0 0 42px; place-items:center;
-    border:1px solid rgba(255,255,255,.11); border-radius:13px; background:#1b222d;
-    color:#dce7f5; font:inherit; font-size:1.35rem; cursor:pointer;
-}
-.profile-edit-button:focus-visible,.profile-link-button:focus-visible,.profile-stat-card:focus-visible {
+.profile-link-button:focus-visible,.profile-stat-card:focus-visible {
     outline:2px solid #42aaff; outline-offset:2px;
 }
 .profile-page-content { display:grid; width:min(100%,1040px); gap:12px; }
@@ -86,12 +81,14 @@
 .profile-editor-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
 .profile-editor-actions .btn { flex:1 1 170px; min-height:40px; }
 .profile-stat-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-.profile-stat-card { display:grid; min-width:0; min-height:114px; align-content:start; justify-items:start; gap:5px; padding:11px 9px; border:1px solid rgba(255,255,255,.075); border-radius:14px; background:linear-gradient(145deg,#1a2029,#131820); color:#f4f6fa; font:inherit; text-align:left; cursor:pointer; }
-.profile-stat-icon { display:grid; width:26px; height:26px; place-items:center; margin-bottom:2px; border-radius:8px; background:rgba(22,140,255,.13); color:#53b4ff; font-size:.9rem; }
-.profile-stat-ascent .profile-stat-icon { background:rgba(123,223,76,.12); color:#91df70; }
-.profile-stat-time .profile-stat-icon { background:rgba(255,118,31,.13); color:#ff9854; }
-.profile-stat-label { min-height:23px; color:#929eae; font-size:.53rem; font-weight:800; letter-spacing:.035em; line-height:1.25; }
-.profile-stat-card strong { overflow-wrap:anywhere; color:#f5f7fa; font-size:clamp(.8rem,3vw,1.08rem); font-variant-numeric:tabular-nums; font-weight:780; letter-spacing:-.035em; }
+.profile-stat-card { position:relative; display:block; min-width:0; min-height:72px; aspect-ratio:1.95/1; overflow:hidden; padding:0; border:1px solid rgba(255,118,31,.2); border-radius:11px; background-color:#101317; background-position:left center; background-size:cover; background-repeat:no-repeat; color:#f4f6fa; font:inherit; text-align:left; cursor:pointer; }
+.profile-stat-icon { display:none; }
+.profile-stat-label,.profile-stat-card strong { position:absolute; left:42%; max-width:57%; overflow:hidden; white-space:nowrap; text-overflow:clip; text-shadow:0 1px 5px rgba(0,0,0,.85); }
+.profile-stat-label { bottom:34%; color:#e0e4e9; font-size:clamp(.32rem,1.2vw,.4rem); font-weight:800; letter-spacing:.025em; line-height:1.25; }
+.profile-stat-card strong { bottom:11%; color:#fff; font-size:clamp(.62rem,2.4vw,.88rem); font-variant-numeric:tabular-nums; font-weight:780; letter-spacing:-.035em; }
+.profile-stat-distance { background-image:url("profile-distance-card.png"); }
+.profile-stat-ascent { background-image:url("profile-ascent-card.png"); }
+.profile-stat-time { background-image:url("profile-time-card.png"); }
 .profile-ride-count { grid-column:1/-1; margin:0; color:#8591a0; font-size:.64rem; text-align:right; }
 .profile-bike-card,.profile-panel { padding:14px; }
 .profile-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -143,8 +140,7 @@
 }
 @media (max-width:380px) {
     .profile-stat-grid { gap:5px; }
-    .profile-stat-card { min-height:108px; padding:9px 7px; }
-    .profile-stat-label { font-size:.48rem; }
+    .profile-stat-card { min-height:72px; }
 }
 /* Altura real de la barra de estado / notch del teléfono.
    - iOS y Android con WebView 140+: env(safe-area-inset-top) (index.html usa viewport-fit=cover).
@@ -167,8 +163,12 @@ body::before {
 .dashboard-hero {
     position: relative; isolation: isolate; min-height: 170px; display: flex; align-items: flex-end;
     justify-content: space-between; gap: 18px; overflow: hidden; padding: 24px 22px; border: 1px solid rgba(255,255,255,.08);
-    border-radius: 20px; background: radial-gradient(ellipse at 80% 5%,rgba(22,140,255,.26),transparent 34%),
-    radial-gradient(ellipse at 40% 110%,rgba(255,118,31,.19),transparent 42%),linear-gradient(115deg,#171d26,#10141a 66%,#151b24);
+    border-radius: 20px; background:
+        linear-gradient(90deg,rgba(7,12,18,.82) 0%,rgba(7,12,18,.58) 52%,rgba(7,12,18,.28) 100%),
+        radial-gradient(ellipse at 80% 5%,rgba(22,140,255,.18),transparent 34%),
+        radial-gradient(ellipse at 40% 110%,rgba(255,118,31,.12),transparent 42%),
+        url("home-hero.png") center 52% / cover no-repeat,
+        linear-gradient(115deg,#171d26,#10141a 66%,#151b24);
 }
 .hero-copy { position: relative; z-index: 2; width:100%; }
 .hero-copy .eyebrow { color:#aab6c7; }
@@ -597,6 +597,61 @@ body { background:var(--mtb-graphite); color:var(--text); }
     line-height:1.08;
 }
 .page-intro p { max-width:640px; margin-top:8px; color:#9ca8b8; font-size:.84rem; line-height:1.5; }
+#page-community > .page-intro {
+    display:flex;
+    min-height:190px;
+    flex-direction:column;
+    justify-content:center;
+    margin:0;
+    padding:22px 24px;
+    overflow:hidden;
+    border:1px solid rgba(255,255,255,.1);
+    border-radius:0 0 18px 18px;
+    background:
+        linear-gradient(90deg,rgba(8,12,18,.9) 0%,rgba(8,12,18,.64) 38%,rgba(8,12,18,.18) 100%),
+        url("community-hero.png") center 52% / cover no-repeat,
+        linear-gradient(145deg,#29354c,#111727);
+    box-shadow:0 12px 24px rgba(0,0,0,.35);
+}
+#page-community > .page-intro p { color:#d5dbe4; }
+#page-settings .profile-overview {
+    width:100%;
+    min-width:0;
+    overflow:hidden;
+    border:1px solid rgba(255,255,255,.1);
+    border-radius:18px;
+    background:
+        linear-gradient(180deg,rgba(5,12,20,.42) 0%,rgba(5,12,20,.63) 42%,rgba(5,12,20,.82) 100%),
+        url("profile-hero.png") center 50% / cover no-repeat,
+        linear-gradient(145deg,#29354c,#111727);
+    box-shadow:0 12px 24px rgba(0,0,0,.35);
+}
+#page-settings .profile-overview > .page-intro {
+    display:flex;
+    min-height:125px;
+    flex-direction:column;
+    justify-content:center;
+    margin:0;
+    padding:16px 20px;
+    background:transparent;
+}
+#page-settings .profile-overview > .page-intro > * { position:relative; z-index:1; }
+#page-settings .profile-overview > .page-intro p { color:#d5dbe4; }
+#page-settings .profile-overview > .profile-hero {
+    margin:0;
+    border:0;
+    border-radius:0;
+    padding:9px 12px;
+    background:transparent;
+    box-shadow:none;
+}
+#page-settings .profile-overview .profile-avatar {
+    width:56px;
+    height:56px;
+    flex-basis:56px;
+}
+#page-settings .profile-overview .profile-account-details { margin-top:4px; }
+#page-settings .profile-overview .profile-account-details > summary { min-height:38px; }
 .content-panel > .card,.content-panel > section.card {
     width:min(100%,1040px);
     padding:18px;
@@ -811,7 +866,7 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
     backdrop-filter:blur(16px);
 }
 .stats-header h2 { font-size:1.25rem; letter-spacing:-.04em; }
-.stats-header h2::before { content:"senda-mtb · PERFORMANCE"; color:#54b6ff; }
+.stats-header h2::before { content:"SENDA MTB · PERFORMANCE"; color:#54b6ff; }
 .stats-period-btn,.stats-tab {
     border-color:rgba(255,255,255,.1);
     background:#151b24;
@@ -944,6 +999,8 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
     .page-intro { padding:7px 2px 2px; }
     .page-intro h1 { margin-top:6px; font-size:1.55rem; }
     .page-intro p { margin-top:6px; font-size:.75rem; }
+    #page-community > .page-intro { min-height:165px; padding:18px 16px; }
+    #page-settings .profile-overview > .page-intro { min-height:110px; padding:10px 14px; }
     .content-panel > .card,.content-panel > section.card { padding:15px; border-radius:16px; }
     .stats-header { padding:12px 12px 10px; }
 }
@@ -1726,16 +1783,8 @@ body > nav {
     border-color: rgba(255, 118, 31, .48);
     background: linear-gradient(145deg, #4a2a19, #1b1f23);
 }
-.profile-stat-icon, .profile-link-button {
+.profile-link-button {
     border-color: rgba(255, 118, 31, .2);
-    background: rgba(255, 118, 31, .1);
-    color: #ffad70;
-}
-.profile-stat-ascent .profile-stat-icon {
-    background: rgba(255, 118, 31, .12);
-    color: #ffad70;
-}
-.profile-stat-time .profile-stat-icon {
     background: rgba(255, 118, 31, .1);
     color: #ffad70;
 }
@@ -1788,9 +1837,13 @@ body > nav {
 }
 
 .stats-header {
-    background: var(--bg);
+    background:
+        linear-gradient(90deg,rgba(8,12,18,.84) 0%,rgba(8,12,18,.68) 48%,rgba(8,12,18,.3) 100%),
+        url("stats-hero.png") center top / 100% auto no-repeat,
+        var(--bg);
     border-bottom-color: rgba(230, 235, 240, .1);
 }
+#page-stats .stats-header { padding-top:clamp(96px,18vh,145px); }
 .stats-period-btn, .stats-tab, .seg-tab {
     border-color: rgba(230, 235, 240, .12);
     background: #1b1f23;
@@ -1850,7 +1903,7 @@ button:focus-visible {
     color: #86efac;
 }
 
-.profile-edit-button, .community-close {
+.community-close {
     border-color: rgba(230, 235, 240, .12);
     background: #2b3137;
     color: #f1f3f5;

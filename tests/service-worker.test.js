@@ -184,13 +184,24 @@ test('MapLibre assets are cached on demand instead of blocking the offline shell
     assert.match(sw, /SHELL_URLS\s*\n?\s*\.concat\(ON_DEMAND_LIBRARY_URLS\)/);
 });
 
-test('service worker precaches the Routes hero artwork', () => {
+test('service worker precaches page hero and metric artwork', () => {
     const root = path.join(__dirname, '..');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
     const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
-    const hero = 'app/routes-hero-mountains.png';
-    assert.equal(shellUrls.has(hero), true);
-    assert.equal(fs.existsSync(path.join(root, hero)), true);
+    const heroImages = [
+        'app/routes-hero-mountains.png',
+        'app/community-hero.png',
+        'app/stats-hero.png',
+        'app/home-hero.png',
+        'app/profile-hero.png',
+        'app/profile-distance-card.png',
+        'app/profile-ascent-card.png',
+        'app/profile-time-card.png'
+    ];
+    for (const hero of heroImages) {
+        assert.equal(shellUrls.has(hero), true);
+        assert.equal(fs.existsSync(path.join(root, hero)), true);
+    }
 });
 
 test('service worker precaches all supplied activity illustrations', () => {

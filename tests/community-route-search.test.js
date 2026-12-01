@@ -85,6 +85,24 @@ test('community search uses a real autonomy dropdown without a locality field', 
     );
 });
 
+test('community publication cannot proceed until a difficulty is selected', async () => {
+    let requests = 0;
+    const { context, getElement } = communityContext({
+        Cloud: { loggedIn: () => true, uid: 'user-1', nickname: 'Rider' },
+        cloudApi: async () => { requests++; return { id: 'published-route' }; }
+    });
+    vm.runInContext('communityShareRoute = { name: "Ridge", points: [] }', context);
+    getElement('community-share-autonomous-community').value = 'Galicia';
+    getElement('community-share-consent').checked = true;
+
+    await context.submitCommunityRoute();
+
+    assert.equal(requests, 0);
+    assert.match(getElement('community-modal-status').textContent, /dificultad/);
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'),
+        /id="community-share-difficulty" required/);
+});
+
 test('community route map defers the segment picker until its lazy bundle loads', () => {
     const { context } = communityContext();
     const event = { latlng: [40, -3] };
@@ -393,6 +411,7 @@ test('community publication refreshes its total even when local persistence fail
     context.testRoute = route;
     vm.runInContext('communityShareRoute = testRoute', context);
     getElement('community-share-autonomous-community').value = 'Galicia';
+    getElement('community-share-difficulty').value = 'moderate';
     getElement('community-share-consent').checked = true;
     assert.equal(vm.runInContext('communityShareRoute === testRoute', context), true);
     assert.equal(vm.runInContext('Cloud.loggedIn()', context), true);
@@ -566,6 +585,77 @@ test('community server route uses the stored accumulated ascent in its profile s
 
     assert.equal(chart.hasAttribute('hidden'), true);
     assert.equal(getElement('community-detail-elevation-empty').hidden, false);
+});
+
+test('virtual workout power chart uses only valid measured power samples', () => {
+    const { context, getElement } = communityContext();
+
+    context.renderCommunityPowerChart([
+        { elapsedSec: 0, powerWatts: 150 },
+        { elapsedSec: 5, powerWatts: 200 },
+        { elapsedSec: 10, powerWatts: 3000 },
+        { elapsedSec: 15, powerWatts: null }
+    ], true);
+
+    const chart = getElement('community-detail-power-chart');
+    assert.equal(chart.hasAttribute('hidden'), false);
+    assert.match(getElement('community-detail-power-summary').textContent, /Media 175 W · Máxima 200 W/);
+    assert.equal(getElement('community-detail-power-line').attributes.d, 'M8.0,33.5 L352.0,16.0');
+
+    context.renderCommunityPowerChart([], true);
+    assert.equal(chart.hasAttribute('hidden'), true);
+    assert.equal(getElement('community-detail-power-empty').hidden, false);
+});
+
+test('virtual workout detail presents captured sensor averages and measured power samples', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'virtual',
+        routesDisposePageResources() {},
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: { rawSegments: () => [] },
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeNameWithoutActivity: route => route.name.replace(/^(?:Virtual · |🚵 MTB · )/, ''),
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: route => route.distanceKm,
+        routePerformedAt: () => '2026-12-01',
+        routeHasElevationData: () => false,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: route => route.movingTimeSec,
+        routeAverageSpeed: () => 20,
+        fmtDur: () => '30 min',
+        fmtDate: () => '01/12/2026',
+        statsAnalyzeRoute: () => null,
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 1,
+        name: '🚵 MTB · 01/12/2026',
+        kind: 'recorded',
+        indoor: true,
+        points: [],
+        distanceKm: 10,
+        movingTimeSec: 1800,
+        sensorSamples: [
+            { elapsedSec: 0, powerWatts: 180, heartRateBpm: 130, cadenceRpm: 88, speedKmh: 19 },
+            { elapsedSec: 5, powerWatts: 220, heartRateBpm: 140, cadenceRpm: 92, speedKmh: 21 }
+        ]
+    });
+
+    assert.equal(detail[0].title, 'Virtual · 01/12/2026');
+    assert.ok(detail[2].values.some(([label, value]) => label === 'Actividad' && value === 'Virtual'));
+    assert.ok(detail[2].values.some(([label, value]) => label === 'Potencia media (sensor)' && value === '200 W'));
+    assert.ok(detail[2].values.some(([label, value]) => label === 'Cadencia media (sensor)' && value === '90 rpm'));
+    assert.ok(detail[2].values.some(([label, value]) => label === 'Frecuencia cardiaca media' && value === '135 bpm'));
+    assert.deepEqual(JSON.parse(JSON.stringify(detail[0].sensorSamples)), [
+        { elapsedSec: 0, powerWatts: 180, heartRateBpm: 130, cadenceRpm: 88, speedKmh: 19 },
+        { elapsedSec: 5, powerWatts: 220, heartRateBpm: 140, cadenceRpm: 92, speedKmh: 21 }
+    ]);
 });
 
 test('community server detail can recover its owner route profile without exposing it to others', () => {

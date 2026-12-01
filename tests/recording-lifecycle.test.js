@@ -61,11 +61,12 @@ function recordingFinishContext({
         isPaused: false,
         recordingIndoor: false,
         recordingActivityType: activityType,
+        recordingSensorSamples: [],
         elev: { gain: 10 },
         getRouteNickname: () => 'Rider',
         followedRoute: null,
         recordingPois: [],
-        routeActivityPrefix: type => ({
+        routeActivityPrefix: (type, indoor = false) => indoor ? 'Virtual · ' : ({
             mtb: '🚵 MTB · ',
             hiking: '🥾 Senderismo · ',
             road: '🚴 Carretera · ',
@@ -262,6 +263,55 @@ test('preparing app exit pauses and saves a recording before stopping both GPS w
     assert.equal(context.appExitInProgress, true);
 });
 
+test('indoor recordings capture fresh sensor values in five-second samples', () => {
+    let draftStateVersion = 0;
+    const context = vm.createContext({
+        Date: { now: () => 1000 },
+        recordingIndoor: true,
+        isRecording: true,
+        isPaused: false,
+        elapsedSec: () => 4,
+        recordingSensorSamples: [],
+        sensorStates: {
+            hr: { lastReadingAt: 1000 },
+            cadence: { lastCadenceAt: 1000 },
+            speed: {},
+            power: { lastReadingAt: 1000 }
+        },
+        currentHr: 140,
+        currentCadence: 88,
+        currentBleSpeed: 22,
+        currentBleSpeedAt: 1000,
+        currentPower: 210,
+        draftStateVersion
+    });
+    const start = recordingSource.indexOf('function recordingCaptureSensorSample(');
+    const end = recordingSource.indexOf('\nfunction totalSec()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.recordingCaptureSensorSample(1000);
+    assert.equal(context.recordingSensorSamples.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.recordingSensorSamples[0])), {
+        elapsedSec: 0,
+        heartRateBpm: 140,
+        cadenceRpm: 88,
+        speedKmh: 22,
+        powerWatts: 210
+    });
+
+    context.elapsedSec = () => 6;
+    context.currentPower = 225;
+    context.recordingCaptureSensorSample(1000);
+    assert.equal(context.recordingSensorSamples.length, 2);
+    assert.equal(context.recordingSensorSamples[1].elapsedSec, 5);
+
+    context.isPaused = true;
+    context.recordingCaptureSensorSample(1000);
+    assert.equal(context.recordingSensorSamples.length, 2);
+});
+
 test('indoor wheel revolutions update distance, average speed, and the recoverable draft', () => {
     const elements = new Map([
         ['m-moving', { textContent: '' }],
@@ -330,12 +380,22 @@ test('finishing an indoor activity saves distance and time without GPS points', 
     context.recordingIndoor = true;
     context.points = [];
     context.totalDistance = 12.5;
+    context.recordingSensorSamples = [{
+        elapsedSec: 5,
+        heartRateBpm: 142,
+        cadenceRpm: 88,
+        speedKmh: 22.4,
+        powerWatts: 210
+    }];
 
     await context.finishRecording();
 
     const saved = calls.find(([name]) => name === 'put')[1];
     assert.equal(saved.indoor, true);
     assert.equal(saved.distanceKm, 12.5);
+    assert.equal(saved.name, 'Virtual · Test route');
+    assert.equal(saved.hrAvg, 142);
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.sensorSamples)), context.recordingSensorSamples);
     assert.deepEqual(Array.from(saved.points), []);
     assert.equal(savedRoutes.length, 1);
 });
@@ -648,7 +708,7 @@ function draftRestoreContext(draft, chunks = [], modalResult = true) {
     return { context, calls };
 }
 
-function draftSaveContext(initialPoints) {
+function draftSaveContext(initialPoints, sensorSamples = []) {
     const writes = [];
     const context = vm.createContext({
         DRAFT_POINTS_CHUNK_SIZE: 500,
@@ -669,6 +729,7 @@ function draftSaveContext(initialPoints) {
         recordingActivityType: 'mtb',
         recordingIndoor: false,
         recordingPois: [],
+        recordingSensorSamples: sensorSamples,
         draftSaveTimer: null,
         draftSaveMaxWaitTimer: null,
         draftSavePromise: null,
@@ -984,6 +1045,16 @@ test('isDraftRecoverable validates raw draft objects before user recovery prompt
     assert.equal(isDraftRecoverable({}), false);
     assert.equal(isDraftRecoverable({ points: [] }), false);
     assert.equal(isDraftRecoverable({ points: [], indoor: true }), true);
+    assert.equal(isDraftRecoverable({
+        points: [],
+        indoor: true,
+        sensorSamples: [{ elapsedSec: 5, powerWatts: 210 }]
+    }), true);
+    assert.equal(isDraftRecoverable({
+        points: [],
+        indoor: true,
+        sensorSamples: [{ elapsedSec: -1, powerWatts: 210 }]
+    }), false);
     assert.equal(isDraftRecoverable({ points: [], indoor: true, totalDistance: -1 }), false);
     assert.equal(isDraftRecoverable({ points: 'not an array' }), false);
     assert.equal(isDraftRecoverable({ points: [[NaN, -8.6]] }), false);
@@ -1114,6 +1185,18 @@ test('draft autosaves persist only new point chunks and small metadata', async (
     context.movingMs += 1000;
     await context.saveDraft();
     assert.equal(writes[2].chunks.length, 0);
+});
+
+test('draft snapshots preserve and isolate virtual sensor samples', async () => {
+    const samples = [{ elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }];
+    const { context, writes } = draftSaveContext([], samples);
+
+    await context.saveDraft();
+    samples[0].powerWatts = 300;
+
+    assert.deepEqual(JSON.parse(JSON.stringify(writes[0].draft.sensorSamples)), [
+        { elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }
+    ]);
 });
 
 test('chunked draft hydration validates and combines contiguous point chunks', async () => {

@@ -4,6 +4,7 @@
 // ============================================================
 let wakeLock = null;
 let recordingPois = [];
+let recordingSensorSamples = [];
 let routePhotoCapturePosition = null;
 let routePhotoProcessing = null;
 const DRAFT_SAVE_DEBOUNCE_MS = 1500;
@@ -495,6 +496,38 @@ async function beginTracking(showToast, useGps = true) {
 function elapsedSec() {
     return Math.floor((movingMs + (segStart ? Date.now() - segStart : 0)) / 1000);
 }
+
+function recordingCaptureSensorSample(at = Date.now()) {
+    if (!recordingIndoor || !isRecording || isPaused
+        || !Number.isFinite(at) || typeof sensorStates === 'undefined') return;
+    const freshValue = (value, receivedAt, min, max) =>
+        Number.isFinite(value) && Number.isFinite(receivedAt)
+            && at >= receivedAt && at - receivedAt <= 5000
+            && value >= min && value <= max
+            ? value
+            : null;
+    const sample = {
+        elapsedSec: Math.floor(elapsedSec() / 5) * 5,
+        heartRateBpm: freshValue(currentHr, sensorStates.hr.lastReadingAt, 1, 250),
+        cadenceRpm: freshValue(currentCadence, sensorStates.cadence.lastCadenceAt, 1, 250),
+        speedKmh: freshValue(currentBleSpeed, currentBleSpeedAt, 0, 100),
+        powerWatts: freshValue(currentPower, sensorStates.power.lastReadingAt, 0, 2500)
+    };
+    if (!Object.keys(sample).some(key => key !== 'elapsedSec' && sample[key] !== null)) return;
+
+    const last = recordingSensorSamples[recordingSensorSamples.length - 1];
+    if (last && last.elapsedSec === sample.elapsedSec) {
+        Object.keys(sample).forEach(key => {
+            if (key !== 'elapsedSec' && sample[key] !== null) last[key] = sample[key];
+        });
+    } else if (recordingSensorSamples.length < 20000) {
+        recordingSensorSamples.push(sample);
+    } else {
+        return;
+    }
+    draftStateVersion++;
+}
+
 function totalSec() {
     const start = Date.parse(startedAt);
     return Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : 0;
@@ -634,6 +667,7 @@ function resetRecordingState() {
     resetAutoPauseState();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
     recordingIndoor = false;
+    recordingSensorSamples = [];
     points = [];
     draftSavedPointCount = 0;
     totalDistance = 0;
@@ -1136,6 +1170,9 @@ async function finishRecording() {
             $('m-speed').textContent = '0.0';
             const hrs = points.filter(Array.isArray)
                 .map(p => p[4]).filter(h => Number.isFinite(h) && h > 0);
+            const sensorHrs = recordingSensorSamples
+                .map(sample => sample.heartRateBpm)
+                .filter(value => Number.isFinite(value) && value > 0);
             const routePoints = points.slice();
             while (routePoints.length && !Array.isArray(routePoints[routePoints.length - 1])) {
                 routePoints.pop();
@@ -1145,16 +1182,23 @@ async function finishRecording() {
                 kind: 'recorded',
                 activityType: recordingActivityType,
                 indoor: recordingIndoor,
-                name: `${routeActivityPrefix(recordingActivityType)}${routeName}`,
+                name: `${routeActivityPrefix(recordingActivityType, recordingIndoor)}${routeName}`,
                 createdBy: (typeof getRouteNickname === 'function' && getRouteNickname()) || 'Usuario local',
                 startedAt,
                 movingTimeSec: sec,
                 distanceKm: +totalDistance.toFixed(3),
                 elevationGain: recordingIndoor ? 0 : Math.round(elev.gain),
-                hrAvg: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null,
+                hrAvg: hrs.length
+                    ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length)
+                    : sensorHrs.length
+                        ? Math.round(sensorHrs.reduce((a, b) => a + b, 0) / sensorHrs.length)
+                        : null,
                 followedImportedRoute: !recordingIndoor && followedRoute && followedRoute.kind === 'imported'
                     ? followedRoute.name : null,
                 pois: recordingPois.slice(),
+                ...(recordingIndoor ? {
+                    sensorSamples: recordingSensorSamples.map(sample => ({ ...sample }))
+                } : {}),
                 points: recordingIndoor ? [] : routePoints
             };
             if (!await saveRoute(route)) {
@@ -1322,6 +1366,7 @@ function saveDraft() {
                 movingMs: movingMsSnapshot,
                 totalDistance,
                 pois: recordingPois.slice(),
+                sensorSamples: recordingSensorSamples.map(sample => ({ ...sample })),
                 savedAt: Date.now()
             }
         };
@@ -1407,6 +1452,9 @@ function restoreDraft(d) {
         ? d.activityType
         : activityTypeFromName(d.name) || 'mtb';
     recordingIndoor = d.indoor === true;
+    recordingSensorSamples = Array.isArray(d.sensorSamples)
+        ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
+        : [];
     showRoutePoisOnMap([...(followedRoute ? followedRoute.pois : []), ...recordingPois]);
     movingMs = d.movingMs || 0;
     totalDistance = d.totalDistance || 0;
@@ -1443,9 +1491,26 @@ function isDraftRecoverable(d) {
         || (Number.isFinite(d.totalDistance) && d.totalDistance >= 0));
     const isGpsPoint = point => Array.isArray(point)
         && Number.isFinite(point[0]) && Number.isFinite(point[1]);
+    const hasValidSensorSamples = d && (d.sensorSamples === undefined
+        || (Array.isArray(d.sensorSamples) && d.sensorSamples.every(isValidRecordingSensorSample)));
     return !!(hasValidDistance && Array.isArray(d.points)
+        && hasValidSensorSamples
         && (d.points.some(isGpsPoint) || (d.indoor === true && d.points.length === 0))
         && d.points.every(point => point === null || isGpsPoint(point)));
+}
+
+function isValidRecordingSensorSample(sample) {
+    if (!sample || typeof sample !== 'object'
+        || !Number.isFinite(sample.elapsedSec) || sample.elapsedSec < 0) return false;
+    return [
+        ['heartRateBpm', 1, 250],
+        ['cadenceRpm', 1, 250],
+        ['speedKmh', 0, 100],
+        ['powerWatts', 0, 2500]
+    ].every(([key, min, max]) =>
+        sample[key] === null || sample[key] === undefined
+        || (Number.isFinite(sample[key]) && sample[key] >= min && sample[key] <= max)
+    );
 }
 
 async function hydrateDraft(d) {

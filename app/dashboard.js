@@ -221,7 +221,7 @@ function dashboardStartServerStatusUpdates() {
 
 function dashboardLatestRecordedRoute() {
     return (Array.isArray(savedRoutes) ? savedRoutes : [])
-        .filter(route => route && (route.kind === 'recorded' || !route.kind))
+        .filter(route => route && (route.kind === 'recorded' || !route.kind) && route.indoor !== true)
         .sort((a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0))[0] || null;
 }
 

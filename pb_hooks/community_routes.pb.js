@@ -4,6 +4,7 @@ function indexCommunityRouteBounds(e) {
         communityRouteBounds,
         communityRouteDistance,
         communityRouteDistanceMeters,
+        communityRouteElevationGain,
         communityRouteTrimEnds
     } = require(`${__hooks}/community_routes_utils.js`);
     const isSuperuser = e.hasSuperuserAuth();
@@ -203,7 +204,7 @@ function indexCommunityRouteBounds(e) {
 
     const sourcePath = e.record.getString("sourcePath");
     const originalSourcePath = shouldTrimTrack ? "" : e.record.original().getString("sourcePath");
-    let elevationGain = 0;
+    let elevationGain = communityRouteElevationGain(lines);
     if (sourcePath && sourcePath === originalSourcePath
         && sourcePath.indexOf("galicia/") === 0 && nickname === "SENDA-MTB") {
         elevationGain = Number(e.record.original().get("elevationGain"));
@@ -224,6 +225,12 @@ function indexCommunityRouteBounds(e) {
 
     const isNewPublication = e.record.getBool("published")
         && (!originalRecord || !originalRecord.getBool("published"));
+    const validDifficulties = ["easy", "moderate", "hard", "very-hard"];
+    const difficulty = e.record.getString("difficulty");
+    if ((isNewPublication && !validDifficulties.includes(difficulty))
+        || (difficulty && !validDifficulties.includes(difficulty))) {
+        throw new BadRequestError("Selecciona una dificultad válida para publicar la ruta.");
+    }
     const owner = e.record.getString("owner");
     const ownerChanged = originalRecord && owner !== originalRecord.getString("owner");
     if (!originalRecord || shouldTrimTrack || isNewPublication || ownerChanged) {

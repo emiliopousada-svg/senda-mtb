@@ -5,6 +5,22 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.89] - 2026-12-01
+
+### Añadido
+* **Rutas:** pestaña independiente para entrenos virtuales de rodillo.
+* **Publicación comunitaria:** dificultad obligatoria y búsqueda mejorada de rutas.
+
+### Mejorado
+* **Perfil:** cabecera visual y tarjetas de distancia, desnivel y tiempo con ilustraciones individuales.
+* **Inicio, Comunidad y Estadísticas:** fondos visuales en los encabezados.
+* **Cuenta:** localidad integrada en los ajustes de cuenta y sincronización.
+
+### Corregido
+* **Rutas:** exportación GPX y acciones de rutas realizadas.
+* **Grabación y sensores:** estabilidad del ciclo de grabación y menor frecuencia de actualizaciones visuales.
+* **Dependencias:** actualizada `minimatch` para corregir vulnerabilidades de seguridad.
+
 ## [0.2.88] - 2026-12-01
 
 ### Corregido

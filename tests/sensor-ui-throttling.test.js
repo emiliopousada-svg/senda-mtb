@@ -20,6 +20,7 @@ test('sensor readings update state immediately but batch dashboard rendering', (
     };
     const pendingTimers = [];
     let zoneUpdates = 0;
+    let capturedSensorSamples = 0;
     const context = vm.createContext({
         Date,
         SENSOR_UI_UPDATE_INTERVAL_MS: 250,
@@ -31,6 +32,7 @@ test('sensor readings update state immediately but batch dashboard rendering', (
         },
         pendingSensorUiTypes: new Set(),
         sensorUiTimer: null,
+        recordingCaptureSensorSample() { capturedSensorSamples++; },
         $: id => elements[id],
         setTimeout(callback, delay) {
             pendingTimers.push({ callback, delay });
@@ -47,6 +49,7 @@ test('sensor readings update state immediately but batch dashboard rendering', (
     context.onSensorValue('hr', 82);
 
     assert.equal(context.currentHr, 82);
+    assert.equal(capturedSensorSamples, 2);
     assert.equal(elements['m-hr'].textContent, '--');
     assert.equal(pendingTimers.length, 1);
     assert.equal(pendingTimers[0].delay, 250);

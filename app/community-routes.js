@@ -396,8 +396,9 @@ function openCommunityDetail(record, lines, options = {}) {
     const mapContainer = $('community-detail-map');
     const mapEmpty = $('community-detail-map-empty');
     const hasTrack = Array.isArray(lines) && lines.length > 0;
-    mapContainer.hidden = !hasTrack;
-    if (mapEmpty) mapEmpty.hidden = hasTrack;
+    const indoor = record && record.indoor === true;
+    mapContainer.hidden = !hasTrack || indoor;
+    if (mapEmpty) mapEmpty.hidden = hasTrack || indoor;
     if (!hasTrack) {
         if (communityPreviewRouteLayer) {
             communityPreviewMap.removeLayer(communityPreviewRouteLayer);
@@ -437,6 +438,7 @@ function openCommunityDetail(record, lines, options = {}) {
         stats.append(item);
     });
     renderCommunityElevationProfile(communityElevationLines(record, lines), record);
+    renderCommunityPowerChart(record && record.sensorSamples, indoor);
     renderCommunityHeartRateZones(options.heartRateZones || null);
     const showCommunityTools = Boolean(communityDetailRecord);
     $('community-social').hidden = !showCommunityTools;
@@ -666,6 +668,53 @@ function renderCommunityHeartRateZones(data) {
     });
 }
 
+function renderCommunityPowerChart(samples, indoor) {
+    const section = $('community-detail-power');
+    const empty = $('community-detail-power-empty');
+    const chart = $('community-detail-power-chart');
+    const line = $('community-detail-power-line');
+    const point = $('community-detail-power-point');
+    const summary = $('community-detail-power-summary');
+    section.hidden = !indoor;
+    empty.hidden = true;
+    chart.setAttribute('hidden', '');
+    line.setAttribute('d', '');
+    summary.textContent = '';
+    if (!indoor) return;
+
+    const values = (Array.isArray(samples) ? samples : [])
+        .filter(sample => sample && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0
+            && Number.isFinite(sample.powerWatts) && sample.powerWatts >= 0 && sample.powerWatts <= 2500)
+        .slice()
+        .sort((left, right) => left.elapsedSec - right.elapsedSec);
+    if (!values.length) {
+        empty.textContent = 'No hay lecturas del potenciómetro en este entreno.';
+        empty.hidden = false;
+        return;
+    }
+
+    const watts = values.map(sample => sample.powerWatts);
+    const average = watts.reduce((sum, value) => sum + value, 0) / watts.length;
+    const maximum = Math.max(...watts);
+    summary.textContent = `Media ${Math.round(average)} W · Máxima ${Math.round(maximum)} W`;
+    const minTime = values[0].elapsedSec;
+    const maxTime = values[values.length - 1].elapsedSec;
+    const timeRange = Math.max(maxTime - minTime, 1);
+    const powerRange = Math.max(maximum, 1);
+    const path = values.map((sample, index) => {
+        const x = 8 + (sample.elapsedSec - minTime) / timeRange * 344;
+        const y = 86 - sample.powerWatts / powerRange * 70;
+        const previous = values[index - 1];
+        const command = !previous || sample.elapsedSec - previous.elapsedSec > 30 ? 'M' : 'L';
+        return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    line.setAttribute('d', path);
+    const last = values[values.length - 1];
+    point.setAttribute('cx', String(8 + (last.elapsedSec - minTime) / timeRange * 344));
+    point.setAttribute('cy', String(86 - last.powerWatts / powerRange * 70));
+    chart.removeAttribute('hidden');
+}
+
 function communityElevationLines(record, lines) {
     if (CommunityRouteGeometry.elevationProfile(lines)
         || !record || record.owner !== Cloud.uid
@@ -692,8 +741,13 @@ function communityIsDuplicateError(error) {
 async function submitCommunityRoute() {
     if (!communityShareRoute || !Cloud.loggedIn() || communityPublishing) return;
     const autonomousCommunity = $('community-share-autonomous-community').value;
-    if (!autonomousCommunity || !$('community-share-consent').checked) {
-        communitySetStatus('Elige la comunidad autónoma y confirma la publicación voluntaria.', true);
+    const difficulty = $('community-share-difficulty').value;
+    if (!autonomousCommunity || !Object.prototype.hasOwnProperty.call(COMMUNITY_DIFFICULTIES, difficulty)
+        || !$('community-share-consent').checked) {
+        if (!Object.prototype.hasOwnProperty.call(COMMUNITY_DIFFICULTIES, difficulty)) {
+            $('community-share-difficulty').focus();
+        }
+        communitySetStatus('Elige la comunidad autónoma, indica la dificultad y confirma la publicación voluntaria.', true);
         return;
     }
     const button = $('community-submit');
@@ -709,7 +763,7 @@ async function submitCommunityRoute() {
         formData.append('title', String(route.name || 'Ruta MTB').trim().slice(0, 100));
         formData.append('province', autonomousCommunity);
         formData.append('description', String($('community-share-description').value || '').trim().slice(0, 500));
-        formData.append('difficulty', $('community-share-difficulty').value);
+        formData.append('difficulty', difficulty);
         formData.append('activityType', activityTypeForRoute(route) || 'mtb');
         const performedAt = communityPerformedDate(route);
         if (performedAt) formData.append('performedAt', performedAt);

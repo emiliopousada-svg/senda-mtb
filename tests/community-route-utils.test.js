@@ -6,6 +6,7 @@ const {
     communityRouteBounds,
     communityRouteDistance,
     communityRouteDistanceMeters,
+    communityRouteElevationGain,
     communityRouteTrimEnds
 } = require('../pb_hooks/community_routes_utils.js');
 
@@ -18,6 +19,26 @@ test('community route distance sums within segments without connecting segment g
         + communityRouteDistance(lines[1][0], lines[1][1]);
 
     assert.equal(communityRouteDistanceMeters(lines), expected);
+});
+
+test('community route elevation gain uses smoothed altitude and resets between segments', () => {
+    const ascent = communityRouteElevationGain([
+        [
+            [0, 0, 100],
+            [0.002, 0.002, 110],
+            [0.004, 0.004, 120],
+            [0.006, 0.006, 130],
+            [0.008, 0.008, 140],
+            [0.01, 0.01, 150]
+        ],
+        [
+            [1, 1, 1000],
+            [1.002, 1.002, 990]
+        ]
+    ]);
+
+    assert.ok(ascent > 0 && ascent < 100);
+    assert.equal(communityRouteElevationGain([[[0, 0, 100], [0.001, 0.001, null]]]), 0);
 });
 
 test('community route trimming interpolates endpoint altitude without mutating its input', () => {

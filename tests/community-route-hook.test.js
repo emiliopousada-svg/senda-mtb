@@ -48,7 +48,8 @@ test('community route create hook trims the track and calculates its bounds', ()
         quotaExemptForLimit: true,
         trackJson: JSON.stringify([[[0, 0], [0.001, 0.001], [0.5, 0.5]]]),
         poisJson: '[]',
-        published: true
+        published: true,
+        difficulty: 'moderate'
     };
     let nextCalled = false;
     handlerInvoked = true;
@@ -182,7 +183,8 @@ const duplicateRouteValues = () => ({
     poisJson: '[]',
     distanceKm: 42.3,
     movingTimeSec: 7200,
-    published: true
+    published: true,
+    difficulty: 'moderate'
 });
 
 test('community route hook rejects publishing the same route twice', () => {
@@ -214,6 +216,33 @@ test('community route hook accepts a route that is not yet published', () => {
     assert.ok(values.distanceKm > 78 && values.distanceKm < 79);
     assert.equal(values.elevationGain, 0);
     assert.equal(values.movingTimeSec, 0);
+});
+
+test('community route hook requires a valid difficulty for first publication', () => {
+    const create = communityRouteHookWith(() => []);
+    const values = duplicateRouteValues();
+    delete values.difficulty;
+
+    assert.throws(() => create(values), /dificultad válida/);
+
+    values.difficulty = 'moderate';
+    assert.equal(create(values), true);
+});
+
+test('community route hook calculates ascent from the published track altitude', () => {
+    const create = communityRouteHookWith(() => []);
+    const values = duplicateRouteValues();
+    values.trackJson = JSON.stringify([[
+        [0, 0, 100],
+        [0.002, 0.002, 110],
+        [0.004, 0.004, 120],
+        [0.006, 0.006, 130],
+        [0.008, 0.008, 140],
+        [0.01, 0.01, 150]
+    ]]);
+
+    assert.equal(create(values), true);
+    assert.ok(values.elevationGain > 0);
 });
 
 test('community route hook rejects unauthenticated writes independently of collection rules', () => {
