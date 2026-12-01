@@ -584,7 +584,7 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
         const locationListAfterDeniedWritesResponse = await api(
             fetchImpl,
             baseUrl,
-            recordListRoute('live_locations', `owner = "${owner.record.id}" && groupCode = "${groupId}"`),
+            recordListRoute('live_locations', `owner = "${owner.record.id}" && groupCode = "${groupId}"`, 'id,lat'),
             { token: owner.token }
         );
         const locationListAfterDeniedWrites = await expectSuccess(
@@ -614,7 +614,11 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
         const ownerLocationAfterTransferResponse = await api(
             fetchImpl,
             baseUrl,
-            recordListRoute('live_locations', `owner = "${owner.record.id}" && groupCode = "${groupId}"`),
+            recordListRoute(
+                'live_locations',
+                `owner = "${owner.record.id}" && groupCode = "${groupId}"`,
+                'id,owner,groupCode,lat'
+            ),
             { token: owner.token }
         );
         const ownerLocationAfterTransfer = await expectSuccess(

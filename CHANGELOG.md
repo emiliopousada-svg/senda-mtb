@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.84] - 2026-12-01
+
+### Corregido
+* **Comunidad:** el núcleo ya puede inicializarse antes de cargar el módulo diferido de segmentos.
+* **Mapas de rutas:** las vistas previas y la distancia desde la posición vuelven a usar la API compartida de geometría.
+* **Pruebas de staging:** las comprobaciones de ubicaciones solicitan los campos que validan y el mock respeta la proyección `fields` de PocketBase.
+
 ## [0.2.83] - 2026-12-01
 
 ### Añadido

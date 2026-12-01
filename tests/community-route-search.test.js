@@ -51,9 +51,6 @@ function communityContext(overrides = {}) {
         navigator: { onLine: true },
         DB: { kvGet: async () => null, kvSet: async () => {} },
         communityPoisFromRecord: () => [],
-        communityBeginSegmentCreation() {},
-        communityCancelSegmentCreation() {},
-        communitySubmitSegment() {},
         ...overrides
     });
     vm.runInContext(

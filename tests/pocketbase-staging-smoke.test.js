@@ -17,6 +17,15 @@ function response(body, status = 200, headers = { 'Content-Type': 'application/j
     return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 }
 
+function projectFields(items, url) {
+    const fields = new URLSearchParams(url.search).get('fields');
+    if (!fields) return items;
+    const selectedFields = fields.split(',');
+    return items.map(item => Object.fromEntries(
+        selectedFields.filter(field => field in item).map(field => [field, item[field]])
+    ));
+}
+
 function mockStagingServer({ memberInitiallyJoined = false } = {}) {
     const calls = [];
     const routes = new Map();
@@ -170,7 +179,7 @@ function mockStagingServer({ memberInitiallyJoined = false } = {}) {
         }
         if (path === '/api/collections/live_locations/records') {
             const visible = user === USERS.owner || memberJoined;
-            return response({ items: visible ? Array.from(locations.values()) : [] });
+            return response({ items: visible ? projectFields(Array.from(locations.values()), url) : [] });
         }
         if (path.startsWith('/api/collections/live_locations/records/')) {
             const id = path.split('/').pop();
@@ -261,6 +270,11 @@ test('staging smoke exercises cross-account CRUD, membership, live locations and
     assert.ok(hasAnonymousCall('/api/collections/mtb_group_members/records'));
     assert.ok(mock.calls.some(call => call.path.startsWith('/api/files/routes/') && !call.search.includes('token=')));
     assert.ok(!mock.calls.some(call => call.path === '/api/mtb/groups/delete'));
+    const liveLocationFields = mock.calls
+        .filter(call => call.path === '/api/collections/live_locations/records')
+        .map(call => new URLSearchParams(call.search).get('fields'));
+    assert.ok(liveLocationFields.includes('id,lat'));
+    assert.ok(liveLocationFields.includes('id,owner,groupCode,lat'));
 });
 
 test('staging smoke recovers an interrupted run with the member still in its dedicated group', async () => {

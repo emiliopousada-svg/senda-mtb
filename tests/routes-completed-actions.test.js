@@ -561,6 +561,113 @@ test('saved route details retain altitude samples for the elevation profile', as
         label === 'Potencia media estimada' && value === 'No disponible'));
 });
 
+test('imported route detail calculates distance from position with shared geometry', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        routesDisposePageResources() {},
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: {
+            rawSegments: points => [points],
+            distanceToRoute: () => 2500
+        },
+        lastLat: 40,
+        lastLon: -3,
+        activityTypeForRoute: () => 'mtb',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 10,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => false,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 0,
+        routeAverageSpeed: () => NaN,
+        fmtDur: () => '',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 4,
+        name: 'Imported route',
+        kind: 'imported',
+        points: [[40, -3], [40.01, -3.01]]
+    });
+
+    assert.equal(
+        detail[2].values.find(([label]) => label === 'Distancia desde tu posición')[1],
+        '2.5 km'
+    );
+});
+
+test('last ride map renders tracks with shared community geometry', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'map.js'), 'utf8');
+    const start = source.indexOf('function openLastRideOnMap(route) {');
+    const end = source.indexOf('\nfunction updateMapZoomButtons(', start);
+    const renderedLines = [];
+    const messages = [];
+    const pages = [];
+    const context = vm.createContext({
+        CommunityRouteGeometry: { rawSegments: points => [points] },
+        lastRidePreviewLayer: { setLatLngs(lines) { renderedLines.push(lines); } },
+        map: {},
+        following: true,
+        updateCenterBtn() {},
+        goToPage(page) { pages.push(page); },
+        toast(message) { messages.push(message); },
+        setTimeout() {}
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    context.openLastRideOnMap({ points: [[40, -3], [40.01, -3.01]] });
+
+    assert.equal(renderedLines.length, 1);
+    assert.equal(messages.length, 0);
+    assert.deepEqual(pages, [0]);
+});
+
+test('route card map initializes when shared community geometry is available', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function showRouteCardMap(container, route) {');
+    const end = source.indexOf('\nfunction observeRouteCardMap(', start);
+    let mapCreations = 0;
+    const layer = {
+        addTo() { return this; },
+        getBounds() { return {}; }
+    };
+    const previewMap = {
+        fitBounds() {},
+        invalidateSize() {},
+        remove() {}
+    };
+    const container = { removeAttribute() {} };
+    const context = vm.createContext({
+        L: {
+            map() { mapCreations++; return previewMap; },
+            polyline: () => layer,
+            circleMarker: () => layer
+        },
+        CommunityRouteGeometry: { rawSegments: points => [points] },
+        routeCardSampleSegments: lines => lines,
+        selectedMapStyle: () => 'osm',
+        navigator: { onLine: true },
+        createMapStyleLayer: () => layer,
+        createOfflineTileLayer: () => layer,
+        routeCardMaps: new Map(),
+        console: { warn() {} }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    context.showRouteCardMap(container, { name: 'Forest', points: [[40, -3], [40.01, -3.01]] });
+
+    assert.equal(mapCreations, 1);
+    assert.equal(context.routeCardMaps.has(container), true);
+});
+
 test('completed route details include measured heart-rate zone times', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');

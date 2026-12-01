@@ -182,7 +182,8 @@ function createRouteCardMap(route) {
 }
 
 function showRouteCardMap(container, route) {
-    if (typeof L === 'undefined' || typeof communityRawSegments !== 'function') return;
+    if (typeof L === 'undefined' || typeof CommunityRouteGeometry === 'undefined'
+        || typeof CommunityRouteGeometry.rawSegments !== 'function') return;
     const lines = routeCardSampleSegments(CommunityRouteGeometry.rawSegments(route.points, true));
     if (!lines.length) return;
     let previewMap = null;
@@ -919,7 +920,8 @@ async function openSavedRouteDetail(route, options = {}) {
     const distanceFromPositionKm = imported
         && typeof lastLat === 'number' && Number.isFinite(lastLat)
         && typeof lastLon === 'number' && Number.isFinite(lastLon)
-        && typeof communityDistanceToRoute === 'function'
+        && typeof CommunityRouteGeometry !== 'undefined'
+        && typeof CommunityRouteGeometry.distanceToRoute === 'function'
         ? CommunityRouteGeometry.distanceToRoute([lastLat, lastLon], lines) / 1000
         : null;
     const autonomousCommunity = typeof communityAutonomousCommunity === 'function'

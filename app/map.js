@@ -77,7 +77,8 @@ function clearLastRideMapPreview() {
 }
 
 function openLastRideOnMap(route) {
-    const lines = route && typeof communityRawSegments === 'function'
+    const lines = route && typeof CommunityRouteGeometry !== 'undefined'
+        && typeof CommunityRouteGeometry.rawSegments === 'function'
         ? CommunityRouteGeometry.rawSegments(route.points)
         : [];
     if (!lines.length) {
