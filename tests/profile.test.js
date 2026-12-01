@@ -32,18 +32,12 @@ function profileLocationContext({ initialStorage = {}, response = null } = {}) {
     const storage = new Map(Object.entries(initialStorage));
     const listeners = new Map();
     const saveButton = { disabled: false };
-    const editButton = {
-        attributes: {},
-        addEventListener: (type, handler) => listeners.set(`edit-${type}`, handler),
-        setAttribute(name, value) { this.attributes[name] = value; }
-    };
     const editor = {
-        hidden: true,
+        hidden: false,
         addEventListener: (type, handler) => listeners.set(`editor-${type}`, handler),
         querySelector: () => saveButton
     };
     const elements = new Map([
-        ['profile-edit-button', editButton],
         ['profile-editor', editor],
         ['profile-account-details', { open: false }],
         ['profile-location', { textContent: '' }],
@@ -88,30 +82,30 @@ function profileLocationContext({ initialStorage = {}, response = null } = {}) {
     return { context, elements, storage, calls, listeners, saveButton };
 }
 
-test('profile editor opens on the first visit when no locality has been saved', () => {
+test('profile opens account details on the first visit when no locality has been saved', () => {
     const { context, elements, storage } = profileLocationContext();
     assert.equal(context.profileOpenEditorOnFirstVisit(), true);
     assert.equal(elements.get('profile-editor').hidden, false);
     assert.equal(elements.get('profile-account-details').open, true);
-    assert.equal(elements.get('profile-edit-button').attributes['aria-expanded'], 'true');
     assert.equal(storage.has('mtb_pro_profile_setup_complete'), false);
 });
 
-test('profile editor stays closed on first visit when a locality already exists', () => {
+test('profile does not force the account dropdown open when locality already exists', () => {
     const { context, elements } = profileLocationContext({
         initialStorage: { mtb_pro_profile_location: 'Ponte Caldelas' }
     });
     assert.equal(context.profileOpenEditorOnFirstVisit(), false);
-    assert.equal(elements.get('profile-editor').hidden, true);
+    assert.equal(elements.get('profile-editor').hidden, false);
+    assert.equal(elements.get('profile-account-details').open, false);
 });
 
-test('saving the initial profile closes the editor and does not reopen it', async () => {
+test('saving the initial locality keeps its editor available in account details', async () => {
     const { context, elements, storage, listeners } = profileLocationContext();
     context.profileOpenEditorOnFirstVisit();
     context.profileRender = () => {};
     elements.get('profile-location-input').value = 'Ponte Caldelas';
     await listeners.get('editor-submit')({ preventDefault() {} });
-    assert.equal(elements.get('profile-editor').hidden, true);
+    assert.equal(elements.get('profile-editor').hidden, false);
     assert.equal(storage.get('mtb_pro_profile_setup_complete'), 'true');
     assert.equal(context.profileOpenEditorOnFirstVisit(), false);
 });
@@ -291,7 +285,8 @@ test('profile renders account identity without external social placeholders', ()
     const accountStart = profilePage.indexOf('<details class="profile-account-details"');
     const accountEnd = profilePage.indexOf('</details>', accountStart);
     const profileEditor = profilePage.indexOf('<form class="profile-editor"');
-    const localityEditor = profilePage.slice(profileEditor);
+    const localityEditorEnd = profilePage.indexOf('</form>', profileEditor) + '</form>'.length;
+    const localityEditor = profilePage.slice(profileEditor, localityEditorEnd);
 
     for (const id of [
         'profile-avatar-image', 'profile-name', 'profile-location', 'profile-total-distance',
@@ -303,30 +298,30 @@ test('profile renders account identity without external social placeholders', ()
     assert.doesNotMatch(profilePage, /Strava|Herramientas → Social/);
     assert.doesNotMatch(profilePage, /SERVICIOS EXTERNOS|Garmin Connect|Komoot|Apple Salud|Próximamente/);
     assert.match(profilePage, /Se guarda en tu cuenta si has iniciado sesión/);
-    assert.match(profilePage, /<label for="acc-home-location">Localidad habitual<\/label>/);
+    assert.match(profilePage, /<label for="profile-location-input">Localidad habitual<\/label>/);
+    assert.doesNotMatch(profilePage, /id="profile-edit-button"|id="acc-home-location"/);
     assert.match(profilePage, /<div class="profile-server-controls">[\s\S]*id="acc-server-status"[\s\S]*id="profile-manual-sync"[\s\S]*<\/div>/);
     assert.match(dashboardStyles, /\.profile-server-controls \{[^}]*flex-direction:column;[^}]*align-items:flex-end;[^}]*margin-left:auto;/);
     assert.match(dashboardStyles, /\.profile-server-controls > \* \{ min-width:104px; justify-content:center; \}/);
     assert.match(dashboardStyles, /\.profile-server-controls \.profile-server-status \{ margin:0; \}/);
     assert.match(dashboardStyles, /\.account-server-status\.profile-manual-sync\.is-syncing/);
-    const registrationLocation = profilePage.indexOf('id="acc-home-location"');
-    const registrationAvatar = profilePage.indexOf('<label for="acc-register-avatar-file">Foto de perfil (opcional)</label>');
-    assert.ok(registrationAvatar > registrationLocation && registrationAvatar < profilePage.indexOf('</form>', registrationLocation));
     assert.match(profilePage, /id="acc-register-avatar-file" accept="image\/jpeg,image\/png,image\/webp"/);
     assert.match(profilePage, /id="acc-register-avatar-public"/);
     assert.match(profilePage, /id="acc-avatar-public"/);
     assert.match(profilePage, /cualquiera que conozca la URL podrá verla y descargarla/);
     assert.doesNotMatch(profilePage, /id="acc-register-avatar-public"[^>]*checked/);
     assert.doesNotMatch(profilePage, /id="acc-avatar-file"/);
-    assert.match(profilePage, /id="profile-account-edit" type="button">Editar datos físicos<\/button>/);
-    assert.doesNotMatch(localityEditor, /<label for="profile-location-input">Localidad habitual<\/label>/);
+    assert.doesNotMatch(profilePage, /profile-account-edit|Editar datos físicos/);
+    assert.match(localityEditor, /<label for="profile-location-input">Localidad habitual<\/label>/);
     assert.match(localityEditor, /id="profile-location-input" aria-label="Localidad habitual"/);
     assert.doesNotMatch(profilePage, /Seguidores|Seguidos|Rutas compartidas/);
     assert.match(source, /profileUpdateAccountStatus/);
     assert.doesNotMatch(source, /profileRefreshSharedRoutes/);
     assert.match(navigation, /profileRender\(\)/);
     assert.ok(profileEditor > accountStart && profileEditor < accountEnd);
-    assert.match(profilePage, /profile-account-details[\s\S]*Cuenta y sincronización[\s\S]*acc-form[\s\S]*acc-profile-editor/);
+    assert.match(profilePage, /profile-account-details[\s\S]*Cuenta y sincronización[\s\S]*profile-editor[\s\S]*acc-form[\s\S]*acc-profile-editor/);
+    assert.ok(profileEditor > accountStart && profileEditor < profilePage.indexOf('id="acc-form"') && profileEditor < accountEnd);
+    assert.doesNotMatch(localityEditor, /\shidden(?:=|>)/);
     assert.match(profilePage, /id="profile-account-details" open/);
     assert.doesNotMatch(profilePage, /<details class="account-options"/);
     assert.match(cloud, /profileAccountDetails\.open = !on/);
@@ -336,7 +331,7 @@ test('profile renders account identity without external social placeholders', ()
     assert.doesNotMatch(cloud, /Sin sesión: tus rutas se guardan solo en este móvil/);
     const identity = profilePage.slice(profilePage.indexOf('class="profile-identity"'), profilePage.indexOf('class="profile-account-details"'));
     assert.match(identity, /id="acc-server-status"/);
-    assert.doesNotMatch(profilePage.slice(profilePage.indexOf('class="profile-account-details"'), profilePage.indexOf('<form class="profile-editor"')), /acc-server-status/);
+    assert.doesNotMatch(profilePage.slice(profilePage.indexOf('class="profile-account-details"'), profileEditor), /acc-server-status/);
     assert.match(navigation, /profileOpenEditorOnFirstVisit\(\)/);
     assert.ok(prepareWeb.indexOf("'app/cloud.js'") < prepareWeb.indexOf("'app/profile.js'"));
     assert.match(worker, /'app\/core\.bundle\.js'/);

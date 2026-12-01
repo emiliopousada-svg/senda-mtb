@@ -257,6 +257,7 @@ function onSensorValue(type, value) {
     }
     else if (type === 'power') updatePower(value, true);
     else applyCscReading(type, value);
+    if (typeof recordingCaptureSensorSample === 'function') recordingCaptureSensorSample();
     if (type === 'speed') scheduleSensorReadingExpiry(type);
 }
 

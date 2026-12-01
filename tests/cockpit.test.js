@@ -186,7 +186,7 @@ test('cockpit sits between home and tools and uses app navigation without a home
     const tools = html.indexOf('id="page-tools"');
     const mapControls = html.match(/<div class="side-controls">([\s\S]*?)<\/div>\s*<div class="map-bottom-panel" id="map-bottom-panel">/);
     assert.ok(home < cockpit && cockpit < tools);
-    assert.match(html, /<h1 class="cockpit-title">[\s\S]*class="cockpit-title-brand">SENDA-MTB<\/span>[\s\S]*class="cockpit-title-caption">COCKPIT<\/span>/);
+    assert.match(html, /<h1 class="cockpit-title">[\s\S]*class="cockpit-title-brand">SENDA MTB<\/span>[\s\S]*class="cockpit-title-caption">COCKPIT<\/span>/);
     assert.doesNotMatch(html, /Tu salida, de un vistazo|CONTROLES DE SALIDA/);
     assert.match(html, /<div class="cockpit-status-row"[^>]*>\s*<span id="cockpit-recording-state"/);
     assert.match(html, /<div class="cockpit-status-row"[\s\S]*<button class="cockpit-oled-toggle"[\s\S]*id="cockpit-oled-status"[\s\S]*<\/button>\s*<\/div>/);

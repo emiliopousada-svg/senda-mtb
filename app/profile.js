@@ -59,15 +59,12 @@ function profileSetLocationNote(message) {
 
 function profileOpenEditorOnFirstVisit() {
     if (typeof document === 'undefined') return false;
-    const editor = document.getElementById('profile-editor');
-    if (!editor || localStorage.getItem(PROFILE_SETUP_COMPLETE_KEY) === 'true'
+    if (!document.getElementById('profile-location-input')
+        || localStorage.getItem(PROFILE_SETUP_COMPLETE_KEY) === 'true'
         || profileNormalizeLocation(localStorage.getItem(PROFILE_LOCATION_KEY))) return false;
 
-    editor.hidden = false;
     const accountDetails = document.getElementById('profile-account-details');
     if (accountDetails) accountDetails.open = true;
-    const editButton = document.getElementById('profile-edit-button');
-    if (editButton) editButton.setAttribute('aria-expanded', 'true');
     return true;
 }
 
@@ -324,20 +321,8 @@ function profileUpdateAccountStatus() {
 }
 
 function profileBindUI() {
-    const editButton = document.getElementById('profile-edit-button');
     const editor = document.getElementById('profile-editor');
     const locationInput = document.getElementById('profile-location-input');
-    const accountDetails = document.getElementById('profile-account-details');
-    if (editButton && editor) {
-        editButton.addEventListener('click', () => {
-            const open = editor.hidden;
-            if (open && accountDetails) accountDetails.open = true;
-            editor.hidden = !open;
-            editButton.setAttribute('aria-expanded', String(open));
-            if (!open) localStorage.setItem(PROFILE_SETUP_COMPLETE_KEY, 'true');
-            if (open && locationInput) locationInput.focus();
-        });
-    }
 
     editor?.addEventListener('submit', async event => {
         event.preventDefault();
@@ -359,8 +344,6 @@ function profileBindUI() {
             return;
         }
         profileRender();
-        editor.hidden = true;
-        if (editButton) editButton.setAttribute('aria-expanded', 'false');
         if (!uid) {
             profileSetLocationNote('Guardada en este dispositivo. Inicia sesión para asociarla a tu cuenta; no se publica.');
             toast('Localidad guardada en este dispositivo.');
@@ -383,12 +366,6 @@ function profileBindUI() {
         } finally {
             if (saveButton) saveButton.disabled = false;
         }
-    });
-
-    document.getElementById('profile-account-edit')?.addEventListener('click', () => {
-        const accountDetails = document.getElementById('profile-account-details');
-        if (accountDetails) accountDetails.open = true;
-        document.getElementById('acc-profile-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
     document.getElementById('profile-open-garage')?.addEventListener('click', () => {

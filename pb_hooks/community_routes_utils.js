@@ -18,6 +18,39 @@ function communityRouteDistanceMeters(lines) {
     return distanceMeters;
 }
 
+function communityRouteElevationGain(lines) {
+    let gain = 0;
+    for (const line of lines || []) {
+        let samples = [];
+        let reference = null;
+        for (const point of line || []) {
+            const altitude = Array.isArray(point) && point.length > 2 && point[2] != null && point[2] !== ''
+                ? Number(point[2])
+                : NaN;
+            if (!Number.isFinite(altitude) || altitude < -500 || altitude > 9000) {
+                samples = [];
+                reference = null;
+                continue;
+            }
+            samples.push(altitude);
+            if (samples.length > 5) samples.shift();
+            const sorted = samples.slice().sort((a, b) => a - b);
+            const middle = Math.floor(sorted.length / 2);
+            const smoothed = sorted.length % 2
+                ? sorted[middle]
+                : (sorted[middle - 1] + sorted[middle]) / 2;
+            if (reference === null) reference = smoothed;
+            else if (smoothed - reference >= 3) {
+                gain += smoothed - reference;
+                reference = smoothed;
+            } else if (reference - smoothed >= 3) {
+                reference = smoothed;
+            }
+        }
+    }
+    return Math.round(gain);
+}
+
 function communityRouteTrimStart(lines, meters) {
     const result = lines.map(line => line.map(point => point.slice()));
     let remaining = meters;
@@ -94,6 +127,7 @@ if (typeof module !== "undefined" && module.exports) {
         communityRouteBounds,
         communityRouteDistance,
         communityRouteDistanceMeters,
+        communityRouteElevationGain,
         communityRouteTrimEnds
     };
 }

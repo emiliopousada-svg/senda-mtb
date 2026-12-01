@@ -249,6 +249,8 @@ test('completed route cards center follow and editing actions and open details f
         ROUTE_TRASH_RETENTION_MS: 30 * 24 * 60 * 60 * 1000,
         ACTIVITY_TYPES: { mtb: { icon: '🚵', label: 'MTB' } },
         activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeNameWithoutActivity: route => route.name,
         createRouteCardMap: () => null,
         observeRouteCardMap() {},
         routeCoverPhoto: () => null,
@@ -600,6 +602,7 @@ test('saved route details retain altitude samples for the elevation profile', as
             }
         },
         activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 1,
@@ -668,6 +671,7 @@ test('imported route detail calculates distance from position with shared geomet
         lastLat: 40,
         lastLon: -3,
         activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,
@@ -726,10 +730,15 @@ test('route card map initializes when shared community geometry is available', (
     const start = source.indexOf('function showRouteCardMap(container, route) {');
     const end = source.indexOf('\nfunction observeRouteCardMap(', start);
     let mapCreations = 0;
-    const layer = {
+    let offlineLayerAdds = 0;
+    let onlineLayerAdds = 0;
+    let styleReads = 0;
+    const offlineLayer = { addTo() { offlineLayerAdds++; return this; } };
+    const routeLayer = {
         addTo() { return this; },
         getBounds() { return {}; }
     };
+    const onlineLayer = { addTo() { onlineLayerAdds++; return this; } };
     const previewMap = {
         fitBounds() {},
         invalidateSize() {},
@@ -739,14 +748,14 @@ test('route card map initializes when shared community geometry is available', (
     const context = vm.createContext({
         L: {
             map() { mapCreations++; return previewMap; },
-            polyline: () => layer,
-            circleMarker: () => layer
+            polyline: () => routeLayer,
+            circleMarker: () => routeLayer
         },
         routeCardSampleTrackPoints: points => [points],
-        selectedMapStyle: () => 'osm',
+        selectedMapStyle: () => { styleReads++; return 'osm'; },
         navigator: { onLine: true },
-        createMapStyleLayer: () => layer,
-        createOfflineTileLayer: () => layer,
+        createMapStyleLayer: () => onlineLayer,
+        createOfflineTileLayer: () => offlineLayer,
         routeCardMaps: new Map(),
         console: { warn() {} }
     });
@@ -755,6 +764,9 @@ test('route card map initializes when shared community geometry is available', (
     context.showRouteCardMap(container, { name: 'Forest', points: [[40, -3], [40.01, -3.01]] });
 
     assert.equal(mapCreations, 1);
+    assert.equal(offlineLayerAdds, 1);
+    assert.equal(onlineLayerAdds, 0);
+    assert.equal(styleReads, 0);
     assert.equal(context.routeCardMaps.has(container), true);
 });
 
@@ -807,6 +819,7 @@ test('completed route details include measured heart-rate zone times', async () 
         DB: { async loadRoutePhotos() {} },
         CommunityRouteGeometry: { rawSegments: points => [points] },
         activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,
@@ -865,6 +878,7 @@ test('completed route details hide watts when estimated-power data is unreliable
         DB: { async loadRoutePhotos() {} },
         CommunityRouteGeometry: { rawSegments: points => [points] },
         activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,

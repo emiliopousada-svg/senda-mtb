@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; font-src 'self' data:; form-action 'self'">
-    <title>senda-mtb</title>
+    <title>SENDA MTB</title>
     <!-- Enlace al manifiesto PWA -->
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -16,7 +16,7 @@
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
     <link rel="stylesheet" href="app/styles.css?v=routes-20261129">
-    <link rel="stylesheet" href="app/dashboard.css?v=routes-20261129">
+    <link rel="stylesheet" href="app/dashboard.css?v=profile-stat-cards-layout-20261201">
 </head>
 <body>
 
@@ -35,7 +35,7 @@
             <button class="sidebar-link" type="button" data-page="1"><span class="sidebar-icon">▥</span>Estadísticas</button>
             <button class="sidebar-link tools-sidebar-link" type="button" data-page="7"><span class="sidebar-icon">☷</span>Más herramientas</button>
         </nav>
-        <div class="sidebar-footer"><span class="sidebar-status-dot"></span><span>senda-mtb <small>· LISTO PARA RODAR</small></span></div>
+        <div class="sidebar-footer"><span class="sidebar-status-dot"></span><span>SENDA MTB <small>· LISTO PARA RODAR</small></span></div>
     </aside>
 
     <!-- CONTENEDOR DESLIZABLE DE PÁGINAS -->
@@ -357,7 +357,7 @@
         <!-- PÁGINA 3: AMIGOS EN LIVE -->
         <div class="page content-panel" id="page-community">
             <header class="page-intro">
-                <span class="eyebrow"><i></i> senda-mtb · COMUNIDAD</span>
+                <span class="eyebrow"><i></i> SENDA MTB · COMUNIDAD</span>
                 <h1>Comunidad</h1>
                 <p>Competición entre riders · ligas privadas de MTB.</p>
             </header>
@@ -536,7 +536,7 @@
         <div class="page content-panel" id="page-routes">
             <div class="routes-sticky-block">
                 <header class="page-intro">
-                    <span class="eyebrow"><i></i> senda-mtb · EXPLORACIÓN</span>
+                    <span class="eyebrow"><i></i> SENDA MTB · EXPLORACIÓN</span>
                     <h1>RUTAS</h1>
                     <p>Organiza, importa y prepara la próxima aventura.</p>
                 </header>
@@ -549,6 +549,9 @@
                     </button>
                     <button class="seg-tab route-summary-card" type="button" id="routes-tab-pending" data-routes-tab="pending" aria-pressed="false">
                         <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z"></path></svg></span><span class="route-summary-label">Guardadas</span><strong id="routes-count-pending">0</strong>
+                    </button>
+                    <button class="seg-tab route-summary-card" type="button" id="routes-tab-virtual" data-routes-tab="virtual" aria-pressed="false" title="Entrenos virtuales grabados">
+                        <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"></circle><circle cx="17" cy="17" r="3"></circle><path d="m7 17 4-8h3l3 8m-6-8 3 4h4M9 8h2"></path></svg></span><span class="route-summary-label">Entreno virtual</span><strong id="routes-count-virtual">0</strong>
                     </button>
                     <button class="seg-tab route-summary-card" type="button" id="routes-tab-trash" data-routes-tab="trash" aria-pressed="false">
                         <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7"></path></svg></span><span class="route-summary-label">Papelera</span><strong id="routes-count-trash">0</strong>
@@ -643,18 +646,18 @@
 
         <!-- PÁGINA 5: AJUSTES -->
         <div class="page content-panel" id="page-settings">
-            <header class="page-intro">
-                <span class="eyebrow"><i></i> senda-mtb · PERSONALIZACIÓN</span>
-                <div class="profile-page-title">
-                                    <div>
-                                        <h1>Perfil</h1>
-                                        <p>Tu actividad, tu bicicleta y tus logros.</p>
-                                    </div>
-                                    <button class="profile-edit-button" id="profile-edit-button" type="button" aria-expanded="false" aria-controls="profile-editor" aria-label="Editar perfil" title="Editar perfil">✎</button>
-                </div>
-            </header>
             <main class="profile-page-content">
-                <section class="profile-hero" aria-labelledby="profile-name">
+                <div class="profile-overview">
+                    <header class="page-intro">
+                        <span class="eyebrow"><i></i> SENDA MTB · PERSONALIZACIÓN</span>
+                        <div class="profile-page-title">
+                            <div>
+                                <h1>Perfil</h1>
+                                <p>Tu actividad, tu bicicleta y tus logros.</p>
+                            </div>
+                        </div>
+                    </header>
+                    <section class="profile-hero" aria-labelledby="profile-name">
                                     <div class="profile-identity">
                                         <div class="profile-avatar">
                                             <img id="profile-avatar-image" alt="Foto de perfil" hidden>
@@ -690,6 +693,14 @@
                                             <p class="hint" id="acc-status" role="status" hidden></p>
                                             <p class="hint" id="acc-preferences-status" role="status" aria-live="polite">Inicia sesión para sincronizar tus ajustes entre dispositivos.</p>
                                             <p class="hint">Se sincronizan tus preferencias de uso. La ubicación GPS reciente, los dispositivos Bluetooth y los mapas descargados permanecen solo en este dispositivo.</p>
+                                            <form class="profile-editor" id="profile-editor">
+                                                <label for="profile-location-input">Localidad habitual</label>
+                                                <input type="text" id="profile-location-input" aria-label="Localidad habitual" maxlength="80" autocomplete="address-level2" placeholder="Ej. Ponte Caldelas, Galicia">
+                                                <p class="profile-editor-note" id="profile-editor-note">Se guarda en tu cuenta si has iniciado sesión; no se publica automáticamente.</p>
+                                                <div class="profile-editor-actions">
+                                                    <button class="btn" type="submit">Guardar localidad</button>
+                                                </div>
+                                            </form>
                                             <form id="acc-form" novalidate>
                                                 <label for="acc-nickname">Apodo</label>
                                                 <input type="text" id="acc-nickname" name="nickname" maxlength="32" autocomplete="nickname" placeholder="Obligatorio al crear cuenta">
@@ -703,8 +714,6 @@
                                                 <input type="number" id="acc-height" name="height" min="120" max="230" step="1" inputmode="numeric" placeholder="Se guarda en tu cuenta">
                                                 <label for="acc-age">Edad (años)</label>
                                                 <input type="number" id="acc-age" name="age" min="10" max="100" step="1" inputmode="numeric" placeholder="Para estimar la FC máxima">
-                                                <label for="acc-home-location">Localidad habitual</label>
-                                                <input type="text" id="acc-home-location" name="homeLocation" maxlength="80" autocomplete="address-level2" placeholder="Ej. Ponte Caldelas, Galicia">
                                                 <label for="acc-register-avatar-file">Foto de perfil (opcional)</label>
                                                 <input type="file" id="acc-register-avatar-file" accept="image/jpeg,image/png,image/webp">
                                                 <p class="hint">Se ajusta a 512 × 512 y se comprime a un máximo de 256 KB.</p>
@@ -776,31 +785,21 @@
                                                     </form>
                                                 </section>
                                             </div>
-                                            <form class="profile-editor" id="profile-editor" hidden>
-                                                <input type="text" id="profile-location-input" aria-label="Localidad habitual" maxlength="80" autocomplete="address-level2" placeholder="Ej. Ponte Caldelas, Galicia">
-                                                <p class="profile-editor-note" id="profile-editor-note">Se guarda en tu cuenta si has iniciado sesión; no se publica automáticamente.</p>
-                                                <div class="profile-editor-actions">
-                                                    <button class="btn" type="submit">Guardar localidad</button>
-                                                    <button class="btn secondary" id="profile-account-edit" type="button">Editar datos físicos</button>
-                                                </div>
-                                            </form>
                                         </section>
                                     </details>
-                </section>
+                    </section>
+                </div>
 
                 <section class="profile-stat-grid" aria-label="Totales históricos">
                                     <button class="profile-stat-card profile-stat-distance" type="button" data-page="1">
-                                        <span class="profile-stat-icon" aria-hidden="true">↗</span>
                                         <span class="profile-stat-label">DISTANCIA TOTAL</span>
                                         <strong id="profile-total-distance">0,0 km</strong>
                                     </button>
                                     <button class="profile-stat-card profile-stat-ascent" type="button" data-page="1">
-                                        <span class="profile-stat-icon" aria-hidden="true">⛰</span>
                                         <span class="profile-stat-label">DESNIVEL POSITIVO</span>
                                         <strong id="profile-total-ascent">—</strong>
                                     </button>
                                     <button class="profile-stat-card profile-stat-time" type="button" data-page="1">
-                                        <span class="profile-stat-icon" aria-hidden="true">◷</span>
                                         <span class="profile-stat-label">TIEMPO EN MOVIMIENTO</span>
                                         <strong id="profile-total-time">0 h 0 min</strong>
                                     </button>
@@ -852,7 +851,7 @@
                 <header class="dashboard-hero">
                     <div class="hero-copy">
                         <div class="hero-topline">
-                            <span class="eyebrow">senda-mtb <i></i> <span class="hero-eyebrow-long">CENTRO DE ACTIVIDAD</span></span>
+                            <span class="eyebrow">SENDA MTB <i></i> <span class="hero-eyebrow-long">CENTRO DE ACTIVIDAD</span></span>
                             <div class="hero-connectivity-status">
                                 <span id="dashboard-network-status" class="status-chip" aria-live="polite"><i></i>En línea</span>
                                 <span id="dashboard-gps-status" class="status-chip" aria-live="polite"><i></i>GPS · Buscando</span>
@@ -943,7 +942,7 @@
             <main class="cockpit-content">
                 <header class="cockpit-header">
                     <h1 class="cockpit-title">
-                        <span class="cockpit-title-brand">SENDA-MTB</span>
+                        <span class="cockpit-title-brand">SENDA MTB</span>
                         <span class="cockpit-title-caption">COCKPIT</span>
                     </h1>
                 </header>
@@ -1415,6 +1414,17 @@
                         <path id="community-detail-elevation-line" class="community-detail-elevation-line"></path>
                     </svg>
                 </section>
+                <section id="community-detail-power" class="community-detail-elevation" hidden aria-labelledby="community-detail-power-title">
+                    <div class="community-detail-elevation-head">
+                        <h3 id="community-detail-power-title">Potencia del potenciómetro</h3>
+                        <span id="community-detail-power-summary"></span>
+                    </div>
+                    <p id="community-detail-power-empty" role="status" hidden></p>
+                    <svg id="community-detail-power-chart" viewBox="0 0 360 100" role="img" aria-label="Potencia medida durante el entreno virtual" hidden>
+                        <path id="community-detail-power-line" class="community-detail-power-line"></path>
+                        <circle id="community-detail-power-point" class="community-detail-power-point" r="3"></circle>
+                    </svg>
+                </section>
                 <section id="community-detail-hr-zones" class="community-detail-hr-zones" hidden aria-labelledby="community-detail-hr-zones-title">
                     <div class="community-detail-elevation-head">
                         <h3 id="community-detail-hr-zones-title">Zonas de frecuencia cardiaca</h3>
@@ -1472,9 +1482,9 @@
                 <select id="community-share-autonomous-community"></select>
                 <label for="community-share-description">Descripción (opcional)</label>
                 <textarea id="community-share-description" maxlength="500" rows="3" placeholder="Detalles útiles del recorrido"></textarea>
-                <label for="community-share-difficulty">Dificultad percibida</label>
-                <select id="community-share-difficulty">
-                    <option value="">Sin especificar</option>
+                <label for="community-share-difficulty">Dificultad percibida (obligatoria)</label>
+                <select id="community-share-difficulty" required>
+                    <option value="" selected disabled>Selecciona la dificultad</option>
                     <option value="easy">Fácil</option>
                     <option value="moderate">Moderada</option>
                     <option value="hard">Difícil</option>

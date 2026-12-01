@@ -456,8 +456,8 @@ async function accAuth(register) {
     const heightCm = $('acc-height')?.value.trim() || '';
     const age = $('acc-age').value.trim();
     const homeLocation = typeof profileNormalizeLocation === 'function'
-        ? profileNormalizeLocation($('acc-home-location')?.value || '')
-        : String($('acc-home-location')?.value || '').trim().slice(0, 80);
+        ? profileNormalizeLocation($('profile-location-input')?.value || '')
+        : String($('profile-location-input')?.value || '').trim().slice(0, 80);
     const registrationAvatarFile = register ? $('acc-register-avatar-file')?.files?.[0] : null;
     const registrationAvatarPublic = register && $('acc-register-avatar-public')?.checked === true;
     if (weightKg && (!Number.isFinite(Number(weightKg)) || Number(weightKg) < 25 || Number(weightKg) > 250)) { toast('El peso debe estar entre 25 y 250 kg.'); return; }
@@ -532,7 +532,6 @@ async function accAuth(register) {
         $('acc-weight').value = '';
         if ($('acc-height')) $('acc-height').value = '';
         $('acc-age').value = '';
-        if ($('acc-home-location')) $('acc-home-location').value = '';
         if ($('acc-register-avatar-file')) $('acc-register-avatar-file').value = '';
         if ($('acc-register-avatar-public')) $('acc-register-avatar-public').checked = false;
         renderAccount();

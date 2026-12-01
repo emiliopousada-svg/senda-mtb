@@ -4,7 +4,7 @@
 // ============================================================
 let routesTab = 'done';
 let routesShowAll = false;
-const routeSortByTab = { done: 'recent', pending: 'recent' };
+const routeSortByTab = { done: 'recent', virtual: 'recent', pending: 'recent' };
 let trashedRoutes = [];
 let routeCardImageUrls = [];
 const routeCardMaps = new Map();
@@ -18,7 +18,8 @@ let communitySavedRouteDetailOpen = false;
 let routesAccessState = null;
 
 function updateRouteSummaryCounts() {
-    $('routes-count-done').textContent = String(savedRoutes.filter(route => route.kind === 'recorded' || !route.kind).length);
+    $('routes-count-done').textContent = String(savedRoutes.filter(route => routeBelongsInRoutesTab(route, 'done')).length);
+    $('routes-count-virtual').textContent = String(savedRoutes.filter(route => routeBelongsInRoutesTab(route, 'virtual')).length);
     $('routes-count-pending').textContent = String(savedRoutes.filter(route => routeBelongsInRoutesTab(route, 'pending')).length);
     $('routes-count-trash').textContent = String(trashedRoutes.length);
 }
@@ -32,7 +33,8 @@ async function refreshRouteTrash() {
 function routeBelongsInRoutesTab(route, tab) {
     if (route.communityRouteId && !(typeof Cloud !== 'undefined' && Cloud.loggedIn())) return false;
     if (tab === 'pending') return route.kind === 'imported';
-    if (tab === 'done') return route.kind === 'recorded' || !route.kind;
+    if (tab === 'virtual') return (route.kind === 'recorded' || !route.kind) && route.indoor === true;
+    if (tab === 'done') return (route.kind === 'recorded' || !route.kind) && route.indoor !== true;
     return false;
 }
 
@@ -259,11 +261,7 @@ function showRouteCardMap(container, route) {
             keyboard: false,
             zoomControl: false
         });
-        const style = selectedMapStyle();
-        const baseLayer = !navigator.onLine || style === 'ign'
-            ? createOfflineTileLayer()
-            : createMapStyleLayer(style);
-        baseLayer.addTo(previewMap);
+        createOfflineTileLayer().addTo(previewMap);
         const routeLine = L.polyline(lines, {
             color: '#16883d',
             weight: 4,
@@ -605,7 +603,7 @@ async function editSavedRoute(route) {
     if (!changes) return;
     await routeSaveEditedMetadata(route, {
         activityType: changes.activityType,
-        name: `${routeActivityPrefix(changes.activityType)}${changes.name}`,
+        name: `${routeActivityPrefix(changes.activityType, route.indoor === true)}${changes.name}`,
         description: changes.description
     });
 }
@@ -647,8 +645,8 @@ function setRoutesTab(tab) {
                 toast('No se pudieron actualizar las rutas caducadas de la papelera.', 6000);
             });
     }
-    routesShowAll = tab === 'pending';
-    if (tab === 'done' || tab === 'pending') $('route-sort-filter').value = routeSortByTab[tab];
+    routesShowAll = tab === 'pending' || tab === 'virtual';
+    if (tab === 'done' || tab === 'pending' || tab === 'virtual') $('route-sort-filter').value = routeSortByTab[tab];
     const communityTab = tab === 'community';
     document.querySelectorAll('[data-routes-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.routesTab === tab)));
     routesUpdateImportAccess();
@@ -659,9 +657,11 @@ function setRoutesTab(tab) {
         ? 'Tus rutas, ordenadas por fecha de realización (más reciente primero). También puedes ordenarlas por distancia, tiempo o desnivel.'
         : tab === 'pending'
             ? 'Tracks importados y rutas de la comunidad guardadas en el móvil. Se ordenan por importación o por distancia, tiempo y desnivel.'
-            : tab === 'trash'
-                ? 'Rutas eliminadas o ausentes del servidor conservadas localmente durante 30 días. Puedes exportarlas, restaurarlas o eliminarlas definitivamente.'
-                : 'Explora rutas publicadas por la comunidad.';
+            : tab === 'virtual'
+                ? 'Entrenos virtuales grabados en modo indoor o rodillo.'
+                : tab === 'trash'
+                    ? 'Rutas eliminadas o ausentes del servidor conservadas localmente durante 30 días. Puedes exportarlas, restaurarlas o eliminarlas definitivamente.'
+                    : 'Explora rutas publicadas por la comunidad.';
     renderSavedRoutes();
     if (communityTab && typeof loadCommunityRoutes === 'function') loadCommunityRoutes();
 }
@@ -688,6 +688,7 @@ function renderSavedRoutes() {
     const c = $('saved-routes-list');
     routesDisposePageResources();
     const pendingTab = routesTab === 'pending';
+    const virtualTab = routesTab === 'virtual';
     const communityTab = routesTab === 'community';
     const trashTab = routesTab === 'trash';
     const tabRoutes = trashTab ? trashedRoutes : savedRoutes.filter(route => routeBelongsInRoutesTab(route, routesTab));
@@ -706,9 +707,11 @@ function renderSavedRoutes() {
         e.className = 'routes-empty';
         e.textContent = pendingTab
             ? 'No hay rutas guardadas. Importa un GPX, KML o GeoJSON, o descarga una ruta de la comunidad.'
-            : trashTab
-                ? 'La papelera está vacía.'
-                : 'No hay rutas realizadas todavía. Graba una salida para verla aquí.';
+            : virtualTab
+                ? 'Todavía no hay entrenos virtuales. Graba una actividad en modo Indoor / rodillo para verla aquí.'
+                : trashTab
+                    ? 'La papelera está vacía.'
+                    : 'No hay rutas realizadas todavía. Graba una salida para verla aquí.';
         c.appendChild(e);
         return;
     }
@@ -774,11 +777,15 @@ function createRouteCard(route, options = {}) {
     const card = document.createElement('article');
     card.className = `route-item route-activity-card route-card-designed${trashed ? ' is-trashed' : ''}`;
     card.dataset.id = route.id;
+    const indoorName = route.indoor === true ? routeNameWithoutActivity(route) : '';
+    const accessibleName = route.indoor === true
+        ? `Virtual${indoorName ? ` · ${indoorName}` : ''}`
+        : route.name || 'la ruta';
     const detailOptions = trashed
         ? { viewOnly: true, backLabel: 'Volver a la papelera' }
         : {};
     card.tabIndex = 0;
-    card.setAttribute('aria-label', `Abrir ficha completa de ${route.name || 'la ruta'}`);
+    card.setAttribute('aria-label', `Abrir ficha completa de ${accessibleName}`);
     card.addEventListener('click', event => {
         if (event.target.closest && event.target.closest('.route-actions')) return;
         void openSavedRouteDetail(route, detailOptions);
@@ -851,14 +858,16 @@ function createRouteCard(route, options = {}) {
     const title = document.createElement('button');
     title.type = 'button';
     title.className = 'route-detail-trigger';
-    title.textContent = activity && route.name.startsWith(activity.icon)
+    title.textContent = route.indoor === true
+        ? routeNameWithoutActivity(route)
+        : activity && route.name.startsWith(activity.icon)
         ? route.name.slice(activity.icon.length).trim().replace(/^[-·]\s*/, '')
         : route.name;
     titleRow.append(titleIcon, title);
     const subtitle = document.createElement('p');
     subtitle.className = 'route-card-subtitle';
     const performedAt = routePerformedAt(route);
-    subtitle.textContent = route.indoor === true ? 'Indoor · Rodillo' : '';
+    subtitle.textContent = route.indoor === true ? 'Entreno virtual · Rodillo' : '';
     if (trashed) {
         const expiry = new Date(Number(route.trashedAt) + ROUTE_TRASH_RETENTION_MS).toLocaleDateString('es-ES');
         subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}En papelera hasta ${expiry}`;
@@ -921,7 +930,7 @@ function createRouteCard(route, options = {}) {
     dateBadge.className = 'route-card-date';
     dateBadge.textContent = performedAt
         ? fmtDate(performedAt)
-        : route.kind === 'imported' ? 'Importada' : (activity?.label || 'Ruta');
+        : route.kind === 'imported' ? 'Importada' : (routeActivityLabel(route) || 'Ruta');
     const statusBadge = document.createElement('span');
     statusBadge.className = `route-card-completed${completedVisual ? '' : trashed ? ' is-trash' : ' is-saved'}`;
     statusBadge.textContent = completedVisual ? '✓ Realizada' : trashed ? 'En papelera' : 'Guardada';
@@ -930,7 +939,7 @@ function createRouteCard(route, options = {}) {
     overlayTop.append(dateBadge, statusBadge);
     const overlayActivity = document.createElement('span');
     overlayActivity.className = 'route-card-activity';
-    overlayActivity.textContent = activity?.label || 'Ruta';
+    overlayActivity.textContent = routeActivityLabel(route) || 'Ruta';
     overlay.append(overlayTop, overlayActivity, titleRow);
     cover.appendChild(overlay);
     if (completedVisual) {
@@ -1016,7 +1025,7 @@ async function openSavedRouteDetail(route, options = {}) {
     routesDisposePageResources();
     communitySavedRouteDetailOpen = Boolean(route.communityRouteId);
     const creator = routeCreatorName(route);
-    const activity = ACTIVITY_TYPES[activityTypeForRoute(route)]?.label || 'No disponible';
+    const activity = routeActivityLabel(route) || 'No disponible';
     const distanceKm = routeDistanceKm(route);
     const performedAt = routePerformedAt(route);
     const imported = route.kind === 'imported';
@@ -1032,14 +1041,41 @@ async function openSavedRouteDetail(route, options = {}) {
         ? communityAutonomousCommunity(route.province)
         : route.province || '';
     const routeAnalysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
-    const estimatedPowerValue = !routeAnalysis
-        || routeAnalysis.estimatedPowerConfidence === 'unavailable'
-        ? 'No disponible'
-        : routeAnalysis.estimatedPowerConfidence === 'low'
-            ? 'No fiable (datos insuficientes)'
-            : Number.isFinite(routeAnalysis.estimatedAveragePower)
-                ? `≈${Math.round(routeAnalysis.estimatedAveragePower)} W`
-                : 'No disponible';
+    const sensorSamples = Array.isArray(route.sensorSamples) ? route.sensorSamples : [];
+    const sensorAverage = key => {
+        const limits = {
+            heartRateBpm: [1, 250],
+            cadenceRpm: [1, 250],
+            speedKmh: [0, 100],
+            powerWatts: [0, 2500]
+        }[key];
+        if (!limits) return null;
+        const values = sensorSamples
+            .filter(sample => sample && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0)
+            .map(sample => sample[key])
+            .filter(value => Number.isFinite(value) && value >= limits[0] && value <= limits[1]);
+        return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    };
+    const measuredPower = route.indoor === true ? sensorAverage('powerWatts') : null;
+    const estimatedPowerValue = route.indoor === true
+        ? Number.isFinite(measuredPower) ? `${Math.round(measuredPower)} W` : 'Sin lecturas'
+        : !routeAnalysis
+            || routeAnalysis.estimatedPowerConfidence === 'unavailable'
+            ? 'No disponible'
+            : routeAnalysis.estimatedPowerConfidence === 'low'
+                ? 'No fiable (datos insuficientes)'
+                : Number.isFinite(routeAnalysis.estimatedAveragePower)
+                    ? `≈${Math.round(routeAnalysis.estimatedAveragePower)} W`
+                    : 'No disponible';
+    const measuredHeartRate = route.indoor === true
+        ? sensorAverage('heartRateBpm')
+        : null;
+    const measuredCadence = route.indoor === true
+        ? sensorAverage('cadenceRpm')
+        : null;
+    const measuredSpeed = route.indoor === true
+        ? sensorAverage('speedKmh')
+        : null;
     const values = [
         ...(imported ? [
             ['Distancia desde tu posición', Number.isFinite(distanceFromPositionKm)
@@ -1050,13 +1086,23 @@ async function openSavedRouteDetail(route, options = {}) {
         ['Desnivel', routeHasElevationData(route) ? `+${Math.round(Number(route.elevationGain) || 0)} m` : 'No disponible'],
         [routeMovingTimeLabel(route, 'Tiempo en movimiento'),
             routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
-        ['Velocidad media', Number.isFinite(routeAverageSpeed(route)) ? `${routeAverageSpeed(route).toFixed(1)} km/h` : 'No disponible'],
+        ['Velocidad media', Number.isFinite(measuredSpeed)
+            ? `${measuredSpeed.toFixed(1)} km/h`
+            : Number.isFinite(routeAverageSpeed(route))
+                ? `${routeAverageSpeed(route).toFixed(1)} km/h`
+                : 'No disponible'],
         ['Velocidad máxima', routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
             ? `${routeAnalysis.maxSpeed.toFixed(1)} km/h` : 'No disponible'],
-        ['Potencia media estimada', estimatedPowerValue],
+        [route.indoor === true ? 'Potencia media (sensor)' : 'Potencia media estimada', estimatedPowerValue],
+        ...(route.indoor === true
+            ? [['Cadencia media (sensor)', Number.isFinite(measuredCadence)
+                ? `${Math.round(measuredCadence)} rpm` : 'No disponible']]
+            : []),
         ['Actividad', activity],
         ...(route.kind !== 'imported' ? [['Frecuencia cardiaca media',
-            routeAnalysis && Number.isFinite(routeAnalysis.averageHr)
+            Number.isFinite(measuredHeartRate)
+                ? `${Math.round(measuredHeartRate)} bpm`
+                : routeAnalysis && Number.isFinite(routeAnalysis.averageHr)
                 ? `${Math.round(routeAnalysis.averageHr)} bpm`
                 : Number(route.hrAvg) > 0 ? `${Math.round(Number(route.hrAvg))} bpm` : 'No disponible']] : []),
         [route.kind === 'imported' ? 'Importada por' : 'Realizada por', creator],
@@ -1076,7 +1122,14 @@ async function openSavedRouteDetail(route, options = {}) {
             heartRateMax: typeof statsHeartRateMax === 'number' ? statsHeartRateMax : null
         }
         : null;
-    openCommunityDetail({ title: route.name, elevationGain: route.elevationGain, indoor: route.indoor === true }, lines, {
+    openCommunityDetail({
+        title: route.indoor === true
+            ? `Virtual · ${routeNameWithoutActivity(route) || (performedAt ? fmtDate(performedAt) : '')}`
+            : route.name,
+        elevationGain: route.elevationGain,
+        indoor: route.indoor === true,
+        sensorSamples: Array.isArray(route.sensorSamples) ? route.sensorSamples : []
+    }, lines, {
         viewOnly,
         returnOnTap: !viewOnly,
         backLabel: options.backLabel || 'Volver a mis rutas',

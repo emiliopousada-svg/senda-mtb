@@ -1327,7 +1327,8 @@ nav {
 .community-detail-map { width: 100%; height: min(42vh, 320px); min-height: 220px; overflow: hidden; border-radius: 12px; background: #252525; }
 .community-detail-map-empty { display: grid; place-items: center; padding: 24px; color: var(--muted); text-align: center; }
 .community-detail-map[hidden], .community-detail-map-empty[hidden],
-#community-detail-elevation-chart[hidden], #community-detail-elevation-empty[hidden] { display: none; }
+#community-detail-elevation-chart[hidden], #community-detail-elevation-empty[hidden],
+#community-detail-power-chart[hidden], #community-detail-power-empty[hidden] { display: none; }
 .community-detail-elevation { margin: 12px 0; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: #1c1c1c; }
 .community-detail-elevation-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .community-detail-elevation-head h3 { margin: 0; font-size: .9rem; }
@@ -1335,6 +1336,10 @@ nav {
 #community-detail-elevation-chart { display: block; width: 100%; height: 118px; overflow: visible; }
 .community-detail-elevation-area { fill: rgba(255,138,0,.18); }
 .community-detail-elevation-line { fill: none; stroke: #ff8a00; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#community-detail-power-chart { display: block; width: 100%; height: 118px; overflow: visible; }
+.community-detail-power-line { fill: none; stroke: #ff8a00; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.community-detail-power-point { fill: #ff8a00; }
+#community-detail-power-empty { margin: 0; color: var(--text-secondary); font-size: .8rem; }
 #community-detail-elevation-empty { margin: 0; color: var(--text-secondary); font-size: .8rem; }
 .community-detail-hr-zones { margin: 12px 0; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: #1c1c1c; }
 #community-detail-hr-zones-empty { margin: 0; color: var(--text-secondary); font-size: .8rem; }
@@ -1395,7 +1400,7 @@ nav {
     letter-spacing: -.025em;
 }
 .stats-header h2::before {
-    content: "MTBPro · ESTADÍSTICAS";
+    content: "SENDA MTB · ESTADÍSTICAS";
     color: var(--primary);
     font-family: "Segoe UI", sans-serif;
     font-size: .58rem;
@@ -1688,7 +1693,7 @@ body {
 #page-routes .seg-tabs.big-tabs {
     position: relative;
     z-index: 3;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     margin-top: -18px;
     padding: 0 8px 8px;
     background: transparent;
@@ -1745,7 +1750,7 @@ body {
         border-radius: 14px;
     }
     #page-routes .route-summary-label {
-        font-size: .62rem;
+        font-size: clamp(.52rem, 2.4vw, .62rem);
         line-height: 1.05;
     }
 }

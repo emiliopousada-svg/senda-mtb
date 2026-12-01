@@ -18,7 +18,9 @@ function activityTypesContext() {
         'globalThis.testActivityTypes = ACTIVITY_TYPES;',
         'globalThis.testActivityTypeForRoute = activityTypeForRoute;',
         'globalThis.testActivityTypeFromName = activityTypeFromName;',
-        'globalThis.testRouteActivityPrefix = routeActivityPrefix;'
+        'globalThis.testRouteActivityPrefix = routeActivityPrefix;',
+        'globalThis.testRouteActivityLabel = routeActivityLabel;',
+        'globalThis.testRouteNameWithoutActivity = routeNameWithoutActivity;'
     ].join('\n'), context);
     return context;
 }
@@ -44,6 +46,24 @@ test('explicit route activity types take precedence and unknown values fall back
     assert.equal(context.testActivityTypeForRoute({ activityType: 'running', name: `${roadPrefix}Ruta` }), 'running');
     assert.equal(context.testActivityTypeForRoute({ activityType: 'legacy', name: `${hikingPrefix}Ruta` }), 'hiking');
     assert.equal(context.testActivityTypeForRoute({ name: 'Ruta antigua' }), null);
+});
+
+test('virtual rides display and retain the virtual label instead of their sport type', () => {
+    const context = activityTypesContext();
+    const virtualRoute = {
+        indoor: true,
+        activityType: 'mtb',
+        name: `${context.testRouteActivityPrefix('mtb', true)}2026-12-01`
+    };
+    const legacyVirtualRoute = {
+        indoor: true,
+        activityType: 'mtb',
+        name: `${context.testRouteActivityPrefix('mtb')}2026-12-01`
+    };
+
+    assert.equal(context.testRouteActivityLabel(virtualRoute), 'Virtual');
+    assert.equal(context.testRouteNameWithoutActivity(virtualRoute), '2026-12-01');
+    assert.equal(context.testRouteNameWithoutActivity(legacyVirtualRoute), '2026-12-01');
 });
 
 test('route activity filter includes every catalog type and preserves a valid selection', () => {
