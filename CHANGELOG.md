@@ -5,6 +5,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.86] - 2026-12-01
+
+### Corregido
+* **Arranque:** la inicialización de la app y los módulos que dependen de la nube, el perfil o los sensores esperan a que todo el bundle esté cargado, evitando errores de orden que dejaban la interfaz sin respuesta.
+
 ## [0.2.85] - 2026-12-01
 
 ### Corregido

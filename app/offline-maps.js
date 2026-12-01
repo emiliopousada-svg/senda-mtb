@@ -1107,7 +1107,7 @@ if (typeof $ === 'function') {
         }
     });
     updateQuickMapStyleButton();
-    offlineMapsUpdateAccessState();
+    document.addEventListener('DOMContentLoaded', offlineMapsUpdateAccessState, { once: true });
 }
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -77,6 +77,181 @@ test('offline map download controls follow account state and stop after logout',
     assert.equal(elements['offline-login-required'].hidden, true);
 });
 
+test('offline map startup waits for Cloud initialization before reading account state', () => {
+    const source = readAppFile('offline-maps.js');
+    const accessState = source.match(/function offlineMapsUpdateAccessState\(\) \{[\s\S]*?\n\}/);
+    const initialization = source.match(/if \(typeof \$ === 'function'\) \{[\s\S]*?\n\}/);
+    assert.ok(accessState, 'offlineMapsUpdateAccessState is present');
+    assert.ok(initialization, 'offline map event handlers are initialized');
+
+    let domReadyCallback;
+    const context = vm.createContext({
+        $: () => null,
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        },
+        offlineDownloadRunning: false,
+        updateOfflineEstimateUI() {},
+        updateQuickMapStyleButton() {}
+    });
+
+    assert.doesNotThrow(() => vm.runInContext(
+        `${accessState[0]}\n${initialization[0]}\nconst Cloud = { loggedIn: () => false };`,
+        context
+    ));
+    assert.equal(typeof domReadyCallback, 'function');
+    assert.doesNotThrow(() => domReadyCallback());
+});
+
+test('cockpit startup waits for sensor state initialization', () => {
+    const source = readAppFile('cockpit.js');
+    const render = source.match(/function cockpitRender\(\) \{[\s\S]*?\n\}/);
+    const initialization = source.match(/document\.addEventListener\('DOMContentLoaded', cockpitRender, \{ once: true \}\);/);
+    assert.ok(render, 'cockpitRender is present');
+    assert.ok(initialization, 'cockpit rendering is deferred until DOM readiness');
+
+    let domReadyCallback;
+    const context = vm.createContext({
+        $: () => null,
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        },
+        cockpitMetricBindings: [],
+        cockpitSensorBindings: [],
+        isRecording: false,
+        isPaused: false
+    });
+
+    assert.doesNotThrow(() => vm.runInContext(
+        `${render[0]}\n${initialization[0]}\nconst sensorStates = {};`,
+        context
+    ));
+    assert.equal(typeof domReadyCallback, 'function');
+    assert.doesNotThrow(() => domReadyCallback());
+});
+
+test('dashboard greeting waits for Cloud initialization', () => {
+    const source = readAppFile('dashboard.js');
+    const greeting = source.match(/function dashboardUpdateGreeting\(\) \{[\s\S]*?\n\}/);
+    const initialization = source.match(/document\.addEventListener\('DOMContentLoaded', dashboardUpdateGreeting, \{ once: true \}\);/);
+    assert.ok(greeting, 'dashboardUpdateGreeting is present');
+    assert.ok(initialization, 'dashboard greeting is deferred until DOM readiness');
+    assert.doesNotMatch(source, /^dashboardUpdateGreeting\(\);$/m, 'greeting is not called during bundle evaluation');
+
+    let domReadyCallback;
+    const greetingElement = { textContent: '' };
+    const context = vm.createContext({
+        $: id => id === 'home-greeting' ? greetingElement : null,
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        }
+    });
+
+    assert.doesNotThrow(() => vm.runInContext(
+        `${greeting[0]}\n${initialization[0]}\nconst Cloud = { nickname: 'Biker' };`,
+        context
+    ));
+    assert.equal(typeof domReadyCallback, 'function');
+    assert.doesNotThrow(() => domReadyCallback());
+    assert.equal(greetingElement.textContent, '¡Hola, Biker!');
+});
+
+test('dashboard network status waits for account UI initialization', () => {
+    const source = readAppFile('dashboard.js');
+    const updateStatus = source.match(/function dashboardUpdateNetworkStatus\(\) \{[\s\S]*?\n\}/);
+    const initialization = source.match(/document\.addEventListener\('DOMContentLoaded', dashboardUpdateNetworkStatus, \{ once: true \}\);/);
+    assert.ok(updateStatus, 'dashboardUpdateNetworkStatus is present');
+    assert.ok(initialization, 'network status is deferred until DOM readiness');
+    assert.doesNotMatch(source, /^dashboardUpdateNetworkStatus\(\);$/m, 'network status is not called during bundle evaluation');
+
+    let domReadyCallback;
+    const context = vm.createContext({
+        $: () => null,
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        },
+        navigator: { onLine: true }
+    });
+
+    assert.doesNotThrow(() => vm.runInContext(
+        `function renderProfileManualSyncButton() { return manualAccountSyncInFlight; }\n`
+        + `${updateStatus[0]}\n`
+        + `${initialization[0]}\n`
+        + 'const manualAccountSyncInFlight = false;',
+        context
+    ));
+    assert.equal(typeof domReadyCallback, 'function');
+    assert.doesNotThrow(() => domReadyCallback());
+});
+
+test('safety UI waits for Cloud initialization', () => {
+    const source = readAppFile('safety.js');
+    const accountReady = source.match(/function safetyAccountReady\(\) \{[\s\S]*?\n\}/);
+    const initialization = source.match(/document\.addEventListener\('DOMContentLoaded', safetyBindUI, \{ once: true \}\);/);
+    assert.ok(accountReady, 'safetyAccountReady is present');
+    assert.ok(initialization, 'safety UI binding is deferred until DOM readiness');
+    assert.doesNotMatch(source, /^\s*safetyBindUI\(\);$/m, 'safety UI is not bound during bundle evaluation');
+
+    let domReadyCallback;
+    const context = vm.createContext({
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        }
+    });
+
+    assert.doesNotThrow(() => vm.runInContext(
+        `${accountReady[0]}\nfunction safetyBindUI() { return safetyAccountReady(); }\n`
+        + `${initialization[0]}\nconst Cloud = { loggedIn: () => false };`,
+        context
+    ));
+    assert.equal(typeof domReadyCallback, 'function');
+    assert.equal(domReadyCallback(), false);
+});
+
+test('application initialization waits until all core modules are evaluated', async () => {
+    const source = readAppFile('cloud.js');
+    const initializationStart = source.lastIndexOf("document.addEventListener('DOMContentLoaded', () => {");
+    const serviceWorkerStart = source.indexOf('// Service Worker', initializationStart);
+    const initialization = source.slice(initializationStart, serviceWorkerStart).trim();
+    assert.match(initialization, /void init\(\)\.catch\(error =>/);
+    assert.match(initialization, /\}, \{ once: true \}\);$/, 'startup listener is registered once');
+    assert.doesNotMatch(source, /^init\(\);$/m, 'application initialization is not called during bundle evaluation');
+
+    let domReadyCallback;
+    const initializedValues = [];
+    const context = vm.createContext({
+        document: {
+            addEventListener: (eventName, callback) => {
+                if (eventName === 'DOMContentLoaded') domReadyCallback = callback;
+            }
+        },
+        console: { error() {} },
+        toast() {},
+        initializedValues
+    });
+
+    vm.runInContext(
+        `async function init() { initializedValues.push(PROFILE_LOCATION_KEY); }\n`
+        + `${initialization}\nconst PROFILE_LOCATION_KEY = 'ready';`,
+        context
+    );
+    assert.deepEqual(initializedValues, []);
+    assert.equal(typeof domReadyCallback, 'function');
+    domReadyCallback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(initializedValues, ['ready']);
+});
+
 test('route import controls stay hidden until an account is active', () => {
     const hasAccount = { value: false };
     const elements = {

@@ -35,12 +35,16 @@ function loadSafetyUi(initialContacts = []) {
         storage.set('mtb_pro_safety_contacts', JSON.stringify(initialContacts));
     }
     const openedUrls = [];
+    const documentListeners = [];
     const context = {
         console,
         document: {
             getElementById: getElement,
             createElement: () => new FakeElement(),
-            querySelector: () => new FakeElement()
+            querySelector: () => new FakeElement(),
+            addEventListener: (type, listener) => {
+                if (type === 'DOMContentLoaded') documentListeners.push(listener);
+            }
         },
         localStorage: {
             getItem: key => storage.has(key) ? storage.get(key) : null,
@@ -60,6 +64,7 @@ function loadSafetyUi(initialContacts = []) {
     };
     const source = fs.readFileSync(path.join(__dirname, '../app/safety.js'), 'utf8');
     vm.runInNewContext(source, context);
+    documentListeners.forEach(listener => listener());
     return { getElement, openedUrls, handleBack: context.safetyHandleBackButton, context, storage };
 }
 

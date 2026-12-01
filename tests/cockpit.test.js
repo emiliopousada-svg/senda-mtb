@@ -12,6 +12,7 @@ const uiSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'ui.js'), 'ut
 function cockpitContext() {
     const elements = new Map();
     const observers = [];
+    const documentListeners = new Map();
     const makeElement = (textContent = '') => {
         const attributes = {};
         const classes = new Set();
@@ -54,7 +55,13 @@ function cockpitContext() {
     const savedPreferences = new Map();
     const context = vm.createContext({
         $: id => elements.get(id) || null,
-        document: { body },
+        document: {
+            body,
+            addEventListener(name, callback) {
+                if (!documentListeners.has(name)) documentListeners.set(name, []);
+                documentListeners.get(name).push(callback);
+            }
+        },
         currentPage: 6,
         localStorage: {
             getItem(key) { return savedPreferences.get(key) || null; },
@@ -75,6 +82,7 @@ function cockpitContext() {
         }
     });
     vm.runInContext(cockpitSource, context);
+    for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
     return { context, elements, observers, body, savedPreferences };
 }
 

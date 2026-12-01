@@ -588,8 +588,8 @@ document.querySelectorAll('[data-recording]').forEach(button => {
 
 dashboardInitAvatarViewer();
 dashboardUpdateNav(currentPage);
-dashboardUpdateGreeting();
-dashboardUpdateNetworkStatus();
+document.addEventListener('DOMContentLoaded', dashboardUpdateGreeting, { once: true });
+document.addEventListener('DOMContentLoaded', dashboardUpdateNetworkStatus, { once: true });
 window.addEventListener('online', () => {
     dashboardUpdateNetworkStatus();
     void dashboardCheckServerStatus();
