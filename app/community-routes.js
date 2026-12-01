@@ -61,8 +61,6 @@ const COMMUNITY_PROVINCE_TO_AUTONOMY = {
     'Zaragoza': 'Aragón'
 };
 
-const COMMUNITY_TRIM_METERS = 150;
-const COMMUNITY_ELEVATION_SIMPLIFY_TOLERANCE_M = 5;
 const COMMUNITY_PAGE_SIZE = 100;
 const COMMUNITY_MAX_RESULTS = 20;
 const COMMUNITY_TRACK_BATCH_SIZE = 5;
@@ -71,7 +69,6 @@ const COMMUNITY_MAX_METADATA_CANDIDATES = 2000;
 const COMMUNITY_MAX_TRACK_JSON_CHARS = 262144;
 const COMMUNITY_SEARCH_CACHE_KEY = 'community-nearby-search-v4';
 const COMMUNITY_SEARCH_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const COMMUNITY_MAX_PUBLISHED_TRACK_POINTS = 3000;
 const COMMUNITY_TOTAL_COUNT_CACHE_KEY = 'community-published-total-v1';
 const COMMUNITY_DIFFICULTIES = {
     easy: 'Fácil',
@@ -439,7 +436,7 @@ function openCommunityDetail(record, lines, options = {}) {
 }
 
 function openCommunitySegmentMap(segment) {
-    const lines = communityRecordLines(segment);
+    const lines = CommunityRouteGeometry.recordLines(segment);
     if (!lines) {
         toast('No se puede mostrar este segmento porque su trazado no es válido.');
         return;
@@ -482,25 +479,6 @@ function openCommunitySegmentMap(segment) {
     }, 0);
 }
 
-function communityDistance(a, b) {
-    const rad = Math.PI / 180;
-    const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
-    const h = Math.sin(dLat / 2) ** 2 +
-        Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
-    return 12742000 * Math.asin(Math.sqrt(h));
-}
-
-function communityRecordLines(record) {
-    try {
-        const lines = typeof record.trackJson === 'string' ? JSON.parse(record.trackJson) : record.trackJson;
-        if (!Array.isArray(lines) || !lines.length || !lines.every(line => Array.isArray(line) && line.length > 1 &&
-            line.every(point => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])))) return null;
-        return lines;
-    } catch (error) {
-        return null;
-    }
-}
-
 function communityPoisFromRecord(record) {
     if (typeof record?.poisJson === 'string' && !record.poisJson.trim()) return [];
     let pois;
@@ -528,105 +506,6 @@ function communityPoisFromRecord(record) {
     });
 }
 
-function communityDistanceToRoute(position, lines) {
-    let nearest = Infinity;
-    lines.forEach(line => line.forEach(point => {
-        nearest = Math.min(nearest, communityDistance(position, point));
-    }));
-    return nearest;
-}
-
-function communityDistanceToBounds(position, record) {
-    const minLat = Number(record.minLat), maxLat = Number(record.maxLat);
-    const minLng = Number(record.minLng), maxLng = Number(record.maxLng);
-    if (![minLat, maxLat, minLng, maxLng].every(Number.isFinite)) return Infinity;
-    const nearest = [
-        Math.max(minLat, Math.min(maxLat, position[0])),
-        Math.max(minLng, Math.min(maxLng, position[1]))
-    ];
-    return communityDistance(position, nearest) / 1000;
-}
-
-function communityRawSegments(points, includeElevation = false) {
-    const lines = [];
-    let current = [];
-    for (const point of points || []) {
-        if (point === null) {
-            if (current.length) lines.push(current);
-            current = [];
-            continue;
-        }
-        if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) continue;
-        if (point[5] === 1 && current.length) {
-            lines.push(current);
-            current = [];
-        }
-        if (includeElevation) {
-            current.push([point[0], point[1], communityElevationValue(point)]);
-        } else {
-            current.push([point[0], point[1]]);
-        }
-    }
-    if (current.length) lines.push(current);
-    return lines.filter(line => line.length > 1);
-}
-
-function communityElevationValue(point) {
-    if (!Array.isArray(point) || point.length < 3 || point[2] == null || point[2] === '') return null;
-    const altitude = Number(point[2]);
-    return Number.isFinite(altitude) && altitude >= -500 && altitude <= 9000 ? altitude : null;
-}
-
-function communityElevationProfile(lines) {
-    const segments = [];
-    let distanceM = 0;
-    let ascentM = 0;
-
-    for (const line of lines || []) {
-        const tracker = MTBStatisticsEngine.createElevationTracker();
-        let previousPoint = null;
-        let segment = [];
-        const finishSegment = () => {
-            if (segment.length > 1) segments.push(segment);
-            segment = [];
-        };
-
-        for (const point of line || []) {
-            if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
-                tracker.add(null);
-                finishSegment();
-                previousPoint = null;
-                continue;
-            }
-            if (previousPoint) distanceM += communityDistance(previousPoint, point);
-            previousPoint = point;
-
-            const altitude = communityElevationValue(point);
-            const smoothedAltitude = altitude !== null
-                ? tracker.add(altitude)
-                : tracker.add(null);
-            if (smoothedAltitude === null) {
-                finishSegment();
-                continue;
-            }
-            segment.push({ distanceM, altitude: smoothedAltitude });
-        }
-        finishSegment();
-        ascentM += tracker.gain;
-    }
-
-    const samples = segments.flat();
-    if (!samples.length) return null;
-    return {
-        segments,
-        distanceM,
-        ascentM,
-        minAltitude: Math.min(...samples.map(point => point.altitude)),
-        maxAltitude: Math.max(...samples.map(point => point.altitude)),
-        sampleCount: samples.length
-    };
-}
-
 function renderCommunityElevationProfile(lines, record = null) {
     const section = $('community-detail-elevation');
     const empty = $('community-detail-elevation-empty');
@@ -643,7 +522,7 @@ function renderCommunityElevationProfile(lines, record = null) {
         summary.textContent = '';
         return;
     }
-    const profile = communityElevationProfile(lines);
+    const profile = CommunityRouteGeometry.elevationProfile(lines);
 
     section.hidden = false;
     empty.hidden = Boolean(profile);
@@ -735,51 +614,8 @@ function renderCommunityHeartRateZones(data) {
     });
 }
 
-function communityTrimStart(lines, meters) {
-    const result = lines.map(line => line.map(point => point.slice()));
-    let remaining = meters;
-    while (result.length && remaining > 0) {
-        const line = result[0];
-        if (line.length < 2) { result.shift(); continue; }
-        let passed = 0, index = 1;
-        while (index < line.length) {
-            const length = communityDistance(line[index - 1], line[index]);
-            if (passed + length >= remaining) break;
-            passed += length;
-            index++;
-        }
-        if (index >= line.length) {
-            remaining -= passed;
-            result.shift();
-            continue;
-        }
-        const a = line[index - 1], b = line[index];
-        const length = communityDistance(a, b) || 1;
-        const fraction = Math.max(0, Math.min(1, (remaining - passed) / length));
-        const cut = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
-        if (a.length > 2 || b.length > 2) {
-            const startAltitude = a[2] == null ? null : Number(a[2]);
-            const endAltitude = b[2] == null ? null : Number(b[2]);
-            cut.push(Number.isFinite(startAltitude) && Number.isFinite(endAltitude)
-                ? startAltitude + (endAltitude - startAltitude) * fraction
-                : null);
-        }
-        result[0] = [cut].concat(line.slice(index));
-        remaining = 0;
-    }
-    return result.filter(line => line.length > 1);
-}
-
-function communityTrimEnds(lines, meters) {
-    const trimmed = communityTrimStart(lines, meters);
-    return communityTrimStart(
-        trimmed.slice().reverse().map(line => line.slice().reverse()),
-        meters
-    ).reverse().map(line => line.slice().reverse());
-}
-
 function communityElevationLines(record, lines) {
-    if (communityElevationProfile(lines)
+    if (CommunityRouteGeometry.elevationProfile(lines)
         || !record || record.owner !== Cloud.uid
         || typeof savedRoutes === 'undefined' || !Array.isArray(savedRoutes)) return lines;
 
@@ -790,136 +626,11 @@ function communityElevationLines(record, lines) {
             && Number.isFinite(point[2]) && point[2] >= -500 && point[2] <= 9000));
     if (!localRoute) return lines;
 
-    const localLines = communityRawSegments(localRoute.points, true)
-        .map(line => communitySimplify(line, 8))
+    const localLines = CommunityRouteGeometry.rawSegments(localRoute.points, true)
+        .map(line => CommunityRouteGeometry.simplify(line, 8))
         .filter(line => line.length > 1);
-    const publicLines = communityTrimEnds(localLines, COMMUNITY_TRIM_METERS);
-    return communityElevationProfile(publicLines) ? publicLines : lines;
-}
-
-function communitySimplify(
-    line,
-    toleranceMeters,
-    elevationToleranceMeters = COMMUNITY_ELEVATION_SIMPLIFY_TOLERANCE_M
-) {
-    if (line.length <= 2) return line;
-    const lat0 = line.reduce((sum, point) => sum + point[0], 0) / line.length;
-    const xScale = Math.cos(lat0 * Math.PI / 180) * 111320;
-    const project = point => [point[1] * xScale, point[0] * 110540];
-    const sqTolerance = toleranceMeters * toleranceMeters;
-    const keep = new Uint8Array(line.length);
-    const keepElevation = new Uint8Array(line.length);
-    const distanceFromStart = new Float64Array(line.length);
-    for (let index = 1; index < line.length; index++) {
-        distanceFromStart[index] = distanceFromStart[index - 1] + communityDistance(line[index - 1], line[index]);
-    }
-    keep[0] = keep[line.length - 1] = 1;
-    for (let index = 0; index < line.length;) {
-        if (communityElevationValue(line[index]) === null) {
-            keepElevation[index] = 1;
-            while (index < line.length && communityElevationValue(line[index]) === null) index++;
-            continue;
-        }
-        const start = index;
-        while (index < line.length && communityElevationValue(line[index]) !== null) index++;
-        const end = index - 1;
-        keepElevation[start] = keepElevation[end] = 1;
-        const elevationStack = [[start, end]];
-        while (elevationStack.length) {
-            const [first, last] = elevationStack.pop();
-            if (last - first < 2) continue;
-            const firstAltitude = communityElevationValue(line[first]);
-            const lastAltitude = communityElevationValue(line[last]);
-            const distanceSpan = distanceFromStart[last] - distanceFromStart[first];
-            let maxDeviation = elevationToleranceMeters;
-            let maxIndex = -1;
-            const midpoint = (first + last) / 2;
-            for (let sample = first + 1; sample < last; sample++) {
-                const fraction = distanceSpan > 0
-                    ? (distanceFromStart[sample] - distanceFromStart[first]) / distanceSpan
-                    : (sample - first) / (last - first);
-                const expectedAltitude = firstAltitude + (lastAltitude - firstAltitude) * fraction;
-                const deviation = Math.abs(communityElevationValue(line[sample]) - expectedAltitude);
-                if (deviation > maxDeviation || (maxIndex >= 0 && deviation === maxDeviation
-                    && Math.abs(sample - midpoint) < Math.abs(maxIndex - midpoint))) {
-                    maxDeviation = deviation;
-                    maxIndex = sample;
-                }
-            }
-            if (maxIndex >= 0) {
-                keepElevation[maxIndex] = 1;
-                elevationStack.push([first, maxIndex], [maxIndex, last]);
-            }
-        }
-    }
-    const anchors = [0];
-    for (let index = 1; index < line.length - 1; index++) {
-        if (keepElevation[index]) {
-            keep[index] = 1;
-            anchors.push(index);
-        }
-    }
-    anchors.push(line.length - 1);
-    const stack = [];
-    for (let index = anchors.length - 1; index > 0; index--) {
-        stack.push([anchors[index - 1], anchors[index]]);
-    }
-    while (stack.length) {
-        const pair = stack.pop(), first = pair[0], last = pair[1];
-        const a = project(line[first]), b = project(line[last]);
-        const dx = b[0] - a[0], dy = b[1] - a[1];
-        let maxDeviation = 1, maxIndex = -1;
-        for (let i = first + 1; i < last; i++) {
-            const p = project(line[i]);
-            let t = dx || dy ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy) : 0;
-            t = Math.max(0, Math.min(1, t));
-            const ex = p[0] - (a[0] + t * dx), ey = p[1] - (a[1] + t * dy);
-            const d2 = ex * ex + ey * ey;
-            const deviation = d2 / sqTolerance;
-            if (deviation > maxDeviation) {
-                maxDeviation = deviation;
-                maxIndex = i;
-            }
-        }
-        if (maxIndex >= 0) {
-            keep[maxIndex] = 1;
-            stack.push([first, maxIndex], [maxIndex, last]);
-        }
-    }
-    return line.filter((point, index) => keep[index]);
-}
-
-function communityUploadTrack(route) {
-    // El servidor recorta los extremos antes de guardar; aquí solo reducimos tamaño.
-    const sourceLines = communityRawSegments(route.points, true);
-    let elevationTolerance = COMMUNITY_ELEVATION_SIMPLIFY_TOLERANCE_M;
-    let lines = [];
-    let count = 0;
-    for (let attempt = 0; attempt < 13; attempt++) {
-        lines = sourceLines.map(line => communitySimplify(line, 8, elevationTolerance))
-            .filter(line => line.length > 1);
-        count = lines.reduce((sum, line) => sum + line.length, 0);
-        if (count <= COMMUNITY_MAX_PUBLISHED_TRACK_POINTS) break;
-        elevationTolerance *= 2;
-    }
-    if (count < 2) throw new Error('La ruta no tiene suficientes puntos para compartirla.');
-    if (count > COMMUNITY_MAX_PUBLISHED_TRACK_POINTS) {
-        throw new Error('No se pudo reducir el track a un tamaño seguro para publicarlo.');
-    }
-    return lines;
-}
-
-function communityTrackBounds(lines) {
-    const points = lines.flat();
-    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-    for (let i = 0; i < points.length; i++) {
-        const lat = points[i][0], lng = points[i][1];
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-    }
-    return { minLat, maxLat, minLng, maxLng };
+    const publicLines = CommunityRouteGeometry.trimEnds(localLines, CommunityRouteGeometry.TRIM_METERS);
+    return CommunityRouteGeometry.elevationProfile(publicLines) ? publicLines : lines;
 }
 
 function communityIsDuplicateError(error) {
@@ -950,7 +661,7 @@ async function submitCommunityRoute() {
         formData.append('activityType', activityTypeForRoute(route) || 'mtb');
         const performedAt = communityPerformedDate(route);
         if (performedAt) formData.append('performedAt', performedAt);
-        const trackJson = JSON.stringify(communityUploadTrack(route));
+        const trackJson = JSON.stringify(CommunityRouteGeometry.prepareUpload(route));
         if (trackJson.length > COMMUNITY_MAX_TRACK_JSON_CHARS) {
             throw new Error('El trazado supera el límite de tamaño para publicarlo.');
         }
@@ -1066,7 +777,7 @@ async function loadCommunityFavorites() {
         }
         communityCatalogRoutes = (Array.isArray(response.items) ? response.items : [])
             .map(item => item.expand && item.expand.route)
-            .filter(record => record && communityRecordLines(record));
+            .filter(record => record && CommunityRouteGeometry.recordLines(record));
         communityCatalogRoutes.forEach(record => { record.proximityKm = null; });
         renderCommunityRoutes(communityCatalogRoutes);
         communitySetStatus(communityCatalogRoutes.length
@@ -1086,7 +797,7 @@ function communityPointsForApp(lines) {
         points.push([
             coord[0],
             coord[1],
-            communityElevationValue(coord),
+            CommunityRouteGeometry.elevationValue(coord),
             null,
             null,
             index === 0 && points.length ? 1 : null
@@ -1174,7 +885,7 @@ async function saveCommunityOffline(record, lines) {
 
 function communityPublicPoiData(route, formData) {
     const sourcePois = Array.isArray(route.pois) ? route.pois : [];
-    const segments = communityRawSegments(route.points);
+    const segments = CommunityRouteGeometry.rawSegments(route.points);
     const endpoints = segments.length
         ? [segments[0][0], segments[segments.length - 1][segments[segments.length - 1].length - 1]]
         : [];
@@ -1183,7 +894,8 @@ function communityPublicPoiData(route, formData) {
     sourcePois.forEach(poi => {
         if (!routePoiCoordinatesValid(poi) || !(poi.photo instanceof Blob)
             || poi.photo.size > ROUTE_POI_MAX_FILE_BYTES || poi.photo.type !== 'image/jpeg'
-            || endpoints.some(endpoint => communityDistance([poi.lat, poi.lng], endpoint) < COMMUNITY_TRIM_METERS)) {
+            || endpoints.some(endpoint => CommunityRouteGeometry.distance([poi.lat, poi.lng], endpoint)
+                < CommunityRouteGeometry.TRIM_METERS)) {
             skipped++;
             return;
         }
@@ -1273,7 +985,7 @@ function renderCommunityRoutes(records) {
         return 0;
     });
     sortedRecords.forEach(record => {
-        const lines = communityRecordLines(record);
+        const lines = CommunityRouteGeometry.recordLines(record);
         if (!lines) return;
         const card = document.createElement('article');
         card.className = 'community-route-card route-card-designed';
@@ -1413,15 +1125,15 @@ async function readCommunitySearchCache(
             || cache.difficulty !== difficulty || cache.minAscent !== minAscent
             || Date.now() - cache.savedAt > COMMUNITY_SEARCH_CACHE_MAX_AGE_MS
             || !Array.isArray(cache.routes)) return null;
-        if (searchPosition && (!Array.isArray(cache.position) || communityDistanceToBounds(searchPosition, {
+        if (searchPosition && (!Array.isArray(cache.position) || CommunityRouteGeometry.distanceToBounds(searchPosition, {
             minLat: cache.position[0], maxLat: cache.position[0],
             minLng: cache.position[1], maxLng: cache.position[1]
         }) > 5)) return null;
         if (!searchPosition) return { routes: cache.routes.slice(0, COMMUNITY_MAX_RESULTS), savedAt: cache.savedAt };
         const routes = cache.routes.map(route => {
-            const lines = communityRecordLines(route);
+            const lines = CommunityRouteGeometry.recordLines(route);
             if (!lines) return null;
-            const proximityKm = communityDistanceToRoute(searchPosition, lines) / 1000;
+            const proximityKm = CommunityRouteGeometry.distanceToRoute(searchPosition, lines) / 1000;
             return proximityKm <= radiusKm ? { ...route, proximityKm } : null;
         }).filter(Boolean).sort((a, b) => a.proximityKm - b.proximityKm).slice(0, COMMUNITY_MAX_RESULTS);
         return { routes, savedAt: cache.savedAt };
@@ -1589,7 +1301,7 @@ async function loadCommunityRoutes() {
 
         const candidates = metadata.map(record => ({
             ...record,
-            boundsDistanceKm: searchPosition ? communityDistanceToBounds(searchPosition, record) : 0,
+            boundsDistanceKm: searchPosition ? CommunityRouteGeometry.distanceToBounds(searchPosition, record) : 0,
             indexed: true
         })).filter(record => !searchPosition || record.boundsDistanceKm <= radiusKm)
             .concat(legacyRoutes.map(record => ({ ...record, boundsDistanceKm: 0, indexed: false })))
@@ -1602,10 +1314,10 @@ async function loadCommunityRoutes() {
             const results = await Promise.allSettled(batch.map(async record => {
                 const detail = await cloudApi(`/api/collections/community_routes/records/${encodeURIComponent(record.id)}?fields=trackJson`);
                 const fullRecord = { ...record, trackJson: detail.trackJson };
-                const lines = communityRecordLines(fullRecord);
+                const lines = CommunityRouteGeometry.recordLines(fullRecord);
                 if (!lines) return null;
                 if (!searchPosition) return fullRecord;
-                const proximityKm = communityDistanceToRoute(searchPosition, lines) / 1000;
+                const proximityKm = CommunityRouteGeometry.distanceToRoute(searchPosition, lines) / 1000;
                 return proximityKm <= radiusKm ? { ...fullRecord, proximityKm } : null;
             }));
             if (!isCurrentSearch()) return false;

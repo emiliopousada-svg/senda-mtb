@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const {
     REGION_BOUNDS,
     regionTiles,
@@ -191,4 +194,57 @@ test('formatOfflineBytes formats values correctly', () => {
 test('tileKey and onlineTileKey generate unique formatted identifiers', () => {
     assert.equal(tileKey(12, 2045, 1500), '12/2045/1500');
     assert.equal(onlineTileKey('cyclosm', 14, 4000, 3100), 'cyclosm/14/4000/3100');
+});
+
+test('map style transition keeps the selected layer when some tiles fail but others load', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
+    const start = source.indexOf('function applyMapStyle() {');
+    const end = source.indexOf('\nfunction updateQuickMapStyleButton()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const listeners = new Map();
+    const emit = eventName => {
+        const listener = listeners.get(eventName);
+        if (listener) listener();
+    };
+    const ignLayer = {};
+    const osmLayer = {
+        on(eventName, listener) { listeners.set(eventName, listener); },
+        off(eventName, listener) {
+            if (listeners.get(eventName) === listener) listeners.delete(eventName);
+        },
+        addTo(map) { map.layers.add(this); return this; }
+    };
+    const map = {
+        layers: new Set([ignLayer]),
+        hasLayer(layer) { return this.layers.has(layer); },
+        removeLayer(layer) { this.layers.delete(layer); }
+    };
+    const context = vm.createContext({
+        map,
+        mapStyleLayers: { ign: ignLayer, osm: osmLayer },
+        activeMapStyle: 'ign',
+        pendingMapStyleTransition: null,
+        selectedMapStyle: () => 'osm',
+        navigator: { onLine: true },
+        MAP_RETINA: false,
+        MAP_STYLE_NAMES: { ign: 'IGN', osm: 'OpenStreetMap' },
+        DEFAULT_MAP_STYLE: 'topographic',
+        MAP_STYLE_TRANSITION_TIMEOUT_MS: 12000,
+        $: () => ({ textContent: '' }),
+        setTimeout: () => 1,
+        clearTimeout() {},
+        updateQuickMapStyleButton() {}
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    context.applyMapStyle();
+    emit('tileload');
+    emit('tileerror');
+    emit('load');
+
+    assert.equal(context.activeMapStyle, 'osm');
+    assert.equal(map.layers.has(osmLayer), true);
+    assert.equal(map.layers.has(ignLayer), false);
 });

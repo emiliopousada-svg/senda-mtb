@@ -36,9 +36,10 @@ function request(overrides = {}) {
 
 test('service worker handles only app shell routes and safe navigations', () => {
     const policy = serviceWorkerPolicy();
-    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/app/gps.js')), true);
-    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/app/route-photos.js')), true);
-    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/lib/fit.js')), true);
+    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/app/core.bundle.js')), true);
+    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/app/community.bundle.js')), true);
+    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/lib/chart.umd.js')), true);
+    assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/lib/ble.js')), true);
     assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/data.json')), false);
     assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/index.html?token=secret')), false);
     assert.equal(policy.isAppRequest(request(), new URL('https://example.test/mtb/api/routes')), false);
@@ -156,6 +157,21 @@ test('service worker precaches every local script and stylesheet loaded by index
     assert.deepEqual(missing, [], `Faltan en SHELL_URLS de sw.js: ${missing.join(', ')}`);
 });
 
+test('lazy application domains stay in the offline shell while their execution is deferred', () => {
+    const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    const shell = sw.match(/const SHELL_URLS = \[([\s\S]*?)\];/)[1];
+    const deferred = sw.match(/const DEFERRED_APP_URLS = \[([\s\S]*?)\];/)[1];
+    assert.match(shell, /\.\.\.DEFERRED_APP_URLS/);
+    for (const asset of [
+        'app/community.bundle.js',
+        'app/tools.bundle.js',
+        'lib/chart.umd.js'
+    ]) {
+        const escapedAsset = new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        assert.match(deferred, escapedAsset);
+    }
+});
+
 test('service worker precaches the Routes hero artwork', () => {
     const root = path.join(__dirname, '..');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
@@ -177,10 +193,10 @@ test('service worker precaches all supplied activity illustrations', () => {
 });
 
 test('cloud API and route sync load before cloud startup', () => {
-    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    const apiIndex = html.indexOf('app/cloud-api.js');
-    const routeSyncIndex = html.indexOf('app/cloud-routes-sync.js');
-    const cloudIndex = html.indexOf('app/cloud.js');
+    const prepareWeb = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-web.js'), 'utf8');
+    const apiIndex = prepareWeb.indexOf("'app/cloud-api.js'");
+    const routeSyncIndex = prepareWeb.indexOf("'app/cloud-routes-sync.js'");
+    const cloudIndex = prepareWeb.indexOf("'app/cloud.js'");
 
     assert.ok(apiIndex >= 0 && routeSyncIndex >= 0 && cloudIndex >= 0);
     assert.ok(apiIndex < routeSyncIndex && routeSyncIndex < cloudIndex);

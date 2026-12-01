@@ -137,7 +137,7 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
     };
 }
 
-test('server and client use the same matching algorithm for verified efforts', () => {
+test('server and client use the same matching algorithm for community efforts', () => {
     const activity = { points: activityPoints };
     assert.deepEqual(
         serverUtils.matchActivity(activity, communityLines),
@@ -145,11 +145,11 @@ test('server and client use the same matching algorithm for verified efforts', (
     );
 });
 
-test('effort endpoint replaces an unverified declaration with time recalculated from the private track', () => {
+test('matching a client-controlled track never creates a verified effort', () => {
     const legacy = createRecord('legacyEffort', {
         owner: 'user123',
         segment: 'segment123',
-        elapsedSeconds: 1,
+        elapsedSeconds: 60,
         verified: false
     });
     const handlers = loadHandlers({ existingEffort: legacy });
@@ -157,10 +157,26 @@ test('effort endpoint replaces an unverified declaration with time recalculated 
 
     assert.equal(response.status, 200);
     assert.equal(response.data.elapsedSeconds, 35);
-    assert.equal(response.data.verified, true);
+    assert.equal(response.data.verified, false);
     assert.equal(handlers.savedRecord.values.sourceRoute, 'privateRoute123');
     assert.equal(handlers.savedRecord.values.elapsedSeconds, 35);
-    assert.equal(handlers.savedRecord.values.verified, true);
+    assert.equal(handlers.savedRecord.values.verified, false);
+});
+
+test('effort endpoint downgrades legacy verified records even when the new time is slower', () => {
+    const legacy = createRecord('legacyEffort', {
+        owner: 'user123',
+        segment: 'segment123',
+        elapsedSeconds: 30,
+        verified: true
+    });
+    const handlers = loadHandlers({ existingEffort: legacy });
+    const response = handlers.apiHandler({ kind: 'segment', targetId: 'segment123', clientId: 42 });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.elapsedSeconds, 30);
+    assert.equal(response.data.verified, false);
+    assert.equal(handlers.savedRecord.values.verified, false);
 });
 
 test('effort endpoint rejects a route that is not synchronized to the authenticated owner', () => {
@@ -190,6 +206,35 @@ test('segment effort migration installs a database guard against concurrent regr
                 return { execute() {} };
             }
         })
+    });
+
+    test('community effort migration reclassifies all client-matched times as unverified', () => {
+        let up;
+        let down;
+        vm.runInContext(
+            fs.readFileSync(path.join(__dirname, '..', 'pb_migrations', '1794837007_unverify_client_matched_efforts.js'), 'utf8'),
+            vm.createContext({
+                migrate(upCallback, downCallback) {
+                    up = upCallback;
+                    down = downCallback;
+                }
+            })
+        );
+        const queries = [];
+        const app = {
+            db: () => ({
+                newQuery(query) {
+                    return { execute() { queries.push(query); } };
+                }
+            })
+        };
+
+        up(app);
+
+        assert.equal(queries.length, 2);
+        assert.match(queries[0], /UPDATE community_route_efforts SET verified = 0 WHERE verified = 1/);
+        assert.match(queries[1], /UPDATE community_segment_efforts SET verified = 0 WHERE verified = 1/);
+        assert.equal(typeof down, 'function');
     });
     assert.match(sql, /BEFORE UPDATE OF elapsedSeconds ON community_segment_efforts/);
     assert.match(sql, /WHEN NEW\.elapsedSeconds > OLD\.elapsedSeconds/);

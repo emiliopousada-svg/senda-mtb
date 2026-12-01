@@ -18,6 +18,7 @@ function navigationContext(offsets, widths) {
     const bodyClasses = new Set();
     const mapPageListeners = new Map();
     const timers = [];
+    const domainScripts = [];
     const routeResourceEvents = [];
     const mapPage = {
         addEventListener(type, callback) { mapPageListeners.set(type, callback); }
@@ -41,18 +42,31 @@ function navigationContext(offsets, widths) {
         })),
         style: {}
     };
+    const fakeDocument = {
+        addEventListener() {},
+        querySelectorAll(selector) {
+            return selector === '.nav-btn' ? navButtons : (queryResults.get(selector) || []);
+        },
+        querySelector(selector) { return queryOneResults.get(selector) || null; },
+        getElementById(id) { return id === 'page-map' ? mapPage : (elements.get(id) || null); },
+        createElement() {
+            return {
+                listeners: {},
+                addEventListener(type, callback) { this.listeners[type] = callback; }
+            };
+        },
+        head: {
+            appendChild(script) {
+                domainScripts.push(script);
+                Promise.resolve().then(() => script.listeners.load());
+            }
+        },
+        documentElement: { clientWidth: widths[0] },
+        body
+    };
     const context = vm.createContext({
         $: selector => elements.get(selector) || (selector === 'swiper' ? swiper : null),
-        document: {
-            addEventListener() {},
-            querySelectorAll(selector) {
-                return selector === '.nav-btn' ? navButtons : (queryResults.get(selector) || []);
-            },
-            querySelector(selector) { return queryOneResults.get(selector) || null; },
-            getElementById(id) { return id === 'page-map' ? mapPage : (elements.get(id) || null); },
-            documentElement: { clientWidth: widths[0] },
-            body
-        },
+        document: fakeDocument,
         map: null,
         statsNeedsRefresh: false,
         setTimeout(callback, delay) {
@@ -62,6 +76,7 @@ function navigationContext(offsets, widths) {
         },
         clearTimeout(timer) { if (timer) timer.cleared = true; },
         requestAnimationFrame(callback) { callback(); },
+        toast() {},
         ResizeObserver: undefined,
         routesDisposePageResources() { routeResourceEvents.push('dispose'); },
         renderSavedRoutes() { routeResourceEvents.push('render'); },
@@ -87,7 +102,7 @@ function navigationContext(offsets, widths) {
     });
     vm.runInContext(navigationSource, context);
     return {
-        context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers,
+        context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers, domainScripts,
         routeResourceEvents
     };
 }
@@ -233,6 +248,25 @@ test('navigating away from tools closes its nested workspaces', () => {
     assert.equal(context.closedToolWorkspaces, 0);
     context.goToPage(3);
     assert.equal(context.closedToolWorkspaces, 1);
+});
+
+test('community and tools bundles load once when their pages are first opened', async () => {
+    const offsets = Array.from({ length: 8 }, (_, index) => index * 100);
+    const widths = offsets.map(() => 100);
+    const { context, domainScripts } = navigationContext(offsets, widths);
+
+    context.goToPage(2);
+    context.goToPage(2);
+    await Promise.resolve();
+    assert.deepEqual(domainScripts.map(script => script.src), ['app/community.bundle.js']);
+
+    context.goToPage(7);
+    context.goToPage(7);
+    await Promise.resolve();
+    assert.deepEqual(domainScripts.map(script => script.src), [
+        'app/community.bundle.js',
+        'app/tools.bundle.js'
+    ]);
 });
 
 test('hardware back closes an open control-center workspace before leaving tools', () => {

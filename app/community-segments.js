@@ -13,13 +13,13 @@ function communityPrepareHubSegments(segments, position) {
         && Number.isFinite(position[1]) && position[1] >= -180 && position[1] <= 180;
     return segments.map(segment => {
         const route = segment && segment.expand && segment.expand.route;
-        const geometry = communityRecordLines(segment);
+        const geometry = CommunityRouteGeometry.recordLines(segment);
         return {
             ...segment,
             communityRouteTitle: String(route && route.title || '').trim() || 'Ruta de la comunidad',
             communityRouteLocation: [route && route.locality, route && route.province].filter(Boolean).join(' · '),
             communityProximityMeters: hasPosition && geometry
-                ? communityDistanceToRoute(position, geometry)
+                ? CommunityRouteGeometry.distanceToRoute(position, geometry)
                 : null
         };
     }).sort((a, b) => {
@@ -47,7 +47,7 @@ async function communityFindAutomaticSegmentEffortImprovements(activities, segme
     let checked = 0;
     for (const segment of Array.isArray(segments) ? segments : []) {
         if (!segment || !segment.id || !shouldContinue()) return null;
-        const lines = communityRecordLines(segment);
+        const lines = CommunityRouteGeometry.recordLines(segment);
         if (!lines) continue;
         const existing = existingEfforts.get(segment.id) || null;
         const storedTime = Number(existing && existing.elapsedSeconds);
@@ -155,7 +155,7 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
         activities, segments, effortsBySegment, isCurrent
     );
     if (!improvements || !isCurrent()) return;
-    let updated = 0, failed = 0;
+    let updated = 0, uncertified = 0, failed = 0;
     for (const improvement of improvements) {
         if (!isCurrent()) return;
         try {
@@ -167,7 +167,8 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
             if (!isCurrent()) return;
             if (!saved || !saved.id) throw new Error('El servidor no devolvió la marca guardada.');
             effortsBySegment.set(improvement.segmentId, saved);
-            updated++;
+            if (saved.verified === true) updated++;
+            else uncertified++;
         } catch (error) {
             if (!isCurrent()) return;
             failed++;
@@ -185,6 +186,9 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
         communityAutomaticSegmentEffortFailureNotified = false;
     } else {
         toast(`No se pudieron guardar ${failed} mejor(es) tiempo(s) de segmentos. Se volverán a comprobar más adelante.`);
+    }
+    if (uncertified > 0) {
+        toast(`Se detectaron ${uncertified} coincidencia(s), pero no están certificadas y no se publicarán en los rankings.`);
     }
     if (updated > 0) {
         toast(`¡Nuevo récord! Se ha actualizado tu mejor tiempo en ${updated} segmento(s).`);
@@ -413,7 +417,7 @@ $('community-hub-segments-refresh')?.addEventListener('click', communityLoadHubS
 function communityNearestRoutePoint(latlng, lines) {
     let nearest = null, distance = Infinity;
     lines.forEach((line, lineIndex) => line.forEach((point, pointIndex) => {
-        const candidateDistance = communityDistance([latlng.lat, latlng.lng], point);
+        const candidateDistance = CommunityRouteGeometry.distance([latlng.lat, latlng.lng], point);
         if (candidateDistance < distance) {
             distance = candidateDistance;
             nearest = { lineIndex, pointIndex, point, distance: candidateDistance };

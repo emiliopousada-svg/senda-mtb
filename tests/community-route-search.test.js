@@ -50,13 +50,17 @@ function communityContext(overrides = {}) {
         Cloud: { loggedIn: () => false, uid: '', server: '', authGeneration: 0 },
         navigator: { onLine: true },
         DB: { kvGet: async () => null, kvSet: async () => {} },
-        communityRecordLines: record => record.lines || [[40, -3], [40, -2.99]],
         communityPoisFromRecord: () => [],
         communityBeginSegmentCreation() {},
         communityCancelSegmentCreation() {},
         communitySubmitSegment() {},
         ...overrides
     });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'community-route-geometry.js'), 'utf8'),
+        context
+    );
+    vm.runInContext('globalThis.CommunityRouteGeometry = CommunityRouteGeometry', context);
     vm.runInContext(
         fs.readFileSync(path.join(__dirname, '..', 'app', 'statistics-engine.js'), 'utf8'),
         context
@@ -319,7 +323,6 @@ test('community publication refreshes its total even when local persistence fail
         },
         communityPublicPoiData: () => ({ json: '[]', skipped: 0, count: 0 }),
         communityPerformedDate: () => null,
-        communityUploadTrack: () => [[[40, -3, 100], [40.001, -3, 110]]],
         activityTypeForRoute: () => 'mtb',
         cloudApi: async () => ({ id: 'published-route' }),
         setTimeout: () => 0,
@@ -328,14 +331,17 @@ test('community publication refreshes its total even when local persistence fail
     });
     const order = [];
     context.refreshCalls = order;
-    context.testUploadTrack = () => [[[40, -3, 100], [40.001, -3, 110]]];
     context.testPublicPoiData = () => ({ json: '[]', skipped: 0, count: 0 });
     vm.runInContext(
-        'refreshCommunityPublishedCount = () => refreshCalls.push("count"); communityUploadTrack = testUploadTrack; communityPublicPoiData = testPublicPoiData;',
+        'refreshCommunityPublishedCount = () => refreshCalls.push("count"); communityPublicPoiData = testPublicPoiData;',
         context
     );
     context.renderSavedRoutes = () => order.push('render');
-    const route = { id: 8, name: 'Ridge', points: [] };
+    const route = {
+        id: 8,
+        name: 'Ridge',
+        points: [[40, -3, 100], [40.001, -3, 110]]
+    };
     context.testRoute = route;
     vm.runInContext('communityShareRoute = testRoute', context);
     getElement('community-share-autonomous-community').value = 'Galicia';
@@ -361,13 +367,13 @@ test('community publication preserves elevation peaks and profile skips missing 
         [40.004, -3, 100, 5, null, null],
         [40.005, -3, 110, 6, null, null]
     ];
-    const uploaded = context.communityUploadTrack({ points }).flat();
+    const uploaded = context.CommunityRouteGeometry.prepareUpload({ points }).flat();
 
     assert.ok(uploaded.length > 4);
     assert.ok(uploaded.some(point => point[2] === 110));
     assert.ok(uploaded.some(point => point[2] === null));
 
-    const profile = context.communityElevationProfile([uploaded]);
+    const profile = context.CommunityRouteGeometry.elevationProfile([uploaded]);
     assert.ok(profile);
     assert.equal(profile.segments.length, 2);
     assert.equal(profile.sampleCount, 5);
@@ -394,7 +400,9 @@ test('saving a community route locally preserves its elevation samples', () => {
             [41.001, -4, 120, null, null, null]
         ]
     );
-    assert.ok(context.communityElevationProfile(context.communityRawSegments(route.points, true)));
+    assert.ok(context.CommunityRouteGeometry.elevationProfile(
+        context.CommunityRouteGeometry.rawSegments(route.points, true)
+    ));
 });
 
 test('community track simplification reduces long tracks with missing altitude and preserves profile gaps', () => {
@@ -405,7 +413,7 @@ test('community track simplification reduces long tracks with missing altitude a
         null
     ]);
 
-    const simplified = context.communityUploadTrack({ points }).flat();
+    const simplified = context.CommunityRouteGeometry.prepareUpload({ points }).flat();
 
     assert.equal(simplified.length, 2);
     assert.deepEqual(Array.from(simplified[0]), [40, -3, null]);
@@ -416,7 +424,7 @@ test('community track simplification reduces long tracks with missing altitude a
         -4,
         index < 10 || index > 89 ? 100 + (index % 2) * 10 : null
     ]);
-    const gapSimplified = context.communityUploadTrack({ points: gapTrack }).flat();
+    const gapSimplified = context.CommunityRouteGeometry.prepareUpload({ points: gapTrack }).flat();
     assert.ok(gapSimplified.some(point => point[2] === null));
     assert.ok(gapSimplified.length < gapTrack.length);
 });
@@ -429,7 +437,7 @@ test('community track simplification retains a peak in a long ascent and descent
         index <= 2000 ? index * 0.05 : (4000 - index) * 0.05
     ]);
 
-    const simplified = context.communityUploadTrack({ points }).flat();
+    const simplified = context.CommunityRouteGeometry.prepareUpload({ points }).flat();
 
     assert.ok(simplified.length <= 3000);
     assert.ok(simplified.some(point => point[2] === 100));
@@ -443,7 +451,7 @@ test('community publication increases elevation tolerance to meet its point budg
         index % 2 ? 120 : 100
     ]);
 
-    const simplified = context.communityUploadTrack({ points }).flat();
+    const simplified = context.CommunityRouteGeometry.prepareUpload({ points }).flat();
 
     assert.ok(simplified.length <= 3000);
     assert.deepEqual(Array.from(simplified[0]), points[0]);
@@ -458,7 +466,7 @@ test('community elevation simplification accounts for uneven sample spacing', ()
         [40.01, -3, 200]
     ];
 
-    const simplified = context.communityUploadTrack({ points }).flat();
+    const simplified = context.CommunityRouteGeometry.prepareUpload({ points }).flat();
 
     assert.ok(simplified.some(point => point[2] === 150));
 });
@@ -473,8 +481,8 @@ test('community track segmentation preserves explicit pause separators', () => {
         [41.001, -4, 130]
     ];
 
-    const lines = context.communityRawSegments(points, true);
-    const uploaded = context.communityUploadTrack({ points });
+    const lines = context.CommunityRouteGeometry.rawSegments(points, true);
+    const uploaded = context.CommunityRouteGeometry.prepareUpload({ points });
 
     assert.equal(lines.length, 2);
     assert.equal(uploaded.length, 2);
@@ -485,7 +493,7 @@ test('community track segmentation preserves explicit pause separators', () => {
 test('community profile does not invent altitude when the route has only coordinates', () => {
     const { context } = communityContext();
 
-    assert.equal(context.communityElevationProfile([[
+    assert.equal(context.CommunityRouteGeometry.elevationProfile([[
         [40, -3],
         [40.001, -3],
         [40.002, -3]
@@ -534,7 +542,7 @@ test('community server detail can recover its owner route profile without exposi
         { id: 'route-1', owner: 'user-1' },
         [[[40, -3], [40.01, -3]]]
     );
-    assert.ok(context.communityElevationProfile(recovered));
+    assert.ok(context.CommunityRouteGeometry.elevationProfile(recovered));
     assert.equal(context.communityElevationLines(
         { id: 'route-1', owner: 'another-user' },
         [[[40, -3], [40.01, -3]]]

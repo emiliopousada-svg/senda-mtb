@@ -1,9 +1,15 @@
 // Service Worker de senda-mtb
-// - Guarda la app y las librerías para que abra sin conexión.
+// - Guarda el núcleo y los dominios diferidos para mantener la app disponible sin conexión.
 // - Los mapas offline (teselas del IGN) se guardan en IndexedDB desde la propia aplicación.
 // prepare-web.js sustituye la versión y el hash del service worker en cada build.
-const SHELL = 'mtbpro-shell-v__APP_VERSION__-v17-__SW_HASH__';
+const SHELL = 'mtbpro-shell-v__APP_VERSION__-v18-__SW_HASH__';
 const SHELL_PREFIX = 'mtbpro-shell-';
+
+const DEFERRED_APP_URLS = [
+  'app/community.bundle.js',
+  'app/tools.bundle.js',
+  'lib/chart.umd.js'
+];
 
 const SHELL_URLS = [
   './',
@@ -23,50 +29,8 @@ const SHELL_URLS = [
   'app/activity-icons/horse.png',
   'app/activity-icons/running.png',
   'app/activity-icons/indoor.png',
-  'app/route-relief.js',
-  'app/dashboard.js',
-  'app/config.js',
-  'app/storage.js',
-  'app/navigation.js',
-  'app/state.js',
-  'app/offline-maps.js',
-  'app/map.js',
-  'app/recording-panel.js',
-  'app/route-photos.js',
-  'app/account-avatar.js',
-  'app/gps.js',
-  'app/recording.js',
-  'app/cockpit.js',
-  'app/route-following.js',
-  'app/routes.js',
-  'lib/fit.js',
-  'app/route-files.js',
-  'app/statistics-engine.js',
-  'app/community-performance.js',
-  'app/stats.js',
-  'app/sensors.js',
-  'app/pois.js',
-  'app/group-rankings.js',
-  'app/groups.js',
-  'app/safety.js',
-  'app/garage.js',
-  'app/calendar.js',
-  'app/tools.js',
-  'app/ui.js',
-  'lib/native-app.js',
-  'app/cloud-api.js',
-  'app/cloud-routes-sync.js',
-  'app/cloud-preferences.js',
-  'app/cloud.js',
-  'app/profile.js',
-  'app/community-social.js',
-  'app/community-performance-ui.js',
-  'app/community-segments.js',
-  'app/community-routes.js',
-  'app/community-league.js',
-  'app/community-hub.js',
-  'app/screen-activity.js',
-  'app/back-button.js',
+  'app/core.bundle.js',
+  ...DEFERRED_APP_URLS,
   'lib/ble.js',
   'lib/leaflet/leaflet.css',
   'lib/leaflet/leaflet.js',
@@ -76,7 +40,6 @@ const SHELL_URLS = [
   'lib/leaflet/images/marker-icon.png',
   'lib/leaflet/images/marker-icon-2x.png',
   'lib/leaflet/images/marker-shadow.png',
-  'lib/chart.umd.js',
   'lib/maplibre-gl.css',
   'lib/maplibre-gl.js'
 ];

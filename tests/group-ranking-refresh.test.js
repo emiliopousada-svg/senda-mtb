@@ -16,6 +16,8 @@ function rankingContext() {
         currentGroupId: 'group-a',
         refreshGroups: [],
         requests: [],
+        renderCount: 0,
+        cloud: { server: 'https://server.example', uid: 'user-1', authGeneration: 1 },
         status: {
             textContent: '',
             classList: {
@@ -25,18 +27,33 @@ function rankingContext() {
         }
     };
     const context = vm.createContext({
+        AbortController,
         $: id => id === 'group-ranking-status' ? state.status : null,
-        Cloud: { loggedIn: () => true },
+        Cloud: { ...state.cloud, loggedIn: () => true },
         groupJoined: true,
         groupName: () => state.currentGroupId,
-        cloudApi: () => new Promise((resolve, reject) => state.requests.push({ resolve, reject })),
-        renderGroupMetricRanking() {},
+        cloudApi: (_path, _method, _body, options) => new Promise((resolve, reject) =>
+            state.requests.push({ resolve, reject, signal: options.signal })),
+        renderGroupMetricRanking() { state.renderCount++; },
         renderGroupRankingPending() {},
         renderCommunityCompetitionStatus() {},
         refreshCommunityLeague() { state.refreshGroups.push(state.currentGroupId); },
         console: { warn() {} }
     });
-    vm.runInContext(`let groupRankingMembers = [];\n${rankingLoaderSource}\nglobalThis.loadGroupRankings = loadGroupRankings;`, context);
+    vm.runInContext(`
+        let groupRankingMembers = [];
+        let groupRankingRequest = null;
+        let groupRankingRequestId = 0;
+        function cancelGroupRankingRequest() {
+            const request = groupRankingRequest;
+            if (!request) return;
+            groupRankingRequest = null;
+            groupRankingRequestId++;
+            request.controller.abort();
+        }
+        ${rankingLoaderSource}
+        globalThis.loadGroupRankings = loadGroupRankings;
+    `, context);
     return { context, state };
 }
 
@@ -62,4 +79,34 @@ test('stale ranking response refreshes the active group section instead of keepi
 
     assert.deepEqual(state.refreshGroups, ['group-b']);
     assert.equal(state.status.textContent, 'Cargando marcas del grupo…');
+});
+
+test('ten overlapping ranking refreshes share one fetch and one DOM reset', async () => {
+    const { context, state } = rankingContext();
+    const refreshes = Array.from({ length: 10 }, () => context.loadGroupRankings());
+
+    assert.equal(state.requests.length, 1);
+    assert.equal(state.renderCount, 6);
+    state.requests[0].resolve({ members: [], group: { name: 'Group A' } });
+    await Promise.all(refreshes);
+
+    assert.equal(state.refreshGroups.length, 1);
+    assert.equal(state.renderCount, 12);
+    assert.equal(state.status.textContent, 'Group A · clasificación del grupo');
+});
+
+test('ranking request is cancelled when navigation refreshes a different group', async () => {
+    const { context, state } = rankingContext();
+    const first = context.loadGroupRankings();
+    state.currentGroupId = 'group-b';
+    const second = context.loadGroupRankings();
+
+    assert.equal(state.requests.length, 2);
+    assert.equal(state.requests[0].signal.aborted, true);
+    state.requests[1].resolve({ members: [], group: { name: 'Group B' } });
+    await second;
+    state.requests[0].resolve({ members: [], group: { name: 'Old Group' } });
+    await first;
+
+    assert.equal(state.status.textContent, 'Group B · clasificación del grupo');
 });

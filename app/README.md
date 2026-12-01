@@ -4,20 +4,9 @@ The HTML shell and styles live in `index.html` and `styles.css`. Runtime code is
 
 ## Load order
 
-The scripts are classic scripts loaded synchronously from `index.html`. Their order is intentional: they share the existing application state, and top-level functions remain available to the inline HTML handlers. Keep the order in `index.html` when moving code between files.
+`index.html` loads the Leaflet and MapLibre libraries followed by `core.bundle.js`, which `scripts/prepare-web.js` builds from ordered classic scripts. These scripts share application state and expose functions to inline handlers, so keep the order in that bundle intentional. `community.bundle.js` and `tools.bundle.js` are loaded on demand when their pages are opened.
 
-1. `config.js` — app configuration and shared utilities
-2. `storage.js` — IndexedDB and elevation calculations
-3. `navigation.js` and `state.js` — page navigation and shared app state
-4. `offline-maps.js` — offline map tile storage and downloads
-5. `map.js` — map setup, zoom/centre/orientation controls
-6. `route-photos.js` — route-photo processing, POI markers and private route-photo serialization
-7. `gps.js` and `recording.js` — location tracking and ride recording
-8. `route-following.js`, `routes.js` and `route-files.js` — route guidance, saved rides and GPX/KML/GeoJSON import/export
-9. `statistics-engine.js` and `stats.js` — pure activity calculations and statistics UI
-10. `sensors.js`, `pois.js` and `groups.js` — Bluetooth sensors, shared map places and live group locations
-11. `ui.js`, `cloud.js` and `community-routes.js` — app startup, account and route synchronization
-12. `lib/native-app.js` and `back-button.js` — Capacitor Android back-button integration; it closes active dialogs and nested route views before returning through visited app pages.
+The core bundle loads configuration and the statistics engine first, then `community-route-geometry.js` before the map, route, and community-route consumers. That geometry module exposes its helpers through `CommunityRouteGeometry`. The community bundle contains social, segment, league, and hub UI modules.
 
 The statistics engine reads saved GPS points without modifying them. Its focused regression tests run with `npm run test:statistics`.
 The route-analysis view uses the engine's filtered GPS segments for Leaflet and keeps its map layers separate from the main map. Its elevation profile can be compared across two recorded activities and moves a marker to the selected GPS point; it uses the selected map style online and the existing IGN tile cache offline.

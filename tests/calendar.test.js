@@ -142,11 +142,15 @@ test('calendar day selection filters events and new events persist locally', () 
 test('calendar is available from tools without changing the six-item bottom navigation', () => {
     const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
     const tools = fs.readFileSync(path.join(__dirname, '../app/tools.js'), 'utf8');
+    const navigationSource = fs.readFileSync(path.join(__dirname, '../app/navigation.js'), 'utf8');
+    const prepareWeb = fs.readFileSync(path.join(__dirname, '../scripts/prepare-web.js'), 'utf8');
     const navigation = html.match(/<nav class="mobile-nav"[\s\S]*?<\/nav>/)[0];
     assert.match(html, /data-tool="calendar"[^>]*>[\s\S]*Calendario/);
     assert.match(html, /id="calendar-workspace"[\s\S]*id="calendar-create-dialog"/);
     assert.match(tools, /case 'calendar':[\s\S]*calendarOpenWorkspace\(\)/);
-    assert.ok(html.indexOf('app/calendar.js') < html.indexOf('app/tools.js'));
+    assert.match(navigationSource, /tools: 'app\/tools\.bundle\.js'/);
+    assert.ok(prepareWeb.indexOf("'app/calendar.js'") < prepareWeb.indexOf("'app/tools.js'"));
+    assert.doesNotMatch(html, /app\/calendar\.js|app\/tools\.js/);
     assert.deepEqual(
         [...navigation.matchAll(/<span>(Inicio|Rutas|Mapa|Comunidad|Stats|Perfil)<\/span>/g)].map(match => match[1]),
         ['Inicio', 'Rutas', 'Mapa', 'Comunidad', 'Stats', 'Perfil']

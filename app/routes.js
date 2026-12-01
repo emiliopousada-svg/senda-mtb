@@ -183,7 +183,7 @@ function createRouteCardMap(route) {
 
 function showRouteCardMap(container, route) {
     if (typeof L === 'undefined' || typeof communityRawSegments !== 'function') return;
-    const lines = routeCardSampleSegments(communityRawSegments(route.points, true));
+    const lines = routeCardSampleSegments(CommunityRouteGeometry.rawSegments(route.points, true));
     if (!lines.length) return;
     let previewMap = null;
     try {
@@ -903,7 +903,7 @@ async function openSavedRouteDetail(route, options = {}) {
     catch (error) { console.warn('No se pudieron cargar las fotos de la ruta:', error); }
     if (route.communityRouteId
         && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
-    const lines = communityRawSegments(route.points, true);
+    const lines = CommunityRouteGeometry.rawSegments(route.points, true);
     if (!lines.length && route.indoor !== true) {
         toast('Esta ruta no contiene un trazado que se pueda mostrar.');
         return;
@@ -920,7 +920,7 @@ async function openSavedRouteDetail(route, options = {}) {
         && typeof lastLat === 'number' && Number.isFinite(lastLat)
         && typeof lastLon === 'number' && Number.isFinite(lastLon)
         && typeof communityDistanceToRoute === 'function'
-        ? communityDistanceToRoute([lastLat, lastLon], lines) / 1000
+        ? CommunityRouteGeometry.distanceToRoute([lastLat, lastLon], lines) / 1000
         : null;
     const autonomousCommunity = typeof communityAutonomousCommunity === 'function'
         ? communityAutonomousCommunity(route.province)
@@ -1040,7 +1040,7 @@ $('saved-routes-list').addEventListener('click', async e => {
     if (inTrash) {
         if (btn.dataset.act === 'trash-export') {
             const safe = String(r.name || 'ruta').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim() || 'ruta';
-            download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
+            await download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
         } else if (btn.dataset.act === 'trash-restore') {
             try {
                 const restored = await DB.restoreTrashedRoute(id);
@@ -1091,7 +1091,7 @@ $('saved-routes-list').addEventListener('click', async e => {
         await editSavedRoute(r);
     } else if (btn.dataset.act === 'gpx') {
         const safe = r.name.replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim() || 'ruta';
-        download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
+        await download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
     } else if (btn.dataset.act === 'community') {
         try { await DB.loadRoutePhotos(r); }
         catch (error) { console.warn('No se pudieron cargar las fotos de la ruta:', error); }

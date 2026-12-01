@@ -8,6 +8,195 @@ const {
     validateStagingServer
 } = require('../scripts/pocketbase-staging-smoke.js');
 
+const USERS = {
+    owner: { token: 'owner-token', record: { id: 'owner-id', verified: true, nickname: 'Owner' } },
+    member: { token: 'member-token', record: { id: 'member-id', verified: true, nickname: 'Member' } }
+};
+
+function response(body, status = 200, headers = { 'Content-Type': 'application/json' }) {
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
+}
+
+function mockStagingServer({ memberInitiallyJoined = false } = {}) {
+    const calls = [];
+    const routes = new Map();
+    const pois = new Map();
+    const locations = new Map();
+    const fileTokens = new Map([
+        ['owner-file-token', 'owner-id'],
+        ['member-file-token', 'member-id']
+    ]);
+    const trackContents = JSON.stringify({ points: [[40, -3], [40.001, -3.001]] });
+    let groupExists = true;
+    let memberJoined = memberInitiallyJoined;
+    let inviteCode = 'INVITECODE12';
+
+    const fetchImpl = async (url, options) => {
+        const path = url.pathname;
+        const method = options.method || 'GET';
+        const token = options.headers && options.headers.Authorization;
+        const user = Object.values(USERS).find(account => account.token === token);
+        calls.push({ path, method, token, body: options.body, search: url.search });
+
+        if (path === '/api/health') return response({});
+        if (path === '/api/collections/users/auth-with-password') {
+            const credentials = JSON.parse(options.body);
+            return response(USERS[credentials.identity === 'owner@example.test' ? 'owner' : 'member']);
+        }
+        if (path === '/api/mtb/groups/my') {
+            return token === 'owner-token'
+                ? response({
+                    groups: [{ id: 'group-id', isAdmin: true, inviteCode }],
+                    activeGroupId: 'group-id'
+                })
+                : memberJoined
+                    ? response({ groups: [{ id: 'group-id', isAdmin: false }], activeGroupId: 'group-id' })
+                    : response({ groups: [], activeGroupId: '' });
+        }
+        if (COMMUNITY_COLLECTIONS.some(collection => path.startsWith(`/api/collections/${collection}/records`))) {
+            return response({ items: [] });
+        }
+        if (path === '/api/mtb/groups/create' && method === 'POST') {
+            const body = JSON.parse(options.body);
+            if (!body.name) return response({ message: 'Escribe un nombre para el grupo.' }, 400);
+            return response({ group: { id: 'group-id', inviteCode: 'INVITECODE12' } });
+        }
+        if (path === '/api/mtb/groups/join' && method === 'POST') {
+            if (JSON.parse(options.body).code !== inviteCode) {
+                return response({ message: 'Código inválido' }, 400);
+            }
+            memberJoined = true;
+            return response({ group: { id: 'group-id' } });
+        }
+        if (path === '/api/mtb/groups/members') {
+            if (user === USERS.owner) {
+                const members = [{ userId: 'owner-id', isAdmin: true }];
+                if (memberJoined) members.push({ userId: 'member-id', isAdmin: false });
+                return response({ members });
+            }
+            return response({ message: 'Solo el administrador.' }, 403);
+        }
+        if (path === '/api/mtb/groups/live') {
+            if (user === USERS.owner || memberJoined) {
+                return response({ items: Array.from(locations.values()) });
+            }
+            return response({ message: 'No hay un grupo activo.' }, 404);
+        }
+        if (path === '/api/mtb/groups/revoke' && method === 'POST') {
+            memberJoined = false;
+            inviteCode = 'ROTATEDCODE12';
+            return response({ ok: true });
+        }
+        if (path === '/api/collections/mtb_group_members/records') {
+            return response({ message: 'Forbidden' }, 403);
+        }
+        if (path === '/api/files/token' && method === 'POST') {
+            return response({ token: user === USERS.owner ? 'owner-file-token' : 'member-file-token' });
+        }
+        if (path.startsWith('/api/files/routes/')) {
+            const fileToken = new URLSearchParams(url.search).get('token');
+            if (fileTokens.get(fileToken) !== 'owner-id') return response({ message: 'Forbidden' }, 403);
+            return response(trackContents, 200, { 'Content-Type': 'application/json' });
+        }
+        if (path === '/api/collections/routes/records' && method === 'POST') {
+            const form = options.body;
+            const id = 'private-route';
+            const file = form.get('track');
+            routes.set(id, {
+                id,
+                owner: form.get('owner'),
+                clientId: Number(form.get('clientId')),
+                name: form.get('name'),
+                track: file.name
+            });
+            return response(routes.get(id));
+        }
+        if (path === '/api/collections/routes/records') {
+            const owned = user
+                ? Array.from(routes.values()).filter(route => route.owner === user.record.id)
+                : [];
+            return response({ items: owned });
+        }
+        if (path.startsWith('/api/collections/routes/records/')) {
+            const id = path.split('/').pop();
+            const route = routes.get(id);
+            if (!user || !route || route.owner !== user.record.id) return response({ message: 'Not found' }, 404);
+            if (method === 'GET') return response(route);
+            if (method === 'PATCH') {
+                const body = JSON.parse(options.body);
+                if (body.owner && body.owner !== route.owner) return response({ message: 'Forbidden' }, 400);
+                Object.assign(route, body);
+                return response(route);
+            }
+            if (method === 'DELETE') {
+                routes.delete(id);
+                return response({});
+            }
+        }
+        if (path === '/api/collections/map_pois/records' && method === 'POST') {
+            const body = JSON.parse(options.body);
+            const poi = { ...body, id: 'poi-id' };
+            pois.set(poi.id, poi);
+            return response(poi);
+        }
+        if (path === '/api/collections/map_pois/records') {
+            return response({ items: user ? Array.from(pois.values()) : [] });
+        }
+        if (path.startsWith('/api/collections/map_pois/records/')) {
+            const id = path.split('/').pop();
+            const poi = pois.get(id);
+            if (!user || !poi) return response({ message: 'Not found' }, 404);
+            if (method === 'GET') return response(poi);
+            if (method !== 'GET' && poi.owner !== user.record.id) {
+                return response({ message: 'Forbidden' }, 403);
+            }
+            if (method === 'PATCH') {
+                Object.assign(poi, JSON.parse(options.body));
+                return response(poi);
+            }
+            if (method === 'DELETE') {
+                pois.delete(id);
+                return response({});
+            }
+        }
+        if (path === '/api/collections/live_locations/records' && method === 'POST') {
+            const body = JSON.parse(options.body);
+            if (body.owner !== user.record.id || body.groupCode !== 'group-id' || !groupExists) {
+                return response({ message: 'Forbidden' }, 400);
+            }
+            const location = { ...body, id: 'location-id' };
+            locations.set(location.id, location);
+            return response(location);
+        }
+        if (path === '/api/collections/live_locations/records') {
+            const visible = user === USERS.owner || memberJoined;
+            return response({ items: visible ? Array.from(locations.values()) : [] });
+        }
+        if (path.startsWith('/api/collections/live_locations/records/')) {
+            const id = path.split('/').pop();
+            const location = locations.get(id);
+            if (!user || !location || location.owner !== user.record.id) {
+                return response({ message: 'Not found' }, 404);
+            }
+            if (method === 'PATCH') {
+                const body = JSON.parse(options.body);
+                if (body.groupCode !== undefined || body.owner !== undefined) {
+                    return response({ message: 'Forbidden' }, 400);
+                }
+                Object.assign(location, body);
+                return response(location);
+            }
+            if (method === 'DELETE') {
+                locations.delete(id);
+                return response({});
+            }
+        }
+        return response({ message: `Unexpected ${method} ${path}` }, 500);
+    };
+
+    return { calls, fetchImpl, routes, pois, locations, get groupExists() { return groupExists; } };
+}
+
 test('staging smoke accepts HTTPS staging and rejects production or unsafe URLs', () => {
     assert.equal(validateStagingServer('https://pb-staging.example.test/'), 'https://pb-staging.example.test');
     assert.throws(() => validateStagingServer('http://pb-staging.example.test'), /HTTPS/);
@@ -15,52 +204,80 @@ test('staging smoke accepts HTTPS staging and rejects production or unsafe URLs'
     assert.throws(() => validateStagingServer('https://user:pass@pb-staging.example.test'), /no a producción/);
 });
 
-test('staging smoke checks health, authenticated collection reads, and a non-mutating custom-hook probe', async () => {
-    const calls = [];
-    const fetchImpl = async (url, options) => {
-        calls.push({ url: String(url), options });
-        if (url.pathname === '/api/health') return new Response('{}', { status: 200 });
-        if (url.pathname === '/api/collections/users/auth-with-password') {
-            return new Response(JSON.stringify({ token: 'test-token', record: { id: 'test-user' } }), { status: 200 });
-        }
-        if (url.pathname.startsWith('/api/collections/')) {
-            return new Response(JSON.stringify({ items: [] }), { status: 200 });
-        }
-        if (url.pathname === '/api/mtb/groups/create') {
-            return new Response(JSON.stringify({ message: 'Escribe un nombre para el grupo.' }), { status: 400 });
-        }
-        return new Response('{}', { status: 404 });
+test('staging smoke requires two distinct accounts before making requests', async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+        calls++;
+        throw new Error('fetch should not run');
+    };
+    const baseConfig = {
+        server: 'https://pb-staging.example.test',
+        email: 'owner@example.test',
+        password: 'owner-password',
+        memberEmail: 'member@example.test',
+        memberPassword: 'member-password',
+        fetchImpl
     };
 
-    const result = await runStagingSmoke({
-        server: 'https://pb-staging.example.test',
-        email: 'smoke@example.test',
-        password: 'not-a-real-password',
-        fetchImpl
-    });
-
-    assert.equal(result.collectionsChecked, 3);
-    assert.deepEqual(
-        calls.filter(call => call.url.includes('/api/collections/')).map(call => {
-            const collection = call.url.match(/collections\/([^/]+)\//)[1];
-            return collection;
-        }),
-        ['users', ...COMMUNITY_COLLECTIONS]
-    );
-    assert.equal(calls.at(-1).options.method, 'POST');
-    assert.equal(calls.at(-1).options.body, JSON.stringify({ name: '' }));
-    assert.equal(calls.at(-1).options.redirect, 'error');
-    assert.equal(calls.at(-1).options.cache, 'no-store');
+    await assert.rejects(runStagingSmoke({ ...baseConfig, memberEmail: '' }), /PB_STAGING_SMOKE_MEMBER_EMAIL/);
+    await assert.rejects(runStagingSmoke({ ...baseConfig, memberEmail: 'owner@example.test' }), /distintas/);
+    assert.equal(calls, 0);
 });
 
-test('staging smoke fails explicitly when credentials are missing', async () => {
-    await assert.rejects(
-        runStagingSmoke({
-            server: 'https://pb-staging.example.test',
-            email: '',
-            password: '',
-            fetchImpl: async () => { throw new Error('fetch should not run'); }
-        }),
-        /PB_STAGING_SMOKE_EMAIL/
+test('staging smoke exercises cross-account CRUD, membership, live locations and private files then cleans up', async () => {
+    const mock = mockStagingServer();
+    const result = await runStagingSmoke({
+        server: 'https://pb-staging.example.test',
+        email: 'owner@example.test',
+        password: 'owner-password',
+        memberEmail: 'member@example.test',
+        memberPassword: 'member-password',
+        fetchImpl: mock.fetchImpl
+    });
+
+    assert.equal(result.collectionsChecked, COMMUNITY_COLLECTIONS.length);
+    assert.equal(result.routeCrudChecked, true);
+    assert.equal(result.mapPoiCrudChecked, true);
+    assert.equal(result.memberAccessChecked, true);
+    assert.equal(result.liveLocationAccessChecked, true);
+    assert.equal(result.privateFileAccessChecked, true);
+    assert.equal(mock.routes.size, 0);
+    assert.equal(mock.pois.size, 0);
+    assert.equal(mock.locations.size, 0);
+    assert.equal(mock.groupExists, true);
+
+    const hasCall = (path, method, token) => mock.calls.some(call =>
+        call.path === path && call.method === method && (!token || call.token === token)
     );
+    const hasAnonymousCall = path => mock.calls.some(call => call.path === path && !call.token);
+    assert.ok(hasCall('/api/collections/routes/records/private-route', 'PATCH', 'member-token'));
+    assert.ok(hasCall('/api/collections/routes/records/private-route', 'DELETE', 'member-token'));
+    assert.ok(hasCall('/api/mtb/groups/members', 'GET', 'member-token'));
+    assert.ok(hasCall('/api/mtb/groups/revoke', 'POST', 'owner-token'));
+    assert.ok(hasCall('/api/collections/live_locations/records/location-id', 'PATCH', 'member-token'));
+    assert.ok(hasAnonymousCall('/api/collections/routes/records/private-route'));
+    assert.ok(hasAnonymousCall('/api/collections/map_pois/records/poi-id'));
+    assert.ok(hasAnonymousCall('/api/collections/live_locations/records/location-id'));
+    assert.ok(hasAnonymousCall('/api/collections/mtb_group_members/records'));
+    assert.ok(mock.calls.some(call => call.path.startsWith('/api/files/routes/') && !call.search.includes('token=')));
+    assert.ok(!mock.calls.some(call => call.path === '/api/mtb/groups/delete'));
+});
+
+test('staging smoke recovers an interrupted run with the member still in its dedicated group', async () => {
+    const mock = mockStagingServer({ memberInitiallyJoined: true });
+    await runStagingSmoke({
+        server: 'https://pb-staging.example.test',
+        email: 'owner@example.test',
+        password: 'owner-password',
+        memberEmail: 'member@example.test',
+        memberPassword: 'member-password',
+        fetchImpl: mock.fetchImpl
+    });
+
+    const revokeIndex = mock.calls.findIndex(call => call.path === '/api/mtb/groups/revoke');
+    const joinIndex = mock.calls.findIndex(call => call.path === '/api/mtb/groups/join');
+    const joinCall = mock.calls[joinIndex];
+    assert.ok(revokeIndex >= 0 && revokeIndex < joinIndex);
+    assert.equal(JSON.parse(joinCall.body).code, 'ROTATEDCODE12');
+    assert.equal(mock.locations.size, 0);
 });

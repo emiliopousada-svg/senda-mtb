@@ -80,7 +80,7 @@ routerAdd("POST", "/api/mtb/community/efforts", (e) => {
             }
             const match = matchActivity({ points: activityPoints }, communityLines)
             if (!match) {
-                throw clientError("No se encontró una coincidencia verificable con el trazado comunitario.")
+                throw clientError("No se encontró una coincidencia suficiente con el trazado comunitario.")
             }
 
             const effortCollection = kind === "route"
@@ -96,17 +96,22 @@ routerAdd("POST", "/api/mtb/community/efforts", (e) => {
                 { owner: user.id, target: target.id }
             )[0]
             const previousSeconds = existing ? Number(existing.get("elapsedSeconds")) : Infinity
-            const alreadyVerified = existing && existing.getBool("verified")
             let record = existing
+            const shouldReplaceTime = !existing
+                || !Number.isFinite(previousSeconds)
+                || previousSeconds < 1
+                || match.elapsedSeconds < previousSeconds
+            const shouldRemoveVerification = existing && existing.getBool("verified")
 
-            if (!alreadyVerified || match.elapsedSeconds < previousSeconds) {
+            if (shouldReplaceTime || shouldRemoveVerification) {
                 if (!record) record = new Record(txApp.findCollectionByNameOrId(effortCollection))
                 record.set("owner", user.id)
                 record.set(targetField, target.id)
                 record.set("sourceRoute", privateRoute.id)
                 record.set("alias", nickname)
-                record.set("elapsedSeconds", match.elapsedSeconds)
-                record.set("verified", true)
+                if (shouldReplaceTime) record.set("elapsedSeconds", match.elapsedSeconds)
+                // Uploaded tracks are owner-controlled, so a match is not proof of an authentic effort.
+                record.set("verified", false)
                 txApp.save(record)
             }
 
@@ -120,11 +125,11 @@ routerAdd("POST", "/api/mtb/community/efforts", (e) => {
         return e.json(200, response)
     } catch (error) {
         const status = Number(error && error.status) || 500
-        if (status >= 500) console.error("No se pudo verificar la marca comunitaria:", error)
+        if (status >= 500) console.error("No se pudo calcular la marca comunitaria:", error)
         return e.json(status, {
             message: error && error.clientMessage
                 ? error.clientMessage
-                : "No se pudo verificar la marca comunitaria.",
+                : "No se pudo calcular la marca comunitaria.",
         })
     }
 }, $apis.requireAuth("users"))

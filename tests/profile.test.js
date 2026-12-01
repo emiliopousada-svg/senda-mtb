@@ -284,6 +284,7 @@ test('profile renders account identity without external social placeholders', ()
     const cloud = fs.readFileSync(path.join(root, 'app', 'cloud.js'), 'utf8');
     const dashboardStyles = fs.readFileSync(path.join(root, 'app', 'dashboard.css'), 'utf8');
     const worker = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+    const prepareWeb = fs.readFileSync(path.join(root, 'scripts', 'prepare-web.js'), 'utf8');
     const pageStart = html.indexOf('<div class="page content-panel" id="page-settings">');
     const pageEnd = html.indexOf('<!-- INICIO / DASHBOARD senda-mtb -->', pageStart);
     const profilePage = html.slice(pageStart, pageEnd);
@@ -337,6 +338,6 @@ test('profile renders account identity without external social placeholders', ()
     assert.match(identity, /id="acc-server-status"/);
     assert.doesNotMatch(profilePage.slice(profilePage.indexOf('class="profile-account-details"'), profilePage.indexOf('<form class="profile-editor"')), /acc-server-status/);
     assert.match(navigation, /profileOpenEditorOnFirstVisit\(\)/);
-    assert.ok(html.indexOf('app/cloud.js') < html.indexOf('app/profile.js'));
-    assert.match(worker, /'app\/profile\.js'/);
+    assert.ok(prepareWeb.indexOf("'app/cloud.js'") < prepareWeb.indexOf("'app/profile.js'"));
+    assert.match(worker, /'app\/core\.bundle\.js'/);
 });

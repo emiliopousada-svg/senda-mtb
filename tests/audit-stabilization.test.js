@@ -185,9 +185,8 @@ test('parseTrack rejects invalid GeoJSON coordinates, malformed collections, and
     );
 });
 
-test('communityTrackBounds handles 100,000 points without stack overflow', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'community-routes.js'), 'utf8')
-        .replace(/initCommunityRoutes\(\);\s*$/, '');
+test('community geometry bounds handle 100,000 points without stack overflow', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'community-route-geometry.js'), 'utf8');
     const context = vm.createContext({
         Array,
         Math,
@@ -201,12 +200,13 @@ test('communityTrackBounds handles 100,000 points without stack overflow', () =>
     vm.runInContext(src, context);
 
     const largeLine = Array.from({ length: 100000 }, (_, i) => [42 + i * 0.00001, -8 - i * 0.00001]);
-    const bounds = context.communityTrackBounds([largeLine]);
+    context.__largeLine = [largeLine];
+    const bounds = vm.runInContext('CommunityRouteGeometry.bounds(__largeLine)', context);
     assert.equal(bounds.minLat, 42);
     assert.ok(bounds.maxLat > 42.9);
     assert.equal(bounds.maxLng, -8);
 
-    const emptyBounds = context.communityTrackBounds([]);
+    const emptyBounds = vm.runInContext('CommunityRouteGeometry.bounds([])', context);
     assert.equal(emptyBounds.minLat, Infinity);
 });
 

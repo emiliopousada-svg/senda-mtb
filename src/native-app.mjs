@@ -1,5 +1,7 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
 
 let secureStorageInitialization;
@@ -44,4 +46,15 @@ export function exitApp() {
 
 export function getAppInfo() {
     return App.getInfo();
+}
+
+export async function shareFile(name, text) {
+    await Filesystem.mkdir({ path: 'share', directory: Directory.Cache, recursive: true });
+    const file = await Filesystem.writeFile({
+        path: `share/${name}`,
+        data: text,
+        directory: Directory.Cache,
+        encoding: Encoding.UTF8
+    });
+    await Share.share({ title: name, url: file.uri, dialogTitle: 'Guardar o compartir' });
 }

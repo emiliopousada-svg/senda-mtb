@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.82'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.83'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -203,22 +203,17 @@ function modal(options) {
 }
 
 async function download(name, text, mime) {
-    // Dentro del APK (Capacitor) las descargas por enlace no funcionan: se comparte el archivo
-    const cap = window.Capacitor;
-    if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.Filesystem && cap.Plugins.Share) {
+    const nativeApp = window.MTBNativeApp;
+    if (nativeApp && nativeApp.isNativePlatform && nativeApp.isNativePlatform()
+        && typeof nativeApp.shareFile === 'function') {
         try {
-            await cap.Plugins.Filesystem.mkdir({ path: 'share', directory: 'CACHE', recursive: true });
-            const res = await cap.Plugins.Filesystem.writeFile({
-                path: `share/${name}`,
-                data: text,
-                directory: 'CACHE',
-                encoding: 'utf8'
-            });
-            await cap.Plugins.Share.share({ title: name, url: res.uri, dialogTitle: 'Guardar o compartir' });
+            await nativeApp.shareFile(name, text);
             return;
         } catch (e) {
-            if (e && /cancel/i.test(String(e.message || e))) return;
-            console.warn('Compartir falló, probando descarga normal:', e);
+            if (e && (e.name === 'AbortError' || /cancel/i.test(String(e.message || e)))) return;
+            console.warn('No se pudo compartir el archivo:', e);
+            toast(`No se pudo compartir ${name}.`);
+            return;
         }
     }
     const url = URL.createObjectURL(new Blob([text], { type: mime }));

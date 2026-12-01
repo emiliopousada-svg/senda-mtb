@@ -7,8 +7,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'community-routes.js'), 'utf8');
+const geometrySource = fs.readFileSync(path.join(__dirname, '..', 'app', 'community-route-geometry.js'), 'utf8');
 const start = source.indexOf('function openCommunitySegmentMap(segment) {');
-const end = source.indexOf('\nfunction communityDistance', start);
+const end = source.indexOf('\nfunction communityPoisFromRecord', start);
 const previewFunction = source.slice(start, end);
 
 function mapContext() {
@@ -31,7 +32,6 @@ function mapContext() {
     };
     const context = vm.createContext({
         $: id => elements.get(id),
-        communityRecordLines: segment => segment.trackJson,
         communityCancelSegmentCreation() {},
         toast(message) { state.errors.push(message); },
         setTimeout(callback) { callback(); },
@@ -51,6 +51,7 @@ function mapContext() {
         navigator: { onLine: true },
         console: { warn(_message, error) { state.errors.push(error); } }
     });
+    vm.runInContext(geometrySource, context);
     vm.runInContext(`
         let communitySegmentPreviewMap = null;
         let communitySegmentPreviewBaseLayer = null;
@@ -63,7 +64,7 @@ function mapContext() {
 
 test('segment map renders only the selected segment geometry', () => {
     const { context, elements, state } = mapContext();
-    const geometry = [[41.1, -8.6], [41.2, -8.5]];
+    const geometry = [[[41.1, -8.6], [41.2, -8.5]]];
 
     context.openCommunitySegmentMap({ title: 'Subida', trackJson: geometry });
 

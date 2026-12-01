@@ -196,18 +196,19 @@ test('route usage uses the shared statistics engine for descent totals', () => {
 
 test('tools hub has Garage but no Senda AI, and the map has no food button', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const prepareWeb = fs.readFileSync(path.join(root, 'scripts/prepare-web.js'), 'utf8');
     const hub = html.match(/<section class="tools-hub"[\s\S]*?<\/section>/)[0];
     assert.match(hub, /data-tool="garage"/);
     assert.doesNotMatch(hub, /data-tool="ai"/);
     assert.doesNotMatch(html, /ai-preview|Senda AI|btn-poi-food/);
     assert.match(html, /id="garage-workspace"[\s\S]*id="garage-photo-input"[\s\S]*id="garage-form"/);
     assert.match(html, /id="garage-preventive-alerts"/);
-    assert.ok(html.indexOf('app/garage.js') < html.indexOf('app/tools.js'));
+    assert.ok(prepareWeb.indexOf("'app/garage.js'") < prepareWeb.indexOf("'app/ui.js'"));
     assert.equal(fs.existsSync(path.join(root, 'app', 'ai-preview.js')), false);
     const pois = fs.readFileSync(path.join(root, 'app', 'pois.js'), 'utf8');
     assert.doesNotMatch(pois, /btn-poi-food/);
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.match(sw, /'app\/garage\.js'/);
-    assert.match(sw, /'app\/tools\.js'/);
+    assert.match(sw, /'app\/core\.bundle\.js'/);
+    assert.match(sw, /'app\/tools\.bundle\.js'/);
     assert.doesNotMatch(sw, /ai-preview/);
 });
