@@ -4,6 +4,12 @@
 // ============================================================
 let currentPage = 5;
 const pageHistory = [currentPage];
+const appDomainPromises = new Map();
+const appDomainsLoaded = new Set();
+const appDomainScripts = Object.freeze({
+    community: 'app/community.bundle.js',
+    tools: 'app/tools.bundle.js'
+});
 const swiper = $('swiper');
 const navBtns = document.querySelectorAll('.nav-btn');
 const carouselPageOrder = [5, 3, 0, 2, 1, 4, 6, 7];
@@ -22,6 +28,52 @@ function showMapNavigation() {
     document.body.classList.add('map-nav-visible');
     clearTimeout(mapNavHideTimer);
     mapNavHideTimer = setTimeout(hideMapNavigation, 4000);
+}
+
+function loadAppDomain(domain) {
+    if (!Object.prototype.hasOwnProperty.call(appDomainScripts, domain)) {
+        return Promise.reject(new Error(`Dominio de aplicación desconocido: ${domain}`));
+    }
+    if (appDomainsLoaded.has(domain)) return Promise.resolve();
+    if (appDomainPromises.has(domain)) return appDomainPromises.get(domain);
+
+    const script = document.createElement('script');
+    script.src = appDomainScripts[domain];
+    script.async = true;
+    const loading = new Promise((resolve, reject) => {
+        script.addEventListener('load', () => {
+            appDomainsLoaded.add(domain);
+            resolve();
+        }, { once: true });
+        script.addEventListener('error', () => {
+            appDomainPromises.delete(domain);
+            reject(new Error(`No se pudo cargar el dominio de aplicación "${domain}".`));
+        }, { once: true });
+    });
+    appDomainPromises.set(domain, loading);
+    document.head.appendChild(script);
+    return loading;
+}
+
+function loadAppDomainForPage(domain, page) {
+    if (appDomainsLoaded.has(domain)) {
+        if (domain === 'community' && currentPage === page && typeof loadGroupRankings === 'function') {
+            loadGroupRankings();
+        }
+        return;
+    }
+    if (appDomainPromises.has(domain)) return;
+    loadAppDomain(domain).then(() => {
+        if (domain === 'community') {
+            if (currentPage === page && typeof loadGroupRankings === 'function') loadGroupRankings();
+            if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
+                communityScheduleAutomaticSegmentEffortScan();
+            }
+        }
+    }).catch(error => {
+        console.error(error);
+        toast(`No se pudo cargar ${domain === 'community' ? 'la comunidad' : 'las herramientas'}. Comprueba la conexión e inténtalo de nuevo.`);
+    });
 }
 
 mapPage?.addEventListener('click', showMapNavigation);
@@ -79,8 +131,19 @@ function renderPage(index) {
     if (typeof screenScheduleDim === 'function') screenScheduleDim();
     if (typeof dashboardUpdateNav === 'function') dashboardUpdateNav(index);
     if (index === 6 && typeof cockpitRender === 'function') cockpitRender();
-    if (index === 1 && statsNeedsRefresh) requestAnimationFrame(refreshStats);
-    if (index === 2 && typeof loadGroupRankings === 'function') loadGroupRankings();
+    if (index === 1 && typeof statsLoadAdvanced === 'function') {
+        const refreshAfterLoad = statsNeedsRefresh || !statsAdvancedChartsInitialized;
+        void statsLoadAdvanced().then(() => {
+            if (currentPage === 1 && refreshAfterLoad) refreshStats();
+        }).catch(error => {
+            console.error(error);
+            toast('No se pudieron cargar las estadísticas avanzadas.');
+        });
+    } else if (index === 1 && statsNeedsRefresh) {
+        requestAnimationFrame(refreshStats);
+    }
+    if (index === 2) loadAppDomainForPage('community', index);
+    if (index === 7) loadAppDomainForPage('tools', index);
     if (index === 3 && previousPage !== 3 && typeof renderSavedRoutes === 'function') renderSavedRoutes();
     if (index === 0 && map) setTimeout(() => map.invalidateSize(), 150);
     if (index === 0 && typeof syncSharedPois === 'function') syncSharedPois();

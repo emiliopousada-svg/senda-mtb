@@ -9,6 +9,9 @@ const vm = require('node:vm');
 const dashboardSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'dashboard.js'), 'utf8');
 
 function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
+    const documentListeners = new Map();
+    const windowListeners = new Map();
+    const intervalCallbacks = [];
     const greeting = { textContent: '' };
     const avatar = {
         hidden: true,
@@ -70,6 +73,7 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
     };
     const context = vm.createContext({
         Cloud: { nickname, server: 'https://server.example' },
+        savedRoutes: [],
         getAccountAvatarUrl: () => avatarUrl,
         currentPage: 5,
         activeStatsSlide: 0,
@@ -82,7 +86,11 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
         clearTimeout,
         window: { addEventListener() {} },
         document: {
-            addEventListener() {},
+            visibilityState: 'visible',
+            addEventListener(name, listener) {
+                if (!documentListeners.has(name)) documentListeners.set(name, []);
+                documentListeners.get(name).push(listener);
+            },
             querySelectorAll() { return []; }
         },
         $(id) {
@@ -101,8 +109,20 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
             return null;
         }
     });
+    context.window.addEventListener = (name, listener) => {
+        if (!windowListeners.has(name)) windowListeners.set(name, []);
+        windowListeners.get(name).push(listener);
+    };
+    context.setInterval = (callback, delay) => {
+        intervalCallbacks.push({ callback, delay });
+        return intervalCallbacks.length;
+    };
     vm.runInContext(dashboardSource, context);
-    return { context, greeting, avatar, avatarImage, avatarPlaceholder, avatarPreview, avatarDialog, avatarCloseButton, gps, mapGps, network, accountIndicator };
+    return {
+        context, greeting, avatar, avatarImage, avatarPlaceholder, avatarPreview,
+        avatarDialog, avatarCloseButton, gps, mapGps, network, accountIndicator,
+        documentListeners, windowListeners, intervalCallbacks
+    };
 }
 
 test('home greeting uses the account nickname and falls back when signed out', () => {
@@ -409,6 +429,43 @@ test('changing servers aborts the old health request and ignores its late respon
     requests[0].resolve({ ok: false });
     assert.equal(await oldCheck, false);
     assert.equal(accountIndicator.label.textContent, 'Conectado');
+});
+
+test('visibility, online and periodic health checks share the in-flight request', async () => {
+    const { context, documentListeners, windowListeners, intervalCallbacks } = dashboardContext('TrailRider');
+    let requestCount = 0;
+    let resolveHealth;
+    context.fetch = () => {
+        requestCount++;
+        return new Promise(resolve => { resolveHealth = resolve; });
+    };
+
+    context.dashboardStartServerStatusUpdates();
+    const healthRequest = context.dashboardCheckServerStatus();
+    documentListeners.get('visibilitychange')[0]();
+    windowListeners.get('online')[0]();
+    intervalCallbacks[0].callback();
+
+    assert.equal(requestCount, 1);
+    assert.equal(intervalCallbacks[0].delay, 30000);
+    resolveHealth({ ok: true });
+    assert.equal(await healthRequest, true);
+});
+
+test('home navigation renders the dashboard only through page navigation', () => {
+    const { context, documentListeners } = dashboardContext('TrailRider');
+    let renderCount = 0;
+    context.dashboardRender = () => { renderCount++; };
+    context.goToPage = page => {
+        if (page === 5) context.dashboardRender();
+    };
+
+    documentListeners.get('click')[0]({
+        target: { closest: () => ({ dataset: { page: '5' } }) },
+        preventDefault() {}
+    });
+
+    assert.equal(renderCount, 1);
 });
 
 test('profile hides the synchronization server URL and shows the illuminated server status', () => {

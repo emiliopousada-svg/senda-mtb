@@ -23,4 +23,6 @@ jobs:
           MTB_STAGING_SERVER: ${{ vars.MTB_STAGING_SERVER }}
           PB_STAGING_SMOKE_EMAIL: ${{ secrets.PB_STAGING_SMOKE_EMAIL }}
           PB_STAGING_SMOKE_PASSWORD: ${{ secrets.PB_STAGING_SMOKE_PASSWORD }}
+          PB_STAGING_SMOKE_MEMBER_EMAIL: ${{ secrets.PB_STAGING_SMOKE_MEMBER_EMAIL }}
+          PB_STAGING_SMOKE_MEMBER_PASSWORD: ${{ secrets.PB_STAGING_SMOKE_MEMBER_PASSWORD }}
         run: npm run test:pocketbase:staging

@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.83] - 2026-12-01
+
+### Añadido
+* **Comunidad:** módulo dedicado para geometría de rutas, separado de las responsabilidades de interfaz y sincronización.
+* **Pruebas de staging:** verificaciones ampliadas de permisos entre cuentas, miembros, ubicaciones en vivo y archivos privados.
+
+### Mejorado
+* **Rendimiento:** carga diferida de dominios, cancelación/coalescencia de trabajos obsoletos y limpieza de recursos de rutas.
+* **Marcas comunitarias:** las marcas antiguas no verificadas pueden recalcularse desde tracks privados, con validaciones adicionales para segmentos cortos.
+* **Release Android:** la preparación de versiones se hace mediante PR para respetar la protección de `main`.
+
+---
+
 ## [0.2.82] - 2026-11-30
 
 ### Mejorado

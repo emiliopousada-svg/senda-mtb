@@ -696,10 +696,8 @@ function applyMapStyle() {
         const transition = {
             layer,
             tileLoads: 0,
-            tileErrors: 0,
             timer: null,
             onTileLoad: () => { transition.tileLoads++; },
-            onTileError: () => { transition.tileErrors++; },
             onLoad: null
         };
         const finishTransition = useNewLayer => {
@@ -707,7 +705,6 @@ function applyMapStyle() {
             clearTimeout(transition.timer);
             layer.off('load', transition.onLoad);
             layer.off('tileload', transition.onTileLoad);
-            layer.off('tileerror', transition.onTileError);
             if (useNewLayer) {
                 if (mapStyleLayers[activeMapStyle] && map.hasLayer(mapStyleLayers[activeMapStyle])) {
                     map.removeLayer(mapStyleLayers[activeMapStyle]);
@@ -719,11 +716,10 @@ function applyMapStyle() {
             pendingMapStyleTransition = null;
             updateQuickMapStyleButton();
         };
-        transition.onLoad = () => finishTransition(transition.tileLoads > 0 && transition.tileErrors === 0);
+        transition.onLoad = () => finishTransition(transition.tileLoads > 0);
         pendingMapStyleTransition = transition;
         layer.on('load', transition.onLoad);
         layer.on('tileload', transition.onTileLoad);
-        layer.on('tileerror', transition.onTileError);
         transition.timer = setTimeout(() => finishTransition(false), MAP_STYLE_TRANSITION_TIMEOUT_MS);
         layer.addTo(map);
     }

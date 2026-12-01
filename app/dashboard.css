@@ -1957,13 +1957,19 @@ button:focus-visible {
 
 
 /* Fichas de rutas — Adventure Photo (solo presentación) */
+.side-controls #btn-center.active {
+    border-color: rgba(136, 182, 224, .8);
+    background: #263849;
+    color: #eaf3ff;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, .45);
+}
+
 .route-card-designed {
     position: relative;
     margin: 0 0 16px;
     overflow: hidden;
     padding: 0;
     border: 1px solid rgba(255,255,255,.11);
-    border-left: 4px solid #e58a42;
     border-radius: 20px;
     background: linear-gradient(155deg,#20242b 0%,#15191f 72%);
     box-shadow: 0 12px 28px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.035);

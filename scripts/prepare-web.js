@@ -98,6 +98,69 @@ require('esbuild').buildSync({
   outfile: path.join(www, 'lib/native-app.js')
 });
 
+function writeScriptBundle(name, scripts) {
+  const contents = `'use strict';\n${scripts.map(script => {
+    const sourcePath = path.join(www, script);
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error(`No se puede incluir el script inexistente ${script} en ${name}`);
+    }
+    return `\n;\n${fs.readFileSync(sourcePath, 'utf8')}\n`;
+  }).join('')}`;
+  fs.writeFileSync(path.join(www, 'app', name), contents);
+}
+
+writeScriptBundle('core.bundle.js', [
+  'app/config.js',
+  'app/statistics-engine.js',
+  'app/community-route-geometry.js',
+  'app/storage.js',
+  'app/navigation.js',
+  'app/state.js',
+  'app/offline-maps.js',
+  'app/map.js',
+  'app/recording-panel.js',
+  'app/route-photos.js',
+  'app/account-avatar.js',
+  'app/gps.js',
+  'app/recording.js',
+  'app/cockpit.js',
+  'app/route-following.js',
+  'app/routes.js',
+  'lib/fit.js',
+  'app/route-files.js',
+  'app/community-performance.js',
+  'app/stats.js',
+  'app/route-relief.js',
+  'app/dashboard.js',
+  'app/sensors.js',
+  'app/pois.js',
+  'app/group-rankings.js',
+  'app/groups.js',
+  'app/safety.js',
+  'app/garage.js',
+  'app/ui.js',
+  'lib/native-app.js',
+  'app/cloud-api.js',
+  'app/cloud-routes-sync.js',
+  'app/cloud-preferences.js',
+  'app/cloud.js',
+  'app/profile.js',
+  'app/community-routes.js',
+  'app/screen-activity.js',
+  'app/back-button.js'
+]);
+writeScriptBundle('community.bundle.js', [
+  'app/community-social.js',
+  'app/community-performance-ui.js',
+  'app/community-segments.js',
+  'app/community-league.js',
+  'app/community-hub.js'
+]);
+writeScriptBundle('tools.bundle.js', [
+  'app/calendar.js',
+  'app/tools.js'
+]);
+
 const file = path.join(www, 'index.html');
 let html = fs.readFileSync(file, 'utf8');
 const versionLabel = /(<strong id="app-version">)v\d+\.\d+\.\d+ \(build [^)]+\)(<\/strong>)/;

@@ -8,6 +8,8 @@ let statsAscentChart = null;
 let statsSpeedChart = null;
 let statsActivityChart = null;
 let statsDashboardChart = null;
+let statsChartLibraryPromise = null;
+let statsAdvancedChartsInitialized = false;
 let statsDashboardPeriod = 'weekly';
 let statsMtbSpeedChart = null;
 let statsGradeChart = null;
@@ -1007,65 +1009,67 @@ function setStatsSlide(index) {
     }
 }
 
-function statsInitCharts() {
+function statsInitCharts(includeAdvancedCharts = false) {
     if (typeof Chart === 'undefined') return;
     const axis = { ticks: { color: '#aab8ca', font: { size: 10 } }, grid: { color: 'rgba(143,166,199,0.14)' } };
-    statsChart = new Chart($('statsChart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'km', data: [],
-            backgroundColor: 'rgba(255,106,0,0.72)', borderColor: '#ff6a00', borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsAscentChart = new Chart($('stats-ascent-chart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'm', data: [],
-            backgroundColor: 'rgba(255,173,105,0.7)', borderColor: '#ffad69', borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsSpeedChart = new Chart($('stats-speed-chart').getContext('2d'), {
-        type: 'line',
-        data: { labels: [], datasets: [
-            {
-                label: 'Media (km/h)', data: [], borderColor: '#ff8a00',
-                backgroundColor: 'rgba(85,220,231,0.14)', fill: true, tension: 0.25, pointRadius: 2
-            },
-            {
-                label: 'Máxima (km/h)', data: [], borderColor: '#ff8791',
-                backgroundColor: 'rgba(255,135,145,0.1)', fill: false, tension: 0.2, pointRadius: 2
+    if (includeAdvancedCharts && !statsChart) {
+        statsChart = new Chart($('statsChart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'km', data: [],
+                backgroundColor: 'rgba(255,106,0,0.72)', borderColor: '#ff6a00', borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
             }
-        ] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: true, labels: { color: '#aab8ca', boxWidth: 10, font: { size: 10 } } } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsActivityChart = new Chart($('stats-activity-chart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'Salidas', data: [],
-            backgroundColor: 'rgba(255,106,0,0.68)', borderColor: '#ff8a00', borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true, ticks: { ...axis.ticks, precision: 0 } } }
-        }
-    });
+        });
+        statsAscentChart = new Chart($('stats-ascent-chart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'm', data: [],
+                backgroundColor: 'rgba(255,173,105,0.7)', borderColor: '#ffad69', borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsSpeedChart = new Chart($('stats-speed-chart').getContext('2d'), {
+            type: 'line',
+            data: { labels: [], datasets: [
+                {
+                    label: 'Media (km/h)', data: [], borderColor: '#ff8a00',
+                    backgroundColor: 'rgba(85,220,231,0.14)', fill: true, tension: 0.25, pointRadius: 2
+                },
+                {
+                    label: 'Máxima (km/h)', data: [], borderColor: '#ff8791',
+                    backgroundColor: 'rgba(255,135,145,0.1)', fill: false, tension: 0.2, pointRadius: 2
+                }
+            ] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: true, labels: { color: '#aab8ca', boxWidth: 10, font: { size: 10 } } } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsActivityChart = new Chart($('stats-activity-chart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'Salidas', data: [],
+                backgroundColor: 'rgba(255,106,0,0.68)', borderColor: '#ff8a00', borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true, ticks: { ...axis.ticks, precision: 0 } } }
+            }
+        });
+    }
     const dashboardCanvas = $('home-distance-chart');
-    if (dashboardCanvas) {
+    if (dashboardCanvas && !statsDashboardChart) {
         const context = dashboardCanvas.getContext('2d');
         const areaGradient = context.createLinearGradient(0, 0, 0, 250);
         areaGradient.addColorStop(0, 'rgba(255,145,67,.34)');
@@ -1121,112 +1125,146 @@ function statsInitCharts() {
             }
         });
     }
-    statsMtbSpeedChart = new Chart($('stats-mtb-speed-chart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'km/h', data: [],
-            backgroundColor: ['rgba(255,106,0,0.72)', 'rgba(255,173,105,0.72)'],
-            borderColor: ['#ff6a00', '#ffad69'], borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsGradeChart = new Chart($('stats-grade-chart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'Distancia (km)', data: [],
-            backgroundColor: 'rgba(255,106,0,0.7)', borderColor: '#ff8a00', borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: { ...axis, ticks: { ...axis.ticks, maxRotation: 0, minRotation: 0 } }, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsClimbTimeChart = new Chart($('stats-climb-time-chart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: [], datasets: [{
-            label: 'Minutos', data: [],
-            backgroundColor: ['rgba(255,106,0,0.72)', 'rgba(255,173,105,0.72)'],
-            borderColor: ['#ff6a00', '#ffad69'], borderWidth: 1, borderRadius: 5
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsVamChart = new Chart($('stats-vam-chart').getContext('2d'), {
-        type: 'line',
-        data: { labels: [], datasets: [{
-            label: 'VAM (m/h)', data: [], borderColor: '#ffad69',
-            backgroundColor: 'rgba(255,173,105,0.16)', fill: true, tension: 0.25, pointRadius: 2
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
-    });
-    statsProfileChart = new Chart($('stats-profile-chart').getContext('2d'), {
-        type: 'scatter',
-        data: { datasets: [{
-            label: 'Altitud',
-            data: [],
-            showLine: true,
-            spanGaps: false,
-            borderColor: '#ff8a00',
-            backgroundColor: 'rgba(85,220,231,0.15)',
-            pointRadius: 0,
-            pointHitRadius: 10,
-            borderWidth: 2,
-            fill: true
-        }] },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            parsing: false,
-            interaction: { mode: 'nearest', intersect: true },
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    callbacks: {
-                        label: context => {
-                            const point = context.raw;
-                            return ` ${point.x.toFixed(2)} km · ${Math.round(point.y)} m`;
+    if (includeAdvancedCharts && !statsMtbSpeedChart) {
+        statsMtbSpeedChart = new Chart($('stats-mtb-speed-chart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'km/h', data: [],
+                backgroundColor: ['rgba(255,106,0,0.72)', 'rgba(255,173,105,0.72)'],
+                borderColor: ['#ff6a00', '#ffad69'], borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsGradeChart = new Chart($('stats-grade-chart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'Distancia (km)', data: [],
+                backgroundColor: 'rgba(255,106,0,0.7)', borderColor: '#ff8a00', borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { ...axis, ticks: { ...axis.ticks, maxRotation: 0, minRotation: 0 } }, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsClimbTimeChart = new Chart($('stats-climb-time-chart').getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{
+                label: 'Minutos', data: [],
+                backgroundColor: ['rgba(255,106,0,0.72)', 'rgba(255,173,105,0.72)'],
+                borderColor: ['#ff6a00', '#ffad69'], borderWidth: 1, borderRadius: 5
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsVamChart = new Chart($('stats-vam-chart').getContext('2d'), {
+            type: 'line',
+            data: { labels: [], datasets: [{
+                label: 'VAM (m/h)', data: [], borderColor: '#ffad69',
+                backgroundColor: 'rgba(255,173,105,0.16)', fill: true, tension: 0.25, pointRadius: 2
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+        statsProfileChart = new Chart($('stats-profile-chart').getContext('2d'), {
+            type: 'scatter',
+            data: { datasets: [{
+                label: 'Altitud',
+                data: [],
+                showLine: true,
+                spanGaps: false,
+                borderColor: '#ff8a00',
+                backgroundColor: 'rgba(85,220,231,0.15)',
+                pointRadius: 0,
+                pointHitRadius: 10,
+                borderWidth: 2,
+                fill: true
+            }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                parsing: false,
+                interaction: { mode: 'nearest', intersect: true },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: context => {
+                                const point = context.raw;
+                                return ` ${point.x.toFixed(2)} km · ${Math.round(point.y)} m`;
+                            }
                         }
                     }
+                },
+                scales: {
+                    x: { ...axis, type: 'linear', title: { display: true, text: 'Distancia (km)', color: '#aab8ca' } },
+                    y: { ...axis, title: { display: true, text: 'Altitud (m)', color: '#aab8ca' } }
+                },
+                onClick: (event, elements) => {
+                    if (elements.length) statsProfilePointText(statsProfileChart.data.datasets[0].data[elements[0].index]);
                 }
-            },
-            scales: {
-                x: { ...axis, type: 'linear', title: { display: true, text: 'Distancia (km)', color: '#aab8ca' } },
-                y: { ...axis, title: { display: true, text: 'Altitud (m)', color: '#aab8ca' } }
-            },
-            onClick: (event, elements) => {
-                if (elements.length) statsProfilePointText(statsProfileChart.data.datasets[0].data[elements[0].index]);
             }
-        }
+        });
+        statsEvolutionChart = new Chart($('stats-evolution-chart').getContext('2d'), {
+            type: 'line',
+            data: { labels: [], datasets: [{
+                label: 'km', data: [], borderColor: '#ff8a00', backgroundColor: 'rgba(255,106,0,0.15)',
+                fill: true, tension: 0.25, pointRadius: 3
+            }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: axis, y: { ...axis, beginAtZero: true } }
+            }
+        });
+    }
+}
+
+function statsEnsureChartLibrary() {
+    if (typeof Chart !== 'undefined') return Promise.resolve();
+    if (statsChartLibraryPromise) return statsChartLibraryPromise;
+
+    const script = document.createElement('script');
+    script.src = 'lib/chart.umd.js';
+    const loading = new Promise((resolve, reject) => {
+        script.addEventListener('load', () => {
+            if (typeof Chart === 'undefined') {
+                statsChartLibraryPromise = null;
+                reject(new Error('La biblioteca de gráficos se cargó sin inicializar Chart.'));
+                return;
+            }
+            resolve();
+        }, { once: true });
+        script.addEventListener('error', () => {
+            statsChartLibraryPromise = null;
+            reject(new Error('No se pudo cargar la biblioteca de gráficos.'));
+        }, { once: true });
     });
-    statsEvolutionChart = new Chart($('stats-evolution-chart').getContext('2d'), {
-        type: 'line',
-        data: { labels: [], datasets: [{
-            label: 'km', data: [], borderColor: '#ff8a00', backgroundColor: 'rgba(255,106,0,0.15)',
-            fill: true, tension: 0.25, pointRadius: 3
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } }
-        }
+    statsChartLibraryPromise = loading;
+    document.head.appendChild(script);
+    return loading;
+}
+
+function statsLoadAdvanced() {
+    if (statsAdvancedChartsInitialized) return Promise.resolve();
+    return statsEnsureChartLibrary().then(() => {
+        statsInitCharts(true);
+        statsAdvancedChartsInitialized = true;
     });
 }
 
 function initCharts() {
     statsLoadPreferences();
-    statsInitCharts();
     document.querySelectorAll('[data-dashboard-period]').forEach(button =>
         button.addEventListener('click', () => statsSetDashboardPeriod(button.dataset.dashboardPeriod)));
     document.querySelectorAll('[data-stats-period]').forEach(button =>
@@ -1247,6 +1285,20 @@ function initCharts() {
     });
     $('stats-evolution-period').addEventListener('change', statsRenderEvolutionChart);
     $('stats-evolution-metric').addEventListener('change', statsRenderEvolutionChart);
+    const loadDashboardCharts = () => {
+        statsEnsureChartLibrary().then(() => {
+            statsInitCharts(false);
+            refreshStats();
+        }).catch(error => {
+            console.error(error);
+            toast('No se pudieron cargar las gráficas.');
+        });
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(loadDashboardCharts, { timeout: 1500 });
+    } else {
+        setTimeout(loadDashboardCharts, 0);
+    }
     refreshStats();
 }
 

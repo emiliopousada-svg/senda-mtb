@@ -160,6 +160,26 @@ test('PocketBase setup migration reconciles existing collection rules and missin
     assert.equal(routes.fields.getByName('track').protected, true);
 });
 
+test('PocketBase setup migration reconciles missing fields and rules across existing collections', () => {
+    const { collections } = runMigration(COLLECTION_NAMES);
+    const byName = new Map(collections.map(collection => [collection.name, collection]));
+
+    COLLECTION_NAMES.forEach(name => {
+        const collection = byName.get(name);
+        assert.ok(collection.fieldList.length, `${name} fields should be reconciled`);
+        assert.notEqual(collection.listRule, '1=1', `${name}.listRule should be reconciled`);
+        assert.notEqual(collection.viewRule, '1=1', `${name}.viewRule should be reconciled`);
+        assert.notEqual(collection.createRule, '1=1', `${name}.createRule should be reconciled`);
+        assert.notEqual(collection.updateRule, '1=1', `${name}.updateRule should be reconciled`);
+        assert.notEqual(collection.deleteRule, '1=1', `${name}.deleteRule should be reconciled`);
+    });
+
+    assert.ok(byName.get('routes').fields.getByName('owner'));
+    assert.equal(byName.get('routes').fields.getByName('track').protected, true);
+    assert.ok(byName.get('live_locations').fields.getByName('groupCode'));
+    assert.ok(byName.get('community_routes').fields.getByName('trackJson'));
+});
+
 test('PocketBase setup migration rejects incompatible existing field types', () => {
     assert.throws(() => runMigration(['routes'], {
         routes: [{ name: 'owner', type: 'text' }]

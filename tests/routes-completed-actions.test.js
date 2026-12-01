@@ -528,8 +528,10 @@ test('saved route details retain altitude samples for the elevation profile', as
         routesTab: 'done',
         routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
-        communityRawSegments(points, includeElevation) {
-            return includeElevation ? [points] : [points.map(point => point.slice(0, 2))];
+        CommunityRouteGeometry: {
+            rawSegments(points, includeElevation) {
+                return includeElevation ? [points] : [points.map(point => point.slice(0, 2))];
+            }
         },
         activityTypeForRoute: () => 'mtb',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
@@ -568,7 +570,7 @@ test('completed route details include measured heart-rate zone times', async () 
         routesTab: 'done',
         routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
-        communityRawSegments: points => [points],
+        CommunityRouteGeometry: { rawSegments: points => [points] },
         activityTypeForRoute: () => 'mtb',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
@@ -626,7 +628,7 @@ test('completed route details hide watts when estimated-power data is unreliable
         routesTab: 'done',
         routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
-        communityRawSegments: points => [points],
+        CommunityRouteGeometry: { rawSegments: points => [points] },
         activityTypeForRoute: () => 'mtb',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',

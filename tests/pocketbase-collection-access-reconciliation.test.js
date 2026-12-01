@@ -110,7 +110,13 @@ test('access migration reconciles drifted rules and protects private route track
     assert.equal(migration.collections.get('community_segment_efforts').createRule, null);
     assert.equal(migration.collections.get('community_segment_efforts').listRule,
         '@request.auth.id != "" && verified = true && segment.route.published = true');
-    assert.ok(migration.saveCount > 0);
+    for (const name of collectionNames) {
+        const collection = migration.collections.get(name);
+        for (const rule of ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule']) {
+            assert.notEqual(collection[rule], '1=1', `${name}.${rule} should be reconciled`);
+        }
+    }
+    assert.equal(migration.saveCount, collectionNames.length);
 });
 
 test('access migration is idempotent after one successful reconciliation', () => {

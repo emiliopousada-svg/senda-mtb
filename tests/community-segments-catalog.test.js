@@ -11,8 +11,11 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'community-segm
 function segmentContext() {
     const context = vm.createContext({
         $: () => null,
-        communityRecordLines: segment => segment.geometry,
-        communityDistanceToRoute: (_position, geometry) => geometry[0].distanceMeters
+        CommunityRouteGeometry: {
+            recordLines: segment => segment.geometry,
+            distanceToRoute: (_position, geometry) => geometry[0].distanceMeters,
+            distance: () => 0
+        }
     });
     vm.runInContext(source, context);
     return context;
@@ -61,7 +64,7 @@ test('community segment distance labels use meters nearby and kilometers farther
     assert.equal(context.communityHubSegmentDistanceLabel(null), '');
 });
 
-test('automatic scan only saves faster personal records and sends no activity track data', async () => {
+test('automatic scan reports uncertified matches and sends no activity track data', async () => {
     const context = segmentContext();
     const segments = [
         { id: 'segment-1', title: 'Bajada', geometry: [{ segmentId: 'segment-1' }] },
@@ -70,6 +73,7 @@ test('automatic scan only saves faster personal records and sends no activity tr
     ];
     const calls = [];
     const stored = new Map();
+    const messages = [];
     context.Cloud = {
         uid: 'user-1',
         server: 'https://cloud.example',
@@ -106,7 +110,7 @@ test('automatic scan only saves faster personal records and sends no activity tr
         getItem: key => stored.get(key) || null,
         setItem: (key, value) => stored.set(key, value)
     };
-    context.toast = () => {};
+    context.toast = message => messages.push(message);
     context.cloudApi = async (url, method, payload) => {
         calls.push({ url, method, payload });
         if (url.startsWith('/api/collections/community_segments/records')) {
@@ -124,7 +128,7 @@ test('automatic scan only saves faster personal records and sends no activity tr
             segment: payload.targetId,
             alias: 'Ciclista',
             elapsedSeconds: payload.targetId === 'segment-1' ? 50 : 80,
-            verified: true
+            verified: false
         };
         throw new Error(`Unexpected request: ${method || 'GET'} ${url}`);
     };
@@ -141,6 +145,8 @@ test('automatic scan only saves faster personal records and sends no activity tr
         { kind: 'segment', targetId: 'segment-2', clientId: 42 }
     ]);
     assert.ok(writes.every(call => !JSON.stringify(call.payload).includes('points')));
+    assert.ok(messages.some(message => /no están certificadas.*no se publicarán en los rankings/.test(message)));
+    assert.ok(messages.every(message => !/¡Nuevo récord!/.test(message)));
 });
 
 test('automatic scan is scheduled after routes are downloaded or synchronized', () => {
@@ -184,8 +190,11 @@ test('hub restarts its catalog load rather than mixing pages after a server chan
         lastLon: null,
         openCommunitySegmentMap: segment => { selectedSegment = segment; },
         requestCurrentGpsFix() {},
-        communityRecordLines: segment => segment.geometry,
-        communityDistanceToRoute: (_position, geometry) => geometry[0].distanceMeters
+        CommunityRouteGeometry: {
+            recordLines: segment => segment.geometry,
+            distanceToRoute: (_position, geometry) => geometry[0].distanceMeters,
+            distance: () => 0
+        }
     });
     vm.runInContext(source, context);
     context.communityLoadHubSegmentRankings = () => {};

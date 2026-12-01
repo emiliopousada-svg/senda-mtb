@@ -577,7 +577,6 @@ document.addEventListener('click', event => {
     if (!Number.isInteger(page)) return;
     goToPage(page);
     if (button.dataset.statsSlide !== undefined) setStatsSlide(Number(button.dataset.statsSlide));
-    if (page === 5) dashboardRender();
 });
 
 document.querySelectorAll('[data-recording]').forEach(button => {

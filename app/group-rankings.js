@@ -3,7 +3,17 @@
 // Group ranking display, publishing, and offline deletion sync.
 let groupRankingDeletesSyncing = false;
 let groupRankingMembers = [];
+let groupRankingRequest = null;
+let groupRankingRequestId = 0;
 const GROUP_RANKING_MEDALS = ['\u{1F947}', '\u{1F948}', '\u{1F949}'];
+
+function cancelGroupRankingRequest() {
+    const request = groupRankingRequest;
+    if (!request) return;
+    groupRankingRequest = null;
+    groupRankingRequestId++;
+    request.controller.abort();
+}
 
 function renderGroupMetricRanking(containerId, key, format) {
     const container = $(containerId);
@@ -58,6 +68,7 @@ function renderCommunityCompetitionStatus(message, isError = false) {
 async function loadGroupRankings() {
     const status = $('group-ranking-status');
     if (!Cloud.loggedIn() || !groupJoined) {
+        cancelGroupRankingRequest();
         groupRankingMembers = [];
         renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', () => '');
         renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', () => '');
@@ -72,6 +83,35 @@ async function loadGroupRankings() {
         if (typeof refreshCommunityLeague === 'function') refreshCommunityLeague();
         return;
     }
+
+    const requestContext = {
+        groupId: groupName(),
+        server: Cloud.server,
+        uid: Cloud.uid,
+        authGeneration: Cloud.authGeneration
+    };
+    if (groupRankingRequest
+        && groupRankingRequest.groupId === requestContext.groupId
+        && groupRankingRequest.server === requestContext.server
+        && groupRankingRequest.uid === requestContext.uid
+        && groupRankingRequest.authGeneration === requestContext.authGeneration) {
+        return groupRankingRequest.promise;
+    }
+    cancelGroupRankingRequest();
+    const requestId = ++groupRankingRequestId;
+    const request = {
+        ...requestContext,
+        controller: new AbortController(),
+        promise: null
+    };
+    groupRankingRequest = request;
+    const isCurrentRequest = () => groupRankingRequest === request
+        && groupRankingRequestId === requestId
+        && groupName() === request.groupId
+        && Cloud.server === request.server
+        && Cloud.uid === request.uid
+        && Cloud.authGeneration === request.authGeneration;
+
     status.classList.remove('error');
     status.textContent = 'Cargando marcas del grupo…';
     renderCommunityCompetitionStatus('Consultando la temporada activa…');
@@ -83,45 +123,50 @@ async function loadGroupRankings() {
     renderGroupMetricRanking('group-ranking-consistency', 'activityCount', () => '');
     renderGroupMetricRanking('group-ranking-points', 'leaguePoints', () => '');
     renderGroupRankingPending('group-ranking-segments', 'Cargando segmentos…');
-    const requestedGroupId = groupName();
-    try {
-        const result = await cloudApi('/api/mtb/groups/rankings');
-        if (groupName() !== requestedGroupId) return;
-        groupRankingMembers = Array.isArray(result.members) ? result.members : [];
-        renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', member => {
-            const duration = Number(member.distanceMovingTimeSec);
-            return `${Number(member.maxDistanceKm).toFixed(1)} km${duration > 0 ? ` · ${fmtDur(duration)}` : ''}`;
-        });
-        renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', member => `+${Math.round(Number(member.maxElevationGainM))} m`);
-        renderGroupMetricRanking('group-ranking-speed', 'maxSpeedKmh', member => `${Number(member.maxSpeedKmh).toFixed(1)} km/h`);
-        renderGroupMetricRanking('group-ranking-time', 'bestMovingTimeSec', member => fmtDur(Number(member.bestMovingTimeSec)));
-        renderGroupMetricRanking('group-ranking-consistency', 'activityCount', member => `${member.activityCount} ${member.activityCount === 1 ? 'salida' : 'salidas'}`);
-        renderGroupMetricRanking('group-ranking-points', 'leaguePoints', member => `${Math.round(Number(member.leaguePoints))} pts`);
-        if (groupRankingMembers.some(member => Number(member.segmentLeads) > 0)) {
-            renderGroupMetricRanking('group-ranking-segments', 'segmentLeads', member => `${member.segmentLeads} ${Number(member.segmentLeads) === 1 ? 'segmento liderado' : 'segmentos liderados'}`);
-        } else {
-            renderGroupRankingPending('group-ranking-segments', 'Nadie del grupo tiene tiempos en segmentos. Recorre un segmento comunitario para estrenar esta categoría.');
-        }
+    request.promise = (async () => {
+        try {
+            const result = await cloudApi('/api/mtb/groups/rankings', 'GET', null, {
+                signal: request.controller.signal
+            });
+            if (!isCurrentRequest()) return;
+            groupRankingMembers = Array.isArray(result.members) ? result.members : [];
+            renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', member => {
+                const duration = Number(member.distanceMovingTimeSec);
+                return `${Number(member.maxDistanceKm).toFixed(1)} km${duration > 0 ? ` · ${fmtDur(duration)}` : ''}`;
+            });
+            renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', member => `+${Math.round(Number(member.maxElevationGainM))} m`);
+            renderGroupMetricRanking('group-ranking-speed', 'maxSpeedKmh', member => `${Number(member.maxSpeedKmh).toFixed(1)} km/h`);
+            renderGroupMetricRanking('group-ranking-time', 'bestMovingTimeSec', member => fmtDur(Number(member.bestMovingTimeSec)));
+            renderGroupMetricRanking('group-ranking-consistency', 'activityCount', member => `${member.activityCount} ${member.activityCount === 1 ? 'salida' : 'salidas'}`);
+            renderGroupMetricRanking('group-ranking-points', 'leaguePoints', member => `${Math.round(Number(member.leaguePoints))} pts`);
+            if (groupRankingMembers.some(member => Number(member.segmentLeads) > 0)) {
+                renderGroupMetricRanking('group-ranking-segments', 'segmentLeads', member => `${member.segmentLeads} ${Number(member.segmentLeads) === 1 ? 'segmento liderado' : 'segmentos liderados'}`);
+            } else {
+                renderGroupRankingPending('group-ranking-segments', 'Nadie del grupo tiene tiempos en segmentos. Recorre un segmento comunitario para estrenar esta categoría.');
+            }
 
-        const seasonText = result.season
-            ? ` · Temporada ${result.season.seasonNumber} (Semana ${result.season.currentWeek}/4)`
-            : ' · clasificación del grupo';
-        status.textContent = `${result.group.name}${seasonText}`;
-        renderCommunityCompetitionStatus(result.season
-            ? `${result.group.name} · Temporada ${result.season.seasonNumber}, semana ${result.season.currentWeek}/4 · ${result.season.daysRemaining} días restantes.`
-            : `La clasificación de ${result.group.name} está disponible.`);
-    } catch (error) {
-        if (groupName() !== requestedGroupId) return;
-        console.warn('No se pudo cargar el ranking del grupo:', error);
-        const message = error.status === 404
-            ? 'El servidor no tiene el ranking del grupo. Copia pb_hooks/ y pb_migrations/ en PocketBase y reinícialo.'
-            : `No se pudo cargar el ranking: ${error.message || 'error de conexión'}`;
-        status.textContent = message;
-        status.classList.add('error');
-        renderCommunityCompetitionStatus(message, true);
-    } finally {
-        if (typeof refreshCommunityLeague === 'function') refreshCommunityLeague();
-    }
+            const seasonText = result.season
+                ? ` · Temporada ${result.season.seasonNumber} (Semana ${result.season.currentWeek}/4)`
+                : ' · clasificación del grupo';
+            status.textContent = `${result.group.name}${seasonText}`;
+            renderCommunityCompetitionStatus(result.season
+                ? `${result.group.name} · Temporada ${result.season.seasonNumber}, semana ${result.season.currentWeek}/4 · ${result.season.daysRemaining} días restantes.`
+                : `La clasificación de ${result.group.name} está disponible.`);
+        } catch (error) {
+            if (!isCurrentRequest()) return;
+            console.warn('No se pudo cargar el ranking del grupo:', error);
+            const message = error.status === 404
+                ? 'El servidor no tiene el ranking del grupo. Copia pb_hooks/ y pb_migrations/ en PocketBase y reinícialo.'
+                : `No se pudo cargar el ranking: ${error.message || 'error de conexión'}`;
+            status.textContent = message;
+            status.classList.add('error');
+            renderCommunityCompetitionStatus(message, true);
+        } finally {
+            if (groupRankingRequest === request) groupRankingRequest = null;
+            if (typeof refreshCommunityLeague === 'function') refreshCommunityLeague();
+        }
+    })();
+    return request.promise;
 }
 
 async function shareRouteToGroupRanking(route, button, options = {}) {
