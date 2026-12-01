@@ -104,6 +104,18 @@ let communitySegmentGeometry = null;
 let communitySegmentMarkers = [];
 let communitySegmentDraftLayer = null;
 
+function communityBeginSegmentCreationIfLoaded() {
+    if (typeof communityBeginSegmentCreation === 'function') communityBeginSegmentCreation();
+}
+
+function communityCancelSegmentCreationIfLoaded() {
+    if (typeof communityCancelSegmentCreation === 'function') communityCancelSegmentCreation();
+}
+
+function communitySubmitSegmentIfLoaded() {
+    if (typeof communitySubmitSegment === 'function') communitySubmitSegment();
+}
+
 function communitySetStatus(message, isError = false) {
     ['community-status', 'community-modal-status'].forEach(id => {
         const status = $(id);
@@ -203,7 +215,7 @@ async function refreshCommunityPublishedCount() {
 
 function openCommunityCatalog() {
     if (!requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
-    communityCancelSegmentCreation();
+    communityCancelSegmentCreationIfLoaded();
     $('community-publish').hidden = true;
     $('community-detail').hidden = true;
     $('community-segment-map-view').hidden = true;
@@ -213,7 +225,7 @@ function openCommunityCatalog() {
 }
 
 function closeCommunityDialog() {
-    communityCancelSegmentCreation();
+    communityCancelSegmentCreationIfLoaded();
     $('community-dialog').hidden = true;
     $('community-segment-map-view').hidden = true;
     communityShareRoute = null;
@@ -248,7 +260,7 @@ function handleCommunityBackButton() {
     if ($('community-dialog').hidden) return false;
     if (!$('community-detail').hidden) {
         if (communitySegmentSelecting || !$('community-segment-editor').hidden) {
-            communityCancelSegmentCreation();
+            communityCancelSegmentCreationIfLoaded();
         } else {
             communityDetailBackAction();
         }
@@ -272,7 +284,7 @@ function openCommunityPublish(route) {
         return;
     }
     communityShareRoute = route;
-    communityCancelSegmentCreation();
+    communityCancelSegmentCreationIfLoaded();
     $('community-segment-map-view').hidden = true;
     $('community-detail').hidden = true;
     $('community-publish').hidden = false;
@@ -314,7 +326,7 @@ function communityStartedAt(value) {
 function openCommunityDetail(record, lines, options = {}) {
     if (record && typeof record.id === 'string'
         && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
-    communityCancelSegmentCreation();
+    communityCancelSegmentCreationIfLoaded();
     $('community-segment-map-view').hidden = true;
     communityDetailRecord = record && record.id ? record : null;
     communityDetailLines = lines;
@@ -442,7 +454,7 @@ function openCommunitySegmentMap(segment) {
         return;
     }
 
-    communityCancelSegmentCreation();
+    communityCancelSegmentCreationIfLoaded();
     $('community-detail').hidden = true;
     $('community-publish').hidden = true;
     $('community-segment-map-view').hidden = false;
@@ -1406,9 +1418,9 @@ function initCommunityRoutes() {
         if (communityDetailFollowAction) communityDetailFollowAction();
     });
     $('community-segment-map-back').addEventListener('click', closeCommunityDialog);
-    $('community-create-segment').addEventListener('click', communityBeginSegmentCreation);
-    $('community-segment-cancel').addEventListener('click', communityCancelSegmentCreation);
-    $('community-segment-submit').addEventListener('click', communitySubmitSegment);
+    $('community-create-segment').addEventListener('click', communityBeginSegmentCreationIfLoaded);
+    $('community-segment-cancel').addEventListener('click', communityCancelSegmentCreationIfLoaded);
+    $('community-segment-submit').addEventListener('click', communitySubmitSegmentIfLoaded);
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !$('community-dialog').hidden) closeCommunityDialog();
     });

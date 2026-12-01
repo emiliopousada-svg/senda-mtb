@@ -32,7 +32,7 @@ function mapContext() {
     };
     const context = vm.createContext({
         $: id => elements.get(id),
-        communityCancelSegmentCreation() {},
+        communityCancelSegmentCreationIfLoaded() {},
         toast(message) { state.errors.push(message); },
         setTimeout(callback) { callback(); },
         L: {
