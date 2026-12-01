@@ -165,11 +165,23 @@ test('lazy application domains stay in the offline shell while their execution i
     for (const asset of [
         'app/community.bundle.js',
         'app/tools.bundle.js',
-        'lib/chart.umd.js'
+        'lib/chart.umd.js',
+        'lib/fit.js'
     ]) {
         const escapedAsset = new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
         assert.match(deferred, escapedAsset);
     }
+});
+
+test('MapLibre assets are cached on demand instead of blocking the offline shell install', () => {
+    const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    const shell = sw.match(/const SHELL_URLS = \[([\s\S]*?)\];/)[1];
+    const onDemand = sw.match(/const ON_DEMAND_LIBRARY_URLS = \[([\s\S]*?)\];/)[1];
+    assert.doesNotMatch(shell, /lib\/maplibre-gl\.(?:css|js)/);
+    assert.match(onDemand, /lib\/maplibre-gl\.css/);
+    assert.match(onDemand, /lib\/maplibre-gl\.js/);
+    assert.match(onDemand, /lib\/maplibre-gl-worker\.mjs/);
+    assert.match(sw, /SHELL_URLS\s*\n?\s*\.concat\(ON_DEMAND_LIBRARY_URLS\)/);
 });
 
 test('service worker precaches the Routes hero artwork', () => {
@@ -210,8 +222,7 @@ test('the CSP blocks inline and CDN scripts while keeping libraries local', () =
     assert.doesNotMatch(policy[1], /script-src[^;]*unsafe-inline/i);
     assert.doesNotMatch(html, /<script\b[^>]*\bsrc=["']https?:\/\//i);
     assert.doesNotMatch(html, /\son(?:click|load|error|submit|change|input)\s*=/i);
-    assert.match(html, /src="lib\/maplibre-gl\.js"/);
-    assert.match(html, /href="lib\/maplibre-gl\.css"/);
+    assert.doesNotMatch(html, /(?:src|href)="lib\/maplibre-gl\.(?:js|css)"/);
 });
 
 test('manifest icons exist with the declared sizes', () => {

@@ -81,6 +81,88 @@ test('a tile unloaded before an async blob resolves never creates a temporary UR
     }
 });
 
+test('online tile requests start after Leaflet registers the returned tile', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
+    const start = source.indexOf('function createCachedOnlineTileLayer(');
+    const end = source.indexOf('\nfunction createMapStyleLayer(', start);
+    const requestedUrls = [];
+    const completedTiles = [];
+    const gridLayer = {
+        extend(definition) {
+            return class TestGridLayer {
+                constructor(options) {
+                    this.options = options;
+                    this._tiles = {};
+                    this._map = {};
+                    this.createTile = definition.createTile;
+                }
+
+                _tileCoordsToKey(coords) {
+                    return `${coords.x}:${coords.y}:${coords.z}`;
+                }
+
+                getTileSize() {
+                    return { x: 256, y: 256 };
+                }
+            };
+        }
+    };
+    const context = vm.createContext({
+        L: {
+            GridLayer: gridLayer,
+            Util: {
+                template(url, values) {
+                    return url.replace(/\{(\w+)\}/g, (_match, key) => values[key]);
+                }
+            }
+        },
+        document: {
+            createElement(tagName) {
+                return {
+                    tagName,
+                    style: {},
+                    children: [],
+                    setAttribute() {},
+                    appendChild(child) { this.children.push(child); }
+                };
+            }
+        },
+        trackMapTileResource: () => ({ active: true, cleanup: null }),
+        MAP_TILE_ZOOM_OFFSET: 0,
+        MAP_TILE_SIZE: 256,
+        MAP_MAX_ZOOM: 20,
+        ONLINE_TILE_OFFLINE_CACHE_ENABLED: false,
+        navigator: { onLine: true },
+        attachMapTileResourceCleanup: layer => layer,
+        fetch: async url => {
+            requestedUrls.push(url);
+            return { ok: true, blob: async () => new Blob(['tile']) };
+        },
+        setMapTileImageSource(_resource, image, _blob, onLoad) {
+            image.src = 'blob:loaded-tile';
+            onLoad();
+            return true;
+        }
+    });
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(source.slice(start, end), context);
+
+    const layer = context.createCachedOnlineTileLayer(
+        'satellite',
+        'https://tiles.example/{z}/{y}/{x}',
+        { maxNativeZoom: 19, subdomains: ['a'] }
+    );
+    const coords = { x: 3, y: 4, z: 5 };
+    const tile = layer.createTile(coords, error => completedTiles.push(error));
+    layer._tiles['3:4:5'] = { el: tile };
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(requestedUrls, ['https://tiles.example/5/4/3']);
+    assert.equal(tile.children[0].src, 'blob:loaded-tile');
+    assert.deepEqual(completedTiles, [null]);
+});
+
 test('REGION_BOUNDS defines valid bounding boxes for all 18 supported regions', () => {
     const expectedRegions = [
         'andalucia', 'aragon', 'asturias', 'baleares', 'canarias',

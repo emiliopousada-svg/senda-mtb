@@ -90,9 +90,11 @@ let communityPreviewMap = null;
 let communityPreviewBaseLayer = null;
 let communityPreviewRouteLayer = null;
 let communityPreviewPoiLayer = null;
+let communityPreviewMapTimer = null;
 let communitySegmentPreviewMap = null;
 let communitySegmentPreviewBaseLayer = null;
 let communitySegmentPreviewLayer = null;
+let communitySegmentPreviewMapTimer = null;
 let communityDetailBackAction = openCommunityCatalog;
 let communityDetailFollowAction = null;
 let communityDetailTapReturnMode = 'none';
@@ -228,6 +230,26 @@ function openCommunityCatalog() {
     $('community-activity').focus();
 }
 
+function communityDisposePreviewMap() {
+    if (communityPreviewMapTimer !== null) clearTimeout(communityPreviewMapTimer);
+    communityPreviewMapTimer = null;
+    if (communityPreviewPoiLayer) communityPreviewPoiLayer.dispose();
+    communityPreviewPoiLayer = null;
+    if (communityPreviewMap) communityPreviewMap.remove();
+    communityPreviewMap = null;
+    communityPreviewBaseLayer = null;
+    communityPreviewRouteLayer = null;
+}
+
+function communityDisposeSegmentPreviewMap() {
+    if (communitySegmentPreviewMapTimer !== null) clearTimeout(communitySegmentPreviewMapTimer);
+    communitySegmentPreviewMapTimer = null;
+    if (communitySegmentPreviewMap) communitySegmentPreviewMap.remove();
+    communitySegmentPreviewMap = null;
+    communitySegmentPreviewBaseLayer = null;
+    communitySegmentPreviewLayer = null;
+}
+
 function closeCommunityDialog() {
     communityCancelSegmentCreationIfLoaded();
     $('community-dialog').hidden = true;
@@ -236,9 +258,14 @@ function closeCommunityDialog() {
     communityDetailRecord = null;
     communityDetailLines = null;
     communityDetailTapReturnMode = 'none';
-    if (communityPreviewPoiLayer) communityPreviewPoiLayer.dispose();
-    communityPreviewPoiLayer = null;
+    communityDisposePreviewMap();
+    communityDisposeSegmentPreviewMap();
     if (typeof routesResetCommunityRouteDetail === 'function') routesResetCommunityRouteDetail();
+    if (typeof currentPage !== 'undefined' && currentPage === 5
+        && typeof dashboardRenderMapPreview === 'function'
+        && typeof dashboardLatestRecordedRoute === 'function') {
+        dashboardRenderMapPreview(dashboardLatestRecordedRoute());
+    }
 }
 
 function communityHandleDetailTap(event) {
@@ -289,6 +316,8 @@ function openCommunityPublish(route) {
     }
     communityShareRoute = route;
     communityCancelSegmentCreationIfLoaded();
+    communityDisposePreviewMap();
+    communityDisposeSegmentPreviewMap();
     $('community-segment-map-view').hidden = true;
     $('community-detail').hidden = true;
     $('community-publish').hidden = false;
@@ -331,6 +360,8 @@ function openCommunityDetail(record, lines, options = {}) {
     if (record && typeof record.id === 'string'
         && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
     communityCancelSegmentCreationIfLoaded();
+    communityDisposePreviewMap();
+    communityDisposeSegmentPreviewMap();
     $('community-segment-map-view').hidden = true;
     communityDetailRecord = record && record.id ? record : null;
     communityDetailLines = lines;
@@ -418,8 +449,9 @@ function openCommunityDetail(record, lines, options = {}) {
     }
 
     $('community-dialog').hidden = false;
-    setTimeout(() => {
-        if (!hasTrack) return;
+    communityPreviewMapTimer = setTimeout(() => {
+        communityPreviewMapTimer = null;
+        if (!hasTrack || $('community-dialog').hidden || $('community-detail').hidden) return;
         try {
             if (!communityPreviewMap) {
                 communityPreviewMap = L.map('community-detail-map', { scrollWheelZoom: false });
@@ -459,6 +491,8 @@ function openCommunitySegmentMap(segment) {
     }
 
     communityCancelSegmentCreationIfLoaded();
+    communityDisposePreviewMap();
+    communityDisposeSegmentPreviewMap();
     $('community-detail').hidden = true;
     $('community-publish').hidden = true;
     $('community-segment-map-view').hidden = false;
@@ -468,7 +502,9 @@ function openCommunitySegmentMap(segment) {
     status.classList.remove('error');
     $('community-dialog').hidden = false;
 
-    setTimeout(() => {
+    communitySegmentPreviewMapTimer = setTimeout(() => {
+        communitySegmentPreviewMapTimer = null;
+        if ($('community-dialog').hidden || $('community-segment-map-view').hidden) return;
         try {
             if (!communitySegmentPreviewMap) {
                 communitySegmentPreviewMap = L.map('community-segment-map', { scrollWheelZoom: false });
@@ -982,6 +1018,7 @@ function toggleCommunityRoute(record, lines, button) {
 
 function renderCommunityRoutes(records) {
     const list = $('community-route-list');
+    if (typeof clearRouteCardMaps === 'function') clearRouteCardMaps();
     list.replaceChildren();
     if (!records.length) {
         const empty = document.createElement('p');
@@ -1009,8 +1046,12 @@ function renderCommunityRoutes(records) {
         const cover = document.createElement('div');
         cover.className = 'route-card-cover';
         if (typeof createRouteCardMap === 'function') {
-            const mapPreview = createRouteCardMap(communityLocalRoute(record, lines));
-            if (mapPreview) cover.appendChild(mapPreview);
+            const route = communityLocalRoute(record, lines);
+            const mapPreview = createRouteCardMap(route);
+            if (mapPreview) {
+                cover.appendChild(mapPreview);
+                if (typeof observeRouteCardMap === 'function') observeRouteCardMap(mapPreview, route);
+            }
         }
         if (!cover.children.length) {
             const coverIcon = document.createElement('span');
@@ -1019,10 +1060,10 @@ function renderCommunityRoutes(records) {
             coverIcon.textContent = activity ? activity.icon : '📍';
             cover.appendChild(coverIcon);
         }
-        const overlay = document.createElement('div');
-        overlay.className = 'route-card-overlay';
-        const overlayTop = document.createElement('div');
-        overlayTop.className = 'route-card-overlay-top';
+        const meta = document.createElement('div');
+        meta.className = 'community-route-meta';
+        const metaTop = document.createElement('div');
+        metaTop.className = 'community-route-meta-top';
         const dateBadge = document.createElement('span');
         dateBadge.className = 'route-card-date';
         const performedAt = String(record.performedAt || '').slice(0, 10);
@@ -1032,7 +1073,7 @@ function renderCommunityRoutes(records) {
         const statusBadge = document.createElement('span');
         statusBadge.className = 'route-card-completed is-community';
         statusBadge.textContent = COMMUNITY_DIFFICULTIES[record.difficulty] || 'Publicada';
-        overlayTop.append(dateBadge, statusBadge);
+        metaTop.append(dateBadge, statusBadge);
         const overlayActivity = document.createElement('span');
         overlayActivity.className = 'route-card-activity';
         overlayActivity.textContent = activity ? activity.label : 'Ruta';
@@ -1044,8 +1085,7 @@ function renderCommunityRoutes(records) {
         const titleRow = document.createElement('div');
         titleRow.className = 'route-card-title-row';
         titleRow.append(heading);
-        overlay.append(overlayTop, overlayActivity, titleRow);
-        cover.appendChild(overlay);
+        meta.append(metaTop, overlayActivity, titleRow);
 
         const facts = document.createElement('p');
         facts.className = 'community-route-facts';
@@ -1119,7 +1159,7 @@ function renderCommunityRoutes(records) {
         actions.append(show, follow, save, gpx);
         const body = document.createElement('div');
         body.className = 'route-card-body community-route-body';
-        body.append(metrics, facts);
+        body.append(meta, metrics, facts);
         card.append(cover, body, actions);
         list.append(card);
     });

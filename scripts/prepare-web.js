@@ -57,6 +57,10 @@ fs.copyFileSync(path.join(root, 'vendor/leaflet-rotate.umd.min.js'), path.join(w
 fs.cpSync(path.join(nm, 'leaflet/dist/images'), path.join(www, 'lib/leaflet/images'), { recursive: true });
 fs.copyFileSync(path.join(nm, 'chart.js/dist/chart.umd.js'), path.join(www, 'lib/chart.umd.js'));
 fs.copyFileSync(path.join(nm, 'maplibre-gl/dist/maplibre-gl.css'), path.join(www, 'lib/maplibre-gl.css'));
+fs.copyFileSync(
+  path.join(nm, 'maplibre-gl/dist/maplibre-gl-worker.mjs'),
+  path.join(www, 'lib/maplibre-gl-worker.mjs')
+);
 
 // El módulo BLE usa imports de npm: se empaqueta como script clásico para Capacitor.
 require('esbuild').buildSync({
@@ -126,7 +130,6 @@ writeScriptBundle('core.bundle.js', [
   'app/cockpit.js',
   'app/route-following.js',
   'app/routes.js',
-  'lib/fit.js',
   'app/route-files.js',
   'app/community-performance.js',
   'app/stats.js',

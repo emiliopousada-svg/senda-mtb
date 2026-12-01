@@ -111,6 +111,40 @@ test('community routes render all supplied results and keep the global published
     assert.equal(getElement('routes-count-community').textContent, '63');
 });
 
+test('community route cards initialize and clean up their lazy map previews', () => {
+    const preview = makeElement();
+    const observed = [];
+    let cleanups = 0;
+    const { context, getElement } = communityContext({
+        createRouteCardMap: route => {
+            assert.equal(route.kind, 'community');
+            return preview;
+        },
+        observeRouteCardMap: (container, route) => observed.push({ container, route }),
+        clearRouteCardMaps: () => { cleanups++; }
+    });
+
+    context.renderCommunityRoutes([{
+        id: 'community-route-1',
+        title: 'Forest loop',
+        trackJson: '[[[40,-3],[40,-2.99]]]'
+    }]);
+
+    const card = getElement('community-route-list').children[0];
+    const cover = card.children[0];
+    const body = card.children[1];
+    assert.equal(cleanups, 1);
+    assert.equal(cover.children[0], preview);
+    assert.equal(cover.children.length, 1);
+    assert.equal(body.children[0].className, 'community-route-meta');
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].container, preview);
+    assert.equal(observed[0].route.kind, 'community');
+    assert.equal(observed[0].route.points.length, 2);
+    assert.equal(observed[0].route.points[0][0], 40);
+    assert.equal(observed[0].route.points[1][1], -2.99);
+});
+
 test('published community routes do not show deletion controls to their publisher', () => {
     const { context, getElement } = communityContext({
         Cloud: { loggedIn: () => true, uid: 'publisher-1', server: 'https://server.example' }

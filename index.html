@@ -15,7 +15,6 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-    <link rel="stylesheet" href="lib/maplibre-gl.css">
     <link rel="stylesheet" href="app/styles.css?v=routes-20261129">
     <link rel="stylesheet" href="app/dashboard.css?v=routes-20261129">
 </head>
@@ -879,25 +878,25 @@
                     <div class="hero-terrain" aria-hidden="true"></div>
                 </header>
 
-                <section class="dashboard-kpis" aria-label="Resumen semanal">
+                <section class="dashboard-kpis" aria-label="Resumen de los últimos 7 días">
                     <article class="dashboard-kpi kpi-orange" id="dashboard-distance-kpi">
-                        <div class="kpi-icon">↗</div><span class="kpi-label">DISTANCIA ESTA SEMANA</span>
+                        <div class="kpi-icon">↗</div><span class="kpi-label">DISTANCIA ÚLTIMOS 7 DÍAS</span>
                         <strong id="home-week-distance">0 km</strong><span class="kpi-foot">En tus salidas MTB</span>
                         <span class="kpi-spark spark-orange" aria-hidden="true"></span>
                     </article>
                     <article class="dashboard-kpi kpi-blue" id="dashboard-ascent-kpi">
                         <div class="kpi-icon">▲</div><span class="kpi-label">DESNIVEL POSITIVO</span>
-                        <strong id="home-week-ascent">0 m</strong><span class="kpi-foot">Acumulado semanal</span>
+                        <strong id="home-week-ascent">0 m</strong><span class="kpi-foot">Acumulado últimos 7 días</span>
                         <span class="kpi-spark spark-blue" aria-hidden="true"></span>
                     </article>
                     <article class="dashboard-kpi kpi-green" id="dashboard-time-kpi">
                         <div class="kpi-icon">◷</div><span class="kpi-label">TIEMPO EN MOVIMIENTO</span>
-                        <strong id="home-week-time">0 h</strong><span class="kpi-foot">Acumulado semanal</span>
+                        <strong id="home-week-time">0 h</strong><span class="kpi-foot">Acumulado últimos 7 días</span>
                         <span class="kpi-spark spark-green" aria-hidden="true"></span>
                     </article>
                     <article class="dashboard-kpi kpi-violet" id="dashboard-speed-kpi">
                         <div class="kpi-icon">⌁</div><span class="kpi-label">VELOCIDAD MEDIA</span>
-                        <strong id="home-week-speed">— km/h</strong><span class="kpi-foot">Promedio semanal</span>
+                        <strong id="home-week-speed">— km/h</strong><span class="kpi-foot">Promedio últimos 7 días</span>
                         <span class="kpi-spark spark-violet" aria-hidden="true"></span>
                     </article>
                 </section>
@@ -908,12 +907,12 @@
                             <div><span class="eyebrow">EXPLORACIÓN</span><h2>Última ruta</h2></div>
                         </div>
                         <div class="latest-route-metrics" id="home-latest-route-metrics" role="group" aria-label="Métricas de la última ruta" hidden>
-                            <div class="latest-route-metric"><strong id="home-latest-route-speed">— km/h</strong><span>Velocidad media</span></div>
+                            <div class="latest-route-metric"><strong id="home-latest-route-distance">— km</strong><span>Distancia recorrida</span></div>
                             <div class="latest-route-metric"><strong id="home-latest-route-ascent">— m</strong><span>Desnivel</span></div>
                             <div class="latest-route-metric"><strong id="home-latest-route-heart-rate">— ppm</strong><span>Pulso medio</span></div>
                             <div class="latest-route-metric"><strong id="home-latest-route-time">—</strong><span id="home-latest-route-time-label" title="Tiempo en movimiento">Tiempo</span></div>
                         </div>
-                        <div id="home-map" role="region" aria-label="Relieve 3D de tu última ruta"></div>
+                        <div id="home-map" role="region" aria-label="Mapa satélite de tu última ruta"></div>
                         <div class="map-preview-footer"><span><i></i><span id="home-map-label">Sin recorridos realizados</span></span><span id="home-routes-count">0 rutas guardadas</span></div>
                     </article>
                     <article class="dashboard-panel dashboard-performance-panel" id="dashboard-performance-panel">
@@ -924,16 +923,16 @@
                                 <button class="performance-period-button" type="button" data-dashboard-period="monthly" aria-pressed="false">Mensual</button>
                             </div>
                         </div>
-                        <div class="dashboard-chart-wrap"><canvas id="home-distance-chart" aria-label="Distancia recorrida por día esta semana"></canvas></div>
-                        <div class="performance-foot"><span id="home-performance-foot-label">Salidas esta semana</span><strong id="home-week-rides">0</strong></div>
+                        <div class="dashboard-chart-wrap"><canvas id="home-distance-chart" aria-label="Distancia recorrida por día en los últimos 7 días"></canvas></div>
+                        <div class="performance-foot"><span id="home-performance-foot-label">Salidas en los últimos 7 días</span><strong id="home-week-rides">0</strong></div>
                     </article>
                 </section>
 
                 <section class="dashboard-lower-grid" aria-label="Actividad semanal">
                     <article class="dashboard-panel weekly-panel" id="dashboard-weekly-panel">
                         <div class="panel-heading"><div><span class="eyebrow">CONSTANCIA</span><h2>Tu actividad</h2></div><span class="panel-symbol blue-symbol">◉</span></div>
-                        <div class="weekly-summary"><div class="weekly-ring"><span id="home-week-ride-count">0</span><small>salidas</small></div><div><strong id="home-week-activity-km">0 km</strong><span>recorridos esta semana</span><button class="text-link" type="button" data-page="1">Ver estadísticas <span>↗</span></button></div></div>
-                        <div class="weekly-goal"><label for="home-week-goal-input">Objetivo semanal <span>km</span></label><input id="home-week-goal-input" type="number" min="5" max="1000" step="5" inputmode="numeric" aria-label="Objetivo semanal en kilómetros"><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo semanal"></progress><small id="home-week-goal-caption">0 de 100 km completados</small></div>
+                        <div class="weekly-summary"><div class="weekly-ring"><span id="home-week-ride-count">0</span><small>salidas</small></div><div><strong id="home-week-activity-km">0 km</strong><span>recorridos en los últimos 7 días</span><button class="text-link" type="button" data-page="1">Ver estadísticas <span>↗</span></button></div></div>
+                        <div class="weekly-goal"><label for="home-week-goal-input">Objetivo de 7 días <span>km</span></label><input id="home-week-goal-input" type="number" min="5" max="1000" step="5" inputmode="numeric" aria-label="Objetivo de kilómetros en los últimos 7 días"><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo de 7 días"></progress><small id="home-week-goal-caption">0 de 100 km en los últimos 7 días</small></div>
                     </article>
                 </section>
 
@@ -1495,7 +1494,6 @@
 
     <script defer src="lib/leaflet/leaflet.js"></script>
     <script defer src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
-    <script defer src="lib/maplibre-gl.js"></script>
     <script defer src="app/core.bundle.js"></script>
 </body>
 </html>

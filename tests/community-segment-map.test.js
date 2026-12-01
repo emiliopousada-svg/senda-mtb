@@ -33,6 +33,8 @@ function mapContext() {
     const context = vm.createContext({
         $: id => elements.get(id),
         communityCancelSegmentCreationIfLoaded() {},
+        communityDisposePreviewMap() {},
+        communityDisposeSegmentPreviewMap() {},
         toast(message) { state.errors.push(message); },
         setTimeout(callback) { callback(); },
         L: {

@@ -295,11 +295,21 @@ function createRouteRelief3D(route) {
         && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const view = { yaw: reduceMotion ? -32 : -62, tilt: 34 };
     let frame = 0;
+    let introFrame = 0;
+    let resizeObserver = null;
     const draw = () => {
         frame = 0;
         if (canvas.isConnected) routeReliefDraw(canvas, model, view);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); };
+    if (typeof ResizeObserver === 'function') resizeObserver = new ResizeObserver(schedule);
+    container.dispose = () => {
+        if (resizeObserver) resizeObserver.disconnect();
+        if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+        if (introFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(introFrame);
+        frame = 0;
+        introFrame = 0;
+    };
 
     // Giro con el dedo o el ratón: horizontal gira, vertical cambia la inclinación.
     let drag = null;
@@ -327,21 +337,22 @@ function createRouteRelief3D(route) {
         schedule();
     });
 
-    if (typeof ResizeObserver === 'function') new ResizeObserver(schedule).observe(canvas);
-    requestAnimationFrame(draw);
+    if (resizeObserver) resizeObserver.observe(canvas);
+    frame = requestAnimationFrame(draw);
 
     // Breve giro de entrada (una sola vez, sin animación continua).
     if (!reduceMotion) {
         const start = performance.now();
         const from = view.yaw, to = -32, duration = 1400;
         const intro = now => {
+            introFrame = 0;
             if (drag || !canvas.isConnected) return;
             const k = Math.min(1, (now - start) / duration);
             view.yaw = from + (to - from) * (1 - Math.pow(1 - k, 3));
             draw();
-            if (k < 1) requestAnimationFrame(intro);
+            if (k < 1) introFrame = requestAnimationFrame(intro);
         };
-        requestAnimationFrame(intro);
+        introFrame = requestAnimationFrame(intro);
     }
 
     container.routeReliefKey = routeReliefKey(route);

@@ -1,7 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 test('keeps parsed FIT positions, altitude, time and heart rate', async () => {
     const { fitRecordsToSegments } = await import('../src/fit-parser.mjs');
@@ -42,4 +45,25 @@ test('reports malformed FIT data as a readable error', async () => {
         parseFitFile(new ArrayBuffer(16)),
         /no se pudo leer el archivo FIT: Incorrect header size/
     );
+});
+
+test('FIT route parsing loads its library on demand', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-files.js'), 'utf8');
+    const start = source.indexOf('async function parseFitTrack(');
+    const end = source.indexOf('\nfunction buildImportedRoute(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const loads = [];
+    let context;
+    context = vm.createContext({
+        async loadAppLibrary(name) {
+            loads.push(name);
+            context.MTBFit = { parseFitFile: buffer => buffer.byteLength };
+        }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    assert.equal(await context.parseFitTrack(new ArrayBuffer(16)), 16);
+    assert.equal(await context.parseFitTrack(new ArrayBuffer(8)), 8);
+    assert.deepEqual(loads, ['fit']);
 });

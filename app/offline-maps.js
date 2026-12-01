@@ -580,6 +580,8 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                 return blob;
             };
             (async () => {
+                // Leaflet registra la tesela al recibirla de createTile, después de este turno.
+                await Promise.resolve();
                 let cached = null;
                 if (ONLINE_TILE_OFFLINE_CACHE_ENABLED) {
                     try {

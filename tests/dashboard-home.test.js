@@ -173,8 +173,10 @@ test('home omits the recording CTA and adventure tagline but keeps its shortcuts
     assert.match(html, /id="home-greeting"[\s\S]*id="home-last-ride"/);
     const latestRoutePanel = html.match(/<article class="dashboard-panel dashboard-map-panel"[\s\S]*?<\/article>/);
     assert.ok(latestRoutePanel);
-    assert.match(latestRoutePanel[0], /id="home-latest-route-metrics"[\s\S]*id="home-latest-route-speed"[\s\S]*id="home-latest-route-ascent"[\s\S]*id="home-latest-route-heart-rate"[\s\S]*id="home-latest-route-time"[\s\S]*id="home-map"/);
-    assert.match(latestRoutePanel[0], /id="home-map" role="region" aria-label="Relieve 3D de tu última ruta"/);
+    assert.match(latestRoutePanel[0], /id="home-latest-route-metrics"[\s\S]*id="home-latest-route-distance"[\s\S]*id="home-latest-route-ascent"[\s\S]*id="home-latest-route-heart-rate"[\s\S]*id="home-latest-route-time"[\s\S]*id="home-map"/);
+    assert.match(latestRoutePanel[0], /id="home-latest-route-distance">— km<\/strong><span>Distancia recorrida<\/span>/);
+    assert.match(latestRoutePanel[0], /id="home-map" role="region" aria-label="Mapa satélite de tu última ruta"/);
+    assert.doesNotMatch(latestRoutePanel[0], /home-relief|route-relief|Relieve 3D/);
     assert.doesNotMatch(latestRoutePanel[0], /home-open-route|Ver ficha/);
     assert.doesNotMatch(dashboardSource, /home-open-route/);
     assert.doesNotMatch(home, /latest-ride-panel|dashboard-latest-panel|home-last-route-path|home-last-route-name|ACTIVIDAD RECIENTE|dashboard-explore-panel|explore-panel|home-route-prompt|Explora tus rutas|Ver mis rutas/);
@@ -183,8 +185,8 @@ test('home omits the recording CTA and adventure tagline but keeps its shortcuts
     assert.match(performancePanel[0], /id="home-performance-title">Rendimiento semanal/);
     assert.match(performancePanel[0], /data-dashboard-period="weekly" aria-pressed="true">Semanal/);
     assert.match(performancePanel[0], /data-dashboard-period="monthly" aria-pressed="false">Mensual/);
-    assert.match(performancePanel[0], /id="home-performance-foot-label">Salidas esta semana/);
-    assert.doesNotMatch(performancePanel[0], /Tu rendimiento|period-pill|7 días/);
+    assert.match(performancePanel[0], /id="home-performance-foot-label">Salidas en los últimos 7 días/);
+    assert.doesNotMatch(performancePanel[0], /Tu rendimiento|period-pill/);
     assert.match(html, /id="home-avatar" class="dashboard-avatar" type="button"[^>]*aria-haspopup="dialog"/);
     assert.match(html, /<dialog id="home-avatar-dialog"[\s\S]*id="home-avatar-dialog-image"/);
     assert.doesNotMatch(html, /class="hero-status"/);
@@ -198,6 +200,7 @@ test('tapping the latest route preview opens its informational detail', () => {
         addEventListener(name, listener) { this.listeners[name] = listener; }
     };
     const { context } = dashboardContext('TrailRider', '', preview);
+    context.dashboardDisposeMapPreview = () => {};
     const route = { id: 'latest-route' };
     let opened = null;
     context.dashboardLatestRecordedRoute = () => route;
@@ -219,7 +222,7 @@ test('latest route metrics use route analysis and hide when no route exists', ()
     const { context } = dashboardContext('TrailRider');
     const elements = {
         'home-latest-route-metrics': { hidden: true },
-        'home-latest-route-speed': { textContent: '' },
+        'home-latest-route-distance': { textContent: '' },
         'home-latest-route-ascent': { textContent: '' },
         'home-latest-route-heart-rate': { textContent: '' },
         'home-latest-route-time': { textContent: '' },
@@ -227,6 +230,7 @@ test('latest route metrics use route analysis and hide when no route exists', ()
     };
     context.$ = id => elements[id] || null;
     context.statsAnalyzeRoute = () => ({
+        distanceKm: 26.4,
         averageSpeed: 18.6,
         movingTimeSec: 5100,
         movingTimeEstimated: true,
@@ -239,7 +243,7 @@ test('latest route metrics use route analysis and hide when no route exists', ()
     context.dashboardUpdateLatestRouteMetrics({ distanceKm: 26.4 });
 
     assert.equal(elements['home-latest-route-metrics'].hidden, false);
-    assert.equal(elements['home-latest-route-speed'].textContent, '18.6 km/h');
+    assert.equal(elements['home-latest-route-distance'].textContent, '26.4 km');
     assert.equal(elements['home-latest-route-ascent'].textContent, '+640 m');
     assert.equal(elements['home-latest-route-heart-rate'].textContent, '152 ppm');
     assert.equal(elements['home-latest-route-time'].textContent, '1h 25m');
@@ -247,6 +251,7 @@ test('latest route metrics use route analysis and hide when no route exists', ()
     assert.equal(elements['home-latest-route-time-label'].title, 'Tiempo en movimiento estimado');
 
     context.statsAnalyzeRoute = () => ({
+        distanceKm: 0,
         averageSpeed: null,
         movingTimeSec: 0,
         movingTimeEstimated: false,
@@ -255,7 +260,7 @@ test('latest route metrics use route analysis and hide when no route exists', ()
         averageHr: null
     });
     context.dashboardUpdateLatestRouteMetrics({ distanceKm: 0 });
-    assert.equal(elements['home-latest-route-speed'].textContent, '— km/h');
+    assert.equal(elements['home-latest-route-distance'].textContent, '— km');
     assert.equal(elements['home-latest-route-ascent'].textContent, '— m');
     assert.equal(elements['home-latest-route-heart-rate'].textContent, '— ppm');
     assert.equal(elements['home-latest-route-time'].textContent, '—');
@@ -523,39 +528,22 @@ test('home hero summarizes how long ago the latest ride was', () => {
     assert.equal(context.dashboardLastRideAgo(null), 'Última salida');
 });
 
-test('home keeps the 3D route visible while the satellite map loads', () => {
+test('home shows a local route preview until the satellite map loads', () => {
     const { context } = dashboardContext('TrailRider');
-    const makeElement = () => ({
+    const container = {
         attributes: {},
         children: [],
-        isConnected: true,
+        dataset: {},
         setAttribute(name, value) { this.attributes[name] = value; },
-        appendChild(child) {
-            child.parent = this;
-            this.children.push(child);
-            return child;
-        },
-        remove() {
-            if (!this.parent) return;
-            this.parent.children = this.parent.children.filter(child => child !== this);
-            this.isConnected = false;
-        }
-    });
-    const container = {
-        children: [],
-        replaceChildren(...children) {
-            this.children.forEach(child => { child.isConnected = false; });
-            this.children = [];
-            children.forEach(child => this.appendChild(child));
-        },
-        appendChild(child) {
-            child.parent = this;
-            this.children.push(child);
-            return child;
-        },
+        replaceChildren(...children) { this.children = children; },
+        get firstChild() { return this.children[0] || null; }
     };
-    const fallback = makeElement();
-    const mapElement = makeElement();
+    const routeCardPreview = { className: 'route-card-map' };
+    const mapElement = {
+        attributes: {},
+        isConnected: true,
+        setAttribute(name, value) { this.attributes[name] = value; }
+    };
     let mapLoad;
     let routeSource;
     const map = {
@@ -569,13 +557,9 @@ test('home keeps the 3D route visible while the satellite map loads', () => {
         remove() {}
     };
     context.$ = id => id === 'home-map' ? container : null;
-    context.document.createElement = () => mapElement;
     context.routeNameWithoutActivity = () => 'Ruta de prueba';
-    context.createRouteRelief3D = () => fallback;
-    context.window.maplibregl = {
-        Map: function () { return map; },
-        LngLatBounds: function () {}
-    };
+    context.createRouteCardMap = () => routeCardPreview;
+    context.routeReliefKey = () => 'route-1';
 
     const route = {
         id: 1,
@@ -584,8 +568,18 @@ test('home keeps the 3D route visible while the satellite map loads', () => {
             [40.001, -3.001]
         ]
     };
-    assert.equal(context.dashboardCreateTerrainMap(route, container, 'route-1'), true);
-    assert.ok(container.children.includes(fallback), 'el recorrido local debe seguir visible mientras carga el mapa');
+    context.navigator.onLine = false;
+    context.dashboardRenderMapPreview(route);
+    assert.equal(container.children[0], routeCardPreview);
+
+    context.navigator.onLine = true;
+    context.document.createElement = () => mapElement;
+    context.window.maplibregl = {
+        Map: function () { return map; },
+        LngLatBounds: function () {}
+    };
+    context.dashboardRenderMapPreview(route);
+    assert.equal(container.children[0], mapElement);
 
     mapLoad();
 
@@ -593,5 +587,93 @@ test('home keeps the 3D route visible while the satellite map loads', () => {
         JSON.parse(JSON.stringify(routeSource.data.geometry.coordinates)),
         [[-3, 40], [-3.001, 40.001]]
     );
-    assert.ok(!container.children.includes(fallback), 'la vista local se retira cuando el mapa ya muestra el recorrido');
+});
+
+test('leaving the home map cancels a pending MapLibre preview load', async () => {
+    const { context } = dashboardContext('TrailRider');
+    let idleCallback;
+    let cancelledIdleHandle = null;
+    let resolveLibrary;
+    let mapCreations = 0;
+    const container = {
+        dataset: {},
+        attributes: {},
+        children: [],
+        setAttribute(name, value) { this.attributes[name] = value; },
+        replaceChildren(...children) { this.children = children; },
+        get firstElementChild() { return this.children[0] || null; }
+    };
+    context.$ = id => id === 'home-map' ? container : null;
+    context.createRouteCardMap = () => ({});
+    context.window.requestIdleCallback = callback => {
+        idleCallback = callback;
+        return 17;
+    };
+    context.window.cancelIdleCallback = handle => { cancelledIdleHandle = handle; };
+    context.loadAppLibrary = () => new Promise(resolve => {
+        resolveLibrary = () => {
+            context.window.maplibregl = {
+                Map() { mapCreations++; },
+                LngLatBounds() {}
+            };
+            resolve();
+        };
+    });
+    context.dashboardLatestRecordedRoute = () => route;
+    context.routeReliefKey = () => 'route-1';
+    context.routeNameWithoutActivity = () => 'Ruta de prueba';
+    const route = { id: 1, points: [[40, -3], [40.001, -3.001]] };
+
+    context.dashboardRenderMapPreview(route);
+    idleCallback();
+    context.dashboardDisposeMapPreview();
+    resolveLibrary();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(cancelledIdleHandle, null, 'el trabajo idle ya había empezado antes del cierre');
+    assert.equal(mapCreations, 0);
+    assert.equal(container.children.length, 0);
+});
+
+test('switching a local route preview to MapLibre replaces it with the satellite map', () => {
+    const { context } = dashboardContext('TrailRider');
+    let mapLoad;
+    const mapElement = {
+        isConnected: true,
+        setAttribute() {},
+        className: ''
+    };
+    const container = {
+        dataset: { previewKey: 'route-1|local-preview' },
+        attributes: {},
+        children: [{ className: 'route-card-map' }],
+        setAttribute(name, value) { this.attributes[name] = value; },
+        replaceChildren(...children) { this.children = children; },
+        get firstElementChild() { return this.children[0] || null; }
+    };
+    const map = {
+        once(event, listener) { if (event === 'load') mapLoad = listener; },
+        on() {},
+        getContainer() { return mapElement; },
+        remove() {},
+        addSource() {},
+        addLayer() {},
+        fitBounds() {},
+        resize() {}
+    };
+    context.$ = id => id === 'home-map' ? container : null;
+    context.document.createElement = () => mapElement;
+    context.routeNameWithoutActivity = () => 'Ruta de prueba';
+    context.routeReliefKey = () => 'route-1';
+    context.createRouteCardMap = () => ({});
+    context.window.maplibregl = {
+        Map: function () { return map; },
+        LngLatBounds: function () {}
+    };
+
+    context.dashboardRenderMapPreview({ id: 1, points: [[40, -3], [40.001, -3.001]] });
+
+    assert.equal(container.children[0], mapElement);
+    assert.equal(typeof mapLoad, 'function');
 });

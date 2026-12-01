@@ -198,7 +198,13 @@ function parseTrack(text, fname) {
     return { name, segs };
 }
 
-function parseFitTrack(buffer) {
+async function parseFitTrack(buffer) {
+    if (typeof MTBFit === 'undefined' || typeof MTBFit.parseFitFile !== 'function') {
+        if (typeof loadAppLibrary !== 'function') {
+            throw new Error('no está disponible el lector de archivos FIT');
+        }
+        await loadAppLibrary('fit');
+    }
     if (typeof MTBFit === 'undefined' || typeof MTBFit.parseFitFile !== 'function') {
         throw new Error('no está disponible el lector de archivos FIT');
     }

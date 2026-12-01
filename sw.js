@@ -8,7 +8,14 @@ const SHELL_PREFIX = 'mtbpro-shell-';
 const DEFERRED_APP_URLS = [
   'app/community.bundle.js',
   'app/tools.bundle.js',
-  'lib/chart.umd.js'
+  'lib/chart.umd.js',
+  'lib/fit.js'
+];
+
+const ON_DEMAND_LIBRARY_URLS = [
+  'lib/maplibre-gl.css',
+  'lib/maplibre-gl.js',
+  'lib/maplibre-gl-worker.mjs'
 ];
 
 const SHELL_URLS = [
@@ -39,13 +46,12 @@ const SHELL_URLS = [
   'lib/leaflet/images/layers-2x.png',
   'lib/leaflet/images/marker-icon.png',
   'lib/leaflet/images/marker-icon-2x.png',
-  'lib/leaflet/images/marker-shadow.png',
-  'lib/maplibre-gl.css',
-  'lib/maplibre-gl.js'
+  'lib/leaflet/images/marker-shadow.png'
 ];
 
 const APP_SCOPE = new URL(self.registration.scope);
 const APP_PATHS = new Set(SHELL_URLS
+  .concat(ON_DEMAND_LIBRARY_URLS)
   .filter(url => !/^https?:\/\//i.test(url))
   .map(url => new URL(url, APP_SCOPE).pathname));
 

@@ -1804,6 +1804,21 @@ body {
     cursor: pointer;
 }
 .routes-show-all[hidden] { display: none; }
+.routes-load-more {
+    display: block;
+    width: min(100%, 320px);
+    margin: 4px auto 16px;
+    padding: 10px 16px;
+    border: 1px solid rgba(255, 106, 0, .38);
+    border-radius: 999px;
+    color: var(--primary);
+    background: rgba(255, 106, 0, .1);
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.routes-load-more:hover { background: rgba(255, 106, 0, .18); }
 .routes-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .routes-filters > div { min-width: 0; }
 .routes-filters label { display: block; margin-bottom: 4px; }

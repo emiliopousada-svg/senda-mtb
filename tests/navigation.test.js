@@ -20,6 +20,7 @@ function navigationContext(offsets, widths) {
     const timers = [];
     const domainScripts = [];
     const routeResourceEvents = [];
+    const dashboardMapEvents = [];
     const mapPage = {
         addEventListener(type, callback) { mapPageListeners.set(type, callback); }
     };
@@ -80,6 +81,7 @@ function navigationContext(offsets, widths) {
         ResizeObserver: undefined,
         routesDisposePageResources() { routeResourceEvents.push('dispose'); },
         renderSavedRoutes() { routeResourceEvents.push('render'); },
+        dashboardDisposeMapPreview() { dashboardMapEvents.push('dispose'); },
         toolsCloseWorkspaces() { context.closedToolWorkspaces += 1; },
         closedToolWorkspaces: 0,
         toolsHandleBackButton() {
@@ -103,7 +105,7 @@ function navigationContext(offsets, widths) {
     vm.runInContext(navigationSource, context);
     return {
         context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers, domainScripts,
-        routeResourceEvents
+        routeResourceEvents, dashboardMapEvents
     };
 }
 
@@ -227,6 +229,19 @@ test('route page resources are released on exit and refreshed on return', () => 
     context.goToPage(3);
 
     assert.deepEqual(routeResourceEvents, ['render', 'dispose', 'render']);
+});
+
+test('dashboard map resources are released whenever home is left', () => {
+    const { context, dashboardMapEvents } = navigationContext(
+        [0, 390, 780, 1170, 1560, 1950, 2340, 2730],
+        [390, 390, 390, 390, 390, 390, 390, 390]
+    );
+
+    context.goToPage(0);
+    context.goToPage(5);
+    context.goToPage(3);
+
+    assert.deepEqual(dashboardMapEvents, ['dispose', 'dispose']);
 });
 
 test('swiping from home follows the first route in carousel order', () => {
