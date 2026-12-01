@@ -395,10 +395,12 @@ function openCommunityDetail(record, lines, options = {}) {
 
     const mapContainer = $('community-detail-map');
     const mapEmpty = $('community-detail-map-empty');
+    const activityChart = $('community-detail-activity');
     const hasTrack = Array.isArray(lines) && lines.length > 0;
     const indoor = record && record.indoor === true;
     mapContainer.hidden = !hasTrack || indoor;
     if (mapEmpty) mapEmpty.hidden = hasTrack || indoor;
+    activityChart.hidden = !indoor;
     if (!hasTrack) {
         if (communityPreviewRouteLayer) {
             communityPreviewMap.removeLayer(communityPreviewRouteLayer);
@@ -412,7 +414,30 @@ function openCommunityDetail(record, lines, options = {}) {
 
     const movingTimeSec = Number(record.movingTimeSec);
     const activity = ACTIVITY_TYPES[record.activityType]?.label || record.activityType || 'No disponible';
-    const values = [...(options.values || [
+    const sensorAverage = (key, minimum, maximum) => {
+        const values = (Array.isArray(record.sensorSamples) ? record.sensorSamples : [])
+            .filter(sample => sample && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0)
+            .map(sample => sample[key])
+            .filter(value => Number.isFinite(value) && value >= minimum && value <= maximum);
+        return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    };
+    const measuredSpeed = sensorAverage('speedKmh', 0, 100);
+    const averageSpeed = Number.isFinite(measuredSpeed)
+        ? measuredSpeed
+        : movingTimeSec > 0 && Number(record.distanceKm) > 0
+            ? Number(record.distanceKm) / movingTimeSec * 3600
+            : null;
+    const measuredHeartRate = sensorAverage('heartRateBpm', 1, 250);
+    const measuredCadence = sensorAverage('cadenceRpm', 1, 250);
+    const measuredPower = sensorAverage('powerWatts', 0, 2500);
+    const values = [...(options.values || (indoor ? [
+        ['Distancia', Number(record.distanceKm) > 0 ? `${Number(record.distanceKm).toFixed(1)} km` : 'No disponible'],
+        ['Tiempo', movingTimeSec > 0 ? fmtDur(movingTimeSec) : 'No disponible'],
+        ['Velocidad media', Number.isFinite(averageSpeed) ? `${averageSpeed.toFixed(1)} km/h` : 'No disponible'],
+        ['Pulso medio', Number.isFinite(measuredHeartRate) ? `${Math.round(measuredHeartRate)} bpm` : 'No disponible'],
+        ['Cadencia media', Number.isFinite(measuredCadence) ? `${Math.round(measuredCadence)} rpm` : 'No disponible'],
+        ['Potencia media', Number.isFinite(measuredPower) ? `${Math.round(measuredPower)} W` : 'No disponible']
+    ] : [
         ['Autor', record.createdBy || 'Ciclista'],
         ['Distancia', `${(Number(record.distanceKm) || 0).toFixed(1)} km`],
         ['Desnivel', Number(record.elevationGain) > 0 ? `+${Math.round(Number(record.elevationGain))} m` : 'No disponible'],
@@ -422,9 +447,9 @@ function openCommunityDetail(record, lines, options = {}) {
         ['Comunidad autónoma', communityAutonomousCommunity(record.province) || 'No disponible'],
         ['Localidad', record.locality || 'No disponible'],
         ['Dificultad', COMMUNITY_DIFFICULTIES[record.difficulty] || 'Sin especificar']
-    ])];
-    if (record.description) values.push(['Descripción', record.description]);
-    if (pois.length) values.push(['Fotos y POI', String(pois.length)]);
+    ]))];
+    if (!indoor && record.description) values.push(['Descripción', record.description]);
+    if (!indoor && pois.length) values.push(['Fotos y POI', String(pois.length)]);
     const stats = $('community-detail-stats');
     stats.replaceChildren();
     values.forEach(([label, value]) => {
@@ -438,8 +463,8 @@ function openCommunityDetail(record, lines, options = {}) {
         stats.append(item);
     });
     renderCommunityElevationProfile(communityElevationLines(record, lines), record);
-    renderCommunityPowerChart(record && record.sensorSamples, indoor);
-    renderCommunityHeartRateZones(options.heartRateZones || null);
+    renderCommunityActivityChart(record && record.sensorSamples, indoor, record.distanceKm, movingTimeSec);
+    renderCommunityHeartRateZones(indoor ? null : options.heartRateZones || null);
     const showCommunityTools = Boolean(communityDetailRecord);
     $('community-social').hidden = !showCommunityTools;
     $('community-segments-section').hidden = !showCommunityTools;
@@ -668,50 +693,93 @@ function renderCommunityHeartRateZones(data) {
     });
 }
 
-function renderCommunityPowerChart(samples, indoor) {
-    const section = $('community-detail-power');
-    const empty = $('community-detail-power-empty');
-    const chart = $('community-detail-power-chart');
-    const line = $('community-detail-power-line');
-    const point = $('community-detail-power-point');
-    const summary = $('community-detail-power-summary');
+function renderCommunityActivityChart(samples, indoor, distanceKm, movingTimeSec) {
+    const section = $('community-detail-activity');
+    const empty = $('community-detail-activity-empty');
+    const chart = $('community-detail-activity-chart');
+    const distanceLine = $('community-detail-distance-line');
+    const speedLine = $('community-detail-speed-line');
+    const summary = $('community-detail-activity-summary');
     section.hidden = !indoor;
     empty.hidden = true;
     chart.setAttribute('hidden', '');
-    line.setAttribute('d', '');
+    distanceLine.setAttribute('d', '');
+    speedLine.setAttribute('d', '');
     summary.textContent = '';
     if (!indoor) return;
 
-    const values = (Array.isArray(samples) ? samples : [])
+    let values = (Array.isArray(samples) ? samples : [])
         .filter(sample => sample && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0
-            && Number.isFinite(sample.powerWatts) && sample.powerWatts >= 0 && sample.powerWatts <= 2500)
+            && Number.isFinite(sample.speedKmh) && sample.speedKmh >= 0 && sample.speedKmh <= 100)
         .slice()
         .sort((left, right) => left.elapsedSec - right.elapsedSec);
-    if (!values.length) {
-        empty.textContent = 'No hay lecturas del potenciómetro en este entreno.';
-        empty.hidden = false;
-        return;
+    let distanceSamples = [];
+    let integratedDistance = 0;
+    if (values.length >= 2) {
+        distanceSamples = [{ elapsedSec: values[0].elapsedSec, distanceKm: 0 }];
+        for (let index = 1; index < values.length; index++) {
+            const previous = values[index - 1];
+            const current = values[index];
+            const elapsed = current.elapsedSec - previous.elapsedSec;
+            if (elapsed > 0 && elapsed <= 30) {
+                integratedDistance += ((previous.speedKmh + current.speedKmh) / 2) * elapsed / 3600;
+            }
+            distanceSamples.push({ elapsedSec: current.elapsedSec, distanceKm: integratedDistance });
+        }
     }
-
-    const watts = values.map(sample => sample.powerWatts);
-    const average = watts.reduce((sum, value) => sum + value, 0) / watts.length;
-    const maximum = Math.max(...watts);
-    summary.textContent = `Media ${Math.round(average)} W · Máxima ${Math.round(maximum)} W`;
+    let estimatedSpeed = false;
+    if (integratedDistance <= 0) {
+        const recordedDistance = Number(distanceKm);
+        const duration = Number(movingTimeSec);
+        if (!Number.isFinite(recordedDistance) || recordedDistance <= 0
+            || !Number.isFinite(duration) || duration <= 0) {
+            empty.textContent = 'No hay datos suficientes de distancia y tiempo para mostrar el gráfico.';
+            empty.hidden = false;
+            return;
+        }
+        const averageSpeed = recordedDistance / duration * 3600;
+        values = [
+            { elapsedSec: 0, speedKmh: averageSpeed },
+            { elapsedSec: duration, speedKmh: averageSpeed }
+        ];
+        distanceSamples = [
+            { elapsedSec: 0, distanceKm: 0 },
+            { elapsedSec: duration, distanceKm: recordedDistance }
+        ];
+        integratedDistance = recordedDistance;
+        estimatedSpeed = true;
+    }
     const minTime = values[0].elapsedSec;
     const maxTime = values[values.length - 1].elapsedSec;
     const timeRange = Math.max(maxTime - minTime, 1);
-    const powerRange = Math.max(maximum, 1);
-    const path = values.map((sample, index) => {
-        const x = 8 + (sample.elapsedSec - minTime) / timeRange * 344;
-        const y = 86 - sample.powerWatts / powerRange * 70;
-        const previous = values[index - 1];
-        const command = !previous || sample.elapsedSec - previous.elapsedSec > 30 ? 'M' : 'L';
-        return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
+    const recordedDistance = Number(distanceKm);
+    const distanceScale = Number.isFinite(recordedDistance) && recordedDistance > 0
+        ? recordedDistance / integratedDistance
+        : 1;
+    const totalDistance = Number.isFinite(recordedDistance) && recordedDistance > 0
+        ? recordedDistance
+        : integratedDistance;
+    const maxSpeed = Math.max(...values.map(sample => sample.speedKmh), 1);
+    const format = (number, digits) => new Intl.NumberFormat('es-ES', {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits
+    }).format(number);
+    const speedAverage = values.reduce((sum, sample) => sum + sample.speedKmh, 0) / values.length;
+    summary.textContent = estimatedSpeed
+        ? `${format(totalDistance, 1)} km · Velocidad media estimada ${format(speedAverage, 1)} km/h`
+        : `${format(totalDistance, 1)} km · Media ${format(speedAverage, 1)} km/h · Máx. ${format(maxSpeed, 1)} km/h`;
+    const xFor = elapsedSec => 8 + (elapsedSec - minTime) / timeRange * 344;
+    const linePath = (samples, valueFor, range) => samples.map((sample, index) => {
+        const x = xFor(sample.elapsedSec);
+        const y = 86 - valueFor(sample) / range * 70;
+        return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
     }).join(' ');
-    line.setAttribute('d', path);
-    const last = values[values.length - 1];
-    point.setAttribute('cx', String(8 + (last.elapsedSec - minTime) / timeRange * 344));
-    point.setAttribute('cy', String(86 - last.powerWatts / powerRange * 70));
+    distanceLine.setAttribute('d', linePath(
+        distanceSamples,
+        sample => sample.distanceKm * distanceScale,
+        totalDistance
+    ));
+    speedLine.setAttribute('d', linePath(values, sample => sample.speedKmh, maxSpeed));
     chart.removeAttribute('hidden');
 }
 

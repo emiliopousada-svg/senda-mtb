@@ -282,6 +282,9 @@ test('profile renders account identity without external social placeholders', ()
     const pageStart = html.indexOf('<div class="page content-panel" id="page-settings">');
     const pageEnd = html.indexOf('<!-- INICIO / DASHBOARD senda-mtb -->', pageStart);
     const profilePage = html.slice(pageStart, pageEnd);
+    const metricsPosition = profilePage.indexOf('class="profile-stat-grid"');
+    const medalsPosition = profilePage.indexOf('id="profile-achievements"');
+    const bikePosition = profilePage.indexOf('class="profile-bike-card"');
     const accountStart = profilePage.indexOf('<details class="profile-account-details"');
     const accountEnd = profilePage.indexOf('</details>', accountStart);
     const profileEditor = profilePage.indexOf('<form class="profile-editor"');
@@ -294,6 +297,8 @@ test('profile renders account identity without external social placeholders', ()
         'profile-account-details', 'profile-account-status'
     ]) assert.ok(profilePage.includes(`id="${id}"`), `${id} must be present in Profile`);
     assert.doesNotMatch(profilePage, /Zonas de rendimiento|profile-hr-max|profile-ftp/);
+    assert.match(profilePage, /<h2 id="profile-achievements-title">Medallas conseguidas<\/h2>/);
+    assert.ok(metricsPosition < medalsPosition && medalsPosition < bikePosition);
     assert.doesNotMatch(profilePage, /profile-social-title|Facebook|Instagram|TikTok/);
     assert.doesNotMatch(profilePage, /Strava|Herramientas → Social/);
     assert.doesNotMatch(profilePage, /SERVICIOS EXTERNOS|Garmin Connect|Komoot|Apple Salud|Próximamente/);

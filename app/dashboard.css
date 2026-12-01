@@ -105,7 +105,7 @@
 .profile-bike-copy small { color:#7f8c9c; font-size:.61rem; line-height:1.4; }
 .profile-detail-grid { display:grid; gap:12px; }
 .profile-count-badge { display:grid; min-width:28px; height:28px; place-items:center; padding:0 7px; border:1px solid rgba(255,118,31,.24); border-radius:999px; background:rgba(255,118,31,.1); color:#ffad71; font-size:.72rem; font-weight:750; }
-.profile-achievements { display:grid; gap:7px; margin-top:12px; }
+.profile-achievements { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:7px; margin-top:12px; }
 .profile-badge { display:flex; min-width:0; align-items:center; gap:9px; padding:9px; border:1px solid rgba(255,255,255,.065); border-radius:11px; background:rgba(9,13,19,.35); }
 .profile-badge-icon { display:grid; width:34px; height:34px; flex:0 0 34px; place-items:center; border-radius:10px; background:rgba(255,118,31,.12); font-size:1rem; }
 .profile-badge-copy { display:grid; min-width:0; gap:2px; }
@@ -1843,7 +1843,7 @@ body > nav {
         var(--bg);
     border-bottom-color: rgba(230, 235, 240, .1);
 }
-#page-stats .stats-header { padding-top:clamp(96px,18vh,145px); }
+#page-stats .stats-header { padding-top:clamp(64px,10vh,90px); }
 .stats-period-btn, .stats-tab, .seg-tab {
     border-color: rgba(230, 235, 240, .12);
     background: #1b1f23;

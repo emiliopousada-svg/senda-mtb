@@ -587,27 +587,33 @@ test('community server route uses the stored accumulated ascent in its profile s
     assert.equal(getElement('community-detail-elevation-empty').hidden, false);
 });
 
-test('virtual workout power chart uses only valid measured power samples', () => {
+test('virtual workout chart plots distance and speed from valid sensor samples', () => {
     const { context, getElement } = communityContext();
 
-    context.renderCommunityPowerChart([
-        { elapsedSec: 0, powerWatts: 150 },
-        { elapsedSec: 5, powerWatts: 200 },
-        { elapsedSec: 10, powerWatts: 3000 },
-        { elapsedSec: 15, powerWatts: null }
-    ], true);
+    context.renderCommunityActivityChart([
+        { elapsedSec: 0, speedKmh: 18 },
+        { elapsedSec: 5, speedKmh: 20 },
+        { elapsedSec: 10, speedKmh: 3000 },
+        { elapsedSec: 15, speedKmh: null }
+    ], true, 0.1);
 
-    const chart = getElement('community-detail-power-chart');
+    const chart = getElement('community-detail-activity-chart');
     assert.equal(chart.hasAttribute('hidden'), false);
-    assert.match(getElement('community-detail-power-summary').textContent, /Media 175 W · Máxima 200 W/);
-    assert.equal(getElement('community-detail-power-line').attributes.d, 'M8.0,33.5 L352.0,16.0');
+    assert.match(getElement('community-detail-activity-summary').textContent, /0,1 km · Media 19,0 km\/h · Máx\. 20,0 km\/h/);
+    assert.equal(getElement('community-detail-distance-line').attributes.d, 'M8.0,86.0 L352.0,16.0');
+    assert.equal(getElement('community-detail-speed-line').attributes.d, 'M8.0,23.0 L352.0,16.0');
 
-    context.renderCommunityPowerChart([], true);
+    context.renderCommunityActivityChart([], true, 0.1, 60);
+    assert.equal(chart.hasAttribute('hidden'), false);
+    assert.match(getElement('community-detail-activity-summary').textContent,
+        /0,1 km · Velocidad media estimada 6,0 km\/h/);
+
+    context.renderCommunityActivityChart([], true, 0.1, 0);
     assert.equal(chart.hasAttribute('hidden'), true);
-    assert.equal(getElement('community-detail-power-empty').hidden, false);
+    assert.equal(getElement('community-detail-activity-empty').hidden, false);
 });
 
-test('virtual workout detail presents captured sensor averages and measured power samples', async () => {
+test('virtual workout detail shows only its six requested metrics and no author or activity type', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
     const end = source.indexOf('\nroutesFillActivityFilter(', start);
@@ -647,11 +653,15 @@ test('virtual workout detail presents captured sensor averages and measured powe
         ]
     });
 
-    assert.equal(detail[0].title, 'Virtual · 01/12/2026');
-    assert.ok(detail[2].values.some(([label, value]) => label === 'Actividad' && value === 'Virtual'));
-    assert.ok(detail[2].values.some(([label, value]) => label === 'Potencia media (sensor)' && value === '200 W'));
-    assert.ok(detail[2].values.some(([label, value]) => label === 'Cadencia media (sensor)' && value === '90 rpm'));
-    assert.ok(detail[2].values.some(([label, value]) => label === 'Frecuencia cardiaca media' && value === '135 bpm'));
+    assert.equal(detail[0].title, '01/12/2026');
+    assert.deepEqual(JSON.parse(JSON.stringify(detail[2].values.map(([label]) => label))), [
+        'Distancia', 'Tiempo', 'Velocidad media', 'Pulso medio', 'Cadencia media', 'Potencia media'
+    ]);
+    assert.deepEqual(JSON.parse(JSON.stringify(detail[2].values.map(([, value]) => value))), [
+        '10.0 km', '30 min', '20.0 km/h', '135 bpm', '90 rpm', '200 W'
+    ]);
+    assert.equal(detail[2].heartRateZones, null);
+    assert.equal(detail[2].onFollow, null);
     assert.deepEqual(JSON.parse(JSON.stringify(detail[0].sensorSamples)), [
         { elapsedSec: 0, powerWatts: 180, heartRateBpm: 130, cadenceRpm: 88, speedKmh: 19 },
         { elapsedSec: 5, powerWatts: 220, heartRateBpm: 140, cadenceRpm: 92, speedKmh: 21 }

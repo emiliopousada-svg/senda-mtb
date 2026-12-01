@@ -694,6 +694,8 @@ function renderSavedRoutes() {
     const tabRoutes = trashTab ? trashedRoutes : savedRoutes.filter(route => routeBelongsInRoutesTab(route, routesTab));
     updateRouteSummaryCounts();
     $('route-list-controls').hidden = communityTab || trashTab || (!routesShowAll && !pendingTab);
+    $('route-activity-filter-field').hidden = virtualTab;
+    $('route-user-filter-field').hidden = virtualTab;
     c.hidden = communityTab;
     $('routes-show-all').innerHTML = routesShowAll ? 'Ver menos <span aria-hidden="true">↑</span>' : 'Ver todas <span aria-hidden="true">→</span>';
     const userFilter = $('route-user-filter');
@@ -779,7 +781,7 @@ function createRouteCard(route, options = {}) {
     card.dataset.id = route.id;
     const indoorName = route.indoor === true ? routeNameWithoutActivity(route) : '';
     const accessibleName = route.indoor === true
-        ? `Virtual${indoorName ? ` · ${indoorName}` : ''}`
+        ? indoorName || 'entreno'
         : route.name || 'la ruta';
     const detailOptions = trashed
         ? { viewOnly: true, backLabel: 'Volver a la papelera' }
@@ -867,7 +869,7 @@ function createRouteCard(route, options = {}) {
     const subtitle = document.createElement('p');
     subtitle.className = 'route-card-subtitle';
     const performedAt = routePerformedAt(route);
-    subtitle.textContent = route.indoor === true ? 'Entreno virtual · Rodillo' : '';
+    subtitle.textContent = route.indoor === true && routesTab !== 'virtual' ? 'Entreno virtual · Rodillo' : '';
     if (trashed) {
         const expiry = new Date(Number(route.trashedAt) + ROUTE_TRASH_RETENTION_MS).toLocaleDateString('es-ES');
         subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}En papelera hasta ${expiry}`;
@@ -930,7 +932,9 @@ function createRouteCard(route, options = {}) {
     dateBadge.className = 'route-card-date';
     dateBadge.textContent = performedAt
         ? fmtDate(performedAt)
-        : route.kind === 'imported' ? 'Importada' : (routeActivityLabel(route) || 'Ruta');
+        : route.kind === 'imported' ? 'Importada'
+            : routesTab === 'virtual' ? '' : (routeActivityLabel(route) || 'Ruta');
+    dateBadge.hidden = routesTab === 'virtual' && !performedAt;
     const statusBadge = document.createElement('span');
     statusBadge.className = `route-card-completed${completedVisual ? '' : trashed ? ' is-trash' : ' is-saved'}`;
     statusBadge.textContent = completedVisual ? '✓ Realizada' : trashed ? 'En papelera' : 'Guardada';
@@ -940,7 +944,9 @@ function createRouteCard(route, options = {}) {
     const overlayActivity = document.createElement('span');
     overlayActivity.className = 'route-card-activity';
     overlayActivity.textContent = routeActivityLabel(route) || 'Ruta';
-    overlay.append(overlayTop, overlayActivity, titleRow);
+    overlay.append(overlayTop);
+    if (routesTab !== 'virtual') overlay.appendChild(overlayActivity);
+    overlay.appendChild(titleRow);
     cover.appendChild(overlay);
     if (completedVisual) {
         body.append(description, metrics);
@@ -1076,7 +1082,21 @@ async function openSavedRouteDetail(route, options = {}) {
     const measuredSpeed = route.indoor === true
         ? sensorAverage('speedKmh')
         : null;
-    const values = [
+    const values = route.indoor === true ? [
+        ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
+        ['Tiempo', routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
+        ['Velocidad media', Number.isFinite(measuredSpeed)
+            ? `${measuredSpeed.toFixed(1)} km/h`
+            : Number.isFinite(routeAverageSpeed(route))
+                ? `${routeAverageSpeed(route).toFixed(1)} km/h`
+                : 'No disponible'],
+        ['Pulso medio', Number.isFinite(measuredHeartRate)
+            ? `${Math.round(measuredHeartRate)} bpm`
+            : Number(route.hrAvg) > 0 ? `${Math.round(Number(route.hrAvg))} bpm` : 'No disponible'],
+        ['Cadencia media', Number.isFinite(measuredCadence)
+            ? `${Math.round(measuredCadence)} rpm` : 'No disponible'],
+        ['Potencia media', estimatedPowerValue]
+    ] : [
         ...(imported ? [
             ['Distancia desde tu posición', Number.isFinite(distanceFromPositionKm)
                 ? `${distanceFromPositionKm.toFixed(1)} km` : 'No disponible'],
@@ -1108,9 +1128,8 @@ async function openSavedRouteDetail(route, options = {}) {
         [route.kind === 'imported' ? 'Importada por' : 'Realizada por', creator],
         ['Fecha de realización', performedAt ? fmtDate(performedAt) : 'No disponible']
     ];
-    if (route.description) values.push(['Descripción', route.description]);
-    if (route.indoor === true) values.push(['Modalidad', 'Indoor · Rodillo']);
-    const heartRateZones = route.kind !== 'imported' && routeAnalysis
+    if (route.indoor !== true && route.description) values.push(['Descripción', route.description]);
+    const heartRateZones = route.indoor !== true && route.kind !== 'imported' && routeAnalysis
         ? {
             zones: typeof STATS_HR_ZONES !== 'undefined' && Array.isArray(routeAnalysis.zoneSeconds)
                 ? STATS_HR_ZONES.map((zone, index) => ({
@@ -1124,8 +1143,10 @@ async function openSavedRouteDetail(route, options = {}) {
         : null;
     openCommunityDetail({
         title: route.indoor === true
-            ? `Virtual · ${routeNameWithoutActivity(route) || (performedAt ? fmtDate(performedAt) : '')}`
+            ? routeNameWithoutActivity(route) || (performedAt ? fmtDate(performedAt) : 'Entreno')
             : route.name,
+        distanceKm,
+        movingTimeSec: routeMovingTime(route),
         elevationGain: route.elevationGain,
         indoor: route.indoor === true,
         sensorSamples: Array.isArray(route.sensorSamples) ? route.sensorSamples : []
@@ -1140,7 +1161,7 @@ async function openSavedRouteDetail(route, options = {}) {
         }),
         pois: Array.isArray(route.pois) ? route.pois : [],
         heartRateZones,
-        onFollow: () => {
+        onFollow: route.indoor === true ? null : () => {
             closeCommunityDialog();
             followRoute(route);
         },

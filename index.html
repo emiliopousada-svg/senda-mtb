@@ -15,8 +15,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-    <link rel="stylesheet" href="app/styles.css?v=routes-20261129">
-    <link rel="stylesheet" href="app/dashboard.css?v=profile-stat-cards-layout-20261201">
+    <link rel="stylesheet" href="app/styles.css?v=virtual-activity-chart-20261201">
+    <link rel="stylesheet" href="app/dashboard.css?v=stats-profile-medals-20261201">
 </head>
 <body>
 
@@ -613,13 +613,13 @@
                     </div>
                     <p class="hint" id="routes-import-login" role="status" hidden>Inicia sesión o crea una cuenta para importar rutas.</p>
                     <div class="routes-filters">
-                        <div>
+                        <div id="route-activity-filter-field">
                             <label for="route-activity-filter" class="hint">Tipo de ruta</label>
                             <select id="route-activity-filter" aria-label="Filtrar rutas por actividad">
                                 <option value="all">Todas las rutas</option>
                             </select>
                         </div>
-                        <div>
+                        <div id="route-user-filter-field">
                             <label for="route-user-filter" class="hint">Mostrar usuario</label>
                             <select id="route-user-filter" aria-label="Filtrar rutas por usuario">
                                 <option value="">Todos los usuarios</option>
@@ -806,6 +806,20 @@
                                     <p class="profile-ride-count" id="profile-ride-count">0 salidas registradas</p>
                 </section>
 
+                <div class="profile-detail-grid">
+                    <section class="profile-panel" aria-labelledby="profile-achievements-title">
+                        <div class="profile-section-heading">
+                            <div>
+                                <span class="profile-kicker">HITOS DE RUTA</span>
+                                <h2 id="profile-achievements-title">Medallas conseguidas</h2>
+                            </div>
+                            <span class="profile-count-badge" id="profile-achievement-count">0</span>
+                        </div>
+                        <div class="profile-achievements" id="profile-achievements" aria-live="polite"></div>
+                        <p class="profile-panel-note" id="profile-achievements-empty">Completa tu primera salida para desbloquear una medalla.</p>
+                    </section>
+                </div>
+
                 <section class="profile-bike-card" aria-labelledby="profile-bike-title">
                                     <div class="profile-section-heading">
                                         <div>
@@ -826,21 +840,6 @@
                                         </div>
                                     </div>
                 </section>
-
-                <div class="profile-detail-grid">
-                                    <section class="profile-panel" aria-labelledby="profile-achievements-title">
-                                        <div class="profile-section-heading">
-                                            <div>
-                                                <span class="profile-kicker">HITOS DE RUTA</span>
-                                                <h2 id="profile-achievements-title">Logros desbloqueados</h2>
-                                            </div>
-                                            <span class="profile-count-badge" id="profile-achievement-count">0</span>
-                                        </div>
-                                        <div class="profile-achievements" id="profile-achievements" aria-live="polite"></div>
-                                        <p class="profile-panel-note" id="profile-achievements-empty">Completa tu primera salida para desbloquear una insignia.</p>
-                                    </section>
-
-                </div>
 
             </main>
         </div>
@@ -1403,6 +1402,21 @@
             <section id="community-detail" hidden>
                 <div id="community-detail-map" class="community-detail-map" role="region" aria-label="Mapa con el trazado de la ruta"></div>
                 <div id="community-detail-map-empty" class="community-detail-map community-detail-map-empty" role="status" hidden>Este entreno no incluye trazado GPS; muestra únicamente datos de sensores.</div>
+                <section id="community-detail-activity" class="community-detail-elevation" hidden aria-labelledby="community-detail-activity-title">
+                    <div class="community-detail-elevation-head">
+                        <h3 id="community-detail-activity-title">Actividad</h3>
+                        <span id="community-detail-activity-summary"></span>
+                    </div>
+                    <p id="community-detail-activity-empty" role="status" hidden></p>
+                    <div class="community-detail-activity-legend" aria-hidden="true">
+                        <span><i class="distance"></i>Distancia (km)</span>
+                        <span><i class="speed"></i>Velocidad (km/h)</span>
+                    </div>
+                    <svg id="community-detail-activity-chart" viewBox="0 0 360 100" role="img" aria-label="Gráfico de distancia acumulada y velocidad durante el entreno virtual" hidden>
+                        <path id="community-detail-distance-line" class="community-detail-distance-line"></path>
+                        <path id="community-detail-speed-line" class="community-detail-speed-line"></path>
+                    </svg>
+                </section>
                 <section id="community-detail-elevation" class="community-detail-elevation" hidden aria-labelledby="community-detail-elevation-title">
                     <div class="community-detail-elevation-head">
                         <h3 id="community-detail-elevation-title">Perfil de desnivel</h3>
@@ -1412,17 +1426,6 @@
                     <svg id="community-detail-elevation-chart" viewBox="0 0 360 100" role="img" aria-label="Perfil de elevación de la ruta" hidden>
                         <path id="community-detail-elevation-area" class="community-detail-elevation-area"></path>
                         <path id="community-detail-elevation-line" class="community-detail-elevation-line"></path>
-                    </svg>
-                </section>
-                <section id="community-detail-power" class="community-detail-elevation" hidden aria-labelledby="community-detail-power-title">
-                    <div class="community-detail-elevation-head">
-                        <h3 id="community-detail-power-title">Potencia del potenciómetro</h3>
-                        <span id="community-detail-power-summary"></span>
-                    </div>
-                    <p id="community-detail-power-empty" role="status" hidden></p>
-                    <svg id="community-detail-power-chart" viewBox="0 0 360 100" role="img" aria-label="Potencia medida durante el entreno virtual" hidden>
-                        <path id="community-detail-power-line" class="community-detail-power-line"></path>
-                        <circle id="community-detail-power-point" class="community-detail-power-point" r="3"></circle>
                     </svg>
                 </section>
                 <section id="community-detail-hr-zones" class="community-detail-hr-zones" hidden aria-labelledby="community-detail-hr-zones-title">
