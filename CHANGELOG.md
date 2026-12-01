@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.90] - 2026-12-01
+
+### Mejorado
+* **Perfil:** medallas conseguidas justo debajo de las métricas históricas.
+* **Estadísticas:** encabezado y controles más elevados para aprovechar mejor la imagen de fondo.
+* **Entrenos virtuales:** ficha limitada a distancia, tiempo, velocidad, pulsaciones, cadencia y potencia; gráfico de distancia y velocidad, sin filtros de tipo o usuario ni acción para seguir ruta.
+
 ## [0.2.89] - 2026-12-01
 
 ### Añadido

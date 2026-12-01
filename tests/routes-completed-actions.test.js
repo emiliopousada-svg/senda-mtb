@@ -250,7 +250,7 @@ test('completed route cards center follow and editing actions and open details f
         ACTIVITY_TYPES: { mtb: { icon: '🚵', label: 'MTB' } },
         activityTypeForRoute: () => 'mtb',
         routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
-        routeNameWithoutActivity: route => route.name,
+        routeNameWithoutActivity: route => route.name.replace(/^Virtual · /, ''),
         createRouteCardMap: () => null,
         observeRouteCardMap() {},
         routeCoverPhoto: () => null,
@@ -297,6 +297,18 @@ test('completed route cards center follow and editing actions and open details f
     const indoorCard = context.createRouteCard({ ...route, id: 9, indoor: true });
     const indoorActions = indoorCard.children[indoorCard.children.length - 1];
     assert.equal(indoorActions.children.some(button => button.dataset.act === 'follow'), false);
+
+    context.routesTab = 'virtual';
+    const virtualCard = context.createRouteCard({
+        ...route,
+        id: 12,
+        name: 'Virtual · Cadencia',
+        indoor: true
+    });
+    const virtualOverlay = virtualCard.children[0].children.find(child => child.className === 'route-card-overlay');
+    assert.equal(virtualOverlay.children.length, 2);
+    assert.equal(virtualOverlay.children[0].children[0].hidden, true);
+    assert.equal(virtualOverlay.children[1].children[1].textContent, 'Cadencia');
 
     context.routesTab = 'pending';
     const savedCard = context.createRouteCard({ ...route, id: 10 });
