@@ -85,6 +85,18 @@ test('community search uses a real autonomy dropdown without a locality field', 
     );
 });
 
+test('community route map defers the segment picker until its lazy bundle loads', () => {
+    const { context } = communityContext();
+    const event = { latlng: [40, -3] };
+    let received;
+
+    context.communityPickSegmentPointIfLoaded(event);
+    context.communityPickSegmentPoint = value => { received = value; };
+    context.communityPickSegmentPointIfLoaded(event);
+
+    assert.equal(received, event);
+});
+
 test('community routes render all supplied results and keep the global published total', () => {
     const { context, getElement } = communityContext();
     vm.runInContext('communityPublishedTotal = 63', context);

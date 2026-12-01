@@ -116,6 +116,10 @@ function communitySubmitSegmentIfLoaded() {
     if (typeof communitySubmitSegment === 'function') communitySubmitSegment();
 }
 
+function communityPickSegmentPointIfLoaded(event) {
+    if (typeof communityPickSegmentPoint === 'function') communityPickSegmentPoint(event);
+}
+
 function communitySetStatus(message, isError = false) {
     ['community-status', 'community-modal-status'].forEach(id => {
         const status = $(id);
@@ -432,8 +436,8 @@ function openCommunityDetail(record, lines, options = {}) {
             }).addTo(communityPreviewMap);
             communityPreviewPoiLayer = createRoutePoiLayer(communityPreviewMap, pois);
             communityPreviewPoiLayer.addTo();
-            communityPreviewMap.off('click', communityPickSegmentPoint);
-            communityPreviewMap.on('click', communityPickSegmentPoint);
+            communityPreviewMap.off('click', communityPickSegmentPointIfLoaded);
+            communityPreviewMap.on('click', communityPickSegmentPointIfLoaded);
             communityPreviewMap.invalidateSize({ pan: false });
             const bounds = communityPreviewRouteLayer.getBounds();
             pois.forEach(poi => {
