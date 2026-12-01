@@ -583,14 +583,14 @@ function dashboardRender() {
     dashboardUpdateNetworkStatus();
 }
 
-function dashboardOpenLatestRouteDetail() {
+async function dashboardOpenLatestRouteDetail() {
     const latest = dashboardLatestRecordedRoute();
     if (!latest) return;
-    dashboardDisposeMapPreview();
-    openSavedRouteDetail(latest, {
+    const opened = await openSavedRouteDetail(latest, {
         viewOnly: true,
         onBack: () => closeCommunityDialog()
     });
+    if (opened) dashboardDisposeMapPreview();
 }
 
 const homeRoutePreview = $('home-map');

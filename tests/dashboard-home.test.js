@@ -194,18 +194,20 @@ test('home omits the recording CTA and adventure tagline but keeps its shortcuts
     assert.doesNotMatch(dashboardSource, /dashboardInitCardArrangement|dashboard-arrange-toggle/);
 });
 
-test('tapping the latest route preview opens its informational detail', () => {
+test('tapping the latest route preview opens its informational detail', async () => {
     const preview = {
         listeners: {},
         addEventListener(name, listener) { this.listeners[name] = listener; }
     };
     const { context } = dashboardContext('TrailRider', '', preview);
-    context.dashboardDisposeMapPreview = () => {};
+    let disposed = 0;
+    context.dashboardDisposeMapPreview = () => { disposed++; };
     const route = { id: 'latest-route' };
     let opened = null;
     context.dashboardLatestRecordedRoute = () => route;
     context.openSavedRouteDetail = (selectedRoute, options) => {
         opened = { route: selectedRoute, options };
+        return true;
     };
 
     preview.listeners.click({
@@ -213,9 +215,27 @@ test('tapping the latest route preview opens its informational detail', () => {
             closest() { return null; }
         }
     });
+    await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(opened.route, route);
     assert.equal(opened.options.viewOnly, true);
+    assert.equal(disposed, 1);
+});
+
+test('latest route preview remains mounted when its detail cannot open', async () => {
+    const preview = {
+        listeners: {},
+        addEventListener(name, listener) { this.listeners[name] = listener; }
+    };
+    const { context } = dashboardContext('TrailRider', '', preview);
+    let disposed = 0;
+    context.dashboardDisposeMapPreview = () => { disposed++; };
+    context.dashboardLatestRecordedRoute = () => ({ id: 'route-without-track' });
+    context.openSavedRouteDetail = async () => false;
+
+    await context.dashboardOpenLatestRouteDetail();
+
+    assert.equal(disposed, 0);
 });
 
 test('latest route metrics use route analysis and hide when no route exists', () => {

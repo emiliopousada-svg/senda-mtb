@@ -8,6 +8,7 @@ const routeSortByTab = { done: 'recent', pending: 'recent' };
 let trashedRoutes = [];
 let routeCardImageUrls = [];
 const routeCardMaps = new Map();
+const routeCardMapContainers = new Set();
 let routeCardMapObserver = null;
 const ROUTE_RENDER_BATCH_SIZE = 20;
 const ROUTE_PREVIEW_POINT_BUDGET = 500;
@@ -295,6 +296,7 @@ function showRouteCardMap(container, route) {
 }
 
 function observeRouteCardMap(container, route) {
+    routeCardMapContainers.add(container);
     if (typeof IntersectionObserver === 'undefined') {
         showRouteCardMap(container, route);
         return;
@@ -303,7 +305,7 @@ function observeRouteCardMap(container, route) {
         routeCardMapObserver = new IntersectionObserver(entries => {
             entries.forEach(entry => {
                     if (entry.isIntersecting) {
-                        if (!routeCardMaps.has(entry.target)) {
+                        if (entry.target.isConnected && !routeCardMaps.has(entry.target)) {
                             showRouteCardMap(entry.target, entry.target.routePreviewData);
                         }
                         return;
@@ -320,11 +322,23 @@ function observeRouteCardMap(container, route) {
     routeCardMapObserver.observe(container);
 }
 
-function clearRouteCardMaps() {
+function clearRouteCardMaps(container) {
+    if (container) {
+        for (const cardContainer of routeCardMapContainers) {
+            if (!container.contains(cardContainer)) continue;
+            if (routeCardMapObserver) routeCardMapObserver.unobserve(cardContainer);
+            const previewMap = routeCardMaps.get(cardContainer);
+            if (previewMap) previewMap.remove();
+            routeCardMaps.delete(cardContainer);
+            routeCardMapContainers.delete(cardContainer);
+        }
+        return;
+    }
     if (routeCardMapObserver) routeCardMapObserver.disconnect();
     routeCardMapObserver = null;
     routeCardMaps.forEach(previewMap => previewMap.remove());
     routeCardMaps.clear();
+    routeCardMapContainers.clear();
 }
 
 function routesDisposePageResources() {
@@ -988,16 +1002,16 @@ $('routes-show-all').addEventListener('click', () => {
 
 async function openSavedRouteDetail(route, options = {}) {
     if (route.communityRouteId
-        && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
+        && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return false;
     const returnRoutesTab = routesTab;
     try { await DB.loadRoutePhotos(route); }
     catch (error) { console.warn('No se pudieron cargar las fotos de la ruta:', error); }
     if (route.communityRouteId
-        && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
+        && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return false;
     const lines = CommunityRouteGeometry.rawSegments(route.points, true);
     if (!lines.length && route.indoor !== true) {
         toast('Esta ruta no contiene un trazado que se pueda mostrar.');
-        return;
+        return false;
     }
     routesDisposePageResources();
     communitySavedRouteDetailOpen = Boolean(route.communityRouteId);
@@ -1082,6 +1096,7 @@ async function openSavedRouteDetail(route, options = {}) {
             ['Compartir', () => shareSavedRoute(route)]
         ]
     });
+    return true;
 }
 
 routesFillActivityFilter($('route-activity-filter'));
