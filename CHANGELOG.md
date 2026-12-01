@@ -15,6 +15,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Corregido
 * **Entrenos virtuales:** los filtros ocultos de actividad y usuario ya no pueden ocultar entrenos.
 * **GPX:** el archivo se comparte como adjunto nativo y se informa al usuario al iniciar la exportación.
+* **Dependencias:** actualiza `tar` transitivo de Capacitor CLI para resolver una vulnerabilidad alta detectada por `npm audit`.
 
 ## [0.2.90] - 2026-12-01
 
