@@ -11,6 +11,7 @@ const start = source.indexOf('async function download(');
 const end = source.indexOf('\n// ============================================================', start);
 assert.notEqual(start, -1);
 assert.notEqual(end, -1);
+const routesSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
 
 test('native GPX download delegates to the Capacitor file-sharing bridge', async () => {
     const sharedFiles = [];
@@ -33,10 +34,92 @@ test('native GPX download delegates to the Capacitor file-sharing bridge', async
     });
     vm.runInContext(source.slice(start, end), context);
 
-    await context.download('Bosque.gpx', '<gpx/>', 'application/gpx+xml');
+    assert.equal(await context.download('Bosque.gpx', '<gpx/>', 'application/gpx+xml'), true);
 
     assert.deepEqual(sharedFiles, [['Bosque.gpx', '<gpx/>']]);
     assert.equal(anchorCreated, false);
+});
+
+test('native GPX sharing writes a file attachment with a save/share dialog title', async () => {
+    const nativeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'native-app.mjs'), 'utf8');
+    const start = nativeSource.indexOf('export async function shareFile(');
+    assert.notEqual(start, -1);
+    const calls = [];
+    const context = vm.createContext({
+        Directory: { Cache: 'cache' },
+        Encoding: { UTF8: 'utf8' },
+        Filesystem: {
+            async mkdir(options) { calls.push(['mkdir', options]); },
+            async writeFile(options) {
+                calls.push(['writeFile', options]);
+                return { uri: 'file:///cache/share/Bosque.gpx' };
+            }
+        },
+        Share: { async share(options) { calls.push(['share', options]); } }
+    });
+    vm.runInContext(
+        `${nativeSource.slice(start).replace('export async function', 'async function')}\n` +
+        'globalThis.testShareFile = shareFile;',
+        context
+    );
+
+    await context.testShareFile('Bosque.gpx', '<gpx/>');
+
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+        ['mkdir', { path: 'share', directory: 'cache', recursive: true }],
+        ['writeFile', {
+            path: 'share/Bosque.gpx',
+            data: '<gpx/>',
+            directory: 'cache',
+            encoding: 'utf8'
+        }],
+        ['share', {
+            title: 'Bosque.gpx',
+            files: ['file:///cache/share/Bosque.gpx'],
+            dialogTitle: 'Guardar o compartir'
+        }]
+    ]);
+});
+
+test('saved GPX export safely handles missing route names', async () => {
+    const helperStart = routesSource.indexOf('function routeGpxFilename(route) {');
+    const helperEnd = routesSource.indexOf('\nasync function shareSavedRoute(route)', helperStart);
+    assert.notEqual(helperStart, -1);
+    assert.notEqual(helperEnd, -1);
+    const calls = [];
+    const messages = [];
+    const context = vm.createContext({
+        routeToGpx: () => '<gpx/>',
+        async download(...args) { calls.push(args); return true; },
+        toast(message) { messages.push(message); },
+        console
+    });
+    vm.runInContext(routesSource.slice(helperStart, helperEnd), context);
+
+    await context.exportSavedRouteGpx({ name: null });
+
+    assert.deepEqual(calls, [['ruta.gpx', '<gpx/>', 'application/gpx+xml']]);
+    assert.deepEqual(messages, ['Preparando archivo GPX para guardar o compartir...']);
+});
+
+test('native GPX cancellation is not reported as a successful download', async () => {
+    const context = vm.createContext({
+        window: {
+            MTBNativeApp: {
+                isNativePlatform: () => true,
+                async shareFile() {
+                    const error = new Error('share canceled');
+                    error.name = 'AbortError';
+                    throw error;
+                }
+            }
+        },
+        console: { warn() {} },
+        toast() {}
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    assert.equal(await context.download('Bosque.gpx', '<gpx/>', 'application/gpx+xml'), false);
 });
 
 test('web GPX download still uses a downloadable blob link', async () => {
@@ -66,7 +149,7 @@ test('web GPX download still uses a downloadable blob link', async () => {
     });
     vm.runInContext(source.slice(start, end), context);
 
-    await context.download('Bosque.gpx', '<gpx/>', 'application/gpx+xml');
+    assert.equal(await context.download('Bosque.gpx', '<gpx/>', 'application/gpx+xml'), true);
 
     assert.equal(anchors.length, 1);
     assert.equal(anchor.href, 'blob:route');

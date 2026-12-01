@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.90'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.91'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -220,12 +220,12 @@ async function download(name, text, mime) {
         && typeof nativeApp.shareFile === 'function') {
         try {
             await nativeApp.shareFile(name, text);
-            return;
+            return true;
         } catch (e) {
-            if (e && (e.name === 'AbortError' || /cancel/i.test(String(e.message || e)))) return;
+            if (e && (e.name === 'AbortError' || /cancel/i.test(String(e.message || e)))) return false;
             console.warn('No se pudo compartir el archivo:', e);
             toast(`No se pudo compartir ${name}.`);
-            return;
+            return false;
         }
     }
     const url = URL.createObjectURL(new Blob([text], { type: mime }));
@@ -236,6 +236,7 @@ async function download(name, text, mime) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return true;
 }
 
 // ============================================================

@@ -7,7 +7,7 @@ const CLOUD_PREFERENCES_DEBOUNCE_MS = 700;
 const CLOUD_PREFERENCES_RETRY_INITIAL_MS = 5000;
 const CLOUD_PREFERENCES_RETRY_MAX_MS = 60000;
 const CLOUD_PREFERENCE_RECORDING_METRICS = [
-    'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'map-cadence', 'avg-speed'
+    'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'avg-speed', 'map-cadence'
 ];
 const CLOUD_PREFERENCE_NEW_RECORDING_METRICS = [
     'elev', 'map-distance', 'speed', 'moving', 'avg-speed'
@@ -16,7 +16,7 @@ const CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS = [
     ...CLOUD_PREFERENCE_RECORDING_METRICS
 ];
 const DEFAULT_CLOUD_PREFERENCES = {
-    version: 5,
+    version: 6,
     routeSound: true,
     routeVibration: true,
     routeVoice: true,
@@ -90,6 +90,22 @@ function cloudPreferencesOrderedIds(value, allowed, fallback) {
     return result.length ? result : fallback.slice();
 }
 
+function cloudPreferencesMigrateDefaultRecordingOrder(order, version) {
+    if (version >= 6) return order;
+    const previousPanelOrder = ['map-heart-rate', 'map-cadence', 'avg-speed'];
+    const panelMetrics = new Set(previousPanelOrder);
+    const positions = order
+        .map((id, index) => panelMetrics.has(id) ? index : -1)
+        .filter(index => index >= 0);
+    const currentPanelOrder = positions.map(index => order[index]);
+    if (currentPanelOrder.join('|') !== previousPanelOrder.join('|')) return order;
+    const nextPanelOrder = ['map-heart-rate', 'avg-speed', 'map-cadence'];
+    positions.forEach((position, index) => {
+        order[position] = nextPanelOrder[index];
+    });
+    return order;
+}
+
 function cloudPreferencesOptionalNumber(value, min, max, integer = false) {
     if (value === null || value === undefined || value === '') return null;
     const number = Number(value);
@@ -118,11 +134,12 @@ function normalizeCloudPreferences(value) {
         }
         if (version < 3) visible.push(...CLOUD_PREFERENCE_NEW_RECORDING_METRICS);
         if (version === 4) visible.push('map-heart-rate', 'map-cadence');
+        if (version < 6) visible.push('map-heart-rate', 'map-cadence');
         visible = visible.filter((id, index) => visible.indexOf(id) === index);
     }
 
     return {
-        version: 5,
+        version: 6,
         routeSound: typeof source.routeSound === 'boolean' ? source.routeSound : true,
         routeVibration: typeof source.routeVibration === 'boolean' ? source.routeVibration : true,
         routeVoice: typeof source.routeVoice === 'boolean' ? source.routeVoice : true,
@@ -136,10 +153,13 @@ function normalizeCloudPreferences(value) {
             ?? DEFAULT_CLOUD_PREFERENCES.weeklyGoalKm,
         maxHeartRate: cloudPreferencesOptionalNumber(source.maxHeartRate, 100, 240, true),
         ftpWatts: cloudPreferencesOptionalNumber(source.ftpWatts, 50, 800),
-        recordingMetricOrder: cloudPreferencesOrderedIds(
-            source.recordingMetricOrder,
-            CLOUD_PREFERENCE_RECORDING_METRICS,
-            CLOUD_PREFERENCE_RECORDING_METRICS
+        recordingMetricOrder: cloudPreferencesMigrateDefaultRecordingOrder(
+            cloudPreferencesOrderedIds(
+                source.recordingMetricOrder,
+                CLOUD_PREFERENCE_RECORDING_METRICS,
+                CLOUD_PREFERENCE_RECORDING_METRICS
+            ),
+            version
         ),
         recordingVisibleMetrics: visible.length ? visible : CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS.slice(),
         safetyContacts: cloudPreferencesSafetyContacts(source.safetyContacts) || []
@@ -213,7 +233,7 @@ function applyCloudPreferences(value) {
             mtb_pro_weekly_goal_km: String(preferences.weeklyGoalKm),
             mtb_pro_recording_panel_v1: JSON.stringify(preferences.recordingMetricOrder),
             mtb_pro_recording_panel_visible_v1: JSON.stringify(preferences.recordingVisibleMetrics),
-            mtb_pro_recording_panel_schema: '5'
+            mtb_pro_recording_panel_schema: '6'
         };
         Object.entries(localValues).forEach(([key, localValue]) => localStorage.setItem(key, localValue));
         if (preferences.maxHeartRate === null) localStorage.removeItem('mtb_pro_stats_hr_max');

@@ -16,7 +16,7 @@
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
     <link rel="stylesheet" href="app/styles.css?v=virtual-activity-chart-20261201">
-    <link rel="stylesheet" href="app/dashboard.css?v=stats-profile-medals-20261201">
+    <link rel="stylesheet" href="app/dashboard.css?v=recording-metric-icons-20261201">
 </head>
 <body>
 
@@ -56,10 +56,10 @@
                     </button>
                 </div>
                 <div class="map-live-metrics">
-                    <div class="map-live-metric" data-metric="elev" role="button" tabindex="0" aria-label="Desnivel positivo"><span class="map-live-icon" aria-hidden="true">▲</span><strong><span id="m-elevation">0</span><small> m</small></strong><span>Desnivel +</span></div>
-                    <div class="map-live-metric" data-metric="map-distance" role="button" tabindex="0" aria-label="Distancia recorrida"><span class="map-live-icon" aria-hidden="true">&#8596;</span><strong><span id="m-dist">0.00</span><small> km</small></strong><span>Distancia</span></div>
-                    <div class="map-live-metric" data-metric="speed" role="button" tabindex="0" aria-label="Velocidad"><span class="map-live-icon" aria-hidden="true">◉</span><strong><span id="m-speed">0.0</span><small> km/h</small></strong><span>Velocidad</span></div>
-                    <div class="map-live-metric" data-metric="moving" role="button" tabindex="0" aria-label="Tiempo en movimiento"><span class="map-live-icon" aria-hidden="true">◷</span><strong id="m-moving">00:00</strong><span>En movimiento</span></div>
+                    <div class="map-live-metric" data-metric="elev" role="button" tabindex="0" aria-label="Desnivel positivo"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19 9 8l3 5 3.5-7L21 19H3Z"/></svg></span><strong><span id="m-elevation">0</span><small> m</small></strong><span>Desnivel +</span></div>
+                    <div class="map-live-metric" data-metric="map-distance" role="button" tabindex="0" aria-label="Distancia recorrida"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 17 6-6 4 3 6-8"/><path d="M15 6h5v5"/></svg></span><strong><span id="m-dist">0.00</span><small> km</small></strong><span>Distancia</span></div>
+                    <div class="map-live-metric" data-metric="speed" role="button" tabindex="0" aria-label="Velocidad"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 14 16.5 9.5"/><path d="M3 18h18"/><circle cx="12" cy="14" r="1"/></svg></span><strong><span id="m-speed">0.0</span><small> km/h</small></strong><span>Velocidad</span></div>
+                    <div class="map-live-metric" data-metric="moving" role="button" tabindex="0" aria-label="Tiempo en movimiento"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span><strong id="m-moving">00:00</strong><span>En movimiento</span></div>
                 </div>
             </section>
 
@@ -808,11 +808,9 @@
 
                 <div class="profile-detail-grid">
                     <section class="profile-panel" aria-labelledby="profile-achievements-title">
-                        <div class="profile-section-heading">
-                            <div>
-                                <span class="profile-kicker">HITOS DE RUTA</span>
-                                <h2 id="profile-achievements-title">Medallas conseguidas</h2>
-                            </div>
+                        <div class="profile-medallero-banner">
+                            <span class="profile-medallero-trophy" aria-hidden="true">🏆</span>
+                            <h2 id="profile-achievements-title">-MEDALLERO-</h2>
                             <span class="profile-count-badge" id="profile-achievement-count">0</span>
                         </div>
                         <div class="profile-achievements" id="profile-achievements" aria-live="polite"></div>

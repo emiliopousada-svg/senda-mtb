@@ -56,5 +56,5 @@ export async function shareFile(name, text) {
         directory: Directory.Cache,
         encoding: Encoding.UTF8
     });
-    await Share.share({ title: name, url: file.uri, dialogTitle: 'Guardar o compartir' });
+    await Share.share({ title: name, files: [file.uri], dialogTitle: 'Guardar o compartir' });
 }

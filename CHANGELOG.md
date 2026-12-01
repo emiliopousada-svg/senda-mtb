@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.91] - 2026-12-01
+
+### Mejorado
+* **Perfil y estadísticas:** tarjetas de métricas más compactas, medallero destacado e indicadores del mapa con iconos SVG.
+* **Panel del mapa:** pulsaciones y cadencia a ambos lados de la velocidad media; siguen visibles aunque el sensor no esté activo.
+* **Entrenos virtuales:** las tarjetas de resumen ya no muestran desnivel.
+
+### Corregido
+* **Entrenos virtuales:** los filtros ocultos de actividad y usuario ya no pueden ocultar entrenos.
+* **GPX:** el archivo se comparte como adjunto nativo y se informa al usuario al iniciar la exportación.
+
 ## [0.2.90] - 2026-12-01
 
 ### Mejorado

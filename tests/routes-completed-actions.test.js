@@ -309,6 +309,12 @@ test('completed route cards center follow and editing actions and open details f
     assert.equal(virtualOverlay.children.length, 2);
     assert.equal(virtualOverlay.children[0].children[0].hidden, true);
     assert.equal(virtualOverlay.children[1].children[1].textContent, 'Cadencia');
+    const virtualMetrics = virtualCard.children[1].children.find(child => child.className === 'route-card-metrics');
+    assert.equal(virtualMetrics.children.length, 3);
+    assert.equal(virtualMetrics.classList.contains('route-card-metrics-three'), true);
+    assert.deepEqual(virtualMetrics.children.map(metric => metric.children[2].textContent), [
+        'Distancia (km)', 'Tiempo', 'km/h máx.'
+    ]);
 
     context.routesTab = 'pending';
     const savedCard = context.createRouteCard({ ...route, id: 10 });

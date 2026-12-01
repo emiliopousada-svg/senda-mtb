@@ -608,13 +608,27 @@ async function editSavedRoute(route) {
     });
 }
 
-async function shareSavedRoute(route) {
-    const baseName = String(route.name || 'ruta')
+function routeGpxFilename(route) {
+    const baseName = String(route && route.name || 'ruta')
         .replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim().replace(/\.gpx$/i, '') || 'ruta';
-    const filename = `${baseName}.gpx`;
-    const gpx = routeToGpx(route);
+    return `${baseName}.gpx`;
+}
+
+async function exportSavedRouteGpx(route) {
+    try {
+        toast('Preparando archivo GPX para guardar o compartir...');
+        await download(routeGpxFilename(route), routeToGpx(route), 'application/gpx+xml');
+    } catch (error) {
+        console.warn('No se pudo exportar la ruta GPX:', error);
+        toast('No se pudo exportar la ruta GPX.');
+    }
+}
+
+async function shareSavedRoute(route) {
+    const filename = routeGpxFilename(route);
     const cap = window.Capacitor;
     try {
+        const gpx = routeToGpx(route);
         if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins?.Share) {
             await download(filename, gpx, 'application/gpx+xml');
         } else if (typeof File === 'function' && navigator.share && navigator.canShare) {
@@ -717,8 +731,9 @@ function renderSavedRoutes() {
         c.appendChild(e);
         return;
     }
-    const filter = routesShowAll || pendingTab ? $('route-activity-filter').value : 'all';
-    const user = routesShowAll || pendingTab ? userFilter.value : '';
+    const applyFilters = !virtualTab && (routesShowAll || pendingTab);
+    const filter = applyFilters ? $('route-activity-filter').value : 'all';
+    const user = applyFilters ? userFilter.value : '';
     const visibleRoutes = tabRoutes.filter(route => {
         if (user && routeCreatorName(route) !== user) return false;
         if (filter === 'all') return true;
@@ -897,6 +912,13 @@ function createRouteCard(route, options = {}) {
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain']
+    ] : route.indoor === true ? [
+        [distanceKm != null
+            ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
+            : '—', 'Distancia (km)', 'pin'],
+        [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
+            routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
+        [maxSpeedValue, 'km/h máx.', 'speed']
     ] : [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
@@ -906,7 +928,7 @@ function createRouteCard(route, options = {}) {
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [maxSpeedValue, 'km/h máx.', 'speed']
     ];
-    metrics.classList.toggle('route-card-metrics-three', compactMetrics);
+    metrics.classList.toggle('route-card-metrics-three', compactMetrics || route.indoor === true);
     metricEntries.forEach(([value, label, icon]) => {
         const metric = document.createElement('div');
         metric.className = `route-card-metric route-card-metric-${icon}`;
@@ -1220,8 +1242,7 @@ $('saved-routes-list').addEventListener('click', async e => {
     if (!r) return;
     if (inTrash) {
         if (btn.dataset.act === 'trash-export') {
-            const safe = String(r.name || 'ruta').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim() || 'ruta';
-            await download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
+            await exportSavedRouteGpx(r);
         } else if (btn.dataset.act === 'trash-restore') {
             try {
                 const restored = await DB.restoreTrashedRoute(id);
@@ -1271,8 +1292,7 @@ $('saved-routes-list').addEventListener('click', async e => {
     } else if (btn.dataset.act === 'edit-route') {
         await editSavedRoute(r);
     } else if (btn.dataset.act === 'gpx') {
-        const safe = r.name.replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim() || 'ruta';
-        await download(`${safe}.gpx`, routeToGpx(r), 'application/gpx+xml');
+        await exportSavedRouteGpx(r);
     } else if (btn.dataset.act === 'community') {
         try { await DB.loadRoutePhotos(r); }
         catch (error) { console.warn('No se pudieron cargar las fotos de la ruta:', error); }
