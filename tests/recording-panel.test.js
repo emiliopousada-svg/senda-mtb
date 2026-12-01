@@ -73,27 +73,27 @@ function recordingPanelContext() {
     return { context, metrics, sensors, summary, bar, hrValue, cockpitValue };
 }
 
-test('recording metrics hide inactive sensors and resize the grid', () => {
+test('recording metrics keep sensor placeholders visible and center average speed', () => {
     const { context, metrics, sensors, summary, bar } = recordingPanelContext();
     context.applyRecordingPanelPreferences();
 
-    assert.equal(metrics.get('map-cadence').hidden, true);
+    assert.equal(metrics.get('map-cadence').hidden, false);
     assert.equal(metrics.get('map-heart-rate').hidden, false);
     assert.equal(summary.properties['--map-live-metric-columns'], '4');
-    assert.equal(bar.properties['--recording-metric-columns'], '2');
-    assert.equal(bar.properties['--recording-metric-max-width'], '280px');
+    assert.equal(bar.properties['--recording-metric-columns'], '3');
+    assert.equal(bar.properties['--recording-metric-max-width'], '420px');
+    assert.equal(metrics.get('map-heart-rate').style.order, '4');
+    assert.equal(metrics.get('avg-speed').style.order, '5');
+    assert.equal(metrics.get('map-cadence').style.order, '6');
 
     sensors.get('sensor-power-enabled').checked = false;
     sensors.get('sensor-hr-enabled').checked = false;
     context.applyRecordingPanelPreferences();
     assert.equal(metrics.get('avg-speed').hidden, false);
-    assert.equal(bar.properties['--recording-metric-columns'], '1');
-    assert.equal(bar.properties['--recording-metric-max-width'], '140px');
+    assert.equal(metrics.get('map-heart-rate').hidden, false);
+    assert.equal(bar.properties['--recording-metric-columns'], '3');
 
-    sensors.get('sensor-cadence-enabled').checked = true;
-    context.applyRecordingPanelPreferences();
     assert.equal(metrics.get('map-cadence').hidden, false);
-    assert.equal(bar.properties['--recording-metric-columns'], '2');
 });
 
 test('recording heart rate uses the configured zone color and returns to neutral without a zone', () => {
@@ -150,7 +150,7 @@ test('recording panel schema 3 migration preserves a user-hidden selection', () 
 
     context.initRecordingPanelSettings();
 
-    assert.equal(values.get('mtb_pro_recording_panel_schema'), '5');
+    assert.equal(values.get('mtb_pro_recording_panel_schema'), '6');
     assert.deepEqual(JSON.parse(values.get('mtb_pro_recording_panel_visible_v1')), ['speed']);
     assert.equal(metrics.get('speed').dataset.metricVisible, 'true');
     assert.equal(metrics.get('map-heart-rate').dataset.metricVisible, 'false');
@@ -190,9 +190,54 @@ test('recording panel schema 4 migration restores heart rate and cadence to visi
 
     context.initRecordingPanelSettings();
 
-    assert.equal(values.get('mtb_pro_recording_panel_schema'), '5');
+    assert.equal(values.get('mtb_pro_recording_panel_schema'), '6');
     assert.equal(metrics.get('map-heart-rate').dataset.metricVisible, 'true');
     assert.equal(metrics.get('map-cadence').dataset.metricVisible, 'true');
     assert.equal(metrics.get('map-heart-rate').hidden, false);
     assert.equal(metrics.get('map-cadence').hidden, false);
+});
+
+test('recording panel schema 5 migration enables sensors and centers average speed', () => {
+    const values = new Map([
+        ['mtb_pro_recording_panel_v1', JSON.stringify([
+            'elev', 'map-distance', 'speed', 'moving',
+            'map-heart-rate', 'map-cadence', 'avg-speed'
+        ])],
+        ['mtb_pro_recording_panel_visible_v1', JSON.stringify(['elev', 'avg-speed'])],
+        ['mtb_pro_recording_panel_schema', '5']
+    ]);
+    const metricIds = [
+        'elev', 'map-distance', 'speed', 'moving',
+        'map-heart-rate', 'map-cadence', 'avg-speed'
+    ];
+    const metrics = new Map(metricIds.map(id => [id, makeElement()]));
+    const settings = { dataset: {}, addEventListener() {} };
+    const context = vm.createContext({
+        localStorage: {
+            getItem(key) { return values.get(key) || null; },
+            setItem(key, value) { values.set(key, String(value)); }
+        },
+        document: {
+            querySelector(selector) {
+                const match = selector.match(/^\[data-metric="(.+)"\]$/);
+                return match ? metrics.get(match[1]) || null : null;
+            },
+            getElementById() { return null; }
+        },
+        $: id => id === 'recording-metric-config' ? settings : null,
+        console
+    });
+    vm.runInContext(source, context);
+    context.renderRecordingPanelSettings = () => {};
+
+    context.initRecordingPanelSettings();
+
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_recording_panel_v1')), [
+        'elev', 'map-distance', 'speed', 'moving',
+        'map-heart-rate', 'avg-speed', 'map-cadence'
+    ]);
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_recording_panel_visible_v1')), [
+        'elev', 'map-heart-rate', 'avg-speed', 'map-cadence'
+    ]);
+    assert.equal(values.get('mtb_pro_recording_panel_schema'), '6');
 });

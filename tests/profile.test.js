@@ -297,7 +297,8 @@ test('profile renders account identity without external social placeholders', ()
         'profile-account-details', 'profile-account-status'
     ]) assert.ok(profilePage.includes(`id="${id}"`), `${id} must be present in Profile`);
     assert.doesNotMatch(profilePage, /Zonas de rendimiento|profile-hr-max|profile-ftp/);
-    assert.match(profilePage, /<h2 id="profile-achievements-title">Medallas conseguidas<\/h2>/);
+    assert.match(profilePage, /<h2 id="profile-achievements-title">-MEDALLERO-<\/h2>/);
+    assert.doesNotMatch(profilePage, /<h2[^>]*>Medallas conseguidas<\/h2>/);
     assert.ok(metricsPosition < medalsPosition && medalsPosition < bikePosition);
     assert.doesNotMatch(profilePage, /profile-social-title|Facebook|Instagram|TikTok/);
     assert.doesNotMatch(profilePage, /Strava|Herramientas → Social/);

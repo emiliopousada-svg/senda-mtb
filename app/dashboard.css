@@ -80,15 +80,15 @@
 .profile-editor-note { margin:0; }
 .profile-editor-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
 .profile-editor-actions .btn { flex:1 1 170px; min-height:40px; }
-.profile-stat-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-.profile-stat-card { position:relative; display:block; min-width:0; min-height:72px; aspect-ratio:1.95/1; overflow:hidden; padding:0; border:1px solid rgba(255,118,31,.2); border-radius:11px; background-color:#101317; background-position:left center; background-size:cover; background-repeat:no-repeat; color:#f4f6fa; font:inherit; text-align:left; cursor:pointer; }
+.profile-stat-grid { display:grid; max-width:365px; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-inline:auto; }
+.profile-stat-card { position:relative; display:block; min-width:0; min-height:44px; aspect-ratio:2.4/1; overflow:hidden; padding:0; border:1px solid rgba(255,118,31,.14); border-radius:9px; background-color:#101317; background-position:left center; background-size:cover; background-repeat:no-repeat; color:#f4f6fa; font:inherit; text-align:center; cursor:pointer; }
 .profile-stat-icon { display:none; }
-.profile-stat-label,.profile-stat-card strong { position:absolute; left:42%; max-width:57%; overflow:hidden; white-space:nowrap; text-overflow:clip; text-shadow:0 1px 5px rgba(0,0,0,.85); }
-.profile-stat-label { bottom:34%; color:#e0e4e9; font-size:clamp(.32rem,1.2vw,.4rem); font-weight:800; letter-spacing:.025em; line-height:1.25; }
-.profile-stat-card strong { bottom:11%; color:#fff; font-size:clamp(.62rem,2.4vw,.88rem); font-variant-numeric:tabular-nums; font-weight:780; letter-spacing:-.035em; }
-.profile-stat-distance { background-image:url("profile-distance-card.png"); }
-.profile-stat-ascent { background-image:url("profile-ascent-card.png"); }
-.profile-stat-time { background-image:url("profile-time-card.png"); }
+.profile-stat-label,.profile-stat-card strong { position:absolute; left:42%; width:56%; max-width:56%; overflow:hidden; text-align:center; white-space:nowrap; text-overflow:clip; text-shadow:0 1px 5px rgba(0,0,0,.85); }
+.profile-stat-label { bottom:34%; color:#e0e4e9; font-size:clamp(.28rem,1.05vw,.35rem); font-weight:800; letter-spacing:.015em; line-height:1.2; }
+.profile-stat-card strong { bottom:11%; color:#fff; font-size:clamp(.5rem,2vw,.72rem); font-variant-numeric:tabular-nums; font-weight:780; letter-spacing:-.035em; }
+.profile-stat-distance { background-image:linear-gradient(rgba(7,9,13,.22),rgba(7,9,13,.22)),url("profile-distance-card.png"); }
+.profile-stat-ascent { background-image:linear-gradient(rgba(7,9,13,.22),rgba(7,9,13,.22)),url("profile-ascent-card.png"); }
+.profile-stat-time { background-image:linear-gradient(rgba(7,9,13,.22),rgba(7,9,13,.22)),url("profile-time-card.png"); }
 .profile-ride-count { grid-column:1/-1; margin:0; color:#8591a0; font-size:.64rem; text-align:right; }
 .profile-bike-card,.profile-panel { padding:14px; }
 .profile-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -105,9 +105,12 @@
 .profile-bike-copy small { color:#7f8c9c; font-size:.61rem; line-height:1.4; }
 .profile-detail-grid { display:grid; gap:12px; }
 .profile-count-badge { display:grid; min-width:28px; height:28px; place-items:center; padding:0 7px; border:1px solid rgba(255,118,31,.24); border-radius:999px; background:rgba(255,118,31,.1); color:#ffad71; font-size:.72rem; font-weight:750; }
+.profile-medallero-banner { position:relative; display:flex; min-height:66px; align-items:center; justify-content:space-between; gap:12px; overflow:hidden; padding:10px 12px 10px 76px; border:1px solid rgba(255,153,51,.34); border-radius:16px; background:radial-gradient(ellipse at 76% 105%,rgba(255,132,34,.2),transparent 48%),linear-gradient(110deg,#17191d,#27231f 56%,#15171a); box-shadow:inset 0 1px 0 rgba(255,220,150,.12),0 7px 18px rgba(0,0,0,.2); }
+.profile-medallero-banner h2 { margin:0; color:#f2c276; font-size:.76rem; font-weight:850; letter-spacing:.14em; text-shadow:0 1px 8px rgba(255,139,36,.28); }
+.profile-medallero-trophy { position:absolute; left:10px; top:50%; display:grid; width:52px; height:52px; place-items:center; transform:translateY(-50%); border:2px solid #d79a35; border-radius:50%; background:radial-gradient(circle at 38% 30%,#503819,#161719 68%); box-shadow:0 0 0 3px rgba(255,172,46,.13),inset 0 0 12px rgba(255,175,55,.24); font-size:1.7rem; }
 .profile-achievements { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:7px; margin-top:12px; }
-.profile-badge { display:flex; min-width:0; align-items:center; gap:9px; padding:9px; border:1px solid rgba(255,255,255,.065); border-radius:11px; background:rgba(9,13,19,.35); }
-.profile-badge-icon { display:grid; width:34px; height:34px; flex:0 0 34px; place-items:center; border-radius:10px; background:rgba(255,118,31,.12); font-size:1rem; }
+.profile-badge { display:flex; min-width:0; align-items:center; gap:9px; padding:9px; border:1px solid rgba(255,153,51,.2); border-radius:11px; background:linear-gradient(135deg,rgba(40,34,26,.76),rgba(9,13,19,.45)); }
+.profile-badge-icon { display:grid; width:36px; height:36px; flex:0 0 36px; place-items:center; border:1px solid rgba(255,194,91,.32); border-radius:50%; background:radial-gradient(circle at 35% 25%,rgba(255,191,77,.25),rgba(255,118,31,.09) 66%); font-size:1.05rem; }
 .profile-badge-copy { display:grid; min-width:0; gap:2px; }
 .profile-badge-copy strong { color:#eaf0f6; font-size:.72rem; font-weight:750; }
 .profile-badge-copy small { color:#8d9aaa; font-size:.62rem; }
@@ -140,7 +143,7 @@
 }
 @media (max-width:380px) {
     .profile-stat-grid { gap:5px; }
-    .profile-stat-card { min-height:72px; }
+    .profile-stat-card { min-height:42px; }
 }
 /* Altura real de la barra de estado / notch del teléfono.
    - iOS y Android con WebView 140+: env(safe-area-inset-top) (index.html usa viewport-fit=cover).
@@ -865,7 +868,7 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
     background:rgba(13,16,21,.96);
     backdrop-filter:blur(16px);
 }
-.stats-header h2 { font-size:1.25rem; letter-spacing:-.04em; }
+.stats-header h2 { margin-bottom:24px; font-size:1.25rem; letter-spacing:-.04em; }
 .stats-header h2::before { content:"SENDA MTB · PERFORMANCE"; color:#54b6ff; }
 .stats-period-btn,.stats-tab {
     border-color:rgba(255,255,255,.1);
@@ -1482,7 +1485,8 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-live-metric[data-metric] { cursor:pointer; }
 .map-live-metric[data-metric]:focus-visible { outline:2px solid #ff9858; outline-offset:2px; border-radius:8px; }
 .map-live-metric:not([hidden]) ~ .map-live-metric:not([hidden]) { border-left:1px solid rgba(255,255,255,.17); }
-.map-live-icon { height:19px; color:#d0d5dc; font-size:1.05rem; line-height:1; }
+.map-live-icon { display:block; width:19px; height:19px; color:#ff8a36; line-height:1; }
+.map-live-icon svg { display:block; width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .map-live-metric strong { color:#f7f8fa; font-size:clamp(1.25rem,6vw,1.8rem); font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
 .map-live-metric strong small { color:#c0c6cf; font-size:.48em; font-weight:600; }
 .map-live-metric > span:last-child { color:#aeb5bf; font-size:clamp(.55rem,2.5vw,.72rem); }
@@ -1793,7 +1797,7 @@ body > nav {
     background: rgba(255, 118, 31, .1);
     color: #ffc08a;
 }
-.profile-badge-icon { background: rgba(255, 118, 31, .1); }
+.profile-medallero-banner .profile-count-badge { flex:0 0 auto; border-color:rgba(255,194,91,.3); background:rgba(255,157,49,.12); color:#ffd084; }
 
 .btn, .btn-main-action, .controls-overlay .btn-main-action {
     border-color: rgba(255, 118, 31, .32);
@@ -1843,7 +1847,7 @@ body > nav {
         var(--bg);
     border-bottom-color: rgba(230, 235, 240, .1);
 }
-#page-stats .stats-header { padding-top:clamp(64px,10vh,90px); }
+#page-stats .stats-header { padding-top:10px; }
 .stats-period-btn, .stats-tab, .seg-tab {
     border-color: rgba(230, 235, 240, .12);
     background: #1b1f23;

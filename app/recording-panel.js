@@ -3,14 +3,17 @@
 const RECORDING_PANEL_KEY = 'mtb_pro_recording_panel_v1';
 const RECORDING_PANEL_VISIBLE_KEY = 'mtb_pro_recording_panel_visible_v1';
 const RECORDING_PANEL_SCHEMA_KEY = 'mtb_pro_recording_panel_schema';
+const RECORDING_PANEL_SCHEMA_VERSION = '6';
+const RECORDING_PANEL_PREVIOUS_ORDER = ['map-heart-rate', 'map-cadence', 'avg-speed'];
+const RECORDING_PANEL_DEFAULT_ORDER = ['map-heart-rate', 'avg-speed', 'map-cadence'];
 const RECORDING_PANEL_METRICS = [
     { id: 'elev', label: 'Desnivel positivo', area: 'summary' },
     { id: 'map-distance', label: 'Distancia', area: 'summary' },
     { id: 'speed', label: 'Velocidad actual', area: 'summary' },
     { id: 'moving', label: 'Tiempo en movimiento', area: 'summary' },
     { id: 'map-heart-rate', label: 'Pulsaciones', area: 'panel', sensor: 'hr' },
-    { id: 'map-cadence', label: 'Cadencia', area: 'panel', sensor: 'cadence' },
-    { id: 'avg-speed', label: 'Velocidad media', area: 'panel' }
+    { id: 'avg-speed', label: 'Velocidad media', area: 'panel' },
+    { id: 'map-cadence', label: 'Cadencia', area: 'panel', sensor: 'cadence' }
 ];
 const RECORDING_PANEL_NEW_METRICS = ['elev', 'map-distance', 'speed', 'moving', 'avg-speed'];
 let recordingPanelPreferences = RECORDING_PANEL_METRICS.map(metric => metric.id);
@@ -28,10 +31,17 @@ function recordingPanelMetricElement(metric) {
     return document.querySelector(`[data-metric="${metric.id}"]`);
 }
 
-function recordingPanelSensorEnabled(metric) {
-    if (!metric.sensor) return true;
-    const toggle = document.getElementById(`sensor-${metric.sensor}-enabled`);
-    return Boolean(toggle && toggle.checked);
+function recordingPanelMigrateDefaultOrder(schema) {
+    if (Number(schema) >= Number(RECORDING_PANEL_SCHEMA_VERSION)) return;
+    const panelMetrics = new Set(RECORDING_PANEL_PREVIOUS_ORDER);
+    const positions = recordingPanelPreferences
+        .map((id, index) => panelMetrics.has(id) ? index : -1)
+        .filter(index => index >= 0);
+    const previousOrder = positions.map(index => recordingPanelPreferences[index]);
+    if (previousOrder.join('|') !== RECORDING_PANEL_PREVIOUS_ORDER.join('|')) return;
+    positions.forEach((position, index) => {
+        recordingPanelPreferences[position] = RECORDING_PANEL_DEFAULT_ORDER[index];
+    });
 }
 
 function recordingPanelGridColumns(count) {
@@ -46,7 +56,7 @@ function applyRecordingPanelPreferences() {
     RECORDING_PANEL_METRICS.forEach(metric => {
         const element = recordingPanelMetricElement(metric);
         if (!element) return;
-        const visible = element.dataset.metricVisible !== 'false' && recordingPanelSensorEnabled(metric);
+        const visible = element.dataset.metricVisible !== 'false';
         element.hidden = !visible;
         element.style.order = String(recordingPanelPreferences.indexOf(metric.id));
         element.setAttribute('aria-hidden', String(!visible));
@@ -150,6 +160,10 @@ function renderRecordingPanelSettings() {
 function initRecordingPanelSettings() {
     try { recordingPanelPreferences = normalizeRecordingPanelPreferences(JSON.parse(localStorage.getItem(RECORDING_PANEL_KEY) || 'null')); }
     catch (error) { recordingPanelPreferences = normalizeRecordingPanelPreferences(null); }
+    let schema = null;
+    try { schema = localStorage.getItem(RECORDING_PANEL_SCHEMA_KEY); }
+    catch (error) { console.warn('No se pudo leer la versión de las métricas:', error); }
+    recordingPanelMigrateDefaultOrder(schema);
     let visibleMetrics = new Set(RECORDING_PANEL_METRICS
         .filter(metric => recordingPanelMetricElement(metric)?.dataset.defaultVisible !== 'false')
         .map(metric => metric.id));
@@ -157,13 +171,16 @@ function initRecordingPanelSettings() {
         const saved = JSON.parse(localStorage.getItem(RECORDING_PANEL_VISIBLE_KEY) || 'null');
         if (Array.isArray(saved)) {
             visibleMetrics = new Set(saved);
-            const schema = localStorage.getItem(RECORDING_PANEL_SCHEMA_KEY);
             if (schema === '1') visibleMetrics.add('map-cadence');
             if (schema === '4') {
                 visibleMetrics.add('map-heart-rate');
                 visibleMetrics.add('map-cadence');
             }
-            if (schema !== '3' && schema !== '4') {
+            if (schema === '5') {
+                visibleMetrics.add('map-heart-rate');
+                visibleMetrics.add('map-cadence');
+            }
+            if (schema !== '3' && schema !== '4' && schema !== '5' && schema !== RECORDING_PANEL_SCHEMA_VERSION) {
                 RECORDING_PANEL_NEW_METRICS.forEach(id => visibleMetrics.add(id));
             }
         }
@@ -178,7 +195,7 @@ function initRecordingPanelSettings() {
         if (element) element.dataset.metricVisible = String(visibleMetrics.has(metric.id));
     });
     try {
-        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, '5');
+        localStorage.setItem(RECORDING_PANEL_SCHEMA_KEY, RECORDING_PANEL_SCHEMA_VERSION);
         localStorage.setItem(RECORDING_PANEL_KEY, JSON.stringify(recordingPanelPreferences));
         localStorage.setItem(RECORDING_PANEL_VISIBLE_KEY, JSON.stringify(RECORDING_PANEL_METRICS
             .filter(metric => recordingPanelMetricElement(metric)?.dataset.metricVisible !== 'false')
@@ -203,7 +220,7 @@ function initRecordingPanelSettings() {
             const selected = metric.id === checkbox.dataset.metricVisible
                 ? checkbox.checked
                 : recordingPanelMetricElement(metric)?.dataset.metricVisible !== 'false';
-            return selected && recordingPanelSensorEnabled(metric);
+            return selected;
         });
         if (!hasVisibleMetric) {
             checkbox.checked = true;

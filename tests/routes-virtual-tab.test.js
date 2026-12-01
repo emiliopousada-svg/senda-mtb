@@ -68,6 +68,58 @@ test('virtual tab sits between saved routes and trash', () => {
         /#page-routes \.seg-tabs\.big-tabs\s*\{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
 });
 
+test('virtual tab ignores hidden activity and user filters', () => {
+    const start = routesSource.indexOf('function renderSavedRoutes() {');
+    const end = routesSource.indexOf('\nfunction appendRouteCardBatch()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const renderedRoutes = [];
+    const list = { hidden: false, children: [], appendChild(node) { this.children.push(node); } };
+    const userFilter = {
+        value: 'Alice',
+        replaceChildren() { this.options = []; },
+        add(option) { this.options.push(option); }
+    };
+    const elements = new Map([
+        ['saved-routes-list', list],
+        ['route-list-controls', { hidden: false }],
+        ['route-activity-filter-field', { hidden: false }],
+        ['route-user-filter-field', { hidden: false }],
+        ['routes-show-all', { hidden: false, innerHTML: '' }],
+        ['route-user-filter', userFilter],
+        ['route-activity-filter', { value: 'running' }],
+        ['route-sort-filter', { value: 'recent' }]
+    ]);
+    const context = vm.createContext({
+        routesTab: 'virtual',
+        routesShowAll: true,
+        savedRoutes: [
+            { id: 'alice-mtb', indoor: true, activityType: 'mtb', user: 'Alice' },
+            { id: 'bob-running', indoor: true, activityType: 'running', user: 'Bob' }
+        ],
+        trashedRoutes: [],
+        routeRenderState: null,
+        ROUTE_RENDER_BATCH_SIZE: 30,
+        routesDisposePageResources() {},
+        routeBelongsInRoutesTab: route => route.indoor === true,
+        updateRouteSummaryCounts() {},
+        routeCreatorName: route => route.user,
+        activityTypeForRoute: route => route.activityType,
+        sortRoutesForList: routes => routes,
+        appendRouteCardBatch() { renderedRoutes.push(...context.routeRenderState.routes); },
+        $: id => elements.get(id),
+        Option: function Option(text, value) { this.text = text; this.value = value; },
+        document: { createElement: () => ({}) }
+    });
+    vm.runInContext(routesSource.slice(start, end), context);
+    context.renderSavedRoutes();
+
+    assert.deepEqual(renderedRoutes.map(route => route.id), ['alice-mtb', 'bob-running']);
+    assert.equal(elements.get('route-activity-filter-field').hidden, true);
+    assert.equal(elements.get('route-user-filter-field').hidden, true);
+});
+
 test('home selects the latest outdoor recorded route and skips virtual workouts', () => {
     const dashboardSource = fs.readFileSync(path.join(root, 'app', 'dashboard.js'), 'utf8');
     const start = dashboardSource.indexOf('function dashboardLatestRecordedRoute() {');
