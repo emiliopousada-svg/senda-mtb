@@ -5,6 +5,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.85] - 2026-12-01
+
+### Corregido
+* **Mapas de rutas comunitarias:** el clic del mapa ya no accede al selector de segmentos antes de que se cargue su módulo diferido.
+
 ## [0.2.84] - 2026-12-01
 
 ### Corregido
