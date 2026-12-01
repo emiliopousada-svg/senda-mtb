@@ -79,7 +79,7 @@ function interactiveElement() {
 
 test('disposing route page resources removes maps, observer, object URLs and card DOM', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
-    const start = source.indexOf('function clearRouteCardMaps() {');
+    const start = source.indexOf('function clearRouteCardMaps(container) {');
     const end = source.indexOf('\nfunction routeTimeSummary(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
@@ -90,6 +90,7 @@ test('disposing route page resources removes maps, observer, object URLs and car
     const revokedUrls = [];
     const context = vm.createContext({
         routeCardMapObserver: { disconnect() { observerDisconnects++; } },
+        routeCardMapContainers: new Set(),
         routeCardMaps: new Map([
             ['first', { remove() { mapRemovals++; } }],
             ['second', { remove() { mapRemovals++; } }]
@@ -216,12 +217,13 @@ test('route preview maps are destroyed offscreen and recreated when visible agai
         IntersectionObserver: TestIntersectionObserver,
         routeCardMapObserver: null,
         routeCardMaps: new Map(),
+        routeCardMapContainers: new Set(),
         showRouteCardMap(container) {
             context.routeCardMaps.set(container, { remove() { mapRemovals++; } });
         }
     });
     vm.runInContext(source.slice(start, end), context);
-    const container = {};
+    const container = { isConnected: true };
     context.observeRouteCardMap(container, { id: 1 });
     observer.callback([{ target: container, isIntersecting: true }]);
     assert.equal(context.routeCardMaps.size, 1);
@@ -612,7 +614,7 @@ test('saved route details retain altitude samples for the elevation profile', as
     });
     vm.runInContext(source.slice(start, end), context);
 
-    await context.openSavedRouteDetail({
+    const opened = await context.openSavedRouteDetail({
         id: 1,
         name: 'Ridge',
         kind: 'recorded',
@@ -620,9 +622,34 @@ test('saved route details retain altitude samples for the elevation profile', as
         elevationGain: 125
     });
 
+    assert.equal(opened, true);
     assert.equal(detail[1][0][0][2], 125);
     assert.ok(detail[2].values.some(([label, value]) =>
         label === 'Potencia media estimada' && value === 'No disponible'));
+});
+
+test('saved route details report when unusable geometry prevents opening', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    const messages = [];
+    const context = vm.createContext({
+        routesTab: 'done',
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: { rawSegments: () => [] },
+        toast: message => messages.push(message)
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    const opened = await context.openSavedRouteDetail({
+        id: 7,
+        name: 'Missing track',
+        kind: 'recorded',
+        points: []
+    });
+
+    assert.equal(opened, false);
+    assert.deepEqual(messages, ['Esta ruta no contiene un trazado que se pueda mostrar.']);
 });
 
 test('imported route detail calculates distance from position with shared geometry', async () => {
@@ -729,6 +756,44 @@ test('route card map initializes when shared community geometry is available', (
 
     assert.equal(mapCreations, 1);
     assert.equal(context.routeCardMaps.has(container), true);
+});
+
+test('community map cleanup preserves saved route maps in the shared observer', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function clearRouteCardMaps(container) {');
+    const end = source.indexOf('\nfunction routesDisposePageResources(', start);
+    const savedCard = {};
+    const communityCard = {};
+    const removed = [];
+    const unobserved = [];
+    let disconnected = 0;
+    const savedMap = { remove() { removed.push('saved'); } };
+    const communityMap = { remove() { removed.push('community'); } };
+    const observer = {
+        unobserve(container) { unobserved.push(container); },
+        disconnect() { disconnected++; }
+    };
+    const context = vm.createContext({
+        routeCardMapObserver: observer,
+        routeCardMaps: new Map([[savedCard, savedMap], [communityCard, communityMap]]),
+        routeCardMapContainers: new Set([savedCard, communityCard])
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    context.clearRouteCardMaps({ contains: container => container === communityCard });
+
+    assert.deepEqual(removed, ['community']);
+    assert.deepEqual(unobserved, [communityCard]);
+    assert.equal(disconnected, 0);
+    assert.equal(context.routeCardMaps.has(savedCard), true);
+    assert.equal(context.routeCardMapContainers.has(savedCard), true);
+    assert.equal(context.routeCardMaps.has(communityCard), false);
+
+    context.clearRouteCardMaps();
+
+    assert.deepEqual(removed, ['community', 'saved']);
+    assert.equal(disconnected, 1);
+    assert.equal(context.routeCardMapContainers.size, 0);
 });
 
 test('completed route details include measured heart-rate zone times', async () => {

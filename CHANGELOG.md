@@ -5,6 +5,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.88] - 2026-12-01
+
+### Corregido
+* **Mapas de rutas:** actualizar el catálogo comunitario ya no desconecta las vistas previas de las rutas guardadas.
+* **Inicio:** la vista previa de la última ruta se conserva si su ficha no puede abrirse por falta de trazado.
+
 ## [0.2.87] - 2026-12-01
 
 ### Mejorado

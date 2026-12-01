@@ -1018,7 +1018,7 @@ function toggleCommunityRoute(record, lines, button) {
 
 function renderCommunityRoutes(records) {
     const list = $('community-route-list');
-    if (typeof clearRouteCardMaps === 'function') clearRouteCardMaps();
+    if (typeof clearRouteCardMaps === 'function') clearRouteCardMaps(list);
     list.replaceChildren();
     if (!records.length) {
         const empty = document.createElement('p');

@@ -115,13 +115,17 @@ test('community route cards initialize and clean up their lazy map previews', ()
     const preview = makeElement();
     const observed = [];
     let cleanups = 0;
+    let clearedContainer = null;
     const { context, getElement } = communityContext({
         createRouteCardMap: route => {
             assert.equal(route.kind, 'community');
             return preview;
         },
         observeRouteCardMap: (container, route) => observed.push({ container, route }),
-        clearRouteCardMaps: () => { cleanups++; }
+        clearRouteCardMaps: container => {
+            cleanups++;
+            clearedContainer = container;
+        }
     });
 
     context.renderCommunityRoutes([{
@@ -134,6 +138,7 @@ test('community route cards initialize and clean up their lazy map previews', ()
     const cover = card.children[0];
     const body = card.children[1];
     assert.equal(cleanups, 1);
+    assert.equal(clearedContainer, getElement('community-route-list'));
     assert.equal(cover.children[0], preview);
     assert.equal(cover.children.length, 1);
     assert.equal(body.children[0].className, 'community-route-meta');
