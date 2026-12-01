@@ -86,6 +86,23 @@ function statsRangeRides(period, source = savedRoutes) {
     });
 }
 
+function statsDashboardWeeklyStart(now = new Date()) {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 6);
+    return start;
+}
+
+function statsDashboardWeeklyRides(now = new Date(), source = savedRoutes) {
+    const from = statsDashboardWeeklyStart(now).getTime();
+    const until = now.getTime();
+    return source.filter(route => {
+        if (!route || route.kind === 'imported') return false;
+        const time = statsDate(route.startedAt);
+        return Number.isFinite(time) && time >= from && time <= until;
+    });
+}
+
 function statsAnalyzeRoute(route) {
     const riderWeightKg = statsRiderWeightKg();
     const activityType = typeof activityTypeForRoute === 'function' ? activityTypeForRoute(route) : null;
@@ -529,6 +546,28 @@ function statsPeriodBuckets(period, analyses) {
     return { labels, buckets };
 }
 
+function statsDashboardPeriodBuckets(period, analyses, now = new Date()) {
+    if (period !== 'weekly') return statsPeriodBuckets(period, analyses);
+    const start = statsDashboardWeeklyStart(now);
+    const labels = [];
+    const buckets = Array.from({ length: 7 }, () => []);
+    for (let index = 0; index < buckets.length; index++) {
+        const date = new Date(start);
+        date.setDate(start.getDate() + index);
+        const label = date.toLocaleDateString('es-ES', { weekday: 'short' }).replace(/\.$/, '');
+        labels.push(label.charAt(0).toUpperCase() + label.slice(1));
+    }
+    analyses.forEach(item => {
+        const time = statsDate(item.route.startedAt);
+        if (!Number.isFinite(time)) return;
+        const date = new Date(time);
+        date.setHours(0, 0, 0, 0);
+        const index = Math.round((date.getTime() - start.getTime()) / 86400000);
+        if (index >= 0 && index < buckets.length) buckets[index].push(item);
+    });
+    return { labels, buckets };
+}
+
 function statsPeriodChartData(buckets, metric) {
     const values = buckets.map(items => {
         if (metric === 'activityCount') return items.length;
@@ -574,7 +613,8 @@ function statsRenderOverviewCharts(analyses) {
 }
 
 function statsRenderDashboard() {
-    const weeklyRides = statsRangeRides('weekly');
+    const now = new Date();
+    const weeklyRides = statsDashboardWeeklyRides(now);
     const weeklyAnalyses = weeklyRides.map(statsAnalyzeRoute);
     const summary = statsAggregate(weeklyAnalyses);
     const performanceRides = statsDashboardPeriod === 'weekly'
@@ -597,9 +637,9 @@ function statsRenderDashboard() {
     if (goalProgress) {
         goalProgress.max = goal;
         goalProgress.value = Math.min(goal, summary.distanceKm);
-        goalProgress.setAttribute('aria-label', `${Math.round(summary.distanceKm / goal * 100)} por ciento del objetivo semanal`);
+        goalProgress.setAttribute('aria-label', `${Math.round(summary.distanceKm / goal * 100)} por ciento del objetivo de 7 días`);
     }
-    if (goalCaption) goalCaption.textContent = `${summary.distanceKm.toFixed(1)} de ${goal} km${summary.distanceKm >= goal ? ' · objetivo logrado' : ' completados'}`;
+    if (goalCaption) goalCaption.textContent = `${summary.distanceKm.toFixed(1)} de ${goal} km en los últimos 7 días${summary.distanceKm >= goal ? ' · objetivo logrado' : ''}`;
     if (ascent) ascent.textContent = summary.ascentSampleCount ? `${Math.round(summary.ascentM)} m` : '0 m';
     if (moving) moving.textContent = summary.movingTimeSec ? fmtDur(summary.movingTimeSec) : '0 h';
     if (speed) speed.textContent = Number.isFinite(summary.averageSpeed) ? `${summary.averageSpeed.toFixed(1)} km/h` : '— km/h';
@@ -611,12 +651,12 @@ function statsRenderDashboard() {
     if (activityKm) activityKm.textContent = `${summary.distanceKm.toFixed(1)} km`;
     const isMonthly = statsDashboardPeriod === 'monthly';
     statsSetText('home-performance-title', `Rendimiento ${isMonthly ? 'mensual' : 'semanal'}`);
-    statsSetText('home-performance-foot-label', `Salidas ${isMonthly ? 'este mes' : 'esta semana'}`);
+    statsSetText('home-performance-foot-label', `Salidas ${isMonthly ? 'este mes' : 'en los últimos 7 días'}`);
     const dashboardCanvas = $('home-distance-chart');
     if (dashboardCanvas) {
         dashboardCanvas.setAttribute('aria-label', isMonthly
             ? 'Distancia recorrida por semana este mes'
-            : 'Distancia recorrida por día esta semana');
+            : 'Distancia recorrida por día en los últimos 7 días');
     }
     document.querySelectorAll('[data-dashboard-period]').forEach(button => {
         const active = button.dataset.dashboardPeriod === statsDashboardPeriod;
@@ -624,10 +664,8 @@ function statsRenderDashboard() {
         button.setAttribute('aria-pressed', String(active));
     });
     if (statsDashboardChart) {
-        const { labels, buckets } = statsPeriodBuckets(statsDashboardPeriod, performanceAnalyses);
-        statsDashboardChart.data.labels = labels.map(label => statsDashboardPeriod === 'weekly'
-            ? ({ L: 'Lun', M: 'Mar', X: 'Mié', J: 'Jue', V: 'Vie', S: 'Sáb', D: 'Dom' })[label] || label
-            : label);
+        const { labels, buckets } = statsDashboardPeriodBuckets(statsDashboardPeriod, performanceAnalyses, now);
+        statsDashboardChart.data.labels = labels;
         statsDashboardChart.data.datasets[0].data = statsPeriodChartData(buckets, 'distanceKm');
         statsDashboardChart.update('none');
     }

@@ -9,6 +9,10 @@ let trashedRoutes = [];
 let routeCardImageUrls = [];
 const routeCardMaps = new Map();
 let routeCardMapObserver = null;
+const ROUTE_RENDER_BATCH_SIZE = 20;
+const ROUTE_PREVIEW_POINT_BUDGET = 500;
+const ROUTE_PREVIEW_SEGMENT_BUDGET = 64;
+let routeRenderState = null;
 let communitySavedRouteDetailOpen = false;
 let routesAccessState = null;
 
@@ -102,28 +106,86 @@ function routeCardSampleSegments(segments, maxSegments = 250, maxPoints = 500) {
     });
 }
 
-function createRouteCardMap(route) {
-    const points = Array.isArray(route.points) ? route.points : [];
-    const segments = [];
-    let segment = [];
+function routeCardPointIsValid(point) {
+    return Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])
+        && Math.abs(point[0]) <= 90 && Math.abs(point[1]) <= 180;
+}
+
+function routeCardCountSegments(points) {
+    let count = 0;
+    let segmentOpen = false;
+    for (const point of points) {
+        if (!routeCardPointIsValid(point)) {
+            if (segmentOpen) count++;
+            segmentOpen = false;
+            continue;
+        }
+        if (point[5] === 1 && segmentOpen) {
+            count++;
+            segmentOpen = false;
+        }
+        segmentOpen = true;
+    }
+    if (segmentOpen) count++;
+    return count;
+}
+
+function routeCardSampleTrackPoints(sourcePoints) {
+    const points = Array.isArray(sourcePoints) ? sourcePoints : [];
+    const segmentCount = routeCardCountSegments(points);
+    if (!segmentCount) return [];
+
+    const segmentStep = Math.max(1, Math.ceil(segmentCount / ROUTE_PREVIEW_SEGMENT_BUDGET));
+    const sampleBudget = Math.max(1,
+        ROUTE_PREVIEW_POINT_BUDGET - (ROUTE_PREVIEW_SEGMENT_BUDGET + 1) * 2);
+    const pointStep = Math.max(1, Math.ceil(points.length / sampleBudget));
+    const sampledSegments = [];
+    let segmentIndex = -1;
+    let segmentOpen = false;
+    let includeSegment = false;
+    let sampledSegment = null;
+    let lastSourceIndex = -1;
+    let lastSampledIndex = -1;
+
     const finishSegment = () => {
-        if (segment.length) segments.push(segment);
-        segment = [];
+        if (sampledSegment && sampledSegment.length) {
+            if (lastSourceIndex !== lastSampledIndex) {
+                const endpoint = points[lastSourceIndex];
+                sampledSegment.push([endpoint[0], endpoint[1]]);
+            }
+            sampledSegments.push(sampledSegment);
+        }
+        segmentOpen = false;
+        sampledSegment = null;
     };
 
-    points.forEach(point => {
-        if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])
-            || Math.abs(point[0]) > 90 || Math.abs(point[1]) > 180) {
+    points.forEach((point, index) => {
+        if (!routeCardPointIsValid(point)) {
             finishSegment();
             return;
         }
-        if (point[5] === 1) finishSegment();
-        segment.push([point[0], point[1]]);
+        if (point[5] === 1 && segmentOpen) finishSegment();
+        if (!segmentOpen) {
+            segmentIndex++;
+            includeSegment = segmentIndex % segmentStep === 0 || segmentIndex === segmentCount - 1;
+            sampledSegment = includeSegment ? [] : null;
+            lastSourceIndex = -1;
+            lastSampledIndex = -1;
+            segmentOpen = true;
+        }
+        lastSourceIndex = index;
+        if (sampledSegment && (!sampledSegment.length || index % pointStep === 0)) {
+            sampledSegment.push([point[0], point[1]]);
+            lastSampledIndex = index;
+        }
     });
     finishSegment();
+    return sampledSegments;
+}
 
-    if (!segments.length) return null;
-    const sampledSegments = routeCardSampleSegments(segments);
+function createRouteCardMap(route) {
+    const sampledSegments = routeCardSampleTrackPoints(route && route.points);
+    if (!sampledSegments.length) return null;
     const allPoints = sampledSegments.flat();
     const referenceLatitude = allPoints.reduce((sum, point) => sum + point[0], 0) / allPoints.length;
     const longitudeScale = Math.max(0.01, Math.cos(referenceLatitude * Math.PI / 180));
@@ -182,9 +244,8 @@ function createRouteCardMap(route) {
 }
 
 function showRouteCardMap(container, route) {
-    if (typeof L === 'undefined' || typeof CommunityRouteGeometry === 'undefined'
-        || typeof CommunityRouteGeometry.rawSegments !== 'function') return;
-    const lines = routeCardSampleSegments(CommunityRouteGeometry.rawSegments(route.points, true));
+    if (typeof L === 'undefined') return;
+    const lines = routeCardSampleTrackPoints(route.points);
     if (!lines.length) return;
     let previewMap = null;
     try {
@@ -267,6 +328,7 @@ function clearRouteCardMaps() {
 }
 
 function routesDisposePageResources() {
+    routeRenderState = null;
     clearRouteCardMaps();
     routeCardImageUrls.forEach(url => URL.revokeObjectURL(url));
     routeCardImageUrls = [];
@@ -655,16 +717,42 @@ function renderSavedRoutes() {
     const sortedRoutes = trashTab
         ? visibleRoutes.slice().sort((a, b) => Number(b.trashedAt) - Number(a.trashedAt))
         : sortRoutesForList(visibleRoutes, $('route-sort-filter').value || 'recent', routesTab);
-    const routesToRender = !routesShowAll && !pendingTab ? sortedRoutes.slice(0, 3) : sortedRoutes;
-    if (trashTab) {
-        sortedRoutes.forEach(route => c.appendChild(createRouteCard(route, { trashed: true })));
-        return;
+    const routesToRender = !routesShowAll && !pendingTab && !trashTab
+        ? sortedRoutes.slice(0, 3)
+        : sortedRoutes;
+    routeRenderState = {
+        container: c,
+        routes: routesToRender,
+        trashed: trashTab,
+        nextIndex: 0,
+        moreButton: null
+    };
+    appendRouteCardBatch();
+}
+
+function appendRouteCardBatch() {
+    const state = routeRenderState;
+    if (!state) return;
+    const end = Math.min(state.nextIndex + ROUTE_RENDER_BATCH_SIZE, state.routes.length);
+    for (; state.nextIndex < end; state.nextIndex++) {
+        state.container.appendChild(createRouteCard(state.routes[state.nextIndex], {
+            trashed: state.trashed
+        }));
     }
-    if (!routesShowAll && !pendingTab) {
-        routesToRender.forEach(route => c.appendChild(createRouteCard(route)));
-        return;
-    }
-    routesToRender.forEach(route => c.appendChild(createRouteCard(route)));
+    if (state.nextIndex >= state.routes.length) return;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'routes-load-more';
+    button.textContent = `Cargar más rutas (${state.routes.length - state.nextIndex} restantes)`;
+    button.addEventListener('click', () => {
+        if (routeRenderState !== state) return;
+        button.remove();
+        state.moreButton = null;
+        appendRouteCardBatch();
+    });
+    state.moreButton = button;
+    state.container.appendChild(button);
 }
 
 function createRouteCard(route, options = {}) {
@@ -771,7 +859,9 @@ function createRouteCard(route, options = {}) {
     const metrics = document.createElement('div');
     metrics.className = 'route-card-metrics';
     const distanceKm = routeDistanceKm(route);
-    const routeAnalysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
+    const routeAnalysis = !compactMetrics && typeof statsAnalyzeRoute === 'function'
+        ? statsAnalyzeRoute(route)
+        : null;
     const maxSpeedValue = routeAnalysis && Number.isFinite(routeAnalysis.maxSpeed)
         ? routeAnalysis.maxSpeed.toFixed(1)
         : '—';

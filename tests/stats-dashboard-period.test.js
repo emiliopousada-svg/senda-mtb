@@ -285,9 +285,11 @@ test('home performance chart changes bucket labels and count for the selected pe
     vm.runInContext('statsDashboardChart = fakeDashboardChart', context);
 
     vm.runInContext('statsRenderDashboard()', context);
-    assert.deepEqual(Array.from(chart.data.labels), ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']);
+    assert.equal(chart.data.labels.length, 7);
     assert.equal(elements.get('home-performance-title').textContent, 'Rendimiento semanal');
-    assert.equal(elements.get('home-performance-foot-label').textContent, 'Salidas esta semana');
+    assert.equal(elements.get('home-performance-foot-label').textContent, 'Salidas en los últimos 7 días');
+    assert.equal(chart.data.datasets[0].data.reduce((sum, value) => sum + value, 0),
+        context.statsDashboardWeeklyRides().reduce((sum, route) => sum + route.distanceKm, 0));
 
     vm.runInContext("statsSetDashboardPeriod('monthly')", context);
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -297,4 +299,45 @@ test('home performance chart changes bucket labels and count for the selected pe
     assert.equal(elements.get('home-performance-title').textContent, 'Rendimiento mensual');
     assert.equal(elements.get('home-performance-foot-label').textContent, 'Salidas este mes');
     assert.equal(elements.get('home-distance-chart')['aria-label'], 'Distancia recorrida por semana este mes');
+});
+
+test('dashboard weekly range includes recent rides from the prior calendar week', () => {
+    const start = statsSource.indexOf('function statsDate(');
+    const end = statsSource.indexOf('\nfunction statsAnalyzeRoute(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const now = new Date(2026, 11, 1, 16, 0, 0);
+    const cutoff = new Date(now);
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - 6);
+    const sunday = new Date(2026, 10, 29, 12, 0, 0);
+    const beforeWindow = new Date(cutoff.getTime() - 1);
+    const context = vm.createContext({
+        savedRoutes: [
+            { id: 'sunday', kind: 'recorded', startedAt: sunday.toISOString() },
+            { id: 'cutoff', kind: 'recorded', startedAt: cutoff.toISOString() },
+            { id: 'older', kind: 'recorded', startedAt: beforeWindow.toISOString() },
+            { id: 'imported', kind: 'imported', startedAt: sunday.toISOString() }
+        ]
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    assert.deepEqual(
+        context.statsDashboardWeeklyRides(now).map(route => route.id),
+        ['sunday', 'cutoff']
+    );
+
+    const periodBucketsStart = statsSource.indexOf('function statsPeriodBuckets(');
+    const periodBucketsEnd = statsSource.indexOf('\nfunction statsPeriodChartData(', periodBucketsStart);
+    assert.notEqual(periodBucketsStart, -1);
+    assert.notEqual(periodBucketsEnd, -1);
+    vm.runInContext(statsSource.slice(periodBucketsStart, periodBucketsEnd), context);
+    const analyses = context.statsDashboardWeeklyRides(now).map(route => ({
+        route,
+        distanceKm: route.id === 'sunday' ? 12 : 5
+    }));
+    const buckets = context.statsDashboardPeriodBuckets('weekly', analyses, now);
+    assert.equal(buckets.labels.length, 7);
+    assert.deepEqual(Array.from(buckets.buckets[4], item => item.route.id), ['sunday']);
+    assert.deepEqual(Array.from(buckets.buckets[0], item => item.route.id), ['cutoff']);
 });

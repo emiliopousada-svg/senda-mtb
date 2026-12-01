@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.87] - 2026-12-01
+
+### Mejorado
+* **Arranque y rendimiento:** MapLibre y el parser FIT se cargan bajo demanda; las tarjetas de rutas limitan geometría y renderizado, y liberan mapas y URLs al salir.
+* **Inicio:** Exploración conserva el mapa satélite sin el panel de relieve 3D y muestra la distancia recorrida; los indicadores semanales usan datos del periodo.
+* **Comunidad:** los mapas diferidos de detalle y segmento se cancelan al cerrar el diálogo.
+
+### Corregido
+* **Mapas offline:** las teselas online esperan a que Leaflet registre la solicitud antes de comprobar si sigue activa.
+
 ## [0.2.86] - 2026-12-01
 
 ### Corregido

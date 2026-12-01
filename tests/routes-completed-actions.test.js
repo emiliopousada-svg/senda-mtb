@@ -120,19 +120,83 @@ test('route preview sampling preserves segment endpoints within its geometry bud
     const end = source.indexOf('\nfunction createRouteCardMap(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
-    const context = vm.createContext({});
+    const context = vm.createContext({
+        ROUTE_PREVIEW_POINT_BUDGET: 500,
+        ROUTE_PREVIEW_SEGMENT_BUDGET: 64
+    });
     vm.runInContext(source.slice(start, end), context);
 
     const dense = Array.from({ length: 2000 }, (_, index) => [index, -index]);
     const sampledDense = context.routeCardSampleSegments([dense]);
     const manySegments = Array.from({ length: 300 }, (_, index) => [[index, 0], [index, 1]]);
     const sampledSegments = context.routeCardSampleSegments(manySegments);
+    const denseTrack = Array.from({ length: 2000 }, (_, index) =>
+        [40 + index / 10000, -3 - index / 10000, null, index, null, null]);
+    const sampledTrack = context.routeCardSampleTrackPoints(denseTrack);
+    const manyTrackSegments = Array.from({ length: 300 }, (_, index) => [
+        [40 + index / 10000, -3, null, index * 2, null, index ? 1 : null],
+        [40 + index / 10000, -2.999, null, index * 2 + 1, null, null]
+    ]).flat();
+    const sampledTrackSegments = context.routeCardSampleTrackPoints(manyTrackSegments);
 
     assert.equal(sampledDense[0][0][0], 0);
     assert.equal(sampledDense[0][sampledDense[0].length - 1][0], 1999);
     assert.ok(sampledDense.flat().length <= 500);
     assert.ok(sampledSegments.length <= 250);
     assert.ok(sampledSegments.flat().length <= 500);
+    assert.equal(sampledTrack[0][0][0], 40);
+    assert.equal(sampledTrack[0].at(-1)[0], 40.1999);
+    assert.ok(sampledTrack.flat().length <= 500);
+    assert.ok(sampledTrackSegments.length <= 65);
+    assert.ok(sampledTrackSegments.flat().length <= 500);
+    assert.equal(sampledTrackSegments[0][0][0], 40);
+    assert.equal(sampledTrackSegments.at(-1).at(-1)[0], 40.0299);
+});
+
+test('route lists render bounded batches while keeping every route reachable', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('function appendRouteCardBatch(');
+    const end = source.indexOf('\nfunction createRouteCard(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const container = {
+        children: [],
+        appendChild(element) { this.children.push(element); }
+    };
+    const context = vm.createContext({
+        ROUTE_RENDER_BATCH_SIZE: 20,
+        routeRenderState: null,
+        document: {
+            createElement() {
+                return {
+                    listeners: {},
+                    addEventListener(type, callback) { this.listeners[type] = callback; },
+                    remove() {
+                        container.children = container.children.filter(child => child !== this);
+                    }
+                };
+            }
+        },
+        createRouteCard: (route, options) => ({ route, trashed: options.trashed })
+    });
+    vm.runInContext(source.slice(start, end), context);
+    context.routeRenderState = {
+        container,
+        routes: Array.from({ length: 45 }, (_, id) => ({ id })),
+        trashed: false,
+        nextIndex: 0,
+        moreButton: null
+    };
+
+    context.appendRouteCardBatch();
+    assert.equal(container.children.filter(child => child.route).length, 20);
+    assert.match(container.children.at(-1).textContent, /25 restantes/);
+    container.children.at(-1).listeners.click();
+    assert.equal(container.children.filter(child => child.route).length, 40);
+    container.children.at(-1).listeners.click();
+    assert.equal(container.children.filter(child => child.route).length, 45);
+    assert.equal(container.children.some(child => child.textContent && child.textContent.startsWith('Cargar más')), false);
 });
 
 test('route preview maps are destroyed offscreen and recreated when visible again', () => {
@@ -651,8 +715,7 @@ test('route card map initializes when shared community geometry is available', (
             polyline: () => layer,
             circleMarker: () => layer
         },
-        CommunityRouteGeometry: { rawSegments: points => [points] },
-        routeCardSampleSegments: lines => lines,
+        routeCardSampleTrackPoints: points => [points],
         selectedMapStyle: () => 'osm',
         navigator: { onLine: true },
         createMapStyleLayer: () => layer,

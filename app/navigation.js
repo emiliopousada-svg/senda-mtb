@@ -10,6 +10,15 @@ const appDomainScripts = Object.freeze({
     community: 'app/community.bundle.js',
     tools: 'app/tools.bundle.js'
 });
+const appLibraryAssets = Object.freeze({
+    fit: { script: 'lib/fit.js' },
+    maplibre: {
+        script: 'lib/maplibre-gl.js',
+        stylesheet: 'lib/maplibre-gl.css',
+        worker: 'lib/maplibre-gl-worker.mjs'
+    }
+});
+const appLibraryPromises = new Map();
 const swiper = $('swiper');
 const navBtns = document.querySelectorAll('.nav-btn');
 const carouselPageOrder = [5, 3, 0, 2, 1, 4, 6, 7];
@@ -28,6 +37,98 @@ function showMapNavigation() {
     document.body.classList.add('map-nav-visible');
     clearTimeout(mapNavHideTimer);
     mapNavHideTimer = setTimeout(hideMapNavigation, 4000);
+}
+
+function appLibraryIsLoaded(name) {
+    if (name === 'fit') return typeof MTBFit !== 'undefined' && typeof MTBFit.parseFitFile === 'function';
+    if (name === 'maplibre') return typeof window.maplibregl !== 'undefined';
+    return false;
+}
+
+function appLibraryConfigure(name, asset) {
+    if (name !== 'maplibre') return;
+    if (typeof window.maplibregl.setWorkerUrl !== 'function') {
+        throw new Error('MapLibre no expone la configuración de su worker.');
+    }
+    window.maplibregl.setWorkerUrl(new URL(asset.worker, document.baseURI).href);
+}
+
+function loadAppLibraryStylesheet(name, href) {
+    const selector = `link[data-app-library="${name}"]`;
+    const existing = document.querySelector(selector);
+    if (existing && existing.dataset.loaded === 'true') return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+        const link = existing || document.createElement('link');
+        const onLoad = () => {
+            link.dataset.loaded = 'true';
+            resolve();
+        };
+        const onError = () => {
+            link.remove();
+            reject(new Error(`No se pudo cargar la hoja de estilos de "${name}".`));
+        };
+        link.addEventListener('load', onLoad, { once: true });
+        link.addEventListener('error', onError, { once: true });
+        if (!existing) {
+            link.rel = 'stylesheet';
+            link.href = href;
+            link.setAttribute('data-app-library', name);
+            document.head.appendChild(link);
+        }
+    });
+}
+
+function loadAppLibrary(name) {
+    if (!Object.prototype.hasOwnProperty.call(appLibraryAssets, name)) {
+        return Promise.reject(new Error(`Biblioteca de aplicación desconocida: ${name}`));
+    }
+    const asset = appLibraryAssets[name];
+    if (appLibraryIsLoaded(name)) {
+        try {
+            appLibraryConfigure(name, asset);
+            return Promise.resolve();
+        } catch (error) {
+            return Promise.reject(error);
+        }
+    }
+    if (appLibraryPromises.has(name)) return appLibraryPromises.get(name);
+
+    const loading = (async () => {
+        if (asset.stylesheet) await loadAppLibraryStylesheet(name, asset.stylesheet);
+        await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = asset.script;
+            script.async = true;
+            script.addEventListener('load', () => {
+                if (!appLibraryIsLoaded(name)) {
+                    script.remove();
+                    reject(new Error(`La biblioteca "${name}" se cargó sin inicializarse.`));
+                    return;
+                }
+                try {
+                    appLibraryConfigure(name, asset);
+                    resolve();
+                } catch (error) {
+                    script.remove();
+                    reject(error);
+                }
+            }, { once: true });
+            script.addEventListener('error', () => {
+                script.remove();
+                reject(new Error(`No se pudo cargar la biblioteca "${name}".`));
+            }, { once: true });
+            document.head.appendChild(script);
+        });
+    })();
+    appLibraryPromises.set(name, loading);
+    loading.then(
+        () => {},
+        () => {
+            if (appLibraryPromises.get(name) === loading) appLibraryPromises.delete(name);
+        }
+    );
+    return loading;
 }
 
 function loadAppDomain(domain) {
@@ -118,6 +219,9 @@ function renderPage(index) {
     if (index !== 7 && typeof toolsCloseWorkspaces === 'function') toolsCloseWorkspaces();
     if (previousPage === 3 && index !== 3 && typeof routesDisposePageResources === 'function') {
         routesDisposePageResources();
+    }
+    if (previousPage === 5 && index !== 5 && typeof dashboardDisposeMapPreview === 'function') {
+        dashboardDisposeMapPreview();
     }
     if (previousPage === 4 && index !== 4 && typeof accountAvatarDisposePreview === 'function') {
         accountAvatarDisposePreview();

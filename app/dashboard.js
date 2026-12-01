@@ -226,6 +226,68 @@ function dashboardLatestRecordedRoute() {
 }
 
 let dashboardTerrainMap = null;
+let dashboardMapPreviewGeneration = 0;
+let dashboardMapPreviewLoadHandle = null;
+let dashboardMapPreviewLoadHandleType = '';
+
+function dashboardCancelMapLibrePreviewLoad() {
+    if (dashboardMapPreviewLoadHandle === null) return;
+    if (dashboardMapPreviewLoadHandleType === 'idle'
+        && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(dashboardMapPreviewLoadHandle);
+    } else {
+        clearTimeout(dashboardMapPreviewLoadHandle);
+    }
+    dashboardMapPreviewLoadHandle = null;
+    dashboardMapPreviewLoadHandleType = '';
+}
+
+function dashboardDisposeMapPreview() {
+    dashboardMapPreviewGeneration++;
+    dashboardCancelMapLibrePreviewLoad();
+    if (dashboardTerrainMap) {
+        dashboardTerrainMap.remove();
+        dashboardTerrainMap = null;
+    }
+    const container = $('home-map');
+    if (!container) return;
+    container.replaceChildren();
+    container.dataset.previewKey = '';
+}
+
+function dashboardScheduleMapLibrePreview(routeKey) {
+    if (typeof loadAppLibrary !== 'function') {
+        console.error('No está disponible el cargador de MapLibre.');
+        return;
+    }
+    const generation = dashboardMapPreviewGeneration;
+    const load = () => {
+        dashboardMapPreviewLoadHandle = null;
+        dashboardMapPreviewLoadHandleType = '';
+        if (generation !== dashboardMapPreviewGeneration
+            || (typeof currentPage !== 'undefined' && currentPage !== 5)
+            || !navigator.onLine) return;
+        void loadAppLibrary('maplibre').then(() => {
+            if (generation !== dashboardMapPreviewGeneration
+                || (typeof currentPage !== 'undefined' && currentPage !== 5)
+                || !navigator.onLine) return;
+            const latest = dashboardLatestRecordedRoute();
+            const latestKey = latest && typeof routeReliefKey === 'function'
+                ? routeReliefKey(latest)
+                : latest ? [latest.id, latest.points && latest.points.length].join('|') : 'empty';
+            if (latestKey === routeKey) dashboardRenderMapPreview(latest);
+        }).catch(error => {
+            console.warn('No se pudo cargar MapLibre para la vista de la última ruta:', error);
+        });
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+        dashboardMapPreviewLoadHandleType = 'idle';
+        dashboardMapPreviewLoadHandle = window.requestIdleCallback(load, { timeout: 2000 });
+    } else {
+        dashboardMapPreviewLoadHandleType = 'timeout';
+        dashboardMapPreviewLoadHandle = window.setTimeout(load, 250);
+    }
+}
 
 function dashboardTerrainRouteSegments(route) {
     const points = Array.isArray(route && route.points) ? route.points : [];
@@ -258,7 +320,7 @@ function dashboardTerrainRouteSegments(route) {
     return segments;
 }
 
-function dashboardCreateTerrainMap(route, container, routeKey) {
+function dashboardCreateTerrainMap(route, container) {
     if (!window.maplibregl || !navigator.onLine) return false;
     const segments = dashboardTerrainRouteSegments(route);
     if (!segments.length) return false;
@@ -276,13 +338,8 @@ function dashboardCreateTerrainMap(route, container, routeKey) {
     const mapElement = document.createElement('div');
     mapElement.className = 'dashboard-terrain-map';
     mapElement.setAttribute('role', 'img');
-    mapElement.setAttribute('aria-label', `Vista satélite 3D de la ruta ${routeNameWithoutActivity(route) || 'reciente'}`);
-    mapElement.routeReliefKey = routeKey;
-    const routeFallback = typeof createRouteRelief3D === 'function'
-        ? createRouteRelief3D(route)
-        : null;
+    mapElement.setAttribute('aria-label', `Mapa satélite de la ruta ${routeNameWithoutActivity(route) || 'reciente'}`);
     container.replaceChildren(mapElement);
-    if (routeFallback) container.appendChild(routeFallback);
 
     const style = {
         version: 8,
@@ -374,7 +431,6 @@ function dashboardCreateTerrainMap(route, container, routeKey) {
             { padding: { top: 36, right: 32, bottom: 38, left: 32 }, maxZoom: 16.5, pitch: 64, duration: 0 }
         );
         map.resize();
-        if (routeFallback) routeFallback.remove();
     });
     map.on('error', event => {
         if (event && event.error) console.warn('[Última ruta] error de mapa 3D:', event.error.message || event.error);
@@ -385,37 +441,37 @@ function dashboardCreateTerrainMap(route, container, routeKey) {
 function dashboardRenderMapPreview(route) {
     const container = $('home-map');
     if (!container) return;
+    if (typeof currentPage !== 'undefined' && currentPage !== 5) {
+        if (dashboardTerrainMap || container.firstChild) dashboardDisposeMapPreview();
+        return;
+    }
     container.dataset.routeAvailable = route ? 'true' : 'false';
     container.tabIndex = route ? 0 : -1;
     container.setAttribute('role', 'region');
     container.setAttribute('aria-label', route
-        ? `Vista satélite 3D de ${routeNameWithoutActivity(route) || 'la última ruta'}. Toca o pulsa para ver sus datos`
-        : 'Vista satélite 3D de tu última ruta');
+        ? `Mapa satélite de ${routeNameWithoutActivity(route) || 'la última ruta'}. Toca o pulsa para ver sus datos`
+        : 'Mapa satélite de tu última ruta');
     const routeKey = route && typeof routeReliefKey === 'function'
         ? routeReliefKey(route)
         : route ? [route.id, route.points && route.points.length].join('|') : 'empty';
-    const useTerrainMap = Boolean(route && navigator.onLine && window.maplibregl);
-    const key = `${routeKey}|${useTerrainMap ? 'satellite-3d' : 'local-preview'}`;
+    const shouldLoadTerrain = Boolean(route && navigator.onLine);
+    const useTerrainMap = Boolean(shouldLoadTerrain && window.maplibregl);
+    const key = `${routeKey}|${useTerrainMap ? 'satellite-3d' : shouldLoadTerrain ? 'satellite-loading' : 'local-preview'}`;
     if (container.dataset.previewKey === key) return;
+    dashboardCancelMapLibrePreviewLoad();
+    dashboardMapPreviewGeneration++;
     container.dataset.previewKey = key;
     if (dashboardTerrainMap) {
         dashboardTerrainMap.remove();
         dashboardTerrainMap = null;
     }
-    // Si la ruta no ha cambiado, se conserva el relieve (y el giro elegido por el usuario).
-    const current = container.firstElementChild;
-    if (route && current && current.routeReliefKey
-        && current.routeReliefKey === routeKey && !useTerrainMap) return;
-    if (useTerrainMap && dashboardCreateTerrainMap(route, container, routeKey)) return;
-    // Muestra relieve 3D cuando hay altitud; si falta, mantiene el trazado en una vista isométrica.
-    const relief = route && typeof createRouteRelief3D === 'function'
-        ? createRouteRelief3D(route)
-        : null;
-    const preview = relief || (route && typeof createRouteCardMap === 'function'
+    if (useTerrainMap && dashboardCreateTerrainMap(route, container)) return;
+    const preview = route && typeof createRouteCardMap === 'function'
         ? createRouteCardMap(route)
-        : null);
+        : null;
     if (preview) {
         container.replaceChildren(preview);
+        if (shouldLoadTerrain) dashboardScheduleMapLibrePreview(routeKey);
         return;
     }
 
@@ -429,6 +485,7 @@ function dashboardRenderMapPreview(route) {
         : 'Tu último recorrido aparecerá aquí cuando guardes una salida.';
     empty.append(title, message);
     container.replaceChildren(empty);
+    if (shouldLoadTerrain) dashboardScheduleMapLibrePreview(routeKey);
 }
 
 function dashboardLastRideAgo(startedAt) {
@@ -475,9 +532,6 @@ function dashboardUpdateLatestRouteMetrics(route) {
     const distanceKm = analysis && Number.isFinite(analysis.distanceKm)
         ? analysis.distanceKm
         : Number(route.distanceKm) || 0;
-    const averageSpeed = analysis && Number.isFinite(analysis.averageSpeed)
-        ? analysis.averageSpeed
-        : movingTimeSec > 0 ? distanceKm / (movingTimeSec / 3600) : null;
     const hasAscent = analysis
         ? analysis.ascentAvailable && Number.isFinite(analysis.ascentM)
         : route.elevationGain != null && Number.isFinite(Number(route.elevationGain));
@@ -493,9 +547,9 @@ function dashboardUpdateLatestRouteMetrics(route) {
         if (element) element.textContent = value;
     };
 
-    update('home-latest-route-speed', Number.isFinite(averageSpeed)
-        ? `${averageSpeed.toFixed(1)} km/h`
-        : '— km/h');
+    update('home-latest-route-distance', Number.isFinite(distanceKm) && distanceKm > 0
+        ? `${distanceKm.toFixed(1)} km`
+        : '— km');
     update('home-latest-route-ascent', Number.isFinite(ascent)
         ? `+${Math.round(ascent)} m`
         : '— m');
@@ -531,7 +585,9 @@ function dashboardRender() {
 
 function dashboardOpenLatestRouteDetail() {
     const latest = dashboardLatestRecordedRoute();
-    if (latest) openSavedRouteDetail(latest, {
+    if (!latest) return;
+    dashboardDisposeMapPreview();
+    openSavedRouteDetail(latest, {
         viewOnly: true,
         onBack: () => closeCommunityDialog()
     });
@@ -590,6 +646,10 @@ dashboardInitAvatarViewer();
 dashboardUpdateNav(currentPage);
 document.addEventListener('DOMContentLoaded', dashboardUpdateGreeting, { once: true });
 document.addEventListener('DOMContentLoaded', dashboardUpdateNetworkStatus, { once: true });
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') dashboardDisposeMapPreview();
+    else if (currentPage === 5) dashboardRenderMapPreview(dashboardLatestRecordedRoute());
+});
 window.addEventListener('online', () => {
     dashboardUpdateNetworkStatus();
     void dashboardCheckServerStatus();
