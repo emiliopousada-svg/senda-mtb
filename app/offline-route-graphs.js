@@ -2,6 +2,10 @@
 
 const ROUTING_GRAPH_CACHE_NAME = 'mtbpro-routing-graphs-v1';
 const ROUTING_GRAPH_META_CACHE_NAME = 'mtbpro-routing-graph-index-v1';
+const ROUTING_ENGINE_CACHE_NAME = 'mtbpro-routing-engine-v1';
+const ROUTING_ENGINE_VERSION = 1;
+const ROUTING_GRAPH_SUPPORTED_SCHEMA = 1;
+const ROUTING_ENGINE_ASSETS = ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm'];
 const ROUTING_GRAPH_CATALOG_PATH = 'api/mtb/navigation/graphs/catalog.json';
 const ROUTING_GRAPH_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024;
 const ROUTING_GRAPH_MAX_CONCURRENT_DOWNLOADS = 2;
@@ -44,6 +48,15 @@ async function loadRoutingGraphCatalog() {
     return validateRoutingGraphCatalog(await response.json());
 }
 
+async function isRoutingEngineAvailable() {
+    if (!('caches' in window)) return false;
+    const cache = await caches.open(ROUTING_ENGINE_CACHE_NAME);
+    const matches = await Promise.all(
+        ROUTING_ENGINE_ASSETS.map(asset => cache.match(routingGraphAppUrl(asset).href))
+    );
+    return matches.every(Boolean);
+}
+
 async function getInstalledRoutingGraph(region) {
     if (!('caches' in window)) return null;
     const cache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
@@ -51,11 +64,14 @@ async function getInstalledRoutingGraph(region) {
     if (!response) return null;
     try {
         const marker = await response.json();
-        return marker && marker.region === region
-            && typeof marker.release === 'string'
-            && typeof marker.manifestUrl === 'string'
-            ? marker
-            : null;
+        if (!marker || marker.region !== region
+            || typeof marker.release !== 'string'
+            || typeof marker.manifestUrl !== 'string'
+            || marker.schema !== ROUTING_GRAPH_SUPPORTED_SCHEMA
+            || marker.engineVersion !== ROUTING_ENGINE_VERSION) {
+            return null;
+        }
+        return (await isRoutingEngineAvailable()) ? marker : null;
     } catch (error) {
         console.warn('No se pudo leer el estado del grafo offline:', error);
         return null;
@@ -185,7 +201,7 @@ async function downloadRoutingGraph() {
         const manifestResponse = await fetch(entry.manifestUrl, { signal: controller.signal, cache: 'no-cache' });
         if (!manifestResponse.ok) throw new Error('No se pudo descargar el manifiesto del grafo.');
         const manifest = await manifestResponse.json();
-        if (manifest.release !== entry.release || manifest.schema !== 1
+        if (manifest.release !== entry.release || manifest.schema !== ROUTING_GRAPH_SUPPORTED_SCHEMA
             || !manifest.config || typeof manifest.config.url !== 'string'
             || !/^[a-f0-9]{64}$/i.test(manifest.config.sha256 || '')
             || !manifest.tiles || typeof manifest.tiles !== 'object') {
@@ -252,16 +268,21 @@ async function downloadRoutingGraph() {
             }
         });
         await routingGraphAwaitWorkers(workers, controller);
-        const engineAssets = ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm'];
-        for (const asset of engineAssets) {
-            const response = await fetch(new URL(asset, document.baseURI), { signal: controller.signal, cache: 'reload' });
+        for (const asset of ROUTING_ENGINE_ASSETS) {
+            const response = await fetch(routingGraphAppUrl(asset), { signal: controller.signal, cache: 'reload' });
             if (!response.ok) throw new Error('No se pudo preparar el motor de routing offline.');
+        }
+        if (!(await isRoutingEngineAvailable())) {
+            throw new Error('No se pudo almacenar el motor de routing offline.');
         }
         const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
         const marker = {
             region,
             release: entry.release,
             manifestUrl: entry.manifestUrl,
+            schema: manifest.schema,
+            engineVersion: ROUTING_ENGINE_VERSION,
+            engineCacheName: ROUTING_ENGINE_CACHE_NAME,
             installedAt: Date.now()
         };
         await metaCache.put(routingGraphMarkerUrl(region).href, new Response(JSON.stringify(marker), {
