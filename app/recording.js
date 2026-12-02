@@ -18,6 +18,7 @@ let draftStateVersion = 0;
 let draftRevision = 0;
 let draftSavedRevision = 0;
 let draftSavedPointCount = 0;
+let draftSessionId = 0;
 
 function clearRoutePolylines() {
     if (typeof resetGpsRouteRenderer === 'function') resetGpsRouteRenderer();
@@ -82,6 +83,7 @@ let bgWatcherId = null, bgToken = 0, bgDeniedShown = false, bgStarting = false;
 let bgStartPromise = null;
 const bgStartPromises = new Set(), bgWatcherRemovals = new Set(), bgWatcherCleanupIds = new Set();
 let appExitInProgress = false;
+let bgFailureNotificationToken = null;
 
 function bgPlugin() {
     const cap = window.Capacitor;
@@ -280,7 +282,47 @@ function handleBgWatcherError(my, bg, error) {
     else if (id != null) toast(isRecording
         ? 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir grabando.'
         : 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir la ruta.', 7000);
+    notifyBgTrackingInterrupted();
     if (document.visibilityState === 'visible' && isRecording && !isPaused) startGps();
+}
+
+function notifyBgTrackingInterrupted() {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden' || !isRecording || isPaused
+        || typeof window === 'undefined') return;
+    const notificationToken = bgToken;
+    if (bgFailureNotificationToken === notificationToken) return;
+    bgFailureNotificationToken = notificationToken;
+    const cap = window.Capacitor;
+    const notifications = cap && cap.Plugins && cap.Plugins.LocalNotifications;
+    if (!notifications) {
+        bgFailureNotificationToken = null;
+        return;
+    }
+    Promise.resolve()
+        .then(() => notifications.checkPermissions())
+        .then(permission => {
+            if (notificationToken !== bgToken || !isRecording || isPaused
+                || typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+                if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
+                return null;
+            }
+            if (permission.display !== 'granted') {
+                if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
+                return null;
+            }
+            return notifications.schedule({
+                notifications: [{
+                    id: 2147483000,
+                    title: 'senda-mtb · GPS interrumpido',
+                    body: 'El GPS en segundo plano ha fallado. Abre la app y comprueba el seguimiento de la ruta.',
+                    schedule: { at: new Date(Date.now() + 1000) }
+                }]
+            });
+        })
+        .catch(error => {
+            if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
+            console.warn('No se pudo avisar de la interrupción del GPS:', error);
+        });
 }
 
 async function startBgWatcher() {
@@ -289,7 +331,12 @@ async function startBgWatcher() {
     if (!bg) return false;
     if (bgActive) return true;
     if (bgStarting) return bgStartPromise || true;
-    if (bgWatcherId !== null) return true;
+    if (bgWatcherId !== null && !bgWatcherCleanupIds.has(bgWatcherId)) {
+        bgActive = true;
+        bgStarting = false;
+        clearGpsWatch();
+        return true;
+    }
     const my = ++bgToken;
     bgStarting = true;
     const starting = (async () => {
@@ -337,14 +384,6 @@ async function startBgWatcher() {
                     },
                     timestamp: loc.time
                 };
-                const usableFix = Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)
-                    && Number.isFinite(loc.accuracy) && loc.accuracy >= 0 && loc.accuracy <= MAX_ACC_M
-                    && Number.isFinite(loc.time);
-                if (usableFix) {
-                    bgActive = true;
-                    bgStarting = false;
-                    clearGpsWatch();
-                }
                 onPos(position);
             });
             if (my !== bgToken) {
@@ -353,7 +392,10 @@ async function startBgWatcher() {
             }
             if (typeof id !== 'string' || !id) throw new Error('El plugin no devolvió el ID del watcher.');
             bgWatcherId = id;
-            if (bgActive) clearGpsWatch();
+            bgActive = true;
+            bgStarting = false;
+            bgFailureNotificationToken = null;
+            clearGpsWatch();
             return true;
         } catch (error) {
             console.warn('No se pudo iniciar el GPS en segundo plano:', error);
@@ -489,13 +531,24 @@ async function beginTracking(showToast, useGps = true) {
                 ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
                 : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
         }
-        return;
+        return true;
     }
     if (showToast) {
         toast('wakeLock' in navigator
             ? 'Grabando. Mantén la app abierta en primer plano.'
             : 'Grabando. Tu navegador no mantiene la pantalla encendida: no la bloquees o se perderá el track.', 5000);
     }
+    return false;
+}
+
+function startTrackingSafely(showToast, useGps, operation) {
+    beginTracking(showToast, useGps).then(started => {
+        if (!started) notifyBgTrackingInterrupted();
+    }).catch(error => {
+        console.error(`No se pudo ${operation} el seguimiento GPS:`, error);
+        toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
+        notifyBgTrackingInterrupted();
+    });
 }
 
 function elapsedSec() {
@@ -671,6 +724,15 @@ function resetAutoPauseState() {
 function resetRecordingState() {
     resetAutoPauseState();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
+    clearTimeout(draftSaveTimer);
+    clearTimeout(draftSaveMaxWaitTimer);
+    draftSaveTimer = null;
+    draftSaveMaxWaitTimer = null;
+    draftSessionId++;
+    pendingDraft = null;
+    draftStateVersion = 0;
+    draftRevision = 0;
+    draftSavedRevision = 0;
     recordingIndoor = false;
     recordingSensorSamples = [];
     points = [];
@@ -791,7 +853,7 @@ function startRecording(activityType, indoor = false) {
     if (typeof safetyRender === 'function') safetyRender();
     if (typeof sensorsReconnectNow === 'function') sensorsReconnectNow();
     if (!recordingIndoor) publishMyLocation(true);
-    beginTracking(true, !recordingIndoor);
+    startTrackingSafely(true, !recordingIndoor, 'iniciar');
 }
 
 function pauseRecording(automatic = false) {
@@ -845,7 +907,7 @@ function resumeRecording(automatic = false, position = null) {
     startAutoPauseMonitor();
     startRideAdvisories();
     if (!recordingIndoor) publishMyLocation(true);
-    beginTracking(false, !recordingIndoor);
+    startTrackingSafely(false, !recordingIndoor, 'reanudar');
     if (typeof safetyRender === 'function') safetyRender();
     if (automatic) toast('Grabación reanudada automáticamente.');
 }
@@ -1361,6 +1423,7 @@ function saveDraft() {
         || pendingDraft.stateVersion !== draftStateVersion
         || pendingDraft.value.movingMs !== movingMsSnapshot) {
         pendingDraft = {
+            sessionId: draftSessionId,
             revision: ++draftRevision,
             stateVersion: draftStateVersion,
             value: {
@@ -1388,7 +1451,8 @@ function saveDraft() {
 function persistPendingDraft() {
     if (draftSavePromise) return draftSavePromise;
     const write = async () => {
-        while (pendingDraft && pendingDraft.revision > draftSavedRevision) {
+        while (pendingDraft && pendingDraft.sessionId === draftSessionId
+            && pendingDraft.revision > draftSavedRevision) {
             const snapshot = pendingDraft;
             try {
                 const chunks = [];
@@ -1402,9 +1466,11 @@ function persistPendingDraft() {
                 }
                 await DB.kvSaveDraft(snapshot.value, chunks);
             } catch (error) {
+                if (snapshot.sessionId !== draftSessionId) continue;
                 console.warn('No se pudo guardar el borrador de la ruta:', error);
                 return false;
             }
+            if (snapshot.sessionId !== draftSessionId) continue;
             draftSavedPointCount = snapshot.value.pointCount;
             draftSavedRevision = snapshot.revision;
         }
