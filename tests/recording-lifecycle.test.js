@@ -188,6 +188,7 @@ function bgWatcherContext(backgroundGeolocation) {
     const calls = [];
     const context = vm.createContext({
         appExitInProgress: false,
+        isRecording: false,
         bgWatcherId: null,
         bgToken: 0,
         bgDeniedShown: false,
@@ -497,6 +498,17 @@ test('background watcher startup is blocked while app exit is in progress', asyn
     assert.deepEqual(calls, []);
 });
 
+test('background watcher startup reuses an existing watcher before its first usable fix', async () => {
+    const calls = [];
+    const { context } = bgWatcherContext({
+        addWatcher() { calls.push('addWatcher'); }
+    });
+    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = false;', context);
+
+    assert.equal(await context.startBgWatcher(), true);
+    assert.deepEqual(calls, []);
+});
+
 test('resuming waits for a paused watcher removal and retains the ID after a delayed failure', async () => {
     let rejectFirstRemoval;
     let removeAttempts = 0;
@@ -646,10 +658,13 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
 test('stopping during watcher startup waits until the newly added watcher is removed', async () => {
     let resolveAdd;
     let resolveRemoval;
+    let notifyAdd;
     const calls = [];
+    const addCalled = new Promise(resolve => { notifyAdd = resolve; });
     const { context } = bgWatcherContext({
         addWatcher() {
             calls.push('addWatcher');
+            notifyAdd();
             return new Promise(resolve => { resolveAdd = resolve; });
         },
         removeWatcher({ id }) {
@@ -659,7 +674,7 @@ test('stopping during watcher startup waits until the newly added watcher is rem
     });
 
     const starting = context.startBgWatcher();
-    await new Promise(resolve => setImmediate(resolve));
+    await addCalled;
     const stopping = context.stopBgWatcher({
         resumeForegroundGps: false,
         throwOnError: true

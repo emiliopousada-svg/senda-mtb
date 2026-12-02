@@ -405,6 +405,9 @@ function followRoute(r) {
 function unfollowRoute() {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     followedRoute = null;
+    if (!isRecording && typeof stopBgWatcher === 'function') {
+        void stopBgWatcher({ resumeForegroundGps: false });
+    }
     showRoutePoisOnMap(isRecording ? recordingPois : []);
     routeProfileCoords = [];
     routeProfilePointCount = 0;

@@ -5,6 +5,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.92] - 2026-12-02
+
+### Corregido
+* **Navegación GPS:** el seguimiento de rutas conserva el GPS en segundo plano al apagar la pantalla y se detiene al dejar de seguir una ruta sin grabar.
+* **Pausa automática:** acepta fixes GPS válidos de hasta 30 m y los usa de forma coherente para pausar y reanudar grabaciones.
+
 ## [0.2.91] - 2026-12-01
 
 ### Mejorado
