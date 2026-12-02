@@ -27,36 +27,6 @@ function calendarAddDays(date, days) {
     return result;
 }
 
-function calendarCreateMockEvents(today = new Date()) {
-    return [
-        {
-            id: 'mock-garage',
-            category: 'garage',
-            title: 'Garaje: Revisar líquido tubeless',
-            date: calendarDateKey(calendarAddDays(today, 2)),
-            time: '18:00',
-            details: 'Mantenimiento · Bicicleta principal'
-        },
-        {
-            id: 'mock-route',
-            category: 'route',
-            title: 'Ruta: Senda del Río Verdugo',
-            date: calendarDateKey(calendarAddDays(today, 4)),
-            time: '09:00',
-            details: 'Ponte Caldelas · 42 km · 850 m+',
-            weather: '☀️ 16°C · Soleado'
-        },
-        {
-            id: 'mock-meetup',
-            category: 'meetup',
-            title: 'Quedada grupal: Enduro Ponte Caldelas',
-            date: calendarDateKey(calendarAddDays(today, 5)),
-            time: '08:30',
-            details: '8 asistentes · Salida desde la plaza'
-        }
-    ];
-}
-
 function calendarNormalizeUserEvents(value) {
     if (!Array.isArray(value)) return [];
     const ids = new Set();
@@ -117,7 +87,6 @@ function calendarEventsForDate(events, selectedDate, todayDate = calendarDateKey
 }
 
 let calendarUserEvents = [];
-let calendarMockEvents = [];
 let calendarSelectedDate = calendarDateKey(new Date());
 let calendarVisibleMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 
@@ -150,7 +119,7 @@ function calendarLoadUserEvents() {
 }
 
 function calendarAllEvents() {
-    return [...calendarMockEvents, ...calendarUserEvents];
+    return calendarUserEvents;
 }
 
 function calendarFormatMonth(date) {
@@ -395,7 +364,6 @@ function calendarBindUI() {
     calendarElement('calendar-cancel')?.addEventListener('click', calendarCloseCreateDialog);
     calendarElement('calendar-dialog-close')?.addEventListener('click', calendarCloseCreateDialog);
 
-    calendarMockEvents = calendarCreateMockEvents(new Date());
     calendarLoadUserEvents();
     calendarRender();
 }
@@ -403,7 +371,6 @@ function calendarBindUI() {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         calendarDateKey,
-        calendarCreateMockEvents,
         calendarNormalizeUserEvents,
         calendarBuildMonthCells,
         calendarEventsForDate

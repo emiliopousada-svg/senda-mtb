@@ -862,7 +862,7 @@ function sendPendingLiveLocation(snapshot) {
     return trackedSending;
 }
 
-async function sendPendingLiveLocationNow(snapshot) {
+async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
     if (!groupLocationSharingEnabled()) {
         await removeMyLiveLocation();
         return;
@@ -912,6 +912,23 @@ async function sendPendingLiveLocationNow(snapshot) {
         refreshFriends();
     } catch (e) {
         console.warn('No se pudo compartir la ubicaci\u00f3n:', e);
+        if ((e.status === 401 || e.status === 403) && !authRetried) {
+            const identity = liveLocationIdentityKey();
+            try {
+                const auth = await Cloud.refreshSession();
+                if (auth
+                    && auth.groupCode === snapshot.groupCode
+                    && liveLocationIdentityKey() === identity
+                    && Cloud.uid === snapshot.ownerId
+                    && groupName() === snapshot.groupCode) {
+                    lastGroupAuthRefreshAt = Date.now();
+                    await sendPendingLiveLocationNow(snapshot, true);
+                    return;
+                }
+            } catch (refreshError) {
+                console.warn('No se pudo renovar la sesión para compartir la ubicación:', refreshError);
+            }
+        }
         const hadLiveRecordId = Boolean(myLiveRecordId);
         groupSyncAvailable = false;
         renderFriendsGroupStatus();

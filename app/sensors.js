@@ -331,7 +331,7 @@ function isRideActive() {
     return typeof isRecording !== 'undefined' && isRecording;
 }
 
-async function connectSensorDevice(type, device, generation) {
+async function connectSensorDevice(type, device, generation, options = {}) {
     const state = sensorStates[type], config = sensorConfigs[type];
     const deviceId = device.deviceId || device.id;
     const ble = await loadNativeBle();
@@ -340,7 +340,8 @@ async function connectSensorDevice(type, device, generation) {
         deviceId,
         // Las lecturas de una conexión ya sustituida no se publican.
         value => { if (generation === state.generation && state.deviceId === deviceId) onSensorValue(type, value); },
-        () => onSensorDisconnected(type, deviceId, generation)
+        () => onSensorDisconnected(type, deviceId, generation),
+        options
     );
     if (generation !== state.generation) {
         await ble.disconnectCharacteristic(deviceId, config.service, config.characteristic, subscription);
@@ -428,7 +429,7 @@ async function attemptSensorReconnect(type, allowWhileIdle = false) {
         }
         if (generation !== state.generation) return;
         setSensorStatus(type, false, `Buscando ${sensorLabel(type)}…`);
-        if (await connectSensorDevice(type, { deviceId: entry.id, name: entry.name }, generation)) {
+        if (await connectSensorDevice(type, { deviceId: entry.id, name: entry.name }, generation, { timeout: 4000 })) {
             toast(`✅ ${sensorConfigs[type].name} conectado: ${sensorLabel(type)}`);
             return;
         }

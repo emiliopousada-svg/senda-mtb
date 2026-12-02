@@ -1217,7 +1217,7 @@ $('btn-import-route').addEventListener('click', async () => {
     try {
         const parsed = /\.fit$/i.test(file.name)
             ? await parseFitTrack(await file.arrayBuffer())
-            : parseTrack(await file.text(), file.name);
+            : await parseTrackInWorker(await file.text(), file.name);
         const base = (parsed.name || file.name.replace(/\.[^.]+$/, '') || 'Track importado').trim();
         route = buildImportedRoute(parsed, `${routeActivityPrefix('mtb')}${base}`);
         route.activityType = 'mtb';

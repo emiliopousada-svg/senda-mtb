@@ -26,14 +26,16 @@ function sensorsContext({ storage = {}, available = true } = {}) {
     const timers = [];
     const toasts = [];
     const connects = [];
+    const connectTimeouts = [];
     const disconnects = [];
     let disconnectHandlers = {};
     const ble = {
         init: async () => {},
         isEnabled: async () => true,
         pick: async () => { throw new Error('cancelled'); },
-        async connect(id, onValue, onDisconnect) {
+        async connect(id, onValue, onDisconnect, options) {
             connects.push(['hr', id]);
+            connectTimeouts.push(options && options.timeout);
             if (!available) throw new Error('timeout');
             disconnectHandlers.hr = onDisconnect;
             return { id };
@@ -74,7 +76,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         for (const timer of pending) await timer.fn();
         await new Promise(resolve => setImmediate(resolve));
     };
-    return { context, values, elements, timers, toasts, connects, disconnects, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
+    return { context, values, elements, timers, toasts, connects, connectTimeouts, disconnects, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
 }
 
 test('sensor registry keeps valid entries and migrates the legacy heart-rate device', () => {
@@ -127,6 +129,7 @@ test('a failed start-up connection is retried only after an activity starts', as
     ctx.context.sensorsReconnectNow();
     await ctx.runTimers();
     assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.connectTimeouts.at(-1), 4000);
     assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
 });
 

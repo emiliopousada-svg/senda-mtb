@@ -28,7 +28,7 @@ La aplicación solicita únicamente los permisos estrictamente necesarios para s
 ### 2.1. Android (`AndroidManifest.xml`)
 * `ACCESS_FINE_LOCATION` y `ACCESS_COARSE_LOCATION`: Necesarios para la adquisición de coordenadas GPS de alta precisión en ruta.
 * `FOREGROUND_SERVICE` y `FOREGROUND_SERVICE_LOCATION`: Permiten mantener la grabación de la ruta activa con la pantalla apagada o con la aplicación en segundo plano, informando al usuario mediante una notificación persistente.
-* `BLUETOOTH_SCAN` y `BLUETOOTH_CONNECT` (Android 12+ / API 31+) con flags de no derivación de ubicación física para telemetría de sensores.
+* `BLUETOOTH_SCAN` (Android 12+ / API 31+) declara `neverForLocation`, y `BLUETOOTH_CONNECT` permite la comunicación con sensores BLE; el escaneo no se usa para posicionamiento.
 * `WAKE_LOCK`: Evita la suspensión del procesador durante la grabación activa.
 * `POST_NOTIFICATIONS`: Alertas de desvío de ruta, mantenimiento del garaje y avisos de Guardian Mode.
 * `usesCleartextTraffic="false"`: Bloquea a nivel de sistema operativo cualquier conexión HTTP no cifrada.
@@ -43,8 +43,8 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
    * La compartición de ubicación en tiempo real requiere activación consciente por parte del usuario.
    * La interfaz indica claramente cuándo la posición se está transmitiendo y a través de qué canal.
 2. **Ciclo de Vida Efímero de las Coordenadas:**
-   * Las posiciones transmitidas en vivo (`live_locations`) son temporales y se eliminan inmediatamente tras finalizar la salida o abandonar el grupo.
-   * El backend cuenta con un cron de purga (`live_cleanup.pb.js`) que elimina registros que no hayan recibido actualizaciones en 30 minutos.
+   * Las posiciones transmitidas en vivo (`live_locations`) se eliminan al finalizar la salida o abandonar el grupo cuando hay conexión.
+   * El backend ejecuta cada minuto el cron `live_cleanup.pb.js`, que purga registros sin actualizaciones durante más de cinco minutos.
 3. **Descargo de Responsabilidad SOS:**
    * Los contactos de emergencia (nombre y teléfono) se guardan en las preferencias privadas de la cuenta (`mtb_user_preferences`, solo accesibles por su propietario) para no tener que volver a introducirlos en otro dispositivo. Sin sesión iniciada se guardan solo en el móvil.
    * La aplicación advierte explícitamente que el mensaje SOS por WhatsApp depende de cobertura celular y batería suficiente en el terminal móvil. No sustituye un dispositivo de rescate satelital dedicado (ej. Garmin inReach / SPOT) en zonas remotas sin señal.
@@ -66,7 +66,7 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
 
 ## 5. Comunicaciones y Red
 
-* Todas las conexiones hacia el backend de PocketBase se realizan obligatoriamente bajo **HTTPS / TLS 1.3**.
+* Las conexiones al backend de PocketBase usan **HTTPS**. La versión TLS negociada y sus parámetros dependen de la configuración del servidor y no se certifican desde este repositorio.
 * La función cliente `cloudApi()` implementa validación estricta de dominios, control de cabeceras, rechazo de redirecciones inesperadas y `cache: 'no-store'` para evitar que respuestas con datos privados queden registradas en cachés compartidas del navegador.
 
 ## 6. Autenticación y Sesiones

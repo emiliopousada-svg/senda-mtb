@@ -22,8 +22,7 @@ const {
     buildSegments,
     autoPauseMovementThreshold,
     autoResumeMovementThreshold,
-    isDraftRecoverable,
-    rideAccountRequirement
+    isDraftRecoverable
 } = require('../app/recording.js');
 
 const gpsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
@@ -201,6 +200,7 @@ function bgWatcherContext(backgroundGeolocation) {
         bgActive: false,
         bgWatcherRemovals: new Set(),
         bgWatcherCleanupIds: new Set(),
+        recordingIndoor: false,
         window: {
             Capacitor: {
                 isNativePlatform: () => true,
@@ -209,6 +209,10 @@ function bgWatcherContext(backgroundGeolocation) {
         },
         document: { visibilityState: 'hidden' },
         MAX_ACC_M: 30,
+        clearBgWatcherRecovery() {},
+        scheduleBgWatcherRecovery() {},
+        clearTimeout() {},
+        setTimeout() { return 1; },
         async ensureNotifPermission() {},
         clearGpsWatch() {},
         onPos() {},
@@ -460,7 +464,7 @@ test('recording cannot start or resume while app exit is in progress', async () 
     const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
     const startEnd = recordingSource.indexOf('\nfunction pauseRecording(', startStart);
     const resumeStart = recordingSource.indexOf('function resumeRecording(', startEnd);
-    const resumeEnd = recordingSource.indexOf('\n// Grabar una ruta exige', resumeStart);
+    const resumeEnd = recordingSource.indexOf('\nconst MAP_RECORDING_HOLD_MS', resumeStart);
     assert.notEqual(beginStart, -1);
     assert.notEqual(beginEnd, -1);
     assert.notEqual(startStart, -1);
@@ -605,6 +609,26 @@ test('background watcher failure while recording hidden sends a local notificati
 
     assert.equal(notifications.length, 1);
     assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
+});
+
+test('background watcher failure keeps foreground GPS active and schedules recovery', () => {
+    const { context } = bgWatcherContext({ async removeWatcher() {} });
+    const calls = [];
+    context.isRecording = true;
+    context.document.visibilityState = 'visible';
+    context.bgToken = 7;
+    context.bgWatcherId = 'watcher-1';
+    context.startGps = () => calls.push('startGps');
+    context.scheduleBgWatcherRecovery = () => calls.push('scheduleRecovery');
+    context.toast = () => {};
+
+    context.handleBgWatcherError(
+        7,
+        context.window.Capacitor.Plugins.BackgroundGeolocation,
+        new Error('location provider stopped')
+    );
+
+    assert.deepEqual(calls, ['startGps', 'scheduleRecovery']);
 });
 
 test('stale background GPS notification is skipped after recording resumes or app becomes visible', async () => {
@@ -824,6 +848,7 @@ function draftRestoreContext(draft, chunks = [], modalResult = true) {
     const context = vm.createContext({
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        clearBgWatcherRecovery() {},
         DB: {
             async kvGet(key) {
                 calls.push(['get', key]);
@@ -852,6 +877,7 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
     const writes = [];
     const context = vm.createContext({
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        clearBgWatcherRecovery() {},
         DB: {
             kvSaveDraft(draft, chunks) {
                 writes.push({ draft, chunks });
@@ -992,7 +1018,7 @@ function recordingHoldContext() {
     return { button, timers, activations };
 }
 
-function activitySelectionContext(accountReady = true, lastActivityType = null, gpsReady = true) {
+function activitySelectionContext(lastActivityType = null, gpsReady = true) {
     class Element {
         constructor() {
             this.children = [];
@@ -1047,10 +1073,6 @@ function activitySelectionContext(accountReady = true, lastActivityType = null, 
         },
         btnStart: elements['btn-start'],
         bindMapRecordingHold() {},
-        ensureRideAccount: async () => {
-            calls.push(['ensureRideAccount']);
-            return accountReady;
-        },
         gpsPrepareForRecording: async () => {
             calls.push(['gpsPrepareForRecording']);
             return gpsReady;
@@ -1515,7 +1537,6 @@ test('activity choice shows the supported types and starts only the confirmed se
 
     assert.equal(dialog.open, false);
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['gpsPrepareForRecording'],
         ['startRecording', 'road', false]
     ]);
@@ -1536,7 +1557,6 @@ test('indoor mode is independent and deselects the previous activity', async () 
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['startRecording', 'mtb', true]
     ]);
 });
@@ -1556,7 +1576,6 @@ test('selecting an activity deselects indoor', async () => {
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['gpsPrepareForRecording'],
         ['startRecording', 'road', false]
     ]);
@@ -1570,7 +1589,6 @@ test('indoor activity skips GPS preparation and starts in no-track mode', async 
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['startRecording', 'mtb', true]
     ]);
 });
@@ -1586,28 +1604,31 @@ test('canceling activity choice does not start or authenticate', async () => {
     assert.deepEqual(calls, []);
 });
 
-test('activity choice still requires a ride account before recording', async () => {
-    const { elements, calls } = activitySelectionContext(false);
+test('activity choice starts locally without an account when GPS is available', async () => {
+    const { elements, calls } = activitySelectionContext();
     const dialog = elements['activity-type-dialog'];
 
     await elements['btn-start'].trigger('click');
     await elements['activity-type-start'].trigger('click');
 
     assert.equal(dialog.open, false);
-    assert.deepEqual(calls, [['ensureRideAccount']]);
+    assert.deepEqual(calls, [
+        ['gpsPrepareForRecording'],
+        ['startRecording', 'mtb', false]
+    ]);
 });
 
 test('activity choice does not start recording when GPS services remain disabled', async () => {
-    const { elements, calls } = activitySelectionContext(true, null, false);
+    const { elements, calls } = activitySelectionContext(null, false);
 
     await elements['btn-start'].trigger('click');
     await elements['activity-type-start'].trigger('click');
 
-    assert.deepEqual(calls, [['ensureRideAccount'], ['gpsPrepareForRecording']]);
+    assert.deepEqual(calls, [['gpsPrepareForRecording']]);
 });
 
 test('activity chooser defaults to the last saved activity and falls back for unknown values', async () => {
-    const { elements, storageCalls } = activitySelectionContext(true, 'horse');
+    const { elements, storageCalls } = activitySelectionContext('horse');
 
     await elements['btn-start'].trigger('click');
 
@@ -1615,7 +1636,7 @@ test('activity chooser defaults to the last saved activity and falls back for un
     assert.equal(horse.attributes['aria-pressed'], 'true');
     assert.deepEqual(storageCalls, [['getItem', 'mtb_pro_last_activity_type']]);
 
-    const unknown = activitySelectionContext(true, 'unsupported');
+    const unknown = activitySelectionContext('unsupported');
     await unknown.elements['btn-start'].trigger('click');
     const mountainBike = unknown.elements['activity-type-options'].children[0];
     assert.equal(mountainBike.attributes['aria-pressed'], 'true');
@@ -2106,15 +2127,4 @@ test('GPS tracking options configure high accuracy appropriately', () => {
     assert.equal(GPS_ACTIVE_OPTIONS.maximumAge, 0);
     assert.equal(GPS_LOW_POWER_OPTIONS.enableHighAccuracy, false);
     assert.equal(GPS_LOW_POWER_OPTIONS.maximumAge, 10000);
-});
-
-test('recording requires a signed-in account with a nickname', () => {
-    const cloud = (logged, nickname) => ({ loggedIn: () => logged, nickname });
-    assert.equal(rideAccountRequirement(null), 'login');
-    assert.equal(rideAccountRequirement(cloud(false, 'Emilio')), 'login');
-    assert.equal(rideAccountRequirement(cloud(true, '')), 'nickname');
-    assert.equal(rideAccountRequirement(cloud(true, '   ')), 'nickname');
-    const privateAccount = cloud(true, 'Emilio');
-    assert.equal(privateAccount.groupCode, undefined);
-    assert.equal(rideAccountRequirement(privateAccount), null);
 });
