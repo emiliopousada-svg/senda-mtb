@@ -5,6 +5,7 @@
 const GPS_MAX_ACC_M = typeof MAX_ACC_M !== 'undefined' ? MAX_ACC_M : 30;
 const GPS_MIN_STEP_M = typeof MIN_STEP_M !== 'undefined' ? MIN_STEP_M : 4;
 const GPS_MAX_SPEED_MS = typeof MAX_SPEED_MS !== 'undefined' ? MAX_SPEED_MS : 25;
+const GPS_MAX_TRACK_GAP_MS = 15000;
 const geoDist = typeof dist === 'function' ? dist : function(a, b) {
     const R = 6371000, r = Math.PI / 180;
     const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
@@ -28,6 +29,8 @@ let gpsLocationSettingsResolutionAvailable = true, gpsLocationCheckPromise = nul
 let gpsCallbackToken = 0, gpsAppExitPrepared = false;
 let gpsRecenterPending = true;
 let lastGpsSpeedFix = null;
+let lastReliableGpsTimestamp = null;
+let pendingGpsTrackBreak = false;
 let lastElevationFix = null;
 let pendingGpsVisualState = null, gpsVisualTimer = null, gpsVisualFrame = null;
 let routeRenderFrame = null;
@@ -75,6 +78,49 @@ async function gpsInitializeAtStartup() {
 async function gpsPrepareForRecording() {
     const plugin = gpsLocationSettingsPlugin();
     if (plugin) {
+        if (typeof plugin.checkLocationPermission !== 'function'
+            || typeof plugin.requestLocationPermission !== 'function') {
+            console.error('El plugin de ubicación no permite comprobar el permiso preciso.');
+            toast('No se pudo comprobar el permiso de ubicación. Actualiza la app y vuelve a intentarlo.', 7000);
+            return false;
+        }
+        try {
+            let permission = await plugin.checkLocationPermission();
+            if (!permission || typeof permission.fineGranted !== 'boolean') {
+                throw new Error('El sistema no devolvió el permiso preciso de ubicación.');
+            }
+            if (!permission.fineGranted) {
+                permission = await plugin.requestLocationPermission();
+                if (!permission || typeof permission.fineGranted !== 'boolean') {
+                    throw new Error('El sistema no devolvió el permiso preciso de ubicación.');
+                }
+            }
+            if (!permission.fineGranted) {
+                const openSettings = typeof plugin.openAppSettings === 'function'
+                    && await modal({
+                        message: 'Para grabar una ruta se necesita el permiso de ubicación precisa. Puedes activarlo en los ajustes de la aplicación.',
+                        ok: 'Abrir ajustes', cancel: 'Ahora no'
+                    });
+                if (!openSettings) {
+                    toast('No se inició la actividad porque falta el permiso de ubicación precisa.', 6000);
+                    return false;
+                }
+                await plugin.openAppSettings();
+                permission = await plugin.checkLocationPermission();
+                if (!permission || typeof permission.fineGranted !== 'boolean') {
+                    throw new Error('El sistema no devolvió el permiso preciso de ubicación.');
+                }
+                if (!permission.fineGranted) {
+                    toast('No se inició la actividad porque sigue desactivada la ubicación precisa.', 6000);
+                    return false;
+                }
+            }
+        } catch (error) {
+            console.error('No se pudo comprobar el permiso de ubicación:', error);
+            toast('No se pudo comprobar el permiso GPS. Revisa los permisos de la aplicación.', 7000);
+            return false;
+        }
+
         const enabled = await gpsCheckLocationServices();
         if (enabled === false && !gpsLocationSettingsResolutionAvailable
             && typeof plugin.openLocationSettings === 'function') {
@@ -183,6 +229,11 @@ function gpsSpeedFromFix(position, timestamp, accuracy) {
     const speedMs = distance / elapsedSeconds;
     if (!Number.isFinite(speedMs) || speedMs > GPS_MAX_SPEED_MS) return 0;
     return speedMs * 3.6;
+}
+
+function resetGpsRecordingTrackState() {
+    lastReliableGpsTimestamp = null;
+    pendingGpsTrackBreak = false;
 }
 
 function isUsableAltitude(coords, previous, elapsedSeconds) {
@@ -572,6 +623,14 @@ function onPos(pos) {
     if (!pos || !pos.coords || !Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)) return;
     const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    const t = pos.timestamp;
+    const hasPreciseFix = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= MAX_ACC_M;
+    let reliableFixGapMs = null;
+    if (hasPreciseFix && Number.isFinite(t)
+        && (lastReliableGpsTimestamp === null || t > lastReliableGpsTimestamp)) {
+        if (lastReliableGpsTimestamp !== null) reliableFixGapMs = t - lastReliableGpsTimestamp;
+        lastReliableGpsTimestamp = t;
+    }
     gpsLocationServiceDisabled = false;
     gpsLocationUnavailable = false;
     const ll = [lat, lon];
@@ -581,7 +640,7 @@ function onPos(pos) {
     lastPositionAt = Date.now();
     if (typeof document !== 'undefined' && document.getElementById('safety-workspace')?.hidden === false
         && typeof safetyRenderLocation === 'function') safetyRenderLocation();
-    const followedMatch = followedRoute ? findFollowedRouteMatch(lat, lon) : null;
+    const followedMatch = followedRoute && hasPreciseFix ? findFollowedRouteMatch(lat, lon) : null;
     if (followedMatch) checkUpcomingRouteTurn(followedMatch);
     if (followedMatch && !isPaused && (isRecording
         || (typeof cockpitOledSaverEnabled === 'function' && cockpitOledSaverEnabled()
@@ -640,8 +699,9 @@ function onPos(pos) {
     if (isPaused || kmh < 0.5) kmh = 0;
 
     const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
-    if (isRecording && !indoorRecording && Number.isFinite(accuracy)
-        && accuracy >= 0 && accuracy <= MAX_ACC_M) {
+    const hasReliableFixGap = reliableFixGapMs > GPS_MAX_TRACK_GAP_MS;
+    if (hasReliableFixGap && isRecording && !indoorRecording) pendingGpsTrackBreak = true;
+    if (isRecording && !indoorRecording && hasPreciseFix) {
         if (isPaused && autoPaused && autoPauseAnchor) {
             updateAutoPauseResume(ll, accuracy);
         } else if (!isPaused) {
@@ -655,7 +715,6 @@ function onPos(pos) {
     if (!isRecording || isPaused || indoorRecording) return;
 
     if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
-    const t = pos.timestamp;
     if (!Number.isFinite(t)) return; // sin tiempo fiable no se puede validar el desplazamiento
     publishMyLocation();
 
@@ -666,10 +725,15 @@ function onPos(pos) {
     } else {
         const d = dist(lastAccepted.ll, ll);
         if (d < MIN_STEP_M) return; // parado o ruido
-        const dt = (t - lastAccepted.t) / 1000;
+        const elapsedMs = t - lastAccepted.t;
+        const dt = elapsedMs / 1000;
         if (!Number.isFinite(dt) || dt <= 0) return; // timestamps repetidos, invertidos o inválidos
         if (d / dt > MAX_SPEED_MS) return; // salto imposible
-        add = d / 1000;
+        if (pendingGpsTrackBreak) {
+            brk = true; // no unir con una línea recta una zona sin fixes GPS válidos
+        } else {
+            add = d / 1000;
+        }
     }
     resumeBreak = false;
 
@@ -691,6 +755,7 @@ function onPos(pos) {
         currentPower !== null && now - sensorStates.power.lastReadingAt <= 5000 ? currentPower : null
     ];
     points.push(pt);
+    pendingGpsTrackBreak = false;
     if (recordedAltitude !== null && Number.isFinite(t)) {
         lastElevationFix = { timestamp: t, altitude: recordedAltitude };
     }
@@ -714,6 +779,7 @@ if (typeof module !== 'undefined' && module.exports) {
         GPS_LOW_POWER_OPTIONS,
         GPS_MAX_ACC_M,
         GPS_MIN_STEP_M,
-        GPS_MAX_SPEED_MS
+        GPS_MAX_SPEED_MS,
+        GPS_MAX_TRACK_GAP_MS
     };
 }

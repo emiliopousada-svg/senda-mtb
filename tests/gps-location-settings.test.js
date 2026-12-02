@@ -7,6 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
+const { GPS_MAX_TRACK_GAP_MS } = require('../app/gps.js');
 
 function gpsSettingsContext(plugin) {
     const calls = [];
@@ -26,11 +27,54 @@ function gpsSettingsContext(plugin) {
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
     vm.runInContext(
-        `${source.slice(start, end)}\nglobalThis.testGpsInitializeAtStartup = gpsInitializeAtStartup;`,
+        `${source.slice(start, end)}\nglobalThis.testGpsInitializeAtStartup = gpsInitializeAtStartup; globalThis.testGpsPrepareForRecording = gpsPrepareForRecording;`,
         context
     );
     return { context, calls };
 }
+
+test('recording requests precise location permission before checking GPS services', async () => {
+    const calls = [];
+    const { context } = gpsSettingsContext({
+        async checkLocationPermission() {
+            calls.push('checkPermission');
+            return { fineGranted: false, coarseGranted: false };
+        },
+        async requestLocationPermission() {
+            calls.push('requestPermission');
+            return { fineGranted: true, coarseGranted: true };
+        },
+        async ensureLocationEnabled() {
+            calls.push('checkServices');
+            return { enabled: true, resolutionAvailable: true };
+        }
+    });
+
+    assert.equal(await context.testGpsPrepareForRecording(), true);
+    assert.deepEqual(calls, ['checkPermission', 'requestPermission', 'checkServices']);
+});
+
+test('recording remains blocked after precise location permission is denied', async () => {
+    const calls = [];
+    const { context } = gpsSettingsContext({
+        async checkLocationPermission() {
+            calls.push('checkPermission');
+            return { fineGranted: false, coarseGranted: true };
+        },
+        async requestLocationPermission() {
+            calls.push('requestPermission');
+            return { fineGranted: false, coarseGranted: true };
+        },
+        async ensureLocationEnabled() {
+            calls.push('checkServices');
+            return { enabled: true, resolutionAvailable: true };
+        }
+    });
+    context.modal = async () => false;
+
+    assert.equal(await context.testGpsPrepareForRecording(), false);
+    assert.deepEqual(calls, ['checkPermission', 'requestPermission']);
+});
 
 test('startup asks Android to enable disabled location services and waits before starting GPS', async () => {
     const { context, calls } = gpsSettingsContext({
@@ -121,6 +165,7 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             MAX_ACC_M: 30,
             MIN_STEP_M: 4,
             MAX_SPEED_MS: 25,
+            GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
             autoPaused: false,
@@ -134,6 +179,8 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             lastPositionAt: 0,
             lastCourseFix: null,
             lastPosSave: Date.now(),
+            lastReliableGpsTimestamp: null,
+            pendingGpsTrackBreak: false,
             currentBleSpeed: null,
             currentBleSpeedAt: 0,
             currentHr: null,
@@ -151,6 +198,7 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             dist: () => 0,
             publishMyLocation() {}
         });
+
         vm.runInContext(onPosSource, context);
         context.onPos({
             coords: { latitude: 42, longitude: -8, accuracy, speed: 0 },
@@ -161,4 +209,55 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
 
     assert.equal(processAccuracy(25).length, 1);
     assert.equal(processAccuracy(31).length, 0);
+});
+
+test('poor-accuracy GPS fixes do not update route progress or trigger deviation checks', () => {
+    const onPosStart = source.indexOf('function onPos(pos) {');
+    const onPosEnd = source.indexOf('\n// ============================================================', onPosStart);
+    const calls = [];
+    const context = vm.createContext({
+        MAX_ACC_M: 30,
+        GPS_MAX_TRACK_GAP_MS,
+        isRecording: false,
+        isPaused: false,
+        autoPaused: false,
+        recordingIndoor: false,
+        followedRoute: {},
+        gpsLocationServiceDisabled: false,
+        gpsLocationUnavailable: false,
+        lastLat: null,
+        lastLon: null,
+        lastAccuracy: null,
+        lastPositionAt: 0,
+        lastCourseFix: null,
+        lastHeading: null,
+        lastGpsSpeedKmh: 0,
+        lastPosSave: Date.now(),
+        lastReliableGpsTimestamp: null,
+        pendingGpsTrackBreak: false,
+        lastAccepted: null,
+        lastElevationFix: null,
+        resumeBreak: false,
+        document: { getElementById: () => null },
+        localStorage: { setItem() {} },
+        navigator: {},
+        map: null,
+        sensorStates: { cadence: { lastCadenceAt: 0 }, power: { lastReadingAt: 0 } },
+        findFollowedRouteMatch: () => { calls.push('match'); return { distance: 10, index: 0 }; },
+        checkUpcomingRouteTurn: () => calls.push('turn'),
+        checkOffRoute: () => calls.push('offroute'),
+        gpsSpeedFromFix: () => 0,
+        preferredSpeedKmh: () => 0,
+        scheduleGpsVisualUpdate() {},
+        dist: () => 0
+    });
+    assert.notEqual(onPosStart, -1);
+    assert.notEqual(onPosEnd, -1);
+    vm.runInContext(source.slice(onPosStart, onPosEnd), context);
+
+    context.onPos({ coords: { latitude: 42, longitude: -8, accuracy: 80 }, timestamp: 1000 });
+    assert.deepEqual(calls, []);
+
+    context.onPos({ coords: { latitude: 42, longitude: -8, accuracy: 10 }, timestamp: 2000 });
+    assert.deepEqual(calls, ['match', 'turn']);
 });

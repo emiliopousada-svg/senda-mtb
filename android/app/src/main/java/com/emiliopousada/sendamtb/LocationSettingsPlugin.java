@@ -8,6 +8,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,13 +16,48 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationSettingsRequest;
 import com.google.android.gms.common.api.ResolvableApiException;
 
-@CapacitorPlugin(name = "LocationSettings")
+@CapacitorPlugin(
+        name = "LocationSettings",
+        permissions = {
+                @Permission(
+                        strings = {
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                android.Manifest.permission.ACCESS_FINE_LOCATION
+                        },
+                        alias = "location"
+                )
+        }
+)
 public class LocationSettingsPlugin extends Plugin {
+    @PluginMethod
+    public void checkLocationPermission(PluginCall call) {
+        resolveLocationPermission(call);
+    }
+
+    @PluginMethod
+    public void requestLocationPermission(PluginCall call) {
+        if (hasFineLocationPermission()) {
+            resolveLocationPermission(call);
+            return;
+        }
+        requestPermissionForAlias("location", call, "locationPermissionResult");
+    }
+
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Intent intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", getContext().getPackageName(), null));
+        startActivityForResult(call, intent, "appSettingsActivityResult");
+    }
+
     @PluginMethod
     public void ensureLocationEnabled(PluginCall call) {
         Activity activity = getActivity();
@@ -69,6 +105,35 @@ public class LocationSettingsPlugin extends Plugin {
     @ActivityCallback
     private void settingsActivityResult(PluginCall call, ActivityResult result) {
         if (call != null) resolveStatus(call, isLocationEnabled(), false);
+    }
+
+    @ActivityCallback
+    private void appSettingsActivityResult(PluginCall call, ActivityResult result) {
+        if (call != null) resolveLocationPermission(call);
+    }
+
+    @PermissionCallback
+    private void locationPermissionResult(PluginCall call) {
+        if (call != null) resolveLocationPermission(call);
+    }
+
+    private boolean hasFineLocationPermission() {
+        return ContextCompat.checkSelfPermission(
+                getContext(),
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void resolveLocationPermission(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("fineGranted", hasFineLocationPermission());
+        result.put(
+                "coarseGranted",
+                ContextCompat.checkSelfPermission(
+                        getContext(),
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED);
+        call.resolve(result);
     }
 
     private void resolveStatus(PluginCall call, boolean enabled, boolean resolutionAvailable) {

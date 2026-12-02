@@ -105,7 +105,7 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         navigationWakes,
         backgroundStops,
         elements,
-        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute })', context)
+        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute })', context)
     };
 }
 
@@ -294,12 +294,15 @@ test('route deviation wakes the dimmed OLED cockpit once and return to route kee
     assert.equal(announcements[1], 'Has vuelto a la ruta.');
 });
 
-test('route matching rate-limits full scans while the rider remains far from a large route', () => {
+test('route matching uses spatial candidates instead of repeatedly scanning a large route', () => {
     const { context, api } = routeContext();
+    const points = Array.from({ length: 50000 }, (_, index) => [42, -8 + index * 0.00001]);
     context.followedRoute = {
-        pts: Array.from({ length: 1000 }, (_, index) => [42, -8 + index * 0.00001]),
-        progressIndex: 0,
-        lastGlobalScanAt: Date.now()
+        pts: points,
+        breakBefore: [],
+        segmentIds: [],
+        spatialIndex: api.buildRouteSpatialIndex(points),
+        progressIndex: 0
     };
     let segmentChecks = 0;
     context.pointSegDistM = () => {
@@ -309,12 +312,44 @@ test('route matching rate-limits full scans while the rider remains far from a l
     context.pointSegFraction = () => 0;
 
     api.findFollowedRouteMatch(42, -8);
-    assert.equal(segmentChecks, 181);
-
-    const localScanChecks = segmentChecks;
-    context.followedRoute.lastGlobalScanAt = Date.now() - 6000;
     api.findFollowedRouteMatch(42, -8);
-    assert.equal(segmentChecks - localScanChecks, 181 + 999);
+    assert.ok(segmentChecks < points.length / 10, `expected bounded scan, got ${segmentChecks}`);
+    assert.ok(context.followedRoute.progressIndex < 200);
+});
+
+test('spatial route search does not bridge separated track segments', () => {
+    const { api } = routeContext();
+    const points = [meterPoint(0, 0), meterPoint(10, 0), null, meterPoint(0, 1000), meterPoint(10, 1000)];
+    const breaks = [false, false, true, true, false];
+    const segmentIds = [0, 0, null, 3, 3];
+    const index = api.buildRouteSpatialIndex(points, breaks);
+
+    const match = api.findRouteSpatialMatch(meterPoint(5, 500), index, points, breaks, segmentIds);
+
+    assert.equal(match, null);
+});
+
+test('spatial search reports a bounded off-route warning without changing progress', () => {
+    const { context, api, messages } = routeContext();
+    const points = Array.from({ length: 1000 }, (_, index) => [42, -8 + index * 0.00001]);
+    context.followedRoute = {
+        pts: points,
+        breakBefore: [],
+        segmentIds: Array(points.length).fill(0),
+        spatialIndex: api.buildRouteSpatialIndex(points),
+        progressIndex: 123,
+        cumulativeMeters: Array(points.length).fill(0),
+        maneuvers: [],
+        nextManeuverIndex: 0,
+        nextManeuverWakeIndex: 0
+    };
+
+    const match = api.findFollowedRouteMatch(43, -8);
+    api.checkOffRoute(43, -8, match);
+
+    assert.equal(match.distanceLowerBound, true);
+    assert.equal(context.followedRoute.progressIndex, 123);
+    assert.match(messages[0], /más de 60 m/);
 });
 
 test('route profile cursor finds its interpolation bracket logarithmically', () => {
