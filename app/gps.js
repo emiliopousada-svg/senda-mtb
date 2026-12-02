@@ -451,8 +451,11 @@ function startGps(force = false) {
 }
 
 function refreshGpsMode() {
+    if (followedRoute && !isRecording && typeof startBgWatcher === 'function') {
+        void startBgWatcher();
+    }
     if (document.visibilityState === 'hidden') {
-        if (bgActive || !isRecording) clearGpsWatch();
+        if (bgActive || (!isRecording && !followedRoute)) clearGpsWatch();
         return;
     }
     startGps();
@@ -494,7 +497,7 @@ if (typeof document !== 'undefined') {
         if (document.visibilityState === 'hidden') {
             pauseGpsVisualUpdates();
             gpsRecenterPending = true;
-            if (bgActive || !isRecording) clearGpsWatch();
+            refreshGpsMode();
         }
         else {
             resumeGpsAfterForeground();
@@ -637,7 +640,8 @@ function onPos(pos) {
     if (isPaused || kmh < 0.5) kmh = 0;
 
     const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
-    if (isRecording && !indoorRecording && accuracy <= AUTO_PAUSE_MAX_ACCURACY_M) {
+    if (isRecording && !indoorRecording && Number.isFinite(accuracy)
+        && accuracy >= 0 && accuracy <= MAX_ACC_M) {
         if (isPaused && autoPaused && autoPauseAnchor) {
             updateAutoPauseResume(ll, accuracy);
         } else if (!isPaused) {

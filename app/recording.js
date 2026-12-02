@@ -254,7 +254,9 @@ async function onBgDenied(bg) {
     if (bgDeniedShown) return;
     bgDeniedShown = true;
     const ok = await modal({
-        message: 'Para grabar con la pantalla bloqueada la app necesita el permiso de ubicación. ¿Abrir los ajustes?',
+        message: isRecording
+            ? 'Para grabar con la pantalla bloqueada la app necesita el permiso de ubicación. ¿Abrir los ajustes?'
+            : 'Para seguir una ruta con la pantalla bloqueada la app necesita el permiso de ubicación. ¿Abrir los ajustes?',
         ok: 'Abrir ajustes', cancel: 'Ahora no'
     });
     if (ok) bg.openSettings();
@@ -275,7 +277,9 @@ function handleBgWatcherError(my, bg, error) {
         });
     }
     if (error && error.code === 'NOT_AUTHORIZED') onBgDenied(bg);
-    else if (id != null) toast('No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir grabando.', 7000);
+    else if (id != null) toast(isRecording
+        ? 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir grabando.'
+        : 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir la ruta.', 7000);
     if (document.visibilityState === 'visible' && isRecording && !isPaused) startGps();
 }
 
@@ -285,6 +289,7 @@ async function startBgWatcher() {
     if (!bg) return false;
     if (bgActive) return true;
     if (bgStarting) return bgStartPromise || true;
+    if (bgWatcherId !== null) return true;
     const my = ++bgToken;
     bgStarting = true;
     const starting = (async () => {
@@ -311,7 +316,7 @@ async function startBgWatcher() {
             if (my !== bgToken) return false;
             const id = await bg.addWatcher({
                 backgroundTitle: 'senda-mtb',
-                backgroundMessage: 'Grabando tu ruta…',
+                backgroundMessage: isRecording ? 'Grabando tu ruta…' : 'Siguiendo tu ruta…',
                 requestPermissions: true,
                 stale: false,
                 // A modestly wider filter reduces native location callbacks and GPS work
@@ -807,7 +812,7 @@ function pauseRecording(automatic = false) {
     pauseTimers();
     stopRideAdvisories();
     releaseWake();
-    if (!automatic) {
+    if (!automatic && !followedRoute) {
         stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
     } else if (autoPauseLastPosition) {
         autoPauseAnchor = autoPauseLastPosition;
@@ -1248,7 +1253,9 @@ async function finishRecording() {
             await runCleanup('detener los temporizadores', stopTimers);
             await runCleanup('detener los avisos de ruta', stopRideAdvisories);
             await runCleanup('liberar el bloqueo de pantalla', releaseWake);
-            await runCleanup('detener el GPS en segundo plano', stopBgWatcher);
+            if (!followedRoute) {
+                await runCleanup('detener el GPS en segundo plano', stopBgWatcher);
+            }
             await runCleanup('eliminar la ubicación en directo', removeMyLiveLocation);
             await runCleanup('restablecer el botón de grabación', async () => {
                 setBtnState('idle');

@@ -62,7 +62,6 @@ const MAX_DOWNLOADED_IGN_BYTES = 256 * 1024 * 1024;
 const OFFLINE_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024;
 const AUTO_PAUSE_AFTER_MS = 20000;
 const AUTO_RESUME_CONFIRM_MS = 5000;
-const AUTO_PAUSE_MAX_ACCURACY_M = 20;
 const ELEV_STEP = 3;         // metros mínimos para contar una subida
 const OFFROUTE_M = 60;       // aviso de desvío
 const BACKONROUTE_M = 30;    // se considera que has vuelto a la ruta

@@ -13,6 +13,7 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
     const announcements = [];
     const messages = [];
     const navigationWakes = [];
+    const backgroundStops = [];
     const elements = new Map();
     const math = Object.create(Math);
     math.min = (...values) => {
@@ -53,6 +54,7 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         lastLat: null,
         lastLon: null,
         recordingPois: [],
+        savedRouteLayer: null,
         map: null,
         OFFROUTE_M: 60,
         BACKONROUTE_M: 30,
@@ -89,6 +91,7 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         showRoutePoisOnMap() {},
         gainCumulative: points => new Float64Array(points.length),
         refreshGpsMode() {},
+        stopBgWatcher: options => backgroundStops.push(options),
         mapPanelSyncActions() {},
         mapPanelSetExpanded() {},
         mapSideControlsScheduleAutoCollapse() {},
@@ -100,8 +103,9 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         announcements,
         messages,
         navigationWakes,
+        backgroundStops,
         elements,
-        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, findFollowedRouteMatch, followRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute })', context)
+        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute })', context)
     };
 }
 
@@ -164,6 +168,22 @@ test('route following preserves separators and does not measure or match across 
         -8 + 50 / (111320 * Math.cos(42 * Math.PI / 180))
     );
     assert.ok(match.distance > 40);
+});
+
+test('unfollowing stops route-only background GPS but preserves recording GPS', () => {
+    const { api, context, backgroundStops } = routeContext();
+    context.followedRoute = { id: 'route-1', pois: [] };
+
+    api.unfollowRoute();
+
+    assert.equal(backgroundStops.length, 1);
+    assert.equal(backgroundStops[0].resumeForegroundGps, false);
+
+    context.isRecording = true;
+    context.followedRoute = { id: 'route-2', pois: [] };
+    api.unfollowRoute();
+
+    assert.equal(backgroundStops.length, 1);
 });
 
 test('route guidance waits until the rider reaches the segment containing a maneuver', () => {
