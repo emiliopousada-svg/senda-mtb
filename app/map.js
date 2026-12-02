@@ -3,6 +3,8 @@
 //  MAPA
 // ============================================================
 let lastRidePreviewLayer = null;
+let routeDirectionsAttributionControl = null;
+const ROUTE_DIRECTIONS_ATTRIBUTION = 'Indicaciones: © <a href="https://www.openstreetmap.org/copyright">Colaboradores de OpenStreetMap</a>';
 
 function initMap() {
     if (typeof L === 'undefined') {
@@ -31,7 +33,7 @@ function initMap() {
         touchRotate: supportsRotation,
         rotateControl: false
     }).setView(center, 15);
-    L.control.attribution({ prefix: false }).addTo(map);
+    routeDirectionsAttributionControl = L.control.attribution({ prefix: false }).addTo(map);
     window.map = map;
 
     offlineTileLayer = createOfflineTileLayer();
@@ -102,6 +104,12 @@ function openLastRideOnMap(route) {
         const bounds = lastRidePreviewLayer.getBounds();
         if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
     }, 180);
+}
+
+function setRouteDirectionsAttribution(enabled) {
+    if (!routeDirectionsAttributionControl) return;
+    if (enabled) routeDirectionsAttributionControl.addAttribution(ROUTE_DIRECTIONS_ATTRIBUTION);
+    else routeDirectionsAttributionControl.removeAttribution(ROUTE_DIRECTIONS_ATTRIBUTION);
 }
 
 function updateMapZoomButtons() {

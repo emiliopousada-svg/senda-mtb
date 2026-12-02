@@ -81,6 +81,11 @@ function deleteAllRecordsByFilter(collection, filter, app = $app, params = {}) {
 const SEASON_DURATION_DAYS = 28;
 const SEASON_DURATION_MS = SEASON_DURATION_DAYS * 24 * 60 * 60 * 1000;
 const LEAGUE_EPOCH_MS = Date.UTC(2026, 0, 5); // Lunes 5 de enero de 2026 (origen de temporadas)
+const REVIEW_SPEED_KMH = 72;
+const REVIEW_AVERAGE_SPEED_KMH = 45;
+const REVIEW_DISTANCE_KM = 250;
+const REVIEW_ELEVATION_GAIN_M = 6000;
+const DUEL_SUBMISSION_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function getSeasonInfo(timestampMs = Date.now()) {
     const time = Number.isFinite(Number(timestampMs)) ? Number(timestampMs) : Date.now();
@@ -162,6 +167,7 @@ function calculateGroupActivityMetrics(track) {
     let movingTimeSec = 0;
     let maxSpeedKmh = 0;
     let elevationGain = 0;
+    const reviewReasons = new Set();
 
     const resetElevation = () => {
         elevationWindow.length = 0;
@@ -174,6 +180,7 @@ function calculateGroupActivityMetrics(track) {
         }
         const altitude = Number(value);
         if (!Number.isFinite(altitude) || altitude < -500 || altitude > 9000) {
+            if (value !== "" && value != null) reviewReasons.add("Lecturas de altitud fuera de rango");
             resetElevation();
             return;
         }
@@ -227,6 +234,7 @@ function calculateGroupActivityMetrics(track) {
 
             if ((hasValidDelta && legMeters / elapsedSec > 25)
                 || (!hasValidDelta && legMeters > 1000)) {
+                reviewReasons.add("Saltos GPS descartados durante el cálculo");
                 previous = null;
                 resetElevation();
             } else {
@@ -254,7 +262,20 @@ function calculateGroupActivityMetrics(track) {
         throw clientError("La velocidad media calculada no es plausible.");
     }
 
-    return { distanceKm, movingTimeSec: Math.round(movingTimeSec), maxSpeedKmh, elevationGain };
+    if (maxSpeedKmh >= REVIEW_SPEED_KMH) reviewReasons.add("Velocidad punta superior a 72 km/h");
+    if (distanceKm * 3600 / movingTimeSec >= REVIEW_AVERAGE_SPEED_KMH) {
+        reviewReasons.add("Velocidad media superior a 45 km/h");
+    }
+    if (distanceKm >= REVIEW_DISTANCE_KM) reviewReasons.add("Distancia superior a 250 km");
+    if (elevationGain >= REVIEW_ELEVATION_GAIN_M) reviewReasons.add("Desnivel superior a 6000 m");
+
+    return {
+        distanceKm,
+        movingTimeSec: Math.round(movingTimeSec),
+        maxSpeedKmh,
+        elevationGain,
+        reviewReasons: Array.from(reviewReasons)
+    };
 }
 
 function getEntryValue(entry, field, isNumeric = false) {
@@ -262,6 +283,54 @@ function getEntryValue(entry, field, isNumeric = false) {
     if (entry && typeof entry.getString === "function" && !isNumeric) return entry.getString(field);
     if (isNumeric) return Number(entry && entry[field]) || 0;
     return String((entry && entry[field]) || "");
+}
+
+function entryIsRankable(entry) {
+    const reviewStatus = getEntryValue(entry, "reviewStatus", false);
+    return reviewStatus === "" || reviewStatus === "approved";
+}
+
+function recordGroupDuelAttempt(app, details) {
+    const nowMs = Number(details && details.nowMs) || Date.now();
+    const activityAtMs = Number(details && details.activityAtMs);
+    if (!details || !Number.isFinite(activityAtMs)) return 0;
+    const duels = findAllRecordsByFilter(
+        "mtb_group_duels",
+        'group = {:group} && segment = {:segment} && status = "active"',
+        "",
+        app,
+        { group: details.groupId, segment: details.segmentId }
+    );
+    let recorded = 0;
+    for (const duel of duels) {
+        const owner = duel.getString("challenger") === details.ownerId
+            || duel.getString("opponent") === details.ownerId;
+        const startsAtMs = Date.parse(duel.getString("startsAt"));
+        const endsAtMs = Date.parse(duel.getString("endsAt"));
+        if (!owner || !Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs)
+            || activityAtMs < startsAtMs || activityAtMs > endsAtMs
+            || nowMs > endsAtMs + DUEL_SUBMISSION_GRACE_MS) continue;
+
+        const exists = app.findRecordsByFilter(
+            "mtb_group_duel_attempts",
+            "duel = {:duel} && owner = {:owner} && sourceRoute = {:sourceRoute}",
+            "",
+            1,
+            0,
+            { duel: duel.id, owner: details.ownerId, sourceRoute: details.sourceRouteId }
+        );
+        if (exists.length) continue;
+
+        const attempt = new Record(app.findCollectionByNameOrId("mtb_group_duel_attempts"));
+        attempt.set("duel", duel.id);
+        attempt.set("owner", details.ownerId);
+        attempt.set("sourceRoute", details.sourceRouteId);
+        attempt.set("activityAt", new Date(activityAtMs).toISOString());
+        attempt.set("elapsedSeconds", details.elapsedSeconds);
+        app.save(attempt);
+        recorded++;
+    }
+    return recorded;
 }
 
 // activityAt contiene la primera marca temporal del track; los registros históricos
@@ -292,6 +361,7 @@ function groupRankingSummaryFromEntries(entries, options = {}) {
     if (!Array.isArray(entries)) return rankings;
 
     entries.forEach((entry) => {
+        if (!entryIsRankable(entry)) return;
         if (season) {
             const entryTime = entryTimeMs(entry);
             if (!Number.isFinite(entryTime) || entryTime < season.startMs || entryTime > season.endMs) return;
@@ -372,6 +442,7 @@ function entryMetricValue(entry, metric) {
 
 function sortEntriesByTime(entries) {
     return (Array.isArray(entries) ? entries : [])
+        .filter(entryIsRankable)
         .map(entry => ({ entry, time: entryTimeMs(entry) }))
         .filter(item => Number.isFinite(item.time))
         .sort((a, b) => a.time - b.time);
@@ -605,6 +676,8 @@ module.exports = {
     deleteAllRecordsByFilter,
     getSeasonInfo,
     calculateActivityPoints,
+    entryIsRankable,
+    recordGroupDuelAttempt,
     firstTrackTimestampMs,
     calculateGroupActivityMetrics,
     groupRankingSummaryFromEntries,

@@ -1070,6 +1070,18 @@ $('btn-join').addEventListener('click', () => connectGroup('join'));
 $('group-rankings-refresh').addEventListener('click', () => {
     loadGroupRankings();
 });
+$('group-ranking-review-refresh').addEventListener('click', () => {
+    loadGroupRankingReviews();
+});
+$('group-duels-refresh').addEventListener('click', () => {
+    loadGroupDuels();
+});
+$('group-ranking-bike-filter').addEventListener('change', () => {
+    renderGroupRankingsFromCache();
+});
+$('group-ranking-level-filter').addEventListener('change', () => {
+    renderGroupRankingsFromCache();
+});
 $('btn-update-group-icon').addEventListener('click', async () => {
     if (!groupInfo || !groupInfo.isAdmin) return;
     const file = $('group-admin-icon').files[0];

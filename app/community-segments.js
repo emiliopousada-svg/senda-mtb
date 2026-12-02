@@ -93,7 +93,7 @@ async function communityFetchAutomaticEffortRecords(urlForPage, isCurrent) {
     return records;
 }
 
-function communityAutomaticEffortScanSignature(segments, activities, effortsBySegment) {
+function communityAutomaticEffortScanSignature(segments, activities, effortsBySegment, activeDuels = []) {
     const efforts = Array.from(effortsBySegment.entries())
         .map(([segmentId, effort]) => [segmentId, String(effort.id || ''), Number(effort.elapsedSeconds)])
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
@@ -106,8 +106,19 @@ function communityAutomaticEffortScanSignature(segments, activities, effortsBySe
             return [String(activity.id), activity.points.length,
                 first && first[3] || null, last && last[3] || null];
         }),
+        activeDuels: activeDuels.map(duel => [duel.id, duel.segmentId, duel.startsAt, duel.endsAt]),
         efforts
     });
+}
+
+function communityActivityFirstTimestampMs(activity) {
+    for (const point of Array.isArray(activity && activity.points) ? activity.points : []) {
+        if (!Array.isArray(point)) continue;
+        const value = point[3];
+        const timestamp = typeof value === 'number' ? value : Date.parse(String(value || ''));
+        if (Number.isFinite(timestamp) && timestamp > 0) return timestamp;
+    }
+    return NaN;
 }
 
 async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
@@ -135,6 +146,20 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
         )}&page=${page}`,
     isCurrent);
     if (!efforts || !isCurrent()) return;
+    let activeDuels = [];
+    let duelScanAvailable = true;
+    if (Cloud.groupCode) {
+        try {
+            const result = await cloudApi('/api/mtb/groups/duels', 'GET', null, { server });
+            if (!isCurrent()) return;
+            activeDuels = (Array.isArray(result.duels) ? result.duels : [])
+                .filter(duel => duel.status === 'active'
+                    && (duel.challengerId === uid || duel.opponentId === uid));
+        } catch (error) {
+            duelScanAvailable = false;
+            console.warn('No se pudieron consultar los duelos activos para registrar intentos:', error);
+        }
+    }
 
     const effortsBySegment = new Map();
     efforts.forEach(effort => {
@@ -145,8 +170,8 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
     });
     const storageKey = `mtb_community_segment_effort_scan_v1_${encodeURIComponent(server)}_${uid}`;
     try {
-        if (localStorage.getItem(storageKey)
-            === communityAutomaticEffortScanSignature(segments, activities, effortsBySegment)) return;
+        if (duelScanAvailable && localStorage.getItem(storageKey)
+            === communityAutomaticEffortScanSignature(segments, activities, effortsBySegment, activeDuels)) return;
     } catch (error) {
         console.warn('No se pudo comprobar el estado del análisis de segmentos guardado:', error);
     }
@@ -156,6 +181,7 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
     );
     if (!improvements || !isCurrent()) return;
     let updated = 0, uncertified = 0, failed = 0;
+    const improvementKeys = new Set(improvements.map(item => `${item.segmentId}:${item.clientId}`));
     for (const improvement of improvements) {
         if (!isCurrent()) return;
         try {
@@ -175,17 +201,56 @@ async function communityScanAutomaticSegmentEfforts(knownSegments = null) {
             console.warn(`No se pudo guardar el mejor tiempo de «${improvement.segment.title || 'Segmento'}»:`, error);
         }
     }
+    let duelFailed = 0;
+    if (duelScanAvailable && activeDuels.length) {
+        const segmentById = new Map(segments.map(segment => [segment.id, segment]));
+        const duelCandidates = new Map();
+        activeDuels.forEach(duel => {
+            const segment = segmentById.get(duel.segmentId);
+            if (!segment) return;
+            const startsAtMs = Date.parse(duel.startsAt);
+            const endsAtMs = Date.parse(duel.endsAt);
+            if (!Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs)) return;
+            activities.forEach(activity => {
+                const activityAtMs = communityActivityFirstTimestampMs(activity);
+                if (!Number.isFinite(activityAtMs)
+                    || activityAtMs < startsAtMs || activityAtMs > endsAtMs) return;
+                const key = `${segment.id}:${activity.id}`;
+                if (!improvementKeys.has(key)) duelCandidates.set(key, {
+                    segment,
+                    clientId: Number(activity.id)
+                });
+            });
+        });
+        for (const candidate of duelCandidates.values()) {
+            if (!isCurrent()) return;
+            try {
+                await cloudApi('/api/mtb/community/efforts', 'POST', {
+                    kind: 'segment',
+                    targetId: candidate.segment.id,
+                    clientId: candidate.clientId
+                });
+            } catch (error) {
+                if (!isCurrent()) return;
+                duelFailed++;
+                console.warn(`No se pudo registrar el intento de duelo en «${candidate.segment.title || 'Segmento'}»:`, error);
+            }
+        }
+    }
     if (!isCurrent()) return;
-    if (failed === 0) {
+    if (failed === 0 && duelFailed === 0 && duelScanAvailable) {
         try {
             localStorage.setItem(storageKey,
-                communityAutomaticEffortScanSignature(segments, activities, effortsBySegment));
+                communityAutomaticEffortScanSignature(segments, activities, effortsBySegment, activeDuels));
         } catch (error) {
             console.warn('No se pudo guardar el estado del análisis automático de segmentos:', error);
         }
         communityAutomaticSegmentEffortFailureNotified = false;
     } else {
-        toast(`No se pudieron guardar ${failed} mejor(es) tiempo(s) de segmentos. Se volverán a comprobar más adelante.`);
+        if (failed) toast(`No se pudieron guardar ${failed} mejor(es) tiempo(s) de segmentos. Se volverán a comprobar más adelante.`);
+        if (duelFailed || !duelScanAvailable) {
+            toast('No se pudieron comprobar todos los intentos de duelo. Se volverán a comprobar más adelante.');
+        }
     }
     if (uncertified > 0) {
         toast(`Se detectaron ${uncertified} coincidencia(s), pero no están certificadas y no se publicarán en los rankings.`);
@@ -589,6 +654,15 @@ async function communityLoadSegments(record) {
         ));
         if (!communityDetailRecord || communityDetailRecord.id !== record.id) return;
         const segments = Array.isArray(result.items) ? result.items : [];
+        let duelMembers = [];
+        if (Cloud.loggedIn() && Cloud.groupCode && typeof groupDuelLoadRoster === 'function') {
+            try {
+                duelMembers = await groupDuelLoadRoster();
+            } catch (error) {
+                console.warn('No se pudo cargar la lista de miembros para los duelos:', error);
+            }
+        }
+        if (!communityDetailRecord || communityDetailRecord.id !== record.id) return;
         list.replaceChildren();
         if (!segments.length) {
             const empty = document.createElement('p');
@@ -609,6 +683,9 @@ async function communityLoadSegments(record) {
             const personalBest = document.createElement('div');
             personalBest.className = 'community-hub-personal-best';
             card.append(heading, facts, ranking, personalBest);
+            if (duelMembers.length && typeof communityRenderGroupDuelControls === 'function') {
+                communityRenderGroupDuelControls(card, segment, duelMembers);
+            }
             list.append(card);
             communityLoadSegmentRanking(segment, ranking, personalBest);
             if (Cloud.loggedIn() && segment.owner === Cloud.uid) {

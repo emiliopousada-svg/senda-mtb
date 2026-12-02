@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function serviceWorkerPolicy() {
+function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok'), caches: cacheApi = {} } = {}) {
     const self = {
         registration: { scope: 'https://example.test/mtb/' },
         addEventListener() {}
@@ -15,13 +15,17 @@ function serviceWorkerPolicy() {
         self,
         URL,
         Headers,
+        Request,
         Response,
-        fetch: async () => new Response('ok'),
-        caches: {}
+        fetch: fetchImpl,
+        caches: cacheApi,
+        console: { warn() {} }
     };
     vm.createContext(context);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), context);
-    return vm.runInContext('({ isAppRequest, isCacheableResponse })', context);
+    const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+    vm.runInContext(source, context);
+    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingGraphRequest, routingGraphNetworkFirst })', context);
 }
 
 function request(overrides = {}) {
@@ -63,6 +67,36 @@ test('service worker does not cache private, no-store, or vary-star responses', 
     })), false);
 });
 
+test('service worker proxies only public graph-package requests through the agreed PocketBase endpoint', () => {
+    const policy = serviceWorkerPolicy();
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json');
+
+    assert.equal(policy.isRoutingGraphRequest(request(), graphUrl), true);
+    assert.equal(policy.isRoutingGraphRequest(request({
+        headers: new Headers({ Authorization: 'Bearer private-token' })
+    }), graphUrl), false);
+    assert.equal(policy.isRoutingGraphRequest(request(), new URL(`${graphUrl.href}?token=private`)), false);
+    assert.equal(policy.isRoutingGraphRequest(request(), new URL('https://example.test/mtb/api/routes')), false);
+});
+
+test('service worker returns a network graph when caching the response fails', async () => {
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('graph data', { status: 200 }),
+        caches: {
+            async open() {
+                return { async put() { throw new Error('quota exceeded'); } };
+            }
+        }
+    });
+    const response = await policy.routingGraphNetworkFirst(
+        request(),
+        new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json')
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'graph data');
+});
+
 test('failed service worker install deletes only its new cache and keeps the active shell', async () => {
     const handlers = new Map();
     const cacheNames = new Set(['mtbpro-shell-v0.2.25-v15']);
@@ -90,7 +124,8 @@ test('failed service worker install deletes only its new cache and keeps the act
         }
     };
     vm.createContext(context);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
 
     let installPromise;
     handlers.get('install')({ waitUntil: promise => { installPromise = promise; } });
@@ -127,7 +162,8 @@ test('service worker activation deletes old app shells but preserves unrelated o
         }
     };
     vm.createContext(context);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
     const shell = vm.runInContext('SHELL', context);
     cacheNames.add(shell);
 
@@ -155,6 +191,18 @@ test('service worker precaches every local script and stylesheet loaded by index
         .map(asset => asset.split(/[?#]/, 1)[0])
         .filter(asset => !shellUrls.has(asset));
     assert.deepEqual(missing, [], `Faltan en SHELL_URLS de sw.js: ${missing.join(', ')}`);
+});
+
+test('service worker precaches the route parser and its offline worker', () => {
+    const root = path.join(__dirname, '..');
+    const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+    const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
+    const parserAssets = ['app/route-files.js', 'app/route-files-worker.js'];
+    const missing = parserAssets.filter(asset =>
+        !shellUrls.has(asset) || !fs.existsSync(path.join(root, asset))
+    );
+
+    assert.deepEqual(missing, [], `Faltan recursos del parser en el precache: ${missing.join(', ')}`);
 });
 
 test('lazy application domains stay in the offline shell while their execution is deferred', () => {
@@ -229,7 +277,7 @@ test('the CSP blocks inline and CDN scripts while keeping libraries local', () =
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const policy = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i);
     assert.ok(policy, 'index.html must declare a Content Security Policy');
-    assert.match(policy[1], /(?:^|;)\s*script-src 'self'(?:;|$)/);
+    assert.match(policy[1], /(?:^|;)\s*script-src 'self' 'wasm-unsafe-eval'(?:;|$)/);
     assert.doesNotMatch(policy[1], /script-src[^;]*unsafe-inline/i);
     assert.doesNotMatch(html, /<script\b[^>]*\bsrc=["']https?:\/\//i);
     assert.doesNotMatch(html, /\son(?:click|load|error|submit|change|input)\s*=/i);

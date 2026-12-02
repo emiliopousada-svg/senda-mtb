@@ -12,7 +12,14 @@ const hookSource = fs.readFileSync(
     'utf8'
 );
 
-function rankingHookContext({ route = true, startedAt = '2026-11-18T08:30:00.000Z', trackPoints, saveError, throwOnEof = false } = {}) {
+function rankingHookContext({
+    route = true,
+    startedAt = '2026-11-18T08:30:00.000Z',
+    trackPoints,
+    saveError,
+    throwOnEof = false,
+    existingEntry = null
+} = {}) {
     const trackStartMs = Date.parse('2026-11-15T08:30:00.000Z');
     const track = {
         format: 2,
@@ -34,7 +41,7 @@ function rankingHookContext({ route = true, startedAt = '2026-11-18T08:30:00.000
         },
         baseFilesPath() { return 'routes/synced-route'; }
     } : null;
-    const savedEntries = [];
+    const savedEntries = existingEntry ? [existingEntry] : [];
     const queries = [];
     const loggedErrors = [];
     let response;
@@ -54,14 +61,14 @@ function rankingHookContext({ route = true, startedAt = '2026-11-18T08:30:00.000
             queries.push({ collection, filter, params });
             if (collection === 'mtb_group_members') return [{ id: 'membership-1' }];
             if (collection === 'routes') return routeRecord ? [routeRecord] : [];
-            if (collection === 'mtb_group_ranking_entries') return [];
+            if (collection === 'mtb_group_ranking_entries') return savedEntries;
             throw new Error(`Unexpected collection: ${collection}`);
         },
         findCollectionByNameOrId(name) { return name; },
         save(record) {
             if (saveError) throw saveError;
             record.id = 'ranking-entry';
-            savedEntries.push(record);
+            if (!savedEntries.includes(record)) savedEntries.push(record);
         },
         newFilesystem() {
             return {
@@ -137,6 +144,16 @@ function rankingHookContext({ route = true, startedAt = '2026-11-18T08:30:00.000
     };
 }
 
+function rankingEntry(values) {
+    return {
+        id: 'existing-ranking-entry',
+        values: { ...values },
+        getString(name) { return String(this.values[name] ?? ''); },
+        getFloat(name) { return Number(this.values[name]) || 0; },
+        set(name, value) { this.values[name] = value; }
+    };
+}
+
 test('group ranking share ignores client metrics and stores values recalculated from the owned route track', async () => {
     const context = rankingHookContext();
 
@@ -160,6 +177,97 @@ test('group ranking share ignores client metrics and stores values recalculated 
     assert.equal(entry.values.route, 'synced-route');
     assert.equal(entry.values.routeSyncedAt, '2026-11-16T12:00:00.000Z');
     assert.equal(entry.values.activityAt, '2026-11-15T08:30:00.000Z');
+    assert.equal(entry.values.reviewStatus, 'approved');
+    assert.equal(entry.values.reviewReason, '');
+});
+
+test('group ranking share retains suspicious but plausible activity for admin review', async () => {
+    const start = Date.parse('2026-11-15T08:30:00.000Z');
+    const context = rankingHookContext({
+        trackPoints: [
+            [0, 0, 100, start],
+            [0, 0.02, 100, start + 100_000],
+            [0, 0.021, 100, start + 200_000],
+            [0, 0.022, 100, start + 300_000]
+        ]
+    });
+
+    const result = await context.invoke({ clientId: 123 });
+
+    assert.equal(result.status, 200);
+    assert.equal(context.savedEntries[0].values.reviewStatus, 'pending');
+    assert.match(context.savedEntries[0].values.reviewReason, /Velocidad punta/);
+    assert.equal(result.body.reviewStatus, 'pending');
+    assert.equal(result.body.newSpeedRecord, false);
+});
+
+test('group ranking resubmission preserves moderation when the evaluated activity is unchanged', async () => {
+    const start = Date.parse('2026-11-15T08:30:00.000Z');
+    const trackPoints = [
+        [0, 0, 100, start],
+        [0, 0.02, 100, start + 100_000],
+        [0, 0.021, 100, start + 200_000],
+        [0, 0.022, 100, start + 300_000]
+    ];
+    const metrics = groupUtils.calculateGroupActivityMetrics(trackPoints);
+    const entry = rankingEntry({
+        group: 'group-1',
+        owner: 'user-1',
+        clientId: 123,
+        route: 'synced-route',
+        routeSyncedAt: '2026-11-16T12:00:00.000Z',
+        activityAt: new Date(start).toISOString(),
+        distanceKm: metrics.distanceKm,
+        movingTimeSec: metrics.movingTimeSec,
+        maxSpeedKmh: metrics.maxSpeedKmh,
+        elevationGain: metrics.elevationGain,
+        reviewStatus: 'rejected',
+        reviewReason: metrics.reviewReasons.join('; ').slice(0, 500),
+        reviewedAt: '2026-11-18T10:00:00.000Z',
+        reviewedBy: 'admin-1'
+    });
+    const context = rankingHookContext({ trackPoints, existingEntry: entry });
+
+    const result = await context.invoke({ clientId: 123 });
+
+    assert.equal(result.status, 200);
+    assert.equal(entry.values.reviewStatus, 'rejected');
+    assert.equal(entry.values.reviewedAt, '2026-11-18T10:00:00.000Z');
+    assert.equal(entry.values.reviewedBy, 'admin-1');
+});
+
+test('group ranking resubmission clears moderation when evaluated metrics change', async () => {
+    const start = Date.parse('2026-11-15T08:30:00.000Z');
+    const previousMetrics = groupUtils.calculateGroupActivityMetrics([
+        [0, 0, 100, start],
+        [0, 0.02, 100, start + 100_000],
+        [0, 0.021, 100, start + 200_000],
+        [0, 0.022, 100, start + 300_000]
+    ]);
+    const entry = rankingEntry({
+        group: 'group-1',
+        owner: 'user-1',
+        clientId: 123,
+        route: 'synced-route',
+        routeSyncedAt: '2026-11-16T12:00:00.000Z',
+        activityAt: new Date(start).toISOString(),
+        distanceKm: previousMetrics.distanceKm,
+        movingTimeSec: previousMetrics.movingTimeSec,
+        maxSpeedKmh: previousMetrics.maxSpeedKmh,
+        elevationGain: previousMetrics.elevationGain,
+        reviewStatus: 'rejected',
+        reviewReason: previousMetrics.reviewReasons.join('; ').slice(0, 500),
+        reviewedAt: '2026-11-18T10:00:00.000Z',
+        reviewedBy: 'admin-1'
+    });
+    const context = rankingHookContext({ existingEntry: entry });
+
+    const result = await context.invoke({ clientId: 123 });
+
+    assert.equal(result.status, 200);
+    assert.equal(entry.values.reviewStatus, 'approved');
+    assert.equal(entry.values.reviewedAt, '');
+    assert.equal(entry.values.reviewedBy, '');
 });
 
 test('group ranking share refuses client ids without an owned synchronized route', async () => {

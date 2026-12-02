@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; font-src 'self' data:; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; font-src 'self' data:; form-action 'self'">
     <title>SENDA MTB</title>
     <!-- Enlace al manifiesto PWA -->
     <link rel="manifest" href="manifest.json">
@@ -381,6 +381,22 @@
                     <p id="group-ranking-status" class="hint" role="status" aria-live="polite">Únete a un grupo para consultar sus marcas.</p>
                     <button class="btn-small secondary" id="group-rankings-refresh" type="button">Actualizar</button>
                 </div>
+                <div class="group-ranking-filters">
+                    <label for="group-ranking-bike-filter">Bicicleta</label>
+                    <select id="group-ranking-bike-filter">
+                        <option value="">Todas las bicicletas</option>
+                        <option value="mtb">MTB muscular</option>
+                        <option value="e_mtb">e-MTB</option>
+                    </select>
+                    <label for="group-ranking-level-filter">Nivel</label>
+                    <select id="group-ranking-level-filter">
+                        <option value="">Todos los niveles</option>
+                        <option value="beginner">Principiante</option>
+                        <option value="intermediate">Intermedio</option>
+                        <option value="advanced">Avanzado</option>
+                    </select>
+                    <p class="hint">Filtros opcionales; por defecto se muestra la clasificación general.</p>
+                </div>
                 <div class="group-ranking-categories">
                     <section class="group-ranking-category"><h3>Más kilómetros · actividad más larga</h3><div id="group-ranking-distance" class="group-ranking-list"></div></section>
                     <section class="group-ranking-category"><h3>Mayor desnivel</h3><div id="group-ranking-ascent" class="group-ranking-list"></div></section>
@@ -392,6 +408,15 @@
                 </div>
                 <details class="community-scoring-rules"><summary>Cómo se puntúa la liga</summary><p>Por salida: 1 punto por kilómetro (máximo 200), 1 punto por cada 50 m de desnivel positivo y 1 punto por cada 15 minutos en movimiento. Se añaden 10 puntos si la salida alcanza 10 km o 30 minutos. Solo cuentan las marcas compartidas durante la temporada activa.</p></details>
             </div>
+            </section>
+
+            <section class="card group-ranking-review-card" id="group-ranking-review-card" hidden>
+                <div class="league-card-head">
+                    <h2>Marcas pendientes de revisión</h2>
+                    <button class="btn-small secondary" id="group-ranking-review-refresh" type="button">Actualizar</button>
+                </div>
+                <p id="group-ranking-review-status" class="hint" role="status" aria-live="polite"></p>
+                <div id="group-ranking-review-list" class="group-ranking-review-list"></div>
             </section>
 
             <section class="community-section" id="community-section-segments" role="tabpanel" aria-label="Segmentos MTB" hidden>
@@ -422,6 +447,14 @@
                         <ol id="league-standings" class="league-standings" aria-label="Clasificación provisional"></ol>
                     </div>
                     <button class="btn secondary" id="community-open-ranking" type="button">Ver clasificación completa</button>
+                </div>
+                <div class="card league-card" id="group-duels-card">
+                    <div class="league-card-head">
+                        <h2>Duelos 1 contra 1</h2>
+                        <button class="btn-small secondary" id="group-duels-refresh" type="button">Actualizar</button>
+                    </div>
+                    <p id="group-duels-status" class="hint" role="status" aria-live="polite">Únete a un grupo para retar a un miembro en un segmento comunitario.</p>
+                    <div id="group-duels-list" class="group-duels-list"></div>
                 </div>
                 <div class="card league-card">
                     <div class="league-card-head"><h2>Desafíos del grupo</h2><button class="btn-small secondary" id="league-challenges-refresh" type="button">Actualizar</button></div>
@@ -699,6 +732,26 @@
                                                 <p class="profile-editor-note" id="profile-editor-note">Se guarda en tu cuenta si has iniciado sesión; no se publica automáticamente.</p>
                                                 <div class="profile-editor-actions">
                                                     <button class="btn" type="submit">Guardar localidad</button>
+                                                </div>
+                                            </form>
+                                            <form class="profile-editor" id="profile-competition-editor">
+                                                <strong>Categoría competitiva de la liga</strong>
+                                                <label for="profile-bike-category">Tipo de bicicleta</label>
+                                                <select id="profile-bike-category">
+                                                    <option value="">Sin categoría</option>
+                                                    <option value="mtb">MTB muscular</option>
+                                                    <option value="e_mtb">e-MTB</option>
+                                                </select>
+                                                <label for="profile-skill-level">Nivel</label>
+                                                <select id="profile-skill-level">
+                                                    <option value="">Sin categoría</option>
+                                                    <option value="beginner">Principiante</option>
+                                                    <option value="intermediate">Intermedio</option>
+                                                    <option value="advanced">Avanzado</option>
+                                                </select>
+                                                <p class="profile-editor-note" id="profile-competition-note">Opcional y autodeclarada; se muestra a los miembros de tu grupo y solo filtra la clasificación, no cambia el ranking general.</p>
+                                                <div class="profile-editor-actions">
+                                                    <button class="btn" type="submit">Guardar categorías</button>
                                                 </div>
                                             </form>
                                             <form id="acc-form" novalidate>
@@ -1021,7 +1074,6 @@
                     <div class="tools-grid">
                         <button class="tool-card" type="button" data-tool="safety"><span aria-hidden="true">⬡</span><strong>Seguridad</strong></button>
                         <button class="tool-card" type="button" data-tool="garage"><span aria-hidden="true">♧</span><strong>Garaje</strong></button>
-                        <button class="tool-card" type="button" data-tool="calendar"><span aria-hidden="true">▦</span><strong>Calendario</strong></button>
                         <button class="tool-card" type="button" data-tool="recording"><span aria-hidden="true">🎛</span><strong>Panel de grabación</strong></button>
                         <button class="tool-card" type="button" data-tool="sensors"><span aria-hidden="true">📡</span><strong>Sensores Bluetooth</strong></button>
                         <button class="tool-card" type="button" data-tool="maps"><span aria-hidden="true">🗺</span><strong>Mapas</strong></button>
@@ -1124,7 +1176,16 @@
                                 <button class="btn secondary" id="btn-download-visible-detail" type="button">Descargar detalle de la vista (15–17)</button>
                                 <button class="btn secondary" id="btn-cancel-download" type="button">Parar</button>
                             </div>
+                            <h4>Routing sin conexión</h4>
+                            <p class="hint">Descarga el grafo de caminos de esta región para recalcular desvíos sin cobertura. Es un paquete independiente de las teselas del mapa.</p>
+                            <div id="offline-routing-graph-progress" hidden><div id="offline-routing-graph-progress-fill"></div></div>
+                            <p id="offline-routing-graph-status" class="hint" role="status" aria-live="polite">No se ha descargado ningún grafo de caminos.</p>
+                            <div class="offline-actions">
+                                <button class="btn secondary" id="btn-download-routing-graph" type="button">Descargar grafo de caminos</button>
+                                <button class="btn secondary" id="btn-cancel-routing-graph" type="button" disabled>Parar descarga del grafo</button>
+                            </div>
                         </div>
+                        <button class="btn danger" id="btn-clear-routing-graphs" type="button">Borrar grafos de caminos offline</button>
                         <button class="btn danger" id="btn-clear-offline" type="button">Borrar mapas guardados</button>
                     </section>
                 </section>
@@ -1157,66 +1218,6 @@
                             <span><strong>Controles grandes y alto contraste</strong><span class="hint">Aumenta el tamaño y el contraste de los controles del mapa y de la navegación inferior.</span></span>
                         </label>
                     </section>
-                </section>
-                <section id="calendar-workspace" class="calendar-workspace" aria-labelledby="calendar-title" hidden>
-                    <header class="calendar-header">
-                        <button id="calendar-back" class="calendar-icon-button" type="button" aria-label="Volver a Más herramientas">‹</button>
-                        <h2 id="calendar-title">Calendario</h2>
-                        <button id="calendar-add" class="calendar-icon-button calendar-add-button" type="button" aria-label="Añadir evento">+</button>
-                    </header>
-                    <section class="calendar-month-panel" aria-label="Calendario mensual">
-                        <div class="calendar-month-toolbar">
-                            <button id="calendar-prev" type="button" aria-label="Mes anterior">‹</button>
-                            <h3 id="calendar-month-label"></h3>
-                            <button id="calendar-next" type="button" aria-label="Mes siguiente">›</button>
-                        </div>
-                        <div class="calendar-weekdays" aria-hidden="true">
-                            <span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span>
-                        </div>
-                        <div id="calendar-grid" class="calendar-grid" aria-label="Días del mes"></div>
-                        <div class="calendar-legend" aria-label="Categorías de evento">
-                            <span><i class="calendar-dot-route"></i>Ruta</span>
-                            <span><i class="calendar-dot-meetup"></i>Quedada</span>
-                            <span><i class="calendar-dot-garage"></i>Garaje</span>
-                        </div>
-                    </section>
-                    <section class="calendar-events-section" aria-labelledby="calendar-events-title">
-                        <header class="calendar-section-heading">
-                            <h2 id="calendar-events-title">Próximos eventos</h2>
-                            <p id="calendar-events-context"></p>
-                        </header>
-                        <div id="calendar-events-list" class="calendar-events-list"></div>
-                        <p id="calendar-status" class="calendar-status" role="status" aria-live="polite"></p>
-                    </section>
-                    <dialog id="calendar-create-dialog" class="calendar-dialog" aria-labelledby="calendar-dialog-title">
-                        <form id="calendar-form" class="calendar-form">
-                            <header>
-                                <h2 id="calendar-dialog-title">Nuevo evento</h2>
-                                <button id="calendar-dialog-close" class="calendar-dialog-close" type="button" aria-label="Cerrar">×</button>
-                            </header>
-                            <label for="calendar-event-category">Categoría</label>
-                            <select id="calendar-event-category" required>
-                                <option value="route">Ruta planificada</option>
-                                <option value="meetup">Quedada grupal</option>
-                                <option value="garage">Garaje</option>
-                            </select>
-                            <label for="calendar-event-title">Título</label>
-                            <input id="calendar-event-title" type="text" maxlength="80" placeholder="Ej.: Ruta por el río Verdugo" required>
-                            <div class="calendar-date-time">
-                                <label for="calendar-event-date">Fecha
-                                    <input id="calendar-event-date" type="date" required>
-                                </label>
-                                <label for="calendar-event-time">Hora
-                                    <input id="calendar-event-time" type="time" required>
-                                </label>
-                            </div>
-                            <p id="calendar-form-status" class="calendar-status" role="status" aria-live="polite"></p>
-                            <footer>
-                                <button id="calendar-cancel" class="calendar-cancel-button" type="button">Cancelar</button>
-                                <button class="calendar-save-button" type="submit">Guardar evento</button>
-                            </footer>
-                        </form>
-                    </dialog>
                 </section>
                 <section id="garage-workspace" class="safety-workspace garage-workspace" aria-labelledby="garage-title" hidden>
                     <button id="garage-back" class="safety-back" type="button">← Más herramientas</button>
@@ -1342,7 +1343,7 @@
         <form id="route-edit-form" class="route-edit-form">
             <header>
                 <h2 id="route-edit-title">Editar ruta</h2>
-                <button id="route-edit-close" class="calendar-dialog-close" type="button" aria-label="Cerrar">×</button>
+                <button id="route-edit-close" class="route-edit-dialog-close" type="button" aria-label="Cerrar">×</button>
             </header>
             <label for="route-edit-name">Nombre</label>
             <input id="route-edit-name" type="text" maxlength="80" required>
@@ -1351,8 +1352,8 @@
             <label for="route-edit-description">Descripción (opcional)</label>
             <textarea id="route-edit-description" maxlength="500" rows="4"></textarea>
             <footer>
-                <button id="route-edit-cancel" class="calendar-cancel-button" type="button">Cancelar</button>
-                <button class="calendar-save-button" type="submit">Guardar cambios</button>
+                <button id="route-edit-cancel" class="route-edit-cancel-button" type="button">Cancelar</button>
+                <button class="route-edit-save-button" type="submit">Guardar cambios</button>
             </footer>
         </form>
     </dialog>
@@ -1503,6 +1504,7 @@
         </section>
     </div>
 
+    <script defer src="lib/route-engine.js" type="module"></script>
     <script defer src="lib/leaflet/leaflet.js"></script>
     <script defer src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
     <script defer src="app/core.bundle.js"></script>

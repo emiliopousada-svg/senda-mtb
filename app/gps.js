@@ -648,6 +648,7 @@ function onPos(pos) {
     const followedMatch = followedRoute && hasPreciseFix ? findFollowedRouteMatch(lat, lon) : null;
     if (followedMatch) checkUpcomingRouteTurn(followedMatch);
     if (followedMatch && !isPaused && (isRecording
+        || (followedRoute && Array.isArray(followedRoute.pts))
         || (typeof cockpitOledSaverEnabled === 'function' && cockpitOledSaverEnabled()
             && typeof currentPage !== 'undefined' && currentPage === 6))) {
         checkOffRoute(lat, lon, followedMatch);

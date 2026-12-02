@@ -7,6 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const clientMatcher = require('../app/community-performance.js');
 const serverUtils = require('../pb_hooks/community_performance_utils.js');
+const groupUtils = require('../pb_hooks/groups_utils.js');
 
 const communityLines = [[[0, 0], [0, 0.003]]];
 const activityPoints = Array.from({ length: 8 }, (_, index) => [
@@ -27,12 +28,21 @@ function createRecord(id, values) {
     };
 }
 
-function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) {
+function loadHandlers({
+    existingEffort = null,
+    privateRouteFound = true,
+    groupMembership = false,
+    recordDuelAttempt
+} = {}) {
     const sources = {};
     let apiHandler;
     let savedRecord = null;
     const privateRoute = createRecord('privateRoute123', { kind: 'recorded', track: 'track.json' });
-    const user = createRecord('user123', { nickname: 'Rider', verified: true });
+    const user = createRecord('user123', {
+        nickname: 'Rider',
+        verified: true,
+        groupCode: groupMembership ? 'group123' : ''
+    });
     const communityRoute = createRecord('communityRoute123', {
         published: true,
         trackJson: JSON.stringify(communityLines)
@@ -42,6 +52,13 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
         trackJson: JSON.stringify(communityLines)
     });
     const collections = new Map();
+    const duelCalls = [];
+    const loggedErrors = [];
+    const saveDuelAttempt = (_app, details) => {
+        duelCalls.push(details);
+        if (recordDuelAttempt) return recordDuelAttempt(details);
+        return 0;
+    };
 
     class FakeRecord {
         constructor(collection) {
@@ -79,7 +96,9 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
     const fakeUtils = {
         clientError: serverUtils.clientError,
         matchActivity: serverUtils.matchActivity,
-        readSynchronizedRouteTrack() { return { points: activityPoints }; }
+        readSynchronizedRouteTrack() { return { points: activityPoints }; },
+        firstTrackTimestampMs: groupUtils.firstTrackTimestampMs,
+        recordGroupDuelAttempt: saveDuelAttempt
     };
     const hookContext = vm.createContext({
         BadRequestError: class BadRequestError extends Error {},
@@ -87,6 +106,7 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
             constructor(values) { Object.assign(this, values); }
         },
         Record: FakeRecord,
+        console: { error(...args) { loggedErrors.push(args); } },
         __hooks: 'pb_hooks',
         $app: app,
         $apis: { requireAuth() { return null; } },
@@ -100,7 +120,10 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
                     },
                     requireVerifiedCommunityUser(record) {
                         if (!record.getBool('verified')) throw serverUtils.clientError('Cuenta sin verificar.', 403);
-                    }
+                    },
+                    safeMembership() { return groupMembership ? [{}] : []; },
+                    firstTrackTimestampMs: groupUtils.firstTrackTimestampMs,
+                    recordGroupDuelAttempt: saveDuelAttempt
                 };
             }
             if (name.endsWith('community_performance_utils.js')) return fakeUtils;
@@ -133,6 +156,8 @@ function loadHandlers({ existingEffort = null, privateRouteFound = true } = {}) 
         directCreate: vm.runInContext(`(${sources['create:community_segment_efforts']})`, vm.createContext({
             BadRequestError: class BadRequestError extends Error {}
         })),
+        duelCalls,
+        loggedErrors,
         get savedRecord() { return savedRecord; }
     };
 }
@@ -177,6 +202,39 @@ test('effort endpoint downgrades legacy verified records even when the new time 
     assert.equal(response.data.elapsedSeconds, 30);
     assert.equal(response.data.verified, false);
     assert.equal(handlers.savedRecord.values.verified, false);
+});
+
+test('slower valid segment effort is saved for an active duel without replacing the personal best', () => {
+    const existing = createRecord('existingEffort', {
+        owner: 'user123',
+        segment: 'segment123',
+        elapsedSeconds: 30,
+        verified: true
+    });
+    const handlers = loadHandlers({ existingEffort: existing, groupMembership: true });
+
+    const response = handlers.apiHandler({ kind: 'segment', targetId: 'segment123', clientId: 42 });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.elapsedSeconds, 30);
+    assert.equal(handlers.savedRecord.values.elapsedSeconds, 30);
+    assert.equal(handlers.duelCalls.length, 1);
+    assert.equal(handlers.duelCalls[0].elapsedSeconds, 35, JSON.stringify(handlers.duelCalls));
+});
+
+test('duel attempt persistence errors do not roll back a valid segment effort', () => {
+    const handlers = loadHandlers({
+        groupMembership: true,
+        recordDuelAttempt() { throw new Error('duel collection unavailable'); }
+    });
+
+    const response = handlers.apiHandler({ kind: 'segment', targetId: 'segment123', clientId: 42 });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.elapsedSeconds, 35);
+    assert.equal(handlers.savedRecord.values.elapsedSeconds, 35);
+    assert.equal(handlers.loggedErrors.length, 1);
+    assert.match(String(handlers.loggedErrors[0][1]), /duel collection unavailable/);
 });
 
 test('effort endpoint rejects a route that is not synchronized to the authenticated owner', () => {

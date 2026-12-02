@@ -44,6 +44,11 @@ function rankingContext() {
         let groupRankingMembers = [];
         let groupRankingRequest = null;
         let groupRankingRequestId = 0;
+        let groupRankingIsAdmin = false;
+        function setGroupRankingReviewCardHidden() {}
+        function renderGroupRankingsFromCache() {
+            for (let index = 0; index < 6; index++) renderGroupMetricRanking();
+        }
         function cancelGroupRankingRequest() {
             const request = groupRankingRequest;
             if (!request) return;

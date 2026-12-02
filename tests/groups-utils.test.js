@@ -74,6 +74,55 @@ test('group ranking activity metrics are recalculated from synchronized track po
     assert.equal(metrics.movingTimeSec, 200);
     assert.ok(metrics.maxSpeedKmh > 3.9 && metrics.maxSpeedKmh < 4.1);
     assert.equal(metrics.elevationGain, 10);
+    assert.deepEqual(metrics.reviewReasons, []);
+});
+
+test('group ranking flags suspicious speed and discarded GPS jumps for review', () => {
+    const metrics = calculateGroupActivityMetrics({
+        points: [
+            [0, 0, 100, 1_800_000_000_000],
+            [0, 0.02, 100, 1_800_000_100_000],
+            [0, 0.021, 100, 1_800_000_200_000],
+            [0, 0.022, 100, 1_800_000_300_000]
+        ]
+    });
+
+    assert.ok(metrics.reviewReasons.includes('Velocidad punta superior a 72 km/h'));
+    assert.ok(metrics.maxSpeedKmh >= 72 && metrics.maxSpeedKmh < 90);
+});
+
+test('group ranking rejects activity with more than seven days of moving time', () => {
+    const start = 1_800_000_000_000;
+    assert.throws(() => calculateGroupActivityMetrics({
+        points: [
+            [0, 0, 100, start],
+            [0, 1.35, 100, start + 300_000_000],
+            [0, 2.7, 100, start + 600_000_000],
+            [0, 4.05, 100, start + 900_000_000]
+        ]
+    }), /superan los límites permitidos/);
+});
+
+test('group ranking excludes suspect and rejected entries from all ranking summaries', () => {
+    const entries = [
+        rankingEntry('rider-1', '2026-11-16T12:00:00.000Z', {
+            distanceKm: 20, movingTimeSec: 3600, maxSpeedKmh: 30, elevationGain: 300,
+            reviewStatus: 'approved'
+        }),
+        rankingEntry('rider-1', '2026-11-17T12:00:00.000Z', {
+            distanceKm: 90, movingTimeSec: 3600, maxSpeedKmh: 80, elevationGain: 900,
+            reviewStatus: 'pending'
+        }),
+        rankingEntry('rider-1', '2026-11-18T12:00:00.000Z', {
+            distanceKm: 120, movingTimeSec: 3600, maxSpeedKmh: 100, elevationGain: 1200,
+            reviewStatus: 'rejected'
+        })
+    ];
+
+    const summary = groupRankingSummaryFromEntries(entries);
+
+    assert.equal(summary['rider-1'].maxDistanceKm, 20);
+    assert.equal(summary['rider-1'].activityCount, 1);
 });
 
 test('ranking activity date uses the first valid timestamp in track point order', () => {

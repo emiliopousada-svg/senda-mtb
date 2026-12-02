@@ -70,4 +70,21 @@ function applyBuildEnvironment(configText, { name, serverOverride }) {
         .replace(serverLine, () => `const APP_CLOUD_SERVER_OVERRIDE = '${serverOverride}';`);
 }
 
-module.exports = { loadEnvironments, resolveBuildEnvironment, applyBuildEnvironment };
+function applyContentSecurityPolicy(html, { name }) {
+    const connectSource = name === 'development'
+        ? "connect-src 'self' https: http://localhost:* http://127.0.0.1:*;"
+        : "connect-src 'self' https:;";
+    const connectDirective = /connect-src\s+[^;]+;/g;
+    const matches = html.match(connectDirective) || [];
+    if (matches.length !== 1) {
+        throw new Error('index.html debe contener exactamente una directiva connect-src en su CSP.');
+    }
+    return html.replace(connectDirective, connectSource);
+}
+
+module.exports = {
+    loadEnvironments,
+    resolveBuildEnvironment,
+    applyBuildEnvironment,
+    applyContentSecurityPolicy
+};

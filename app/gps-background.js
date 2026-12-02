@@ -67,9 +67,13 @@ function createGpsBackgroundService(dependencies) {
         }
     }
 
-    function clearRecovery() {
+    function cancelRecoveryTimer() {
         if (recoveryTimer !== null) cancelTimeout(recoveryTimer);
         recoveryTimer = null;
+    }
+
+    function clearRecovery() {
+        cancelRecoveryTimer();
         recoveryAttempts = 0;
     }
 
@@ -124,10 +128,11 @@ function createGpsBackgroundService(dependencies) {
         const delay = recoveryDelaysMs[recoveryAttempts++];
         recoveryTimer = scheduleTimeout(async () => {
             recoveryTimer = null;
-            if (isAppExiting() || !isRecording() || isPaused() || isIndoor() || active) {
+            if (isAppExiting() || !isRecording() || isPaused() || isIndoor()) {
                 clearRecovery();
                 return;
             }
+            if (active) return;
             try {
                 if (await start()) return;
             } catch (error) {
@@ -215,6 +220,11 @@ function createGpsBackgroundService(dependencies) {
                         return;
                     }
                     if (!location) return;
+                    if (Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
+                        && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
+                        && Number.isFinite(location.accuracy) && location.accuracy >= 0 && location.accuracy <= 30) {
+                        clearRecovery();
+                    }
                     onPosition({
                         coords: {
                             latitude: location.latitude,
@@ -237,7 +247,7 @@ function createGpsBackgroundService(dependencies) {
                 active = true;
                 starting = false;
                 failureNotificationToken = null;
-                clearRecovery();
+                cancelRecoveryTimer();
                 clearForegroundGps();
                 return true;
             } catch (error) {

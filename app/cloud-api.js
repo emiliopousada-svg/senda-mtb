@@ -6,6 +6,11 @@ function isRetryableCloudStatus(status) {
 
 async function cloudApi(path, method = 'GET', body = null, options = {}) {
     const timeoutMs = typeof options === 'number' ? options : (options?.timeoutMs || CLOUD_TIMEOUT_MS);
+    if (path !== '/api/collections/users/auth-refresh'
+        && path !== '/api/collections/users/auth-with-password'
+        && typeof Cloud.ensureFreshSession === 'function') {
+        await Cloud.ensureFreshSession();
+    }
     const headers = {};
     if (typeof options === 'object' && options?.authorization) {
         headers.Authorization = options.authorization;

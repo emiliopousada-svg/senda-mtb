@@ -2,22 +2,27 @@
 
 La instancia independiente de senda-mtb está publicada en `https://mtbpro.ddns.net` y es el servidor por defecto de la aplicación. No importes bases de datos, cuentas, ubicaciones, rutas ni rankings del proyecto senda-mtb.
 
+### Duración de sesiones
+
+La migración `pb_migrations/1796240295_set_users_auth_token_duration.js` reduce a 12 horas la duración de los tokens nuevos de la colección `users` (5 días es el valor predeterminado de PocketBase). Se aplica a web y Android. Tras copiar las migraciones, ejecuta `pocketbase migrate up`; los tokens que ya existían mantienen su vencimiento original y adoptan la nueva duración cuando se emita otro token mediante autenticación o renovación. El cliente renueva mientras la sesión sigue activa y conectada.
+
 ## Colecciones usadas
 
 Los nombres siguientes se deducen de las llamadas API del cliente y los hooks incluidos. Este repositorio no contiene una configuración/exportación completa de colecciones para importarla directamente.
 
 | Colección o recurso | Uso |
 | --- | --- |
-| `users` (auth) | Inicio de sesión, apodo, avatar JPEG privado, avatar JPEG público solo con consentimiento explícito, foto de bici JPEG privada, peso, altura y edad. La migración de perfil limita listado/lectura/edición al titular y evita que el cliente asigne `groupCode`. |
+| `users` (auth) | Inicio de sesión, apodo, avatar JPEG privado, avatar JPEG público solo con consentimiento explícito, foto de bici JPEG privada, peso, altura, edad y categorías competitivas opcionales (`bikeCategory`, `skillLevel`). La migración de perfil limita listado/lectura/edición al titular y evita que el cliente asigne `groupCode`; las categorías solo se comparten con el grupo mediante el hook de rankings. |
 | `mtb_user_preferences` | Un registro privado por usuario con sus preferencias de uso, sincronizadas entre dispositivos. Incluye los contactos de emergencia (nombre y teléfono). No almacena credenciales, ubicaciones GPS, identificadores BLE ni teselas offline. |
 | `routes` | Rutas y actividades privadas sincronizadas por propietario. |
 | `map_pois` | Puntos de interés sincronizados por propietario y visibles para cualquier usuario autenticado para compartirlos en el mapa. |
 | `live_locations` | Ubicación temporal de participantes de grupo durante una grabación. |
-| `mtb_groups`, `mtb_group_members`, `mtb_group_ranking_entries` | Grupos, membresías y resultados de clasificación; gestionados mediante hooks de grupos. |
+| `mtb_groups`, `mtb_group_members`, `mtb_group_ranking_entries` | Grupos, membresías y resultados de clasificación; las marcas sospechosas quedan pendientes o rechazadas y no cuentan en los rankings; gestionados mediante hooks de grupos. |
 | `community_routes`, `community_route_favorites`, `community_route_ratings`, `community_route_comments` | Rutas publicadas e interacciones sociales. |
 | `community_route_import_state` | Firmas privadas de los ficheros fuente importados como rutas comunitarias; la usa únicamente el hook del servidor. |
 | `community_segments`, `community_segment_efforts`, `community_route_efforts` | Segmentos y marcas de rendimiento de la comunidad. |
 | `mtb_group_challenges` | Desafíos de grupo (distancia, desnivel, salidas o tiempo con fechas). Cerrada: solo se usa desde los hooks de `/api/mtb/groups/*`. Las temporadas de cuatro semanas, los títulos y el palmarés se calculan a partir de `mtb_group_ranking_entries` y no necesitan colecciones propias. |
+| `mtb_group_duels`, `mtb_group_duel_attempts` | Duelos entre dos miembros en un segmento comunitario; invitación, ventana de siete días y tiempos por actividad calculados por servidor. Cerradas: acceso solo mediante `group_duels.pb.js` y `community_performance.pb.js`. |
 
 ## Límites de acceso recomendados
 
@@ -25,13 +30,19 @@ Los nombres siguientes se deducen de las llamadas API del cliente y los hooks in
 - En `users`, impedir la lectura pública/listado de perfiles y limitar cambios al propio usuario. No exponer email, edad, peso ni `groupCode`. `avatar` es un archivo protegido para el titular; solo `publicAvatar` es descargable por URL directa y se conserva únicamente mientras `avatarPublic` refleje el consentimiento explícito del titular. El hook de grupos solo devuelve ese archivo a miembros autorizados del grupo, aunque la URL también puede compartirse fuera del grupo.
 - Mantener `live_locations` inaccesible al público. Autorizar lectura solo a miembros del mismo grupo y escritura/borrado al propietario autenticado; borrar posiciones obsoletas.
 - Mantener las colecciones internas de grupos con reglas cerradas. Usar exclusivamente los hooks `/api/mtb/groups/*`, que deben verificar autenticación, pertenencia y permisos de administración.
+- Las categorías `bikeCategory` y `skillLevel` son opcionales y autodeclaradas. El hook de rankings las expone solo a miembros del grupo; los filtros son opcionales y la vista general sigue siendo la predeterminada.
+- Las métricas de grupo con saltos GPS descartados, velocidad punta desde 72 km/h, media desde 45 km/h, distancia desde 250 km o desnivel desde 6000 m quedan `pending` y no se agregan a rankings, desafíos ni títulos hasta que el administrador del grupo las apruebe. Los límites imposibles existentes se rechazan. La revisión es moderación social, no una prueba criptográfica del dispositivo GPS.
 - Publicar solo las rutas comunitarias aprobadas. Exigir `@request.auth.verified = true` en todas las escrituras comunitarias y validar la propiedad en cambios y borrados. Mantener reglas contra duplicados y suplantación para ratings, comentarios y favoritos.
 - Las marcas de segmentos y rutas se guardan únicamente desde `/api/mtb/community/efforts`: el servidor busca una ruta grabada sincronizada del mismo usuario, lee el archivo privado `routes.track` y recalcula la coincidencia y el tiempo. Los registros históricos sin esa procedencia quedan fuera de podios y lideratos hasta volver a verificarse. Esto comprueba el track sincronizado, pero no certifica el sensor ni impide por sí solo que alguien fabrique un track antes de sincronizarlo.
 - Mantener TLS, proteger credenciales administrativas, configurar copias de seguridad y actualizar PocketBase. No habilitar reglas públicas genéricas para simplificar la integración.
 
 ## Hooks del repositorio
 
-`pb_hooks/` incluye hooks para apodos, POIs, grupos, limpieza de posiciones, rutas comunitarias, segmentos, rendimiento e interacciones sociales. Cada handler se ejecuta en un contexto aislado: los helpers deben definirse dentro del handler o cargarse con `require()` desde él. Revísalos y pruébalos junto a las reglas de colección de `https://mtbpro.ddns.net`. La colección de desafíos y el hook de la liga de grupo están desplegados en producción desde la versión 0.2.2; el código de cliente por sí solo no es una frontera de seguridad.
+`pb_hooks/` incluye hooks para apodos, POIs, grupos, limpieza de posiciones, rutas comunitarias, segmentos, rendimiento, navegación e interacciones sociales. Cada handler se ejecuta en un contexto aislado: los helpers deben definirse dentro del handler o cargarse con `require()` desde él. Revísalos y pruébalos junto a las reglas de colección de `https://mtbpro.ddns.net`. La colección de desafíos y el hook de la liga de grupo están desplegados en producción desde la versión 0.2.2; el código de cliente por sí solo no es una frontera de seguridad.
+
+La navegación giro a giro usa `pb_hooks/navigation.pb.js`, que reenvía al servicio propio Valhalla el trazado simplificado de la ruta para obtener indicaciones en español mediante map matching. Configura `VALHALLA_URL` en el entorno del proceso PocketBase con la URL base de una instancia Valhalla privada que tenga datos OSM y costing `bicycle` (por ejemplo, `http://127.0.0.1:8002` si corre en el mismo host). El hook no guarda el trazado en colecciones, admite hasta cuatro segmentos y 8.000 puntos simplificados por solicitud, y usa timeout por segmento. El endpoint acepta solicitudes anónimas para que funcione con rutas locales sin cuenta; configura un límite de tráfico para `POST /api/mtb/navigation/maneuvers` en PocketBase o en el proxy y mantén Valhalla en una red privada. La app muestra la atribución de OpenStreetMap mientras usa estas indicaciones. Si no se configura o no responde, conserva las indicaciones geométricas offline.
+
+El recálculo automático de desvíos usa `pb_hooks/navigation-recalculate.pb.js` y el mismo `VALHALLA_URL`. Solo se inicia tras varios fixes precisos fuera de ruta y un periodo sostenido de desvío; el endpoint recibe únicamente el origen GPS y el punto futuro elegido para reincorporarse, y no guarda las coordenadas. Configura también límites de tráfico para `POST /api/mtb/navigation/recalculate`. El cliente busca primero un grafo regional instalado y, si no hay conectividad ni grafo que cubra ambos extremos, conserva el trazado original. El catálogo se publica como `pb_public/routing-graphs/catalog.json` y se sirve por `/api/mtb/navigation/graphs/catalog.json`; debe tener el formato `{ "schema": 1, "regions": { "<region>": { "release": "<release>", "manifest": "<region>/<release>/manifest.json" } } }`. Los manifiestos y archivos con hashes se guardan bajo `pb_public/routing-graphs/{region}/{release}/` y se sirven mediante `pb_hooks/navigation-graphs.pb.js`. Los datos OSM deben incluir atribución y cumplir ODbL.
 
 La comprobación opcional contra un servidor real se ejecuta con `npm run test:pocketbase:staging`. Requiere `MTB_STAGING_SERVER` (HTTPS, distinto del host de producción) y dos cuentas dedicadas de prueba, verificadas y con apodo: `PB_STAGING_SMOKE_EMAIL`/`PB_STAGING_SMOKE_PASSWORD` y `PB_STAGING_SMOKE_MEMBER_EMAIL`/`PB_STAGING_SMOKE_MEMBER_PASSWORD`. La cuenta propietaria debe ser administradora de un único grupo dedicado; el grupo no debe incluir otras cuentas. La cuenta miembro debe estar fuera de grupos (si una ejecución anterior se interrumpió tras unirla al grupo dedicado, el smoke la revoca antes de empezar). Además de salud, autenticación y lecturas de colecciones, prueba la matriz anónima, propietaria, miembro y cuenta ajena; comprueba CRUD propio y denegaciones entre cuentas para rutas privadas y puntos de mapa, permisos de miembros, publicación/lectura/actualización/borrado de ubicaciones en vivo, revocación del acceso y descarga de tracks protegidos. Crea rutas, puntos de mapa y ubicaciones temporales, los elimina al finalizar y revoca al miembro; ante un fallo también intenta limpiar los recursos creados e informa de errores de limpieza. No crea ni elimina el grupo, evitando consumir la cuota diaria de creación. El workflow manual `.github/workflows/pocketbase-staging-smoke.yml` usa el entorno protegido de GitHub `pocketbase-staging`, con la URL como variable y las credenciales como secretos. Estas pruebas verifican el perímetro de permisos desplegado, pero no sustituyen pruebas de migraciones ni certifican que todos los hooks de producción estén actualizados.
 
@@ -79,6 +90,13 @@ La migración `pb_migrations/1794837001_add_group_ranking_activity_date.js` aña
 
 | Ruta | Uso |
 | --- | --- |
+| `GET /api/mtb/groups/rankings` | Ranking general del grupo y categorías autodeclaradas para los filtros opcionales. |
+| `POST /api/mtb/groups/rankings/share` | Recalcula desde la ruta privada sincronizada y devuelve si la marca queda aprobada o pendiente. |
+| `GET /api/mtb/groups/rankings/review` | Cola de marcas sospechosas para el administrador del grupo. |
+| `POST /api/mtb/groups/rankings/review` | Aprueba o rechaza una marca pendiente (`entryId`, `decision`). |
+| `GET /api/mtb/groups/duels` | Duelos y miembros disponibles del grupo; calcula los mejores tiempos de cada participante. |
+| `POST /api/mtb/groups/duels` | Envía un reto a un miembro (`segmentId`, `opponentId`). |
+| `POST /api/mtb/groups/duels/respond` | Acepta o rechaza un reto (`duelId`, `decision`). Aceptarlo inicia los siete días. |
 | `GET /api/mtb/groups/challenges` | Temporada activa, clasificación y desafíos con el progreso de cada miembro. |
 | `POST /api/mtb/groups/challenges` | Crea un desafío (`name`, `metric`, `target`, `endsAt`; cualquier miembro, máximo 20 activos). |
 | `POST /api/mtb/groups/challenges/delete` | Borra un desafío (`id`; solo su creador o el administrador del grupo). |
@@ -90,9 +108,10 @@ Las cuotas de contenido no limitan las actualizaciones de rutas comunitarias no 
 ### Desplegar la liga de grupo
 
 1. Haz una copia de seguridad de `pb_data`.
-2. Copia `pb_hooks/` (incluidos `groups_utils.js`, `groups.pb.js` y `group_league.pb.js`) y `pb_migrations/` al servidor.
+2. Copia `pb_hooks/` (incluidos `groups_utils.js`, `groups.pb.js`, `group_duels.pb.js`, `community_performance.pb.js` y `group_league.pb.js`) y `pb_migrations/` al servidor.
 3. Ejecuta `pocketbase migrate up` (o reinicia con las migraciones automáticas activas).
 4. Reinicia PocketBase y comprueba que `GET /api/mtb/groups/challenges` responde `401` sin sesión y `200` con un usuario que pertenece a un grupo.
+5. Despliega `1796240300_add_group_ranking_review_fields.js` y `1796240301_create_group_duels.js` antes de usar las categorías, la revisión de marcas o los duelos. Comprueba en staging que una marca sospechosa no afecta al ranking, que el administrador puede resolverla y que un intento de duelo solo se registra con una ruta sincronizada cuyo inicio cae dentro de la ventana.
 
 La app conserva estas preferencias localmente y las sincroniza al iniciar sesión y cuando cambian: avisos de ruta, vibración, rotación y estilo del mapa, controles grandes, circunferencia de rueda, objetivo semanal, FTP y FC máxima, orden/visibilidad de métricas y contactos de emergencia (nombre y teléfono, hasta 5). Si hay cambios simultáneos, prevalece la última escritura sincronizada. Las ubicaciones recientes, los dispositivos Bluetooth y los mapas descargados siguen siendo específicos del dispositivo.
 

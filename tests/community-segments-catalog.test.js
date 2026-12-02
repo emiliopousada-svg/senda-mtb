@@ -149,6 +149,72 @@ test('automatic scan reports uncertified matches and sends no activity track dat
     assert.ok(messages.every(message => !/¡Nuevo récord!/.test(message)));
 });
 
+test('automatic scan submits synchronized non-record times for active duels', async () => {
+    const context = segmentContext();
+    const start = Date.parse('2026-11-15T08:30:00.000Z');
+    const segment = { id: 'segment-1', title: 'Bajada', geometry: [{ segmentId: 'segment-1' }] };
+    const calls = [];
+    context.Cloud = {
+        uid: 'user-1',
+        groupCode: 'group-1',
+        server: 'https://cloud.example',
+        authGeneration: 7,
+        nickname: 'Ciclista',
+        loggedIn: () => true
+    };
+    context.navigator = { onLine: true };
+    context.savedRoutes = [{
+        id: 42,
+        remoteId: 'private-route-42',
+        remoteServer: 'https://cloud.example',
+        remoteOwnerId: 'user-1',
+        points: [[40, -3, 100, start], [40, -2.99, 100, start + 100_000]],
+        segmentTimes: { 'segment-1': 90 }
+    }];
+    context.MTBCommunityPerformance = {
+        matchActivity(activity, lines) {
+            return { elapsedSeconds: activity.segmentTimes[lines[0].segmentId] };
+        }
+    };
+    context.communityRecordCollectionUrl = (collection, filter) =>
+        `/api/collections/${collection}/records?filter=${encodeURIComponent(filter)}`;
+    context.localStorage = { getItem: () => null, setItem() {} };
+    context.toast = () => {};
+    context.cloudApi = async (url, method, payload) => {
+        calls.push({ url, method, payload });
+        if (url.startsWith('/api/collections/community_segment_efforts/records')) {
+            return {
+                items: [{ id: 'effort-1', owner: 'user-1', segment: 'segment-1', alias: 'Ciclista', elapsedSeconds: 60 }],
+                totalPages: 1
+            };
+        }
+        if (url === '/api/mtb/groups/duels') {
+            return {
+                duels: [{
+                    id: 'duel-1',
+                    segmentId: 'segment-1',
+                    challengerId: 'user-1',
+                    status: 'active',
+                    startsAt: new Date(start - 1000).toISOString(),
+                    endsAt: new Date(start + 7 * 86400000).toISOString()
+                }]
+            };
+        }
+        if (method === 'POST') return { id: 'effort-1', verified: false };
+        throw new Error(`Unexpected request: ${method || 'GET'} ${url}`);
+    };
+
+    await context.communityScanAutomaticSegmentEfforts([segment]);
+
+    const writes = calls.filter(call => call.method === 'POST');
+    assert.equal(writes.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(writes[0].payload)), {
+        kind: 'segment',
+        targetId: 'segment-1',
+        clientId: 42
+    });
+});
+
 test('automatic scan is scheduled after routes are downloaded or synchronized', () => {
     const routeSync = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-routes-sync.js'), 'utf8');
     assert.match(routeSync, /if \(\(pulled > 0 \|\| pushed > 0\) && typeof communityScheduleAutomaticSegmentEffortScan === 'function'\)\s*\{\s*communityScheduleAutomaticSegmentEffortScan\(\);/);

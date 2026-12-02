@@ -4,6 +4,8 @@
 // prepare-web.js sustituye la versión y el hash del service worker en cada build.
 const SHELL = 'mtbpro-shell-v__APP_VERSION__-v18-__SW_HASH__';
 const SHELL_PREFIX = 'mtbpro-shell-';
+const ROUTING_GRAPH_CACHE = 'mtbpro-routing-graphs-v1';
+const CLOUD_SERVER = '__CLOUD_SERVER__';
 
 const DEFERRED_APP_URLS = [
   'app/community.bundle.js',
@@ -15,7 +17,10 @@ const DEFERRED_APP_URLS = [
 const ON_DEMAND_LIBRARY_URLS = [
   'lib/maplibre-gl.css',
   'lib/maplibre-gl.js',
-  'lib/maplibre-gl-worker.mjs'
+  'lib/maplibre-gl-worker.mjs',
+  'lib/route-engine.js',
+  'lib/worker.js',
+  'lib/valhalla-browser.wasm'
 ];
 
 const SHELL_URLS = [
@@ -37,6 +42,8 @@ const SHELL_URLS = [
   'app/profile-distance-card.png',
   'app/profile-ascent-card.png',
   'app/profile-time-card.png',
+  'app/route-files.js',
+  'app/route-files-worker.js',
   'app/activity-icons/mtb.png',
   'app/activity-icons/hiking.png',
   'app/activity-icons/road.png',
@@ -94,10 +101,59 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (isRoutingGraphRequest(req, url)) {
+    e.respondWith(routingGraphNetworkFirst(req, url));
+    return;
+  }
   if (isAppRequest(req, url)) {
     e.respondWith(networkFirst(req));
   }
 });
+
+function isRoutingGraphRequest(req, url) {
+  return url.origin === APP_SCOPE.origin
+    && url.pathname.startsWith(new URL('api/mtb/navigation/graphs/', APP_SCOPE).pathname)
+    && !url.search
+    && !req.headers.has('authorization')
+    && req.cache !== 'no-store';
+}
+
+async function routingGraphNetworkFirst(req, url) {
+  let cache = null;
+  try {
+    cache = await caches.open(ROUTING_GRAPH_CACHE);
+  } catch (error) {
+    console.warn('No se pudo abrir la caché de grafos de routing:', error);
+  }
+  const relativePath = url.pathname.slice(APP_SCOPE.pathname.length);
+  const upstreamUrl = new URL(relativePath, `${String(CLOUD_SERVER).replace(/\/+$/, '')}/`);
+  const upstreamRequest = new Request(upstreamUrl, {
+    method: 'GET',
+    headers: req.headers,
+    mode: 'cors',
+    credentials: 'omit',
+    cache: req.cache
+  });
+  try {
+    const response = await fetch(upstreamRequest);
+    if (cache && response.status === 200 && !req.headers.has('range') && isCacheableResponse(response)) {
+      try {
+        await cache.put(req, response.clone());
+      } catch (error) {
+        console.warn('No se pudo guardar el grafo de routing en caché:', error);
+      }
+    }
+    return response;
+  } catch (error) {
+    if (!cache) return Response.error();
+    try {
+      return (await cache.match(req)) || Response.error();
+    } catch (cacheError) {
+      console.warn('No se pudo leer la caché de grafos de routing:', cacheError);
+      return Response.error();
+    }
+  }
+}
 
 function isAppRequest(req, url) {
   if (url.origin !== APP_SCOPE.origin || isExcludedAppPath(url)) return false;

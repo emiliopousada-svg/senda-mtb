@@ -1,9 +1,10 @@
 {
   "name": "senda-mtb",
-  "version": "0.2.96",
+  "version": "0.2.97",
   "private": true,
   "description": "senda-mtb: rutas, GPS, mapas offline y comunidad",
   "scripts": {
+    "dev": "node scripts/dev-server.js",
     "prepare-web": "node scripts/prepare-web.js",
     "build": "node scripts/prepare-web.js && npx cap sync",
     "sync": "node scripts/prepare-web.js && npx cap sync",
@@ -27,7 +28,8 @@
     "chart.js": "4.4.1",
     "fit-file-parser": "^6.2.7",
     "leaflet": "1.9.4",
-    "maplibre-gl": "6.19.0"
+    "maplibre-gl": "6.19.0",
+    "valhalla-browser": "0.2.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

@@ -5,7 +5,25 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.97] - 2026-12-02
+
+### Añadido
+* **Navegación giro a giro:** añade recálculo de rutas y soporte para grafos regionales offline con validación de integridad.
+* **Competición comunitaria:** incorpora duelos entre miembros, rankings revisados y migraciones de PocketBase para las nuevas funciones.
+
+### Mejorado
+* **Seguridad de sesión:** acorta la duración de nuevos tokens y refuerza la renovación, el cierre y la revocación de sesiones.
+* **Importación de rutas:** mejora la compatibilidad GPX/KML y mantiene la importación disponible sin conexión mediante Web Worker.
+* **GPS y mapas offline:** endurece la recuperación del GPS, la descarga de grafos y la gestión de cancelaciones y almacenamiento.
+* **Endpoints de navegación:** aplica un límite compartido de 20 solicitudes por IP cada 60 segundos.
+
+### Despliegue
+* **PocketBase:** aplicar las migraciones incluidas y actualizar los hooks para habilitar las funciones comunitarias y de navegación.
+
 ## [0.2.96] - 2026-12-02
+
+### Añadido
+* **Navegación giro a giro:** usa map matching de Valhalla para dar instrucciones de calles/senderos en línea, con respaldo geométrico local.
 
 ### Corregido
 * **GPS en segundo plano:** reintenta de forma acotada recuperar el watcher tras un fallo y mantiene el GPS de primer plano mientras sea posible.
@@ -17,6 +35,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Documentación de seguridad:** corrige los plazos de retención y aclara que TLS depende de la configuración desplegada.
 * **Build Android:** alinea el wrapper de Gradle 8.13 con AGP y el flujo de CI.
 * **Arquitectura GPS:** encapsula el watcher nativo y sus reintentos en un servicio con estado privado y dependencias explícitas.
+
+### Eliminado
+* **Calendario:** se retira la función y su acceso desde el centro de control; los eventos locales existentes no se borran.
 
 ## [0.2.95] - 2026-12-02
 

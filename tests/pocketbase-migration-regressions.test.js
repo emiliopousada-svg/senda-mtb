@@ -25,6 +25,10 @@ function loadMigration(fileName) {
             constructor(definition) { Object.assign(this, definition); }
             type() { return 'number'; }
         },
+        SelectField: class {
+            constructor(definition) { Object.assign(this, definition); }
+            type() { return 'select'; }
+        },
         BoolField: class {
             constructor(definition) { Object.assign(this, definition); }
             type() { return 'bool'; }
@@ -426,5 +430,109 @@ test('published community route track migration creates a hidden persistent lock
     migration.down(app);
     assert.equal(fields.length, 0);
     assert.equal(collectionSaves, 2);
+});
+
+test('users auth token duration migration shortens sessions and restores the PocketBase default', () => {
+    const migration = loadMigration('1796240295_set_users_auth_token_duration.js');
+    const users = { authToken: { duration: 432000 } };
+    let saves = 0;
+    const app = {
+        findCollectionByNameOrId(name) {
+            assert.equal(name, 'users');
+            return users;
+        },
+        save(collection) {
+            assert.equal(collection, users);
+            saves++;
+        }
+    };
+
+    migration.up(app);
+    assert.equal(users.authToken.duration, 43200);
+    migration.up(app);
+    assert.equal(saves, 1);
+
+    migration.down(app);
+    assert.equal(users.authToken.duration, 432000);
+    assert.equal(saves, 2);
+});
+
+test('group ranking review migration adds optional categories and moderation fields idempotently', () => {
+    const migration = loadMigration('1796240300_add_group_ranking_review_fields.js');
+    const collection = name => ({
+        id: name === 'users' ? 'users-id' : 'ranking-id',
+        name,
+        fields: {
+            items: [],
+            getByName(fieldName) { return this.items.find(field => field.name === fieldName) || null; },
+            add(field) { this.items.push(field); }
+        }
+    });
+    const users = collection('users');
+    const ranking = collection('mtb_group_ranking_entries');
+    const collections = { users, mtb_group_ranking_entries: ranking };
+    const queries = [];
+    let saves = 0;
+    const app = {
+        findCollectionByNameOrId(name) { return collections[name]; },
+        save() { saves++; },
+        db() {
+            return {
+                newQuery(query) {
+                    return { execute() { queries.push(query); } };
+                }
+            };
+        }
+    };
+
+    migration.up(app);
+    migration.up(app);
+
+    assert.deepEqual(users.fields.items.map(field => field.name), ['bikeCategory', 'skillLevel']);
+    assert.deepEqual(ranking.fields.items.map(field => field.name), [
+        'reviewStatus', 'reviewReason', 'reviewedAt', 'reviewedBy'
+    ]);
+    assert.deepEqual(Array.from(ranking.fields.items[0].values), ['pending', 'approved', 'rejected']);
+    assert.equal(ranking.fields.items[3].collectionId, users.id);
+    assert.equal(ranking.fields.items[3].cascadeDelete, false);
+    assert.equal(saves, 2);
+    assert.match(queries[0], /SET reviewStatus = 'approved'/);
+});
+
+test('group duels migration creates closed duel and attempt collections idempotently', () => {
+    const migration = loadMigration('1796240301_create_group_duels.js');
+    const collections = [
+        { id: 'users-id', name: 'users' },
+        { id: 'groups-id', name: 'mtb_groups' },
+        { id: 'segments-id', name: 'community_segments' },
+        { id: 'routes-id', name: 'routes' }
+    ];
+    const app = {
+        findAllCollections() { return collections.slice(); },
+        findCollectionByNameOrId(name) {
+            const found = collections.find(collection => collection.name === name);
+            if (!found) throw new Error(`Unknown collection: ${name}`);
+            return found;
+        },
+        save(collection) {
+            if (!collections.some(existing => existing.name === collection.name)) collections.push(collection);
+        }
+    };
+
+    migration.up(app);
+    migration.up(app);
+
+    assert.equal(collections.filter(collection => collection.name === 'mtb_group_duels').length, 1);
+    assert.equal(collections.filter(collection => collection.name === 'mtb_group_duel_attempts').length, 1);
+    const duels = collections.find(collection => collection.name === 'mtb_group_duels');
+    const attempts = collections.find(collection => collection.name === 'mtb_group_duel_attempts');
+    assert.deepEqual(Array.from(duels.fields.map(field => field.name)), [
+        'group', 'segment', 'challenger', 'opponent', 'status', 'startsAt', 'endsAt', 'created', 'updated'
+    ]);
+    assert.deepEqual(Array.from(attempts.fields.map(field => field.name)), [
+        'duel', 'owner', 'sourceRoute', 'activityAt', 'elapsedSeconds', 'created'
+    ]);
+    assert.equal(duels.listRule, null);
+    assert.match(attempts.indexes[0], /UNIQUE INDEX/);
 });
 

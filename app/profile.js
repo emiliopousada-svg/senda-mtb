@@ -57,6 +57,19 @@ function profileSetLocationNote(message) {
     if (note) note.textContent = message;
 }
 
+function profileApplyCompetitionCategories(record) {
+    if (!record) return;
+    const bikeCategory = document.getElementById('profile-bike-category');
+    const skillLevel = document.getElementById('profile-skill-level');
+    if (bikeCategory && document.activeElement !== bikeCategory) {
+        bikeCategory.value = ['mtb', 'e_mtb'].includes(record.bikeCategory) ? record.bikeCategory : '';
+    }
+    if (skillLevel && document.activeElement !== skillLevel) {
+        skillLevel.value = ['beginner', 'intermediate', 'advanced'].includes(record.skillLevel)
+            ? record.skillLevel : '';
+    }
+}
+
 function profileOpenEditorOnFirstVisit() {
     if (typeof document === 'undefined') return false;
     if (!document.getElementById('profile-location-input')
@@ -134,6 +147,7 @@ function profileStartLocationSync(uid) {
 }
 
 function profileApplyAccountLocation(record) {
+    profileApplyCompetitionCategories(record);
     const uid = profileCurrentUid();
     if (!uid || !record) return;
     try {
@@ -365,6 +379,61 @@ function profileBindUI() {
             toast('La localidad sigue guardada en este dispositivo y se reintentará al conectar.');
         } finally {
             if (saveButton) saveButton.disabled = false;
+        }
+    });
+
+    document.getElementById('profile-competition-editor')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const status = document.getElementById('profile-competition-note');
+        const uid = profileCurrentUid();
+        if (!uid) {
+            status.textContent = 'Inicia sesión para guardar las categorías de competición.';
+            toast('Inicia sesión para guardar tus categorías.');
+            return;
+        }
+        if (!navigator.onLine) {
+            status.textContent = 'Conéctate a internet para guardar las categorías en tu cuenta.';
+            toast('Necesitas conexión para guardar tus categorías.');
+            return;
+        }
+        const bikeCategory = document.getElementById('profile-bike-category').value;
+        const skillLevel = document.getElementById('profile-skill-level').value;
+        if (bikeCategory && !['mtb', 'e_mtb'].includes(bikeCategory)) {
+            status.textContent = 'El tipo de bicicleta seleccionado no es válido.';
+            return;
+        }
+        if (skillLevel && !['beginner', 'intermediate', 'advanced'].includes(skillLevel)) {
+            status.textContent = 'El nivel seleccionado no es válido.';
+            return;
+        }
+        const button = event.currentTarget.querySelector('button[type="submit"]');
+        const server = Cloud.server;
+        const authGeneration = Cloud.authGeneration;
+        const isCurrent = () => profileCurrentUid() === uid
+            && Cloud.server === server && Cloud.authGeneration === authGeneration;
+        if (button) button.disabled = true;
+        try {
+            const updated = await cloudApi(
+                `/api/collections/users/records/${encodeURIComponent(uid)}`,
+                'PATCH',
+                { bikeCategory, skillLevel },
+                { server }
+            );
+            if (!isCurrent() || updated.id !== uid) return;
+            if (typeof Cloud.invalidateProfileReads === 'function') Cloud.invalidateProfileReads();
+            await Cloud.setSession({ ...updated, groupCode: Cloud.groupCode });
+            profileApplyCompetitionCategories(updated);
+            status.textContent = 'Categorías guardadas en tu cuenta.';
+            if (typeof loadGroupRankings === 'function') void loadGroupRankings();
+            toast('Categorías de competición guardadas.');
+        } catch (error) {
+            if (isCurrent()) {
+                console.warn('No se pudieron guardar las categorías de competición:', error);
+                status.textContent = `No se pudieron guardar las categorías: ${error.message || 'error de conexión'}`;
+                toast('No se pudieron guardar las categorías.', 6000);
+            }
+        } finally {
+            if (button) button.disabled = false;
         }
     });
 
