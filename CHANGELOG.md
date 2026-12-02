@@ -5,6 +5,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.98] - 2026-12-02
+
+### Corregido
+* **Pruebas de sesión:** separa las pruebas anidadas de renovación para evitar cancelaciones en Linux y mantener la suite de CI fiable.
+
 ## [0.2.97] - 2026-12-02
 
 ### Añadido
