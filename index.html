@@ -1021,7 +1021,6 @@
                     <div class="tools-grid">
                         <button class="tool-card" type="button" data-tool="safety"><span aria-hidden="true">⬡</span><strong>Seguridad</strong></button>
                         <button class="tool-card" type="button" data-tool="garage"><span aria-hidden="true">♧</span><strong>Garaje</strong></button>
-                        <button class="tool-card" type="button" data-tool="calendar"><span aria-hidden="true">▦</span><strong>Calendario</strong></button>
                         <button class="tool-card" type="button" data-tool="recording"><span aria-hidden="true">🎛</span><strong>Panel de grabación</strong></button>
                         <button class="tool-card" type="button" data-tool="sensors"><span aria-hidden="true">📡</span><strong>Sensores Bluetooth</strong></button>
                         <button class="tool-card" type="button" data-tool="maps"><span aria-hidden="true">🗺</span><strong>Mapas</strong></button>
@@ -1158,66 +1157,6 @@
                         </label>
                     </section>
                 </section>
-                <section id="calendar-workspace" class="calendar-workspace" aria-labelledby="calendar-title" hidden>
-                    <header class="calendar-header">
-                        <button id="calendar-back" class="calendar-icon-button" type="button" aria-label="Volver a Más herramientas">‹</button>
-                        <h2 id="calendar-title">Calendario</h2>
-                        <button id="calendar-add" class="calendar-icon-button calendar-add-button" type="button" aria-label="Añadir evento">+</button>
-                    </header>
-                    <section class="calendar-month-panel" aria-label="Calendario mensual">
-                        <div class="calendar-month-toolbar">
-                            <button id="calendar-prev" type="button" aria-label="Mes anterior">‹</button>
-                            <h3 id="calendar-month-label"></h3>
-                            <button id="calendar-next" type="button" aria-label="Mes siguiente">›</button>
-                        </div>
-                        <div class="calendar-weekdays" aria-hidden="true">
-                            <span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span>
-                        </div>
-                        <div id="calendar-grid" class="calendar-grid" aria-label="Días del mes"></div>
-                        <div class="calendar-legend" aria-label="Categorías de evento">
-                            <span><i class="calendar-dot-route"></i>Ruta</span>
-                            <span><i class="calendar-dot-meetup"></i>Quedada</span>
-                            <span><i class="calendar-dot-garage"></i>Garaje</span>
-                        </div>
-                    </section>
-                    <section class="calendar-events-section" aria-labelledby="calendar-events-title">
-                        <header class="calendar-section-heading">
-                            <h2 id="calendar-events-title">Próximos eventos</h2>
-                            <p id="calendar-events-context"></p>
-                        </header>
-                        <div id="calendar-events-list" class="calendar-events-list"></div>
-                        <p id="calendar-status" class="calendar-status" role="status" aria-live="polite"></p>
-                    </section>
-                    <dialog id="calendar-create-dialog" class="calendar-dialog" aria-labelledby="calendar-dialog-title">
-                        <form id="calendar-form" class="calendar-form">
-                            <header>
-                                <h2 id="calendar-dialog-title">Nuevo evento</h2>
-                                <button id="calendar-dialog-close" class="calendar-dialog-close" type="button" aria-label="Cerrar">×</button>
-                            </header>
-                            <label for="calendar-event-category">Categoría</label>
-                            <select id="calendar-event-category" required>
-                                <option value="route">Ruta planificada</option>
-                                <option value="meetup">Quedada grupal</option>
-                                <option value="garage">Garaje</option>
-                            </select>
-                            <label for="calendar-event-title">Título</label>
-                            <input id="calendar-event-title" type="text" maxlength="80" placeholder="Ej.: Ruta por el río Verdugo" required>
-                            <div class="calendar-date-time">
-                                <label for="calendar-event-date">Fecha
-                                    <input id="calendar-event-date" type="date" required>
-                                </label>
-                                <label for="calendar-event-time">Hora
-                                    <input id="calendar-event-time" type="time" required>
-                                </label>
-                            </div>
-                            <p id="calendar-form-status" class="calendar-status" role="status" aria-live="polite"></p>
-                            <footer>
-                                <button id="calendar-cancel" class="calendar-cancel-button" type="button">Cancelar</button>
-                                <button class="calendar-save-button" type="submit">Guardar evento</button>
-                            </footer>
-                        </form>
-                    </dialog>
-                </section>
                 <section id="garage-workspace" class="safety-workspace garage-workspace" aria-labelledby="garage-title" hidden>
                     <button id="garage-back" class="safety-back" type="button">← Más herramientas</button>
                     <header class="safety-heading">
@@ -1342,7 +1281,7 @@
         <form id="route-edit-form" class="route-edit-form">
             <header>
                 <h2 id="route-edit-title">Editar ruta</h2>
-                <button id="route-edit-close" class="calendar-dialog-close" type="button" aria-label="Cerrar">×</button>
+                <button id="route-edit-close" class="route-edit-dialog-close" type="button" aria-label="Cerrar">×</button>
             </header>
             <label for="route-edit-name">Nombre</label>
             <input id="route-edit-name" type="text" maxlength="80" required>
@@ -1351,8 +1290,8 @@
             <label for="route-edit-description">Descripción (opcional)</label>
             <textarea id="route-edit-description" maxlength="500" rows="4"></textarea>
             <footer>
-                <button id="route-edit-cancel" class="calendar-cancel-button" type="button">Cancelar</button>
-                <button class="calendar-save-button" type="submit">Guardar cambios</button>
+                <button id="route-edit-cancel" class="route-edit-cancel-button" type="button">Cancelar</button>
+                <button class="route-edit-save-button" type="submit">Guardar cambios</button>
             </footer>
         </form>
     </dialog>

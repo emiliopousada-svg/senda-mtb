@@ -155,7 +155,7 @@ test('hardware back preserves the required form when no emergency contacts exist
 test('group live-location opt-in appears with the active group, not in general settings', () => {
     const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
     const settingsStart = html.indexOf('id="misc-settings-workspace"');
-    const settingsEnd = html.indexOf('id="calendar-workspace"', settingsStart);
+    const settingsEnd = html.indexOf('id="garage-workspace"', settingsStart);
     const groupPrivacyHint = html.indexOf('Los grupos son opcionales:');
     const connectedStart = html.indexOf('id="group-connected"');
     const sharingStart = html.indexOf('id="group-sharing-controls"', connectedStart);

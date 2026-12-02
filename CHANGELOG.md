@@ -18,6 +18,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Build Android:** alinea el wrapper de Gradle 8.13 con AGP y el flujo de CI.
 * **Arquitectura GPS:** encapsula el watcher nativo y sus reintentos en un servicio con estado privado y dependencias explícitas.
 
+### Eliminado
+* **Calendario:** se retira la función y su acceso desde el centro de control; los eventos locales existentes no se borran.
+
 ## [0.2.95] - 2026-12-02
 
 ### Corregido

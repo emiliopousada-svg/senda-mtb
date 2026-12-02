@@ -523,15 +523,11 @@ test('hardware back closes the enlarged avatar before navigating away', () => {
     assert.equal(vm.runInContext('currentPage', context), 5);
 });
 
-test('closing tool workspaces restores the hub and closes the calendar dialog', () => {
+test('closing tool workspaces restores the hub', () => {
     class FakeElement {
-        constructor(hidden = true) {
-            this.hidden = hidden;
-            this.open = true;
-        }
+        constructor(hidden = true) { this.hidden = hidden; }
 
         addEventListener() {}
-        close() { this.open = false; }
         scrollTo() {}
     }
 
@@ -542,12 +538,10 @@ test('closing tool workspaces restores the hub and closes the calendar dialog', 
         ['.tools-page-heading', new FakeElement(true)],
         ['safety-workspace', new FakeElement(false)],
         ['garage-workspace', new FakeElement(false)],
-        ['calendar-workspace', new FakeElement(false)],
         ['recording-settings-workspace', new FakeElement(false)],
         ['sensors-workspace', new FakeElement(false)],
         ['maps-workspace', new FakeElement(false)],
-        ['misc-settings-workspace', new FakeElement(false)],
-        ['calendar-create-dialog', new FakeElement(false)]
+        ['misc-settings-workspace', new FakeElement(false)]
     ]);
     const context = vm.createContext({
         document: {
@@ -563,12 +557,10 @@ test('closing tool workspaces restores the hub and closes the calendar dialog', 
     assert.equal(elements.get('.tools-page-heading').hidden, false);
     assert.equal(elements.get('safety-workspace').hidden, true);
     assert.equal(elements.get('garage-workspace').hidden, true);
-    assert.equal(elements.get('calendar-workspace').hidden, true);
     assert.equal(elements.get('recording-settings-workspace').hidden, true);
     assert.equal(elements.get('sensors-workspace').hidden, true);
     assert.equal(elements.get('maps-workspace').hidden, true);
     assert.equal(elements.get('misc-settings-workspace').hidden, true);
-    assert.equal(elements.get('calendar-create-dialog').open, false);
     assert.equal(context.toolsHandleBackButton(), false);
 });
 
@@ -583,7 +575,7 @@ test('opening a control-center workspace hides the hub and shows only the chosen
     }
 
     const workspaceIds = [
-        'safety-workspace', 'garage-workspace', 'calendar-workspace',
+        'safety-workspace', 'garage-workspace',
         'recording-settings-workspace', 'sensors-workspace',
         'maps-workspace',
         'misc-settings-workspace'
@@ -614,4 +606,13 @@ test('opening a control-center workspace hides the hub and shows only the chosen
     const [scrollCall] = elements.get('.tools-page').scrollCalls;
     assert.equal(scrollCall.top, 0);
     assert.equal(scrollCall.behavior, 'auto');
+});
+
+test('calendar is removed from the control center and application bundle', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const prepareWeb = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-web.js'), 'utf8');
+
+    assert.doesNotMatch(html, /data-tool="calendar"|id="calendar-workspace"/);
+    assert.doesNotMatch(toolsSource, /calendar/);
+    assert.doesNotMatch(prepareWeb, /app\/calendar\.js/);
 });

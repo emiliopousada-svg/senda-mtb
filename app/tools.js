@@ -3,7 +3,6 @@
 const toolsWorkspaceIds = [
     'safety-workspace',
     'garage-workspace',
-    'calendar-workspace',
     'recording-settings-workspace',
     'sensors-workspace',
     'maps-workspace',
@@ -40,11 +39,9 @@ function toolsCloseWorkspaces() {
     const heading = document.querySelector('.tools-page-heading');
     const workspaces = toolsWorkspaceIds
         .map(id => document.getElementById(id));
-    const dialog = document.getElementById('calendar-create-dialog');
     workspaces.forEach(workspace => {
         if (workspace) workspace.hidden = true;
     });
-    if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
     if (hub) hub.hidden = false;
     if (heading) heading.hidden = false;
 }
@@ -67,9 +64,6 @@ document.querySelector('.tools-grid')?.addEventListener('click', event => {
             break;
         case 'garage':
             if (typeof garageOpenWorkspace === 'function') garageOpenWorkspace();
-            break;
-        case 'calendar':
-            if (typeof calendarOpenWorkspace === 'function') calendarOpenWorkspace();
             break;
         case 'recording':
             toolsOpenWorkspace('recording-settings-workspace');

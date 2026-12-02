@@ -161,7 +161,6 @@ writeScriptBundle('community.bundle.js', [
   'app/community-hub.js'
 ]);
 writeScriptBundle('tools.bundle.js', [
-  'app/calendar.js',
   'app/tools.js'
 ]);
 
