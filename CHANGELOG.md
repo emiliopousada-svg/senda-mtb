@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.96] - 2026-12-02
+
+### Corregido
+* **GPS en segundo plano:** reintenta de forma acotada recuperar el watcher tras un fallo y mantiene el GPS de primer plano mientras sea posible.
+* **Grabación offline:** permite iniciar actividades locales sin iniciar sesión; el permiso GPS sigue siendo obligatorio para grabaciones con trazado.
+* **Ubicación en directo:** renueva una vez la sesión ante errores 401/403 antes de detener los reintentos.
+* **Importación GPX/KML:** mueve el parseo pesado a un Web Worker y evita búsquedas globales por cada punto.
+* **Sensores BLE:** acorta a cuatro segundos el timeout de reconexión automática y declara que el escaneo no se usa para ubicación.
+* **Calendario:** elimina eventos de ejemplo que podían parecer citas reales.
+* **Documentación de seguridad:** corrige los plazos de retención y aclara que TLS depende de la configuración desplegada.
+* **Build Android:** alinea el wrapper de Gradle 8.13 con AGP y el flujo de CI.
+* **Arquitectura GPS:** encapsula el watcher nativo y sus reintentos en un servicio con estado privado y dependencias explícitas.
+
 ## [0.2.95] - 2026-12-02
 
 ### Corregido

@@ -22,8 +22,7 @@ const {
     buildSegments,
     autoPauseMovementThreshold,
     autoResumeMovementThreshold,
-    isDraftRecoverable,
-    rideAccountRequirement
+    isDraftRecoverable
 } = require('../app/recording.js');
 
 const gpsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
@@ -182,64 +181,6 @@ function appExitPreparationContext({
         context
     );
     context.cancelAppExitPreparation = () => { context.appExitInProgress = false; };
-    return { context, calls };
-}
-
-function bgWatcherContext(backgroundGeolocation) {
-    const calls = [];
-    const context = vm.createContext({
-        appExitInProgress: false,
-        isRecording: false,
-        isPaused: false,
-        bgWatcherId: null,
-        bgToken: 0,
-        bgDeniedShown: false,
-        bgStarting: false,
-        bgStartPromise: null,
-        bgFailureNotificationToken: null,
-        bgStartPromises: new Set(),
-        bgActive: false,
-        bgWatcherRemovals: new Set(),
-        bgWatcherCleanupIds: new Set(),
-        window: {
-            Capacitor: {
-                isNativePlatform: () => true,
-                Plugins: { BackgroundGeolocation: backgroundGeolocation }
-            }
-        },
-        document: { visibilityState: 'hidden' },
-        MAX_ACC_M: 30,
-        async ensureNotifPermission() {},
-        clearGpsWatch() {},
-        onPos() {},
-        startGps() {},
-        toast() {},
-        console: { warn() {} }
-    });
-    const pluginStart = recordingSource.indexOf('function bgPlugin() {');
-    const pluginEnd = recordingSource.indexOf('\nfunction removeBgWatcher', pluginStart);
-    const removalStart = recordingSource.indexOf('function removeBgWatcher(bg, id) {');
-    const removalEnd = recordingSource.indexOf('\nasync function ensureNotifPermission', removalStart);
-    const handlerStart = recordingSource.indexOf('function handleBgWatcherError(my, bg, error) {');
-    const start = recordingSource.indexOf('async function startBgWatcher() {');
-    const stop = recordingSource.indexOf('\nasync function stopBgWatcher(', start);
-    const stopEnd = recordingSource.indexOf('\nasync function prepareAppExit()', stop);
-    assert.notEqual(pluginStart, -1);
-    assert.notEqual(pluginEnd, -1);
-    assert.notEqual(removalStart, -1);
-    assert.notEqual(removalEnd, -1);
-    assert.notEqual(handlerStart, -1);
-    assert.notEqual(start, -1);
-    assert.notEqual(stop, -1);
-    assert.notEqual(stopEnd, -1);
-    vm.runInContext([
-        recordingSource.slice(pluginStart, pluginEnd),
-        recordingSource.slice(removalStart, removalEnd),
-        recordingSource.slice(handlerStart, start),
-        recordingSource.slice(start, stop),
-        recordingSource.slice(stop + 1, stopEnd),
-        'globalThis.startBgWatcher = startBgWatcher; globalThis.stopBgWatcher = stopBgWatcher;'
-    ].join('\n'), context);
     return { context, calls };
 }
 
@@ -460,7 +401,7 @@ test('recording cannot start or resume while app exit is in progress', async () 
     const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
     const startEnd = recordingSource.indexOf('\nfunction pauseRecording(', startStart);
     const resumeStart = recordingSource.indexOf('function resumeRecording(', startEnd);
-    const resumeEnd = recordingSource.indexOf('\n// Grabar una ruta exige', resumeStart);
+    const resumeEnd = recordingSource.indexOf('\nconst MAP_RECORDING_HOLD_MS', resumeStart);
     assert.notEqual(beginStart, -1);
     assert.notEqual(beginEnd, -1);
     assert.notEqual(startStart, -1);
@@ -478,230 +419,6 @@ test('recording cannot start or resume while app exit is in progress', async () 
     assert.equal(context.resumeRecording(), false);
     assert.equal(context.isRecording, false);
     assert.equal(context.isPaused, true);
-});
-
-test('failed background watcher removal prevents app exit and retains its ID for retry', async () => {
-    const { context } = bgWatcherContext({
-        removeWatcher: async () => { throw new Error('native removal failed'); }
-    });
-    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = true;', context);
-
-    await assert.rejects(context.stopBgWatcher({
-        resumeForegroundGps: false,
-        throwOnError: true
-    }), /native removal failed/);
-
-    assert.equal(vm.runInContext('bgWatcherId', context), 'watcher-1');
-});
-
-test('a watcher pending cleanup is removed before a fresh background watcher replaces it', async () => {
-    const calls = [];
-    let removeAttempts = 0;
-    const { context } = bgWatcherContext({
-        async addWatcher() {
-            calls.push('addWatcher');
-            return 'watcher-2';
-        },
-        async removeWatcher({ id }) {
-            calls.push(['removeWatcher', id]);
-            removeAttempts++;
-            if (removeAttempts === 1) throw new Error('native removal failed');
-        }
-    });
-    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = true;', context);
-    await context.stopBgWatcher({ resumeForegroundGps: false });
-    context.clearGpsWatch = () => calls.push('clearGpsWatch');
-
-    assert.equal(context.bgWatcherId, 'watcher-1');
-    assert.equal(context.bgWatcherCleanupIds.has('watcher-1'), true);
-    assert.equal(await context.startBgWatcher(), true);
-
-    assert.deepEqual(calls, [
-        ['removeWatcher', 'watcher-1'],
-        ['removeWatcher', 'watcher-1'],
-        'addWatcher',
-        'clearGpsWatch'
-    ]);
-    assert.equal(context.bgWatcherId, 'watcher-2');
-});
-
-test('background watcher startup is blocked while app exit is in progress', async () => {
-    const calls = [];
-    const { context } = bgWatcherContext({
-        addWatcher() { calls.push('addWatcher'); }
-    });
-    context.appExitInProgress = true;
-
-    assert.equal(await context.startBgWatcher(), false);
-    assert.deepEqual(calls, []);
-});
-
-test('background watcher startup reuses an existing watcher before its first usable fix', async () => {
-    const calls = [];
-    const { context } = bgWatcherContext({
-        addWatcher() { calls.push('addWatcher'); }
-    });
-    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = false;', context);
-    context.clearGpsWatch = () => calls.push('clearGpsWatch');
-
-    assert.equal(await context.startBgWatcher(), true);
-    assert.equal(context.bgActive, true);
-    assert.deepEqual(calls, ['clearGpsWatch']);
-});
-
-test('a registered background watcher becomes active before its first GPS fix', async () => {
-    const calls = [];
-    const { context } = bgWatcherContext({
-        async addWatcher() {
-            calls.push('addWatcher');
-            return 'watcher-1';
-        }
-    });
-    context.clearGpsWatch = () => calls.push('clearGpsWatch');
-
-    assert.equal(await context.startBgWatcher(), true);
-
-    assert.equal(context.bgWatcherId, 'watcher-1');
-    assert.equal(context.bgActive, true);
-    assert.equal(context.bgStarting, false);
-    assert.deepEqual(calls, ['addWatcher', 'clearGpsWatch']);
-});
-
-test('background GPS disables the distance filter during recording but keeps it for route following', async () => {
-    const options = [];
-    const { context: recordingContext } = bgWatcherContext({
-        async addWatcher(settings) { options.push(settings); return 'recording-watcher'; }
-    });
-    recordingContext.isRecording = true;
-    await recordingContext.startBgWatcher();
-
-    assert.equal(options[0].distanceFilter, 0);
-
-    const { context: followingContext } = bgWatcherContext({
-        async addWatcher(settings) { options.push(settings); return 'following-watcher'; }
-    });
-    await followingContext.startBgWatcher();
-
-    assert.equal(options[1].distanceFilter, 6);
-});
-
-test('background watcher failure while recording hidden sends a local notification', async () => {
-    const { context } = bgWatcherContext({ async removeWatcher() {} });
-    const notifications = [];
-    context.isRecording = true;
-    context.bgToken = 7;
-    context.bgWatcherId = 'watcher-1';
-    context.window.Capacitor.Plugins.LocalNotifications = {
-        async checkPermissions() { return { display: 'granted' }; },
-        async schedule(value) { notifications.push(value); }
-    };
-
-    context.handleBgWatcherError(
-        7,
-        context.window.Capacitor.Plugins.BackgroundGeolocation,
-        new Error('location provider stopped')
-    );
-    await new Promise(resolve => setImmediate(resolve));
-
-    assert.equal(notifications.length, 1);
-    assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
-});
-
-test('stale background GPS notification is skipped after recording resumes or app becomes visible', async () => {
-    let resolvePermission;
-    const notifications = [];
-    const { context } = bgWatcherContext({ async removeWatcher() {} });
-    context.isRecording = true;
-    context.bgToken = 7;
-    context.bgWatcherId = 'watcher-1';
-    context.window.Capacitor.Plugins.LocalNotifications = {
-        checkPermissions() {
-            return new Promise(resolve => { resolvePermission = resolve; });
-        },
-        async schedule(value) { notifications.push(value); }
-    };
-
-    context.handleBgWatcherError(
-        7,
-        context.window.Capacitor.Plugins.BackgroundGeolocation,
-        new Error('location provider stopped')
-    );
-    await new Promise(resolve => setImmediate(resolve));
-    context.document.visibilityState = 'visible';
-    resolvePermission({ display: 'granted' });
-    await new Promise(resolve => setImmediate(resolve));
-
-    assert.deepEqual(notifications, []);
-});
-
-test('resuming waits for a paused watcher removal and retains the ID after a delayed failure', async () => {
-    let rejectFirstRemoval;
-    let removeAttempts = 0;
-    let addAttempts = 0;
-    const calls = [];
-    const { context } = bgWatcherContext({
-        addWatcher() {
-            addAttempts++;
-            return Promise.resolve('watcher-2');
-        },
-        removeWatcher({ id }) {
-            calls.push(['removeWatcher', id]);
-            removeAttempts++;
-            if (removeAttempts === 1) {
-                return new Promise((resolve, reject) => { rejectFirstRemoval = reject; });
-            }
-            return Promise.resolve();
-        }
-    });
-    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = true;', context);
-
-    const stopping = context.stopBgWatcher({ resumeForegroundGps: false });
-    await new Promise(resolve => setImmediate(resolve));
-    const starting = context.startBgWatcher();
-    await new Promise(resolve => setImmediate(resolve));
-
-    assert.deepEqual(calls, [['removeWatcher', 'watcher-1']]);
-    assert.equal(addAttempts, 0);
-
-    rejectFirstRemoval(new Error('delayed removal failure'));
-    assert.equal(await starting, false);
-    await stopping;
-    assert.equal(vm.runInContext('bgWatcherId', context), 'watcher-1');
-
-    await context.stopBgWatcher({ resumeForegroundGps: false, throwOnError: true });
-
-    assert.deepEqual(calls, [
-        ['removeWatcher', 'watcher-1'],
-        ['removeWatcher', 'watcher-1']
-    ]);
-    assert.equal(addAttempts, 0);
-    assert.equal(vm.runInContext('bgWatcherId', context), null);
-});
-
-test('stopping an active background watcher waits for native removal', async () => {
-    let resolveRemoval;
-    const calls = [];
-    const { context } = bgWatcherContext({
-        removeWatcher({ id }) {
-            calls.push(['removeWatcher', id]);
-            return new Promise(resolve => { resolveRemoval = resolve; });
-        }
-    });
-    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = true;', context);
-
-    let stopped = false;
-    const stopping = context.stopBgWatcher({
-        resumeForegroundGps: false,
-        throwOnError: true
-    }).then(() => { stopped = true; });
-    await new Promise(resolve => setImmediate(resolve));
-
-    assert.deepEqual(calls, [['removeWatcher', 'watcher-1']]);
-    assert.equal(stopped, false);
-
-    resolveRemoval();
-    await stopping;
-    assert.equal(stopped, true);
 });
 
 test('app exit clears foreground GPS watch and retry timer', () => {
@@ -746,7 +463,7 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
         gpsRetryDelay: 2000,
         gpsPermissionDenied: false,
         gpsPermissionNoticeShown: false,
-        bgActive: false,
+        gpsBackgroundIsActive: () => false,
         navigator: {
             geolocation: {
                 getCurrentPosition(success, error) {
@@ -780,50 +497,12 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
     assert.equal(context.gpsAppExitPrepared, true);
 });
 
-test('stopping during watcher startup waits until the newly added watcher is removed', async () => {
-    let resolveAdd;
-    let resolveRemoval;
-    let notifyAdd;
-    const calls = [];
-    const addCalled = new Promise(resolve => { notifyAdd = resolve; });
-    const { context } = bgWatcherContext({
-        addWatcher() {
-            calls.push('addWatcher');
-            notifyAdd();
-            return new Promise(resolve => { resolveAdd = resolve; });
-        },
-        removeWatcher({ id }) {
-            calls.push(['removeWatcher', id]);
-            return new Promise(resolve => { resolveRemoval = resolve; });
-        }
-    });
-
-    const starting = context.startBgWatcher();
-    await addCalled;
-    const stopping = context.stopBgWatcher({
-        resumeForegroundGps: false,
-        throwOnError: true
-    });
-    resolveAdd('watcher-2');
-    await new Promise(resolve => setImmediate(resolve));
-
-    assert.deepEqual(calls, ['addWatcher', ['removeWatcher', 'watcher-2']]);
-    let stopped = false;
-    stopping.then(() => { stopped = true; });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(stopped, false);
-
-    resolveRemoval();
-    assert.equal(await starting, false);
-    await stopping;
-    assert.equal(stopped, true);
-});
-
 function draftRestoreContext(draft, chunks = [], modalResult = true) {
     const calls = [];
     const context = vm.createContext({
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        clearBgWatcherRecovery() {},
         DB: {
             async kvGet(key) {
                 calls.push(['get', key]);
@@ -852,6 +531,7 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
     const writes = [];
     const context = vm.createContext({
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        clearBgWatcherRecovery() {},
         DB: {
             kvSaveDraft(draft, chunks) {
                 writes.push({ draft, chunks });
@@ -992,7 +672,7 @@ function recordingHoldContext() {
     return { button, timers, activations };
 }
 
-function activitySelectionContext(accountReady = true, lastActivityType = null, gpsReady = true) {
+function activitySelectionContext(lastActivityType = null, gpsReady = true) {
     class Element {
         constructor() {
             this.children = [];
@@ -1047,10 +727,6 @@ function activitySelectionContext(accountReady = true, lastActivityType = null, 
         },
         btnStart: elements['btn-start'],
         bindMapRecordingHold() {},
-        ensureRideAccount: async () => {
-            calls.push(['ensureRideAccount']);
-            return accountReady;
-        },
         gpsPrepareForRecording: async () => {
             calls.push(['gpsPrepareForRecording']);
             return gpsReady;
@@ -1515,7 +1191,6 @@ test('activity choice shows the supported types and starts only the confirmed se
 
     assert.equal(dialog.open, false);
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['gpsPrepareForRecording'],
         ['startRecording', 'road', false]
     ]);
@@ -1536,7 +1211,6 @@ test('indoor mode is independent and deselects the previous activity', async () 
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['startRecording', 'mtb', true]
     ]);
 });
@@ -1556,7 +1230,6 @@ test('selecting an activity deselects indoor', async () => {
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['gpsPrepareForRecording'],
         ['startRecording', 'road', false]
     ]);
@@ -1570,7 +1243,6 @@ test('indoor activity skips GPS preparation and starts in no-track mode', async 
     await elements['activity-type-start'].trigger('click');
 
     assert.deepEqual(calls, [
-        ['ensureRideAccount'],
         ['startRecording', 'mtb', true]
     ]);
 });
@@ -1586,28 +1258,31 @@ test('canceling activity choice does not start or authenticate', async () => {
     assert.deepEqual(calls, []);
 });
 
-test('activity choice still requires a ride account before recording', async () => {
-    const { elements, calls } = activitySelectionContext(false);
+test('activity choice starts locally without an account when GPS is available', async () => {
+    const { elements, calls } = activitySelectionContext();
     const dialog = elements['activity-type-dialog'];
 
     await elements['btn-start'].trigger('click');
     await elements['activity-type-start'].trigger('click');
 
     assert.equal(dialog.open, false);
-    assert.deepEqual(calls, [['ensureRideAccount']]);
+    assert.deepEqual(calls, [
+        ['gpsPrepareForRecording'],
+        ['startRecording', 'mtb', false]
+    ]);
 });
 
 test('activity choice does not start recording when GPS services remain disabled', async () => {
-    const { elements, calls } = activitySelectionContext(true, null, false);
+    const { elements, calls } = activitySelectionContext(null, false);
 
     await elements['btn-start'].trigger('click');
     await elements['activity-type-start'].trigger('click');
 
-    assert.deepEqual(calls, [['ensureRideAccount'], ['gpsPrepareForRecording']]);
+    assert.deepEqual(calls, [['gpsPrepareForRecording']]);
 });
 
 test('activity chooser defaults to the last saved activity and falls back for unknown values', async () => {
-    const { elements, storageCalls } = activitySelectionContext(true, 'horse');
+    const { elements, storageCalls } = activitySelectionContext('horse');
 
     await elements['btn-start'].trigger('click');
 
@@ -1615,7 +1290,7 @@ test('activity chooser defaults to the last saved activity and falls back for un
     assert.equal(horse.attributes['aria-pressed'], 'true');
     assert.deepEqual(storageCalls, [['getItem', 'mtb_pro_last_activity_type']]);
 
-    const unknown = activitySelectionContext(true, 'unsupported');
+    const unknown = activitySelectionContext('unsupported');
     await unknown.elements['btn-start'].trigger('click');
     const mountainBike = unknown.elements['activity-type-options'].children[0];
     assert.equal(mountainBike.attributes['aria-pressed'], 'true');
@@ -2106,15 +1781,4 @@ test('GPS tracking options configure high accuracy appropriately', () => {
     assert.equal(GPS_ACTIVE_OPTIONS.maximumAge, 0);
     assert.equal(GPS_LOW_POWER_OPTIONS.enableHighAccuracy, false);
     assert.equal(GPS_LOW_POWER_OPTIONS.maximumAge, 10000);
-});
-
-test('recording requires a signed-in account with a nickname', () => {
-    const cloud = (logged, nickname) => ({ loggedIn: () => logged, nickname });
-    assert.equal(rideAccountRequirement(null), 'login');
-    assert.equal(rideAccountRequirement(cloud(false, 'Emilio')), 'login');
-    assert.equal(rideAccountRequirement(cloud(true, '')), 'nickname');
-    assert.equal(rideAccountRequirement(cloud(true, '   ')), 'nickname');
-    const privateAccount = cloud(true, 'Emilio');
-    assert.equal(privateAccount.groupCode, undefined);
-    assert.equal(rideAccountRequirement(privateAccount), null);
 });

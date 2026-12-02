@@ -286,6 +286,71 @@ test('explicit live-location opt-in publishes only the active group location', a
     assert.equal(writes[0].payload.lon, -3);
 });
 
+test('live-location publishing refreshes an expired session and retries once', async () => {
+    const { context, cloud } = groupsContext();
+    const requests = [];
+    let refreshes = 0;
+    context.safetyGroupTrackingEnabled = () => true;
+    context.MAX_ACC_M = 100;
+    context.isRecording = true;
+    context.isPaused = false;
+    context.lastLat = 40;
+    context.lastLon = -3;
+    context.lastPositionAt = Date.now();
+    context.lastAccuracy = 5;
+    context.DB = {
+        async kvGet() { return null; },
+        async kvDel() {},
+        async kvSet() {}
+    };
+    context.refreshFriends = () => {};
+    cloud.refreshSession = async () => {
+        refreshes++;
+        return { id: cloud.uid, groupCode: cloud.groupCode };
+    };
+    context.cloudApi = async (url, method = 'GET', payload) => {
+        requests.push({ url, method, payload });
+        if (requests.length === 1) throw Object.assign(new Error('expired'), { status: 401 });
+        if (method === 'GET') return { items: [] };
+        if (method === 'POST') return { id: 'location-1' };
+        throw new Error(`Unexpected request: ${method} ${url}`);
+    };
+
+    await context.publishMyLocation(true);
+
+    assert.equal(refreshes, 1);
+    assert.equal(requests.filter(request => request.method === 'POST').length, 1);
+    assert.equal(vm.runInContext('liveLocationRetryBlockedKey', context), '');
+});
+
+test('live-location publishing blocks retries only when session refresh fails', async () => {
+    const { context, cloud } = groupsContext();
+    context.safetyGroupTrackingEnabled = () => true;
+    context.MAX_ACC_M = 100;
+    context.isRecording = true;
+    context.isPaused = false;
+    context.lastLat = 40;
+    context.lastLon = -3;
+    context.lastPositionAt = Date.now();
+    context.lastAccuracy = 5;
+    context.DB = {
+        async kvGet() { return null; },
+        async kvDel() {},
+        async kvSet() {}
+    };
+    context.cloudApi = async () => {
+        throw Object.assign(new Error('expired'), { status: 401 });
+    };
+    cloud.refreshSession = async () => null;
+
+    await context.publishMyLocation(true);
+
+    assert.equal(
+        vm.runInContext('liveLocationRetryBlockedKey', context),
+        context.liveLocationIdentityKey()
+    );
+});
+
 test('removing live location waits for an in-flight publish before deleting the final record', async () => {
     const { context } = groupsContext();
     let finishPost;

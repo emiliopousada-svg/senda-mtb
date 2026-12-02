@@ -1,0 +1,313 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { createGpsBackgroundService } = require('../app/gps-background.js');
+
+function backgroundGpsFixture(options = {}) {
+    const calls = [];
+    const callbacks = new Map();
+    const timers = new Map();
+    const timerDelays = [];
+    const state = {
+        appExiting: false,
+        recording: false,
+        paused: false,
+        indoor: false,
+        hidden: true,
+        notifications: null
+    };
+    let timerId = 0;
+    let watcherNumber = 0;
+    const plugin = {
+        async addWatcher(settings, callback) {
+            calls.push(['addWatcher', settings]);
+            const id = options.addWatcher
+                ? await options.addWatcher(settings, callback)
+                : `watcher-${++watcherNumber}`;
+            if (typeof id === 'string') callbacks.set(id, callback);
+            return id;
+        },
+        async removeWatcher({ id }) {
+            calls.push(['removeWatcher', id]);
+            if (options.removeWatcher) return options.removeWatcher({ id });
+        },
+        async openSettings() { calls.push(['openSettings']); }
+    };
+    const service = createGpsBackgroundService({
+        getPlugin: () => plugin,
+        getNotificationsPlugin: () => state.notifications,
+        isAppExiting: () => state.appExiting,
+        isRecording: () => state.recording,
+        isPaused: () => state.paused,
+        isIndoor: () => state.indoor,
+        isVisible: () => !state.hidden,
+        isHidden: () => state.hidden,
+        async ensureNotificationPermission() { calls.push(['ensureNotificationPermission']); },
+        async confirmLocationSettings(message) {
+            calls.push(['confirmLocationSettings', message]);
+            return Boolean(options.confirmLocationSettings);
+        },
+        clearForegroundGps() { calls.push(['clearForegroundGps']); },
+        startForegroundGps() { calls.push(['startForegroundGps']); },
+        onPosition(position) { calls.push(['position', position]); },
+        toast(message) { calls.push(['toast', message]); },
+        warn(message) { calls.push(['warn', message]); },
+        setTimeout(callback, delay) {
+            const id = ++timerId;
+            timers.set(id, callback);
+            timerDelays.push(delay);
+            return id;
+        },
+        clearTimeout(id) { timers.delete(id); }
+    });
+
+    return {
+        service,
+        state,
+        calls,
+        callbacks,
+        timers,
+        timerDelays,
+        async runNextTimer() {
+            const [id, callback] = timers.entries().next().value || [];
+            assert.notEqual(id, undefined, 'expected a scheduled recovery attempt');
+            timers.delete(id);
+            await callback();
+            await new Promise(resolve => setImmediate(resolve));
+        },
+        async flush() {
+            await new Promise(resolve => setImmediate(resolve));
+            await new Promise(resolve => setImmediate(resolve));
+        }
+    };
+}
+
+test('background GPS service registers one watcher and converts native fixes', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+
+    assert.equal(await fixture.service.start(), true);
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(await fixture.service.start(), true);
+    assert.equal(fixture.calls.filter(([name]) => name === 'addWatcher').length, 1);
+    assert.equal(
+        fixture.calls.find(([name]) => name === 'addWatcher')[1].distanceFilter,
+        0
+    );
+
+    fixture.callbacks.get('watcher-1')({
+        latitude: 42,
+        longitude: -8,
+        accuracy: 5,
+        altitude: 100,
+        altitudeAccuracy: 2,
+        speed: 3,
+        heading: 90,
+        time: 1234
+    });
+    const position = fixture.calls.find(([name]) => name === 'position')[1];
+    assert.deepEqual(JSON.parse(JSON.stringify(position)), {
+        coords: {
+            latitude: 42,
+            longitude: -8,
+            accuracy: 5,
+            altitude: 100,
+            altitudeAccuracy: 2,
+            speed: 3,
+            heading: 90
+        },
+        timestamp: 1234
+    });
+});
+
+test('background GPS uses route-following distance when not recording', async () => {
+    const fixture = backgroundGpsFixture();
+
+    assert.equal(await fixture.service.start(), true);
+    assert.equal(
+        fixture.calls.find(([name]) => name === 'addWatcher')[1].distanceFilter,
+        6
+    );
+});
+
+test('background watcher start is blocked during safe app exit', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.appExiting = true;
+
+    assert.equal(await fixture.service.start(), false);
+    assert.equal(fixture.calls.some(([name]) => name === 'addWatcher'), false);
+});
+
+test('failed watcher removal retains it for a later cleanup attempt', async () => {
+    let removeAttempts = 0;
+    const fixture = backgroundGpsFixture({
+        removeWatcher: async () => {
+            if (++removeAttempts === 1) throw new Error('native removal failed');
+        }
+    });
+    await fixture.service.start();
+
+    await assert.rejects(
+        fixture.service.stop({ resumeForegroundGps: false, throwOnError: true }),
+        /native removal failed/
+    );
+    assert.equal(fixture.service.isActive(), false);
+    await fixture.service.stop({ resumeForegroundGps: false, throwOnError: true });
+
+    assert.deepEqual(
+        fixture.calls.filter(([name]) => name === 'removeWatcher'),
+        [['removeWatcher', 'watcher-1'], ['removeWatcher', 'watcher-1']]
+    );
+});
+
+test('stale watcher cleanup completes before a replacement starts', async () => {
+    let removeAttempts = 0;
+    let addAttempts = 0;
+    const fixture = backgroundGpsFixture({
+        async addWatcher() { return `watcher-${++addAttempts}`; },
+        async removeWatcher() {
+            if (++removeAttempts === 1) throw new Error('native removal failed');
+        }
+    });
+    await fixture.service.start();
+    await fixture.service.stop({ resumeForegroundGps: false });
+
+    assert.equal(await fixture.service.start(), true);
+    assert.deepEqual(
+        fixture.calls.filter(([name]) => name === 'removeWatcher'),
+        [['removeWatcher', 'watcher-1'], ['removeWatcher', 'watcher-1']]
+    );
+    assert.equal(fixture.calls.filter(([name]) => name === 'addWatcher').length, 2);
+    assert.equal(fixture.service.isActive(), true);
+});
+
+test('hidden recording reports a background GPS failure by local notification', async () => {
+    const fixture = backgroundGpsFixture();
+    const notifications = [];
+    fixture.state.recording = true;
+    fixture.state.notifications = {
+        async checkPermissions() { return { display: 'granted' }; },
+        async schedule(value) { notifications.push(value); }
+    };
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+    await fixture.flush();
+
+    assert.equal(notifications.length, 1);
+    assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
+    assert.equal(fixture.timerDelays[0], 2000);
+});
+
+test('visible GPS failure keeps foreground tracking and applies bounded retry delays', async () => {
+    let addAttempts = 0;
+    const fixture = backgroundGpsFixture({
+        async addWatcher() {
+            if (++addAttempts === 1) return 'watcher-1';
+            throw new Error('native start failed');
+        }
+    });
+    fixture.state.recording = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    assert.equal(fixture.calls.filter(([name]) => name === 'startForegroundGps').length, 1);
+    for (let attempt = 0; attempt < 3; attempt++) await fixture.runNextTimer();
+
+    assert.deepEqual(fixture.timerDelays, [2000, 5000, 15000]);
+    assert.equal(fixture.calls.filter(([name]) => name === 'startForegroundGps').length, 2);
+    assert.ok(fixture.calls.some(([name, message]) =>
+        name === 'toast' && /No se pudo recuperar el GPS/.test(message)
+    ));
+    assert.equal(fixture.timers.size, 0);
+});
+
+test('stale notification permission results do not notify after recording becomes visible', async () => {
+    let resolvePermission;
+    const notifications = [];
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    fixture.state.notifications = {
+        checkPermissions() {
+            return new Promise(resolve => { resolvePermission = resolve; });
+        },
+        async schedule(value) { notifications.push(value); }
+    };
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+    await fixture.flush();
+    fixture.state.hidden = false;
+    resolvePermission({ display: 'granted' });
+    await fixture.flush();
+
+    assert.deepEqual(notifications, []);
+});
+
+test('unauthorized background tracking offers app settings while visible', async () => {
+    const fixture = backgroundGpsFixture({ confirmLocationSettings: true });
+    fixture.state.recording = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, Object.assign(new Error('permission denied'), {
+        code: 'NOT_AUTHORIZED'
+    }));
+    await fixture.flush();
+
+    assert.ok(fixture.calls.some(([name]) => name === 'confirmLocationSettings'));
+    assert.ok(fixture.calls.some(([name]) => name === 'openSettings'));
+    assert.equal(fixture.timerDelays.length, 0);
+});
+
+test('stopping an active watcher waits for native removal', async () => {
+    let resolveRemoval;
+    const fixture = backgroundGpsFixture({
+        removeWatcher() {
+            return new Promise(resolve => { resolveRemoval = resolve; });
+        }
+    });
+    await fixture.service.start();
+    let stopped = false;
+    const stopping = fixture.service.stop({
+        resumeForegroundGps: false,
+        throwOnError: true
+    }).then(() => { stopped = true; });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(stopped, false);
+    resolveRemoval();
+    await stopping;
+    assert.equal(stopped, true);
+});
+
+test('stopping during watcher startup removes the watcher before resolving', async () => {
+    let resolveAdd;
+    let resolveRemoval;
+    let signalAddStarted;
+    const fixture = backgroundGpsFixture({
+        addWatcher() {
+            signalAddStarted();
+            return new Promise(resolve => { resolveAdd = resolve; });
+        },
+        removeWatcher() {
+            return new Promise(resolve => { resolveRemoval = resolve; });
+        }
+    });
+    const addStarted = new Promise(resolve => { signalAddStarted = resolve; });
+
+    const starting = fixture.service.start();
+    await addStarted;
+    let stopped = false;
+    const stopping = fixture.service.stop({
+        resumeForegroundGps: false,
+        throwOnError: true
+    }).then(() => { stopped = true; });
+    resolveAdd('watcher-1');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(stopped, false);
+    resolveRemoval();
+    assert.equal(await starting, false);
+    await stopping;
+    assert.equal(stopped, true);
+});

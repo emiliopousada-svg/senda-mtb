@@ -6,7 +6,7 @@ The HTML shell and styles live in `index.html` and `styles.css`. Runtime code is
 
 `index.html` loads the Leaflet and MapLibre libraries followed by `core.bundle.js`, which `scripts/prepare-web.js` builds from ordered classic scripts. These scripts share application state and expose functions to inline handlers, so keep the order in that bundle intentional. `community.bundle.js` and `tools.bundle.js` are loaded on demand when their pages are opened.
 
-The core bundle loads configuration and the statistics engine first, then `community-route-geometry.js` before the map, route, and community-route consumers. That geometry module exposes its helpers through `CommunityRouteGeometry`. The community bundle contains social, segment, league, and hub UI modules.
+The core bundle loads configuration and the statistics engine first, then `community-route-geometry.js` before the map, route, and community-route consumers. `gps-background.js` is loaded between `gps.js` and `recording.js` and exposes a callback-based service for the native background watcher. The geometry module exposes its helpers through `CommunityRouteGeometry`. The community bundle contains social, segment, league, and hub UI modules.
 
 The statistics engine reads saved GPS points without modifying them. Its focused regression tests run with `npm run test:statistics`.
 The route-analysis view uses the engine's filtered GPS segments for Leaflet and keeps its map layers separate from the main map. Its elevation profile can be compared across two recorded activities and moves a marker to the selected GPS point; it uses the selected map style online and the existing IGN tile cache offline.
@@ -25,7 +25,7 @@ FIT import uses the MIT-licensed `fit-file-parser` package, bundled into the off
 
 Outside an active recording, Android follows the device's normal screen timeout. During a foreground recording, the Android activity prevents the display from turning off; after five minutes without touch or keyboard input, it lowers the actual window brightness and shows a touch-to-wake layer. When the app goes to the background, the system may turn off the display while native location tracking continues. Browsers use the Screen Wake Lock API and a dark overlay where native brightness control is unavailable.
 
-The web GPS watch uses low-power mode while the app is idle, switches to fresh high-accuracy fixes while recording or following a route, and stops when the app is hidden outside a recording. During native background recording, the background watcher replaces the web watch and uses the same four-metre movement threshold as track sampling. Poor-accuracy fixes and impossible jumps remain excluded from recorded tracks.
+The web GPS watch uses low-power mode while the app is idle, switches to fresh high-accuracy fixes while recording or following a route, and stops when the app is hidden outside a recording. `gps-background.js` owns the native background-watcher lifecycle and retries; `recording.js` coordinates the service through a small callback-based interface. During native background recording, the background watcher replaces the web watch and uses the same four-metre movement threshold as track sampling. Poor-accuracy fixes and impossible jumps remain excluded from recorded tracks.
 
 When following a route, the app detects significant turns from the route geometry and announces the direction about 50 metres ahead when voice guidance is enabled. Turn guidance works offline and complements the existing off-route and return-to-route announcements.
 

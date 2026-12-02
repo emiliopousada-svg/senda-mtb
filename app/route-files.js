@@ -57,8 +57,18 @@ function xmlLocalName(element) {
 }
 
 function xmlElementsByLocalName(root, name) {
-    return Array.from(root.getElementsByTagName('*'))
+    const elements = typeof root.getElementsByTagNameNS === 'function'
+        ? root.getElementsByTagNameNS('*', name)
+        : root.getElementsByTagName('*');
+    return Array.from(elements)
         .filter(element => xmlLocalName(element) === name);
+}
+
+function xmlDirectChildByLocalName(root, name) {
+    for (const child of root.children || []) {
+        if (xmlLocalName(child) === name) return child;
+    }
+    return null;
 }
 
 // Devuelve { name, segs: [ [ [lat, lon, alt|null, tMs|null], ... ], ... ] }
@@ -171,8 +181,8 @@ function parseTrack(text, fname) {
                     || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
                     throw new Error('El archivo GPX contiene una coordenada geográfica no válida.');
                 }
-                const ele = xmlElementsByLocalName(e, 'ele')[0];
-                const tm = xmlElementsByLocalName(e, 'time')[0];
+                const ele = xmlDirectChildByLocalName(e, 'ele');
+                const tm = xmlDirectChildByLocalName(e, 'time');
                 return [
                     lat, lon,
                     ele ? parseFloat(ele.textContent) : null,
@@ -196,6 +206,54 @@ function parseTrack(text, fname) {
         if (pointCount === 0) throw new Error(`El archivo ${expectedRoot.toUpperCase()} no contiene puntos de ruta.`);
     }
     return { name, segs };
+}
+
+function parseTrackInWorker(text, fname) {
+    if (typeof Worker === 'undefined' || typeof document === 'undefined') {
+        return Promise.resolve().then(() => parseTrack(text, fname));
+    }
+
+    let worker;
+    try {
+        worker = new Worker(new URL('app/route-files-worker.js', document.baseURI));
+    } catch (error) {
+        console.warn('No se pudo iniciar el trabajador de importación; se usará el modo compatible:', error);
+        return Promise.resolve().then(() => parseTrack(text, fname));
+    }
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (callback, value) => {
+            if (settled) return;
+            settled = true;
+            worker.terminate();
+            callback(value);
+        };
+        worker.onmessage = event => {
+            const result = event.data || {};
+            if (result.fallback) {
+                try { finish(resolve, parseTrack(text, fname)); }
+                catch (error) { finish(reject, error); }
+            } else if (result.error) {
+                finish(reject, new Error(result.error.message || 'No se pudo procesar el archivo.'));
+            } else if (result.parsed) {
+                finish(resolve, result.parsed);
+            } else {
+                finish(reject, new Error('El trabajador devolvió un resultado de importación no válido.'));
+            }
+        };
+        worker.onerror = event => {
+            finish(reject, new Error(event.message || 'Falló el trabajador de importación.'));
+        };
+        worker.onmessageerror = () => {
+            finish(reject, new Error('No se pudo recibir el resultado de la importación.'));
+        };
+        try {
+            worker.postMessage({ text, fname });
+        } catch (error) {
+            finish(reject, error);
+        }
+    });
 }
 
 async function parseFitTrack(buffer) {

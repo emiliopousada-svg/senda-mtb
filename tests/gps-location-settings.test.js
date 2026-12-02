@@ -122,7 +122,7 @@ test('route guidance starts background GPS on screen lock without losing the for
         window: { addEventListener() {} },
         followedRoute: { id: 'route-1' },
         isRecording: false,
-        bgActive: false,
+        gpsBackgroundIsActive: () => false,
         gpsRecenterPending: false,
         pendingGpsVisualState: null,
         startBgWatcher: () => { calls.push('startBgWatcher'); return Promise.resolve(false); },

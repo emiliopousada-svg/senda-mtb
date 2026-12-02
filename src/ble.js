@@ -88,7 +88,7 @@ window.MtbBle = {
     return BleClient.requestDevice({ services });
   },
 
-  async connectCharacteristic(deviceId, service, characteristic, onValue, onDisconnect) {
+  async connectCharacteristic(deviceId, service, characteristic, onValue, onDisconnect, options = {}) {
     let session = deviceSessions.get(deviceId);
     if (!session) {
       session = { connected: false, connecting: null, channels: new Map() };
@@ -105,7 +105,11 @@ window.MtbBle = {
     try {
       if (!session.connected) {
         if (!session.connecting) {
-          session.connecting = BleClient.connect(deviceId, id => notifyDisconnected(id, session), { timeout: 8000 })
+          session.connecting = BleClient.connect(
+            deviceId,
+            id => notifyDisconnected(id, session),
+            { timeout: Number.isFinite(options.timeout) ? options.timeout : 8000 }
+          )
             .then(() => { session.connected = true; })
             .finally(() => { session.connecting = null; });
         }
@@ -135,16 +139,16 @@ window.MtbBle = {
     }
   },
 
-  connect(deviceId, onHr, onDisconnect) {
-    return this.connectCharacteristic(deviceId, HR_SERVICE, HR_CHAR, v => onHr(parseHr(v)), onDisconnect);
+  connect(deviceId, onHr, onDisconnect, options) {
+    return this.connectCharacteristic(deviceId, HR_SERVICE, HR_CHAR, v => onHr(parseHr(v)), onDisconnect, options);
   },
 
-  connectCsc(deviceId, onReading, onDisconnect) {
-    return this.connectCharacteristic(deviceId, CSC_SERVICE, CSC_CHAR, v => onReading(parseCsc(v)), onDisconnect);
+  connectCsc(deviceId, onReading, onDisconnect, options) {
+    return this.connectCharacteristic(deviceId, CSC_SERVICE, CSC_CHAR, v => onReading(parseCsc(v)), onDisconnect, options);
   },
 
-  connectPower(deviceId, onPower, onDisconnect) {
-    return this.connectCharacteristic(deviceId, CYCLING_POWER_SERVICE, CYCLING_POWER_CHAR, v => onPower(parsePower(v)), onDisconnect);
+  connectPower(deviceId, onPower, onDisconnect, options) {
+    return this.connectCharacteristic(deviceId, CYCLING_POWER_SERVICE, CYCLING_POWER_CHAR, v => onPower(parsePower(v)), onDisconnect, options);
   },
 
   async disconnect(deviceId) {

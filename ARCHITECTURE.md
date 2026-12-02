@@ -11,7 +11,7 @@ La arquitectura actual de **senda-mtb** es modular por funcionalidad y se ejecut
 1. **Local-First & Offline-First:** La captura GPS, las rutas locales, los mapas descargados y varias consultas siguen funcionando sin conexión. Las funciones que dependen de PocketBase requieren conectividad y, en muchos casos, una sesión.
 2. **Módulos por funcionalidad:** Archivos como `recording.js`, `stats.js`, `profile.js` y módulos de comunidad coordinan eventos de UI, estado y llamadas a servicios. Algunos también leen o escriben `localStorage`; por tanto, la separación UI/dominio/datos no es estricta.
 3. **Estado compartido:** `state.js` declara variables globales mutables consumidas por varios scripts. El flujo es principalmente imperativo, con listeners de UI y plataforma; no existe un bus de eventos de aplicación ni un almacén reactivo al que la UI solo se suscriba.
-4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
+4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. `gps-background.js` encapsula el ciclo de vida del watcher nativo y recibe sus efectos mediante callbacks; `recording.js` coordina ese servicio. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
 
 ```mermaid
 flowchart TD
@@ -28,6 +28,7 @@ flowchart TD
         State["state.js: variables globales"]
         Pure["Cálculos y parsing reutilizables"]
         StorageRepo["storage.js: API de IndexedDB"]
+        GpsBackground["gps-background.js: servicio de watcher nativo"]
         CloudSync["cloud.js y módulos de sincronización"]
         CloudApi["cloud-api.js: transporte HTTP"]
     end
@@ -45,6 +46,7 @@ flowchart TD
 
     Features <--> State
     Features -.->|"cuando aplica"| Pure
+    Recording -->|"callbacks y estado requerido"| GpsBackground --> Capacitor
     Features -.->|"normalmente mediante DB"| StorageRepo --> IndexedDB
     Features -.->|"algunos módulos acceden directamente"| LocalStorage
     Features -.->|"orquestación"| CloudSync --> CloudApi --> PocketBase
@@ -113,6 +115,7 @@ senda-mtb/
 │   ├── state.js             # Variables de estado global compartidas
 │   ├── storage.js           # Repositorio IndexedDB y migraciones
 │   ├── gps.js               # Adquisición GPS y permisos
+│   ├── gps-background.js    # Servicio aislado del watcher GPS nativo
 │   ├── recording.js         # Ciclo de vida de grabación de actividad
 │   ├── map.js               # Controlador Leaflet y capas
 │   ├── offline-maps.js      # Caché y gestión de teselas offline

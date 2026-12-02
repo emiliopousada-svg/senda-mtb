@@ -79,42 +79,68 @@ function releaseWake() {
 }
 
 // ---- GPS en segundo plano (solo dentro del APK) ----
-let bgWatcherId = null, bgToken = 0, bgDeniedShown = false, bgStarting = false;
-let bgStartPromise = null;
-const bgStartPromises = new Set(), bgWatcherRemovals = new Set(), bgWatcherCleanupIds = new Set();
 let appExitInProgress = false;
-let bgFailureNotificationToken = null;
-
-function bgPlugin() {
-    const cap = window.Capacitor;
-    if (!(cap && cap.isNativePlatform && cap.isNativePlatform())) return null;
-    return (cap.Plugins && cap.Plugins.BackgroundGeolocation) || null;
-}
-
-function removeBgWatcher(bg, id) {
-    const removal = Promise.resolve().then(() => bg.removeWatcher({ id }));
-    bgWatcherRemovals.add(removal);
-    removal.then(
-        () => {
-            bgWatcherRemovals.delete(removal);
-            bgWatcherCleanupIds.delete(id);
+let gpsBackgroundService = null;
+if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'function') {
+    gpsBackgroundService = createGpsBackgroundService({
+        getPlugin() {
+            const capacitor = window.Capacitor;
+            if (!(capacitor && capacitor.isNativePlatform && capacitor.isNativePlatform())) return null;
+            return capacitor.Plugins && capacitor.Plugins.BackgroundGeolocation || null;
         },
-        () => {
-            bgWatcherRemovals.delete(removal);
-            bgWatcherCleanupIds.add(id);
-        }
-    );
-    return removal;
+        getNotificationsPlugin() {
+            const capacitor = window.Capacitor;
+            return capacitor && capacitor.Plugins && capacitor.Plugins.LocalNotifications;
+        },
+        isAppExiting: () => appExitInProgress,
+        isRecording: () => isRecording,
+        isPaused: () => isPaused,
+        isIndoor: () => recordingIndoor,
+        isVisible: () => document.visibilityState === 'visible',
+        isHidden: () => document.visibilityState === 'hidden',
+        async ensureNotificationPermission() {
+            try {
+                const capacitor = window.Capacitor;
+                const notifications = capacitor && capacitor.Plugins && capacitor.Plugins.LocalNotifications;
+                if (!notifications) return;
+                const permission = await notifications.checkPermissions();
+                if (permission.display !== 'granted') await notifications.requestPermissions();
+            } catch (error) {
+                console.warn('Permiso de notificaciones:', error);
+            }
+        },
+        confirmLocationSettings: message => modal({
+            message,
+            ok: 'Abrir ajustes',
+            cancel: 'Ahora no'
+        }),
+        clearForegroundGps: clearGpsWatch,
+        startForegroundGps: startGps,
+        onPosition: onPos,
+        toast,
+        warn: (...args) => console.warn(...args)
+    });
+    window.MtbGpsBackground = gpsBackgroundService;
 }
 
-async function ensureNotifPermission() { // Android 13+: para mostrar el aviso "Grabando tu ruta"
-    try {
-        const cap = window.Capacitor;
-        const ln = cap && cap.Plugins && cap.Plugins.LocalNotifications;
-        if (!ln) return;
-        const st = await ln.checkPermissions();
-        if (st.display !== 'granted') await ln.requestPermissions();
-    } catch (e) { console.warn('Permiso de notificaciones:', e); }
+function startBgWatcher() {
+    return gpsBackgroundService ? gpsBackgroundService.start() : Promise.resolve(false);
+}
+
+function stopBgWatcher(options) {
+    return gpsBackgroundService ? gpsBackgroundService.stop(options) : Promise.resolve();
+}
+
+function clearBgWatcherRecovery() {
+    if (gpsBackgroundService) gpsBackgroundService.clearRecovery();
+}
+
+function scheduleBgWatcherRecovery() {
+    if (gpsBackgroundService) gpsBackgroundService.scheduleRecovery();
+}
+
+function notifyBgTrackingInterrupted() {
+    if (gpsBackgroundService) gpsBackgroundService.notifyInterrupted();
 }
 
 function setMapBattery(battery) {
@@ -252,215 +278,6 @@ function stopRideAdvisories() {
     $('ride-status').classList.remove('show');
 }
 
-async function onBgDenied(bg) {
-    if (bgDeniedShown) return;
-    bgDeniedShown = true;
-    const ok = await modal({
-        message: isRecording
-            ? 'Para grabar con la pantalla bloqueada la app necesita el permiso de ubicación. ¿Abrir los ajustes?'
-            : 'Para seguir una ruta con la pantalla bloqueada la app necesita el permiso de ubicación. ¿Abrir los ajustes?',
-        ok: 'Abrir ajustes', cancel: 'Ahora no'
-    });
-    if (ok) bg.openSettings();
-    bgDeniedShown = false;
-}
-
-function handleBgWatcherError(my, bg, error) {
-    if (my !== bgToken) return;
-    console.warn('GPS en segundo plano:', error);
-    const id = bgWatcherId;
-    bgToken++;
-    bgStarting = false;
-    bgActive = false;
-    bgWatcherId = null;
-    if (id != null) {
-        removeBgWatcher(bg, id).catch(removeError => {
-            console.warn('No se pudo detener el watcher GPS en segundo plano:', removeError);
-        });
-    }
-    if (error && error.code === 'NOT_AUTHORIZED') onBgDenied(bg);
-    else if (id != null) toast(isRecording
-        ? 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir grabando.'
-        : 'No se pudo mantener el GPS en segundo plano. Mantén la app abierta para seguir la ruta.', 7000);
-    notifyBgTrackingInterrupted();
-    if (document.visibilityState === 'visible' && isRecording && !isPaused) startGps();
-}
-
-function notifyBgTrackingInterrupted() {
-    if (typeof document === 'undefined' || document.visibilityState !== 'hidden' || !isRecording || isPaused
-        || typeof window === 'undefined') return;
-    const notificationToken = bgToken;
-    if (bgFailureNotificationToken === notificationToken) return;
-    bgFailureNotificationToken = notificationToken;
-    const cap = window.Capacitor;
-    const notifications = cap && cap.Plugins && cap.Plugins.LocalNotifications;
-    if (!notifications) {
-        bgFailureNotificationToken = null;
-        return;
-    }
-    Promise.resolve()
-        .then(() => notifications.checkPermissions())
-        .then(permission => {
-            if (notificationToken !== bgToken || !isRecording || isPaused
-                || typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-                if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
-                return null;
-            }
-            if (permission.display !== 'granted') {
-                if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
-                return null;
-            }
-            return notifications.schedule({
-                notifications: [{
-                    id: 2147483000,
-                    title: 'senda-mtb · GPS interrumpido',
-                    body: 'El GPS en segundo plano ha fallado. Abre la app y comprueba el seguimiento de la ruta.',
-                    schedule: { at: new Date(Date.now() + 1000) }
-                }]
-            });
-        })
-        .catch(error => {
-            if (bgFailureNotificationToken === notificationToken) bgFailureNotificationToken = null;
-            console.warn('No se pudo avisar de la interrupción del GPS:', error);
-        });
-}
-
-async function startBgWatcher() {
-    if (appExitInProgress) return false;
-    const bg = bgPlugin();
-    if (!bg) return false;
-    if (bgActive) return true;
-    if (bgStarting) return bgStartPromise || true;
-    if (bgWatcherId !== null && !bgWatcherCleanupIds.has(bgWatcherId)) {
-        bgActive = true;
-        bgStarting = false;
-        clearGpsWatch();
-        return true;
-    }
-    const my = ++bgToken;
-    bgStarting = true;
-    const starting = (async () => {
-        try {
-            if (bgWatcherRemovals.size) {
-                const pendingRemovals = Array.from(bgWatcherRemovals);
-                const removalResults = await Promise.all(pendingRemovals.map(removal =>
-                    removal.then(() => null, error => error)
-                ));
-                const removalError = removalResults.find(Boolean);
-                if (removalError) throw removalError;
-            }
-            if (my !== bgToken) return false;
-            const staleIds = new Set(bgWatcherCleanupIds);
-            if (bgWatcherId !== null) {
-                staleIds.add(bgWatcherId);
-                bgWatcherId = null;
-            }
-            for (const staleId of staleIds) {
-                await removeBgWatcher(bg, staleId);
-                if (my !== bgToken) return false;
-            }
-            await ensureNotifPermission();
-            if (my !== bgToken) return false;
-            const id = await bg.addWatcher({
-                backgroundTitle: 'senda-mtb',
-                backgroundMessage: isRecording ? 'Grabando tu ruta…' : 'Siguiendo tu ruta…',
-                requestPermissions: true,
-                stale: false,
-                // While recording, receive fixes frequently enough to detect and mark GPS gaps.
-                distanceFilter: isRecording ? 0 : 6
-            }, (loc, err) => {
-                if (my !== bgToken) return;
-                if (err) {
-                    handleBgWatcherError(my, bg, err);
-                    return;
-                }
-                if (!loc) return;
-                const position = {
-                    coords: {
-                        latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy,
-                        altitude: loc.altitude, altitudeAccuracy: loc.altitudeAccuracy,
-                        speed: loc.speed, heading: loc.heading ?? loc.bearing
-                    },
-                    timestamp: loc.time
-                };
-                onPos(position);
-            });
-            if (my !== bgToken) {
-                await removeBgWatcher(bg, id);
-                return false;
-            }
-            if (typeof id !== 'string' || !id) throw new Error('El plugin no devolvió el ID del watcher.');
-            bgWatcherId = id;
-            bgActive = true;
-            bgStarting = false;
-            bgFailureNotificationToken = null;
-            clearGpsWatch();
-            return true;
-        } catch (error) {
-            console.warn('No se pudo iniciar el GPS en segundo plano:', error);
-            if (my === bgToken) {
-                bgToken++;
-                bgStarting = false;
-                bgActive = false;
-                return false;
-            }
-            throw error;
-        }
-    })();
-    bgStartPromise = starting;
-    bgStartPromises.add(starting);
-    const clearStarting = () => {
-        bgStartPromises.delete(starting);
-        if (bgStartPromise === starting) bgStartPromise = null;
-    };
-    starting.then(clearStarting, clearStarting);
-    try { return await starting; }
-    finally { clearStarting(); }
-}
-
-async function stopBgWatcher({ resumeForegroundGps = true, throwOnError = false } = {}) {
-    const bg = bgPlugin();
-    const pendingStarts = Array.from(bgStartPromises);
-    if (bgWatcherId !== null) bgWatcherCleanupIds.add(bgWatcherId);
-    bgWatcherId = null;
-    bgToken++;
-    bgActive = false;
-    bgStarting = false;
-    const errors = [];
-    for (const pendingStart of pendingStarts) {
-        try { await pendingStart; }
-        catch (error) { errors.push(error); }
-    }
-    while (bgWatcherRemovals.size) {
-        const removals = Array.from(bgWatcherRemovals);
-        const results = await Promise.all(removals.map(removal =>
-            removal.then(() => null, error => error)
-        ));
-        results.forEach(error => { if (error) errors.push(error); });
-    }
-    for (const id of Array.from(bgWatcherCleanupIds)) {
-        if (!bg) {
-            errors.push(new Error('El GPS en segundo plano no está disponible para detenerse.'));
-            continue;
-        }
-        try { await removeBgWatcher(bg, id); }
-        catch (error) { errors.push(error); }
-    }
-    while (bgWatcherRemovals.size) {
-        const removals = Array.from(bgWatcherRemovals);
-        const results = await Promise.all(removals.map(removal =>
-            removal.then(() => null, error => error)
-        ));
-        results.forEach(error => { if (error) errors.push(error); });
-    }
-    if (bgWatcherCleanupIds.size) {
-        bgWatcherId = Array.from(bgWatcherCleanupIds)[0];
-    }
-    if (resumeForegroundGps && document.visibilityState === 'visible') startGps();
-    errors.forEach(error => console.warn('No se pudo detener el watcher GPS en segundo plano:', error));
-    if (throwOnError && errors.length) throw errors[0];
-}
-
 function cancelAppExitPreparation() {
     if (!appExitInProgress) return;
     appExitInProgress = false;
@@ -526,7 +343,7 @@ async function beginTracking(showToast, useGps = true) {
     catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
     if (ok) {
         if (showToast) {
-            toast(bgActive
+            toast(gpsBackgroundService && gpsBackgroundService.isActive()
                 ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
                 : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
         }
@@ -542,10 +359,14 @@ async function beginTracking(showToast, useGps = true) {
 
 function startTrackingSafely(showToast, useGps, operation) {
     beginTracking(showToast, useGps).then(started => {
-        if (!started) notifyBgTrackingInterrupted();
+        if (!started && useGps) {
+            scheduleBgWatcherRecovery();
+            notifyBgTrackingInterrupted();
+        }
     }).catch(error => {
         console.error(`No se pudo ${operation} el seguimiento GPS:`, error);
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
+        if (useGps) scheduleBgWatcherRecovery();
         notifyBgTrackingInterrupted();
     });
 }
@@ -721,6 +542,7 @@ function resetAutoPauseState() {
 }
 
 function resetRecordingState() {
+    clearBgWatcherRecovery();
     resetAutoPauseState();
     if (typeof resetGpsRecordingTrackState === 'function') resetGpsRecordingTrackState();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
@@ -910,35 +732,6 @@ function resumeRecording(automatic = false, position = null) {
     startTrackingSafely(false, !recordingIndoor, 'reanudar');
     if (typeof safetyRender === 'function') safetyRender();
     if (automatic) toast('Grabación reanudada automáticamente.');
-}
-
-// Grabar una ruta exige una cuenta con sesión iniciada y apodo (perfil completo).
-// Devuelve null si se puede grabar, 'login' si falta la sesión o 'nickname' si falta el apodo.
-function rideAccountRequirement(cloud) {
-    if (!cloud || typeof cloud.loggedIn !== 'function' || !cloud.loggedIn()) return 'login';
-    if (!String(cloud.nickname || '').trim()) return 'nickname';
-    return null;
-}
-
-async function ensureRideAccount() {
-    const missing = rideAccountRequirement(typeof Cloud !== 'undefined' ? Cloud : null);
-    if (!missing) return true;
-    const go = await modal({
-        message: missing === 'login'
-            ? 'Para grabar una ruta tienes que iniciar sesión o crear tu cuenta en Ajustes.'
-            : 'Para grabar una ruta elige primero tu apodo en Ajustes > Cuenta.',
-        ok: 'Ir a mi cuenta',
-        cancel: 'Ahora no'
-    });
-    if (go && typeof goToPage === 'function') {
-        goToPage(4);
-        const field = $(missing === 'login' ? 'acc-email' : 'acc-account-nickname');
-        if (field) setTimeout(() => {
-            field.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            field.focus({ preventScroll: true });
-        }, 350);
-    }
-    return false;
 }
 
 const MAP_RECORDING_HOLD_MS = 1000;
@@ -1166,7 +959,6 @@ if (activityTypeStart && activityTypeDialog) {
             const activityType = selectedRecordingActivityType;
             const indoor = selectedRecordingIndoor;
             activityTypeDialog.close();
-            if (!(await ensureRideAccount())) return;
             if (!indoor && typeof gpsPrepareForRecording === 'function' && !(await gpsPrepareForRecording())) return;
             startRecording(activityType, indoor);
         } finally {
@@ -1670,6 +1462,5 @@ if (typeof module !== 'undefined' && module.exports) {
         autoPauseMovementThreshold,
         autoResumeMovementThreshold,
         isDraftRecoverable,
-        rideAccountRequirement
     };
 }

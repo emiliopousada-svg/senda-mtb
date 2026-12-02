@@ -126,6 +126,7 @@ writeScriptBundle('core.bundle.js', [
   'app/route-photos.js',
   'app/account-avatar.js',
   'app/gps.js',
+  'app/gps-background.js',
   'app/recording.js',
   'app/cockpit.js',
   'app/route-following.js',

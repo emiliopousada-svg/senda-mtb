@@ -7,7 +7,6 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {
     calendarDateKey,
-    calendarCreateMockEvents,
     calendarNormalizeUserEvents,
     calendarBuildMonthCells,
     calendarEventsForDate
@@ -73,25 +72,19 @@ test('calendar month grid starts on Monday and includes adjacent-month days', ()
     assert.equal(cells.find(cell => cell.date === '2026-11-17').today, true);
 });
 
-test('calendar example events have realistic MTB categories and upcoming dates', () => {
-    const today = new Date(2026, 10, 17);
-    const events = calendarCreateMockEvents(today);
-    assert.deepEqual(events.map(event => event.category), ['garage', 'route', 'meetup']);
-    assert.deepEqual(events.map(event => event.date), ['2026-11-19', '2026-11-21', '2026-11-22']);
-    assert.match(events[1].weather, /16°C/);
-});
-
-test('calendar filters to a selected date and shows upcoming events for today', () => {
-    const events = calendarCreateMockEvents(new Date(2026, 10, 17));
+test('calendar filters only user-created events and has no fabricated entries', () => {
+    const events = [
+        { id: 'user-1', category: 'route', title: 'Ruta local', date: '2026-11-21', time: '09:00' }
+    ];
+    assert.equal(calendarDateKey(new Date(2026, 10, 17)), '2026-11-17');
     assert.deepEqual(
-        calendarEventsForDate(events, '2026-11-17', '2026-11-17').map(event => event.id),
-        ['mock-garage', 'mock-route', 'mock-meetup']
+        calendarEventsForDate([], '2026-11-17', '2026-11-17'),
+        []
     );
     assert.deepEqual(
         calendarEventsForDate(events, '2026-11-21', '2026-11-17').map(event => event.id),
-        ['mock-route']
+        ['user-1']
     );
-    assert.equal(calendarDateKey(new Date(2026, 10, 17)), '2026-11-17');
 });
 
 test('calendar stored events reject invalid dates, categories and times', () => {
@@ -109,16 +102,9 @@ test('calendar day selection filters events and new events persist locally', () 
     const grid = getElement('calendar-grid');
     const list = getElement('calendar-events-list');
     assert.equal(grid.children.length, 42);
-    assert.equal(list.children.length, 3);
-
-    const routeDate = list.children.find(item => item.dataset.category === 'route');
-    if (routeDate) {
-        grid.listeners.click({
-            target: { closest: () => ({ dataset: { calendarDate: routeDate.dataset.calendarEventDate } }) }
-        });
-        assert.equal(list.children.length, 1);
-        assert.match(list.children[0].children[1].children[0].textContent, /Río Verdugo/);
-    }
+    assert.equal(list.children.length, 1);
+    assert.equal(list.children[0].className, 'calendar-empty');
+    assert.equal(storage.has('mtb_pro_calendar_events'), false);
 
     const eventDate = new Date();
     eventDate.setDate(eventDate.getDate() + 8);

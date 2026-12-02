@@ -7,7 +7,7 @@ let routePolylinePoints = [], routePolylineLastPoint = null, savedRouteLayer = n
 let routeRenderedPointCount = 0;
 const MAX_ROUTE_RENDER_POINTS = 250;
 let activeMapStyle = null, mapStyleLayers = {};
-let isRecording = false, isPaused = false, bgActive = false;
+let isRecording = false, isPaused = false;
 let autoPaused = false, autoPauseInterval = null;
 let autoPauseAnchor = null, autoPauseLastPosition = null, autoPauseLastMovementAt = null;
 let autoPauseResumeCandidate = null;
