@@ -278,6 +278,77 @@ test('tileKey and onlineTileKey generate unique formatted identifiers', () => {
     assert.equal(onlineTileKey('cyclosm', 14, 4000, 3100), 'cyclosm/14/4000/3100');
 });
 
+test('manual IGN tile save initializes missing downloaded stats metadata', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
+    const start = source.indexOf('async function saveOfflineTile(');
+    const end = source.indexOf('\nasync function reconcileDownloadedIgnStats()', start);
+    const stores = new Map([
+        ['tiles', new Map()],
+        ['automatic-ign-tiles', new Map()],
+        ['metadata', new Map()]
+    ]);
+    const database = {
+        transaction() {
+            let completionScheduled = false;
+            let abortScheduled = false;
+            const transaction = {
+                error: null,
+                abort() {
+                    if (abortScheduled) return;
+                    abortScheduled = true;
+                    queueMicrotask(() => transaction.onabort?.());
+                },
+                objectStore(name) {
+                    const records = stores.get(name);
+                    return {
+                        get(key) {
+                            const request = { result: records.get(key) };
+                            queueMicrotask(() => request.onsuccess?.());
+                            return request;
+                        },
+                        put(value, key) {
+                            records.set(key === undefined ? value.id : key, value);
+                            if (!completionScheduled) {
+                                completionScheduled = true;
+                                queueMicrotask(() => transaction.oncomplete?.());
+                            }
+                        },
+                        delete(key) {
+                            records.delete(key);
+                        }
+                    };
+                }
+            };
+            return transaction;
+        }
+    };
+    const context = vm.createContext({
+        openOfflineDb: async () => database,
+        OFFLINE_STORE: 'tiles',
+        AUTOMATIC_IGN_STORE: 'automatic-ign-tiles',
+        OFFLINE_META_STORE: 'metadata',
+        DOWNLOADED_IGN_STATS_KEY: 'downloadedIgnStats',
+        tileKey,
+        Blob,
+        Date
+    });
+
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${source.slice(start, end)}\nglobalThis.saveOfflineTile = saveOfflineTile;`,
+        context
+    );
+
+    await context.saveOfflineTile(12, 2045, 1500, new Blob(['tile']), false, 1024);
+
+    const stats = stores.get('metadata').get('downloadedIgnStats');
+    assert.equal(stats.bytes, 4);
+    assert.equal(stats.count, 1);
+    assert.ok(Number.isFinite(stats.reconciledAt));
+    assert.ok(stores.get('tiles').has('12/2045/1500'));
+});
+
 test('map style transition keeps the selected layer when some tiles fail but others load', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
     const start = source.indexOf('function applyMapStyle() {');

@@ -227,7 +227,11 @@ async function saveOfflineTile(z, x, y, blob, automatic = false, downloadedByteL
             };
             const statsRequest = tx.objectStore(OFFLINE_META_STORE).get(DOWNLOADED_IGN_STATS_KEY);
             statsRequest.onsuccess = () => {
-                stats = statsRequest.result || null;
+                stats = statsRequest.result || {
+                    bytes: 0,
+                    count: 0,
+                    reconciledAt: Date.now()
+                };
                 statsReady = true;
                 writeIfReady();
             };

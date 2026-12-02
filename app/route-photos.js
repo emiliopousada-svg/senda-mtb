@@ -78,7 +78,8 @@ async function saveRoutePhotoToPhone(file, routeStartedAt, capturedAt = new Date
         : null;
     if (!filesystem) return null;
 
-    if (filesystem.checkPermissions && filesystem.requestPermissions) {
+    const isAndroid = capacitor.getPlatform && capacitor.getPlatform() === 'android';
+    if (!isAndroid && filesystem.checkPermissions && filesystem.requestPermissions) {
         let permissions = await filesystem.checkPermissions();
         if (permissions.publicStorage !== 'granted') permissions = await filesystem.requestPermissions();
         if (permissions.publicStorage !== 'granted') {
