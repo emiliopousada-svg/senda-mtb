@@ -380,54 +380,6 @@ test('refreshing a session cannot apply a response from a changed server', async
         resolveRequest = resolve;
     }));
     context.Cloud.setSession({ id: 'user-a' });
-
-    test('concurrent session refreshes share one PocketBase request', async () => {
-        let resolveRefresh;
-        let requestCount = 0;
-        const { context } = cloudContext(() => {
-            requestCount++;
-            return new Promise(resolve => { resolveRefresh = resolve; });
-        });
-        context.Cloud.setSession({ id: 'user-a' });
-
-        const first = context.Cloud.refreshSession();
-        const second = context.Cloud.refreshSession();
-        assert.equal(requestCount, 1);
-        resolveRefresh({ token: 'new-token', record: { id: 'user-a' } });
-
-        assert.deepEqual(await Promise.all([first, second]), [
-            { id: 'user-a' },
-            { id: 'user-a' }
-        ]);
-    });
-
-    test('an expiring bearer token is refreshed before protected requests continue', async () => {
-        const oldToken = sessionToken(Date.now() + 60 * 1000);
-        const newToken = sessionToken(Date.now() + 60 * 60 * 1000);
-        const requests = [];
-        const { context, values } = cloudContext(async path => {
-            requests.push(path);
-            return { token: newToken, record: { id: 'user-a' } };
-        });
-        context.Cloud.setSession({ id: 'user-a' }, oldToken);
-
-        await context.Cloud.ensureFreshSession();
-
-        assert.deepEqual(requests, ['/api/collections/users/auth-refresh']);
-        assert.equal(values.get('mtb_pro_token'), newToken);
-    });
-
-    test('an unauthorized refresh clears the matching local session', async () => {
-        const { context } = cloudContext(async () => {
-            throw Object.assign(new Error('expired'), { status: 401 });
-        });
-        context.Cloud.setSession({ id: 'user-a' }, 'expired-token');
-
-        await assert.rejects(context.Cloud.refreshSession(), error => error.status === 401);
-
-        assert.equal(context.Cloud.loggedIn(), false);
-        assert.equal(context.Cloud.uid, '');
-    });
     const refreshing = context.Cloud.refreshSession();
 
     context.Cloud.clearSession();
@@ -435,6 +387,54 @@ test('refreshing a session cannot apply a response from a changed server', async
     resolveRequest({ record: { id: 'user-a' } });
 
     assert.equal(await refreshing, null);
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.equal(context.Cloud.uid, '');
+});
+
+test('concurrent session refreshes share one PocketBase request', async () => {
+    let resolveRefresh;
+    let requestCount = 0;
+    const { context } = cloudContext(() => {
+        requestCount++;
+        return new Promise(resolve => { resolveRefresh = resolve; });
+    });
+    context.Cloud.setSession({ id: 'user-a' });
+
+    const first = context.Cloud.refreshSession();
+    const second = context.Cloud.refreshSession();
+    assert.equal(requestCount, 1);
+    resolveRefresh({ token: 'new-token', record: { id: 'user-a' } });
+
+    assert.deepEqual(await Promise.all([first, second]), [
+        { id: 'user-a' },
+        { id: 'user-a' }
+    ]);
+});
+
+test('an expiring bearer token is refreshed before protected requests continue', async () => {
+    const oldToken = sessionToken(Date.now() + 60 * 1000);
+    const newToken = sessionToken(Date.now() + 60 * 60 * 1000);
+    const requests = [];
+    const { context, values } = cloudContext(async path => {
+        requests.push(path);
+        return { token: newToken, record: { id: 'user-a' } };
+    });
+    context.Cloud.setSession({ id: 'user-a' }, oldToken);
+
+    await context.Cloud.ensureFreshSession();
+
+    assert.deepEqual(requests, ['/api/collections/users/auth-refresh']);
+    assert.equal(values.get('mtb_pro_token'), newToken);
+});
+
+test('an unauthorized refresh clears the matching local session', async () => {
+    const { context } = cloudContext(async () => {
+        throw Object.assign(new Error('expired'), { status: 401 });
+    });
+    context.Cloud.setSession({ id: 'user-a' }, 'expired-token');
+
+    await assert.rejects(context.Cloud.refreshSession(), error => error.status === 401);
+
     assert.equal(context.Cloud.loggedIn(), false);
     assert.equal(context.Cloud.uid, '');
 });
