@@ -223,6 +223,49 @@ test('visible GPS failure keeps foreground tracking and applies bounded retry de
     assert.equal(fixture.timers.size, 0);
 });
 
+test('successful watcher registration without a valid fix does not reset bounded recovery attempts', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await fixture.runNextTimer();
+        fixture.callbacks.get(`watcher-${attempt + 2}`)(null, new Error('location provider stopped'));
+    }
+
+    assert.deepEqual(fixture.timerDelays, [2000, 5000, 15000]);
+    assert.ok(fixture.calls.some(([name, message]) =>
+        name === 'toast' && /No se pudo recuperar el GPS/.test(message)
+    ));
+});
+
+test('a reliable background GPS fix resets the recovery attempt budget', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    await fixture.runNextTimer();
+    fixture.callbacks.get('watcher-2')({
+        latitude: 42,
+        longitude: -8,
+        accuracy: 50
+    });
+    fixture.callbacks.get('watcher-2')(null, new Error('location provider stopped'));
+    await fixture.runNextTimer();
+    fixture.callbacks.get('watcher-3')({
+        latitude: 42,
+        longitude: -8,
+        accuracy: 5
+    });
+    fixture.callbacks.get('watcher-3')(null, new Error('location provider stopped'));
+
+    assert.deepEqual(fixture.timerDelays, [2000, 5000, 2000]);
+});
+
 test('stale notification permission results do not notify after recording becomes visible', async () => {
     let resolvePermission;
     const notifications = [];

@@ -64,10 +64,12 @@ La aplicación se articula sobre una barra de navegación inferior de 5 accesos 
 
 4. **Comunidad (Competición y Social):**
    * Clasificaciones y ligas privadas por grupo (temporadas de 4 semanas).
+   * Filtros opcionales de liga por MTB muscular/e-MTB y nivel autodeclarado, conservando el ranking general.
+   * Revisión de métricas de actividad sospechosas por el administrador del grupo antes de contarlas.
+   * Duelos 1 contra 1 en segmentos comunitarios: aceptación del rival y siete días de intentos calculados desde rutas sincronizadas.
    * Rankings independientes: kilometraje, desnivel positivo, regularidad y segmentos.
    * Segmentos de montaña: trazado, mejores tiempos, récord personal (PR) y esfuerzos.
    * Grupos MTB y seguimiento de compañeros en directo (*Live Tracking*).
-   * Calendario de eventos y salidas colectivas.
 
 5. **Stats (Análisis y Rendimiento):**
    * Evolución cronológica de volumen y desnivel.
@@ -92,6 +94,7 @@ La aplicación se articula sobre una barra de navegación inferior de 5 accesos 
 * **Corte por velocidad inverosímil:** Descarte de saltos superiores a 90 km/h (`MAX_SPEED_MS = 25`).
 * **Auto-pausa inteligente:** Detección de parada tras 20 segundos sin avance con precisión GPS adecuada.
 * **Avisos de navegación:** Detección de fuera de ruta a 60 metros (`OFFROUTE_M = 60`) y reincorporación a 30 metros (`BACKONROUTE_M = 30`).
+* **Giro a giro:** Indicaciones con nombres de vías mediante map matching de Valhalla cuando hay conexión; detección geométrica local como respaldo offline.
 
 ### 4.2. Guardian Mode (Seguridad en Ruta)
 * **Lista de contactos de emergencia:** Máximo de 3 contactos con teléfono y correo.

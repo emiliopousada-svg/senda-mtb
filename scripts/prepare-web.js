@@ -3,7 +3,11 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { resolveBuildEnvironment, applyBuildEnvironment } = require('./app-environment');
+const {
+  resolveBuildEnvironment,
+  applyBuildEnvironment,
+  applyContentSecurityPolicy
+} = require('./app-environment');
 
 const root = path.join(__dirname, '..');
 const www = path.join(root, 'www');
@@ -56,6 +60,23 @@ fs.copyFileSync(path.join(nm, 'leaflet/dist/leaflet.js'), path.join(www, 'lib/le
 fs.copyFileSync(path.join(root, 'vendor/leaflet-rotate.umd.min.js'), path.join(www, 'lib/leaflet/leaflet-rotate.umd.min.js'));
 fs.cpSync(path.join(nm, 'leaflet/dist/images'), path.join(www, 'lib/leaflet/images'), { recursive: true });
 fs.copyFileSync(path.join(nm, 'chart.js/dist/chart.umd.js'), path.join(www, 'lib/chart.umd.js'));
+for (const file of ['worker.js', 'valhalla-browser.wasm']) {
+  fs.copyFileSync(
+    path.join(nm, 'valhalla-browser/dist', file),
+    path.join(www, 'lib', file)
+  );
+}
+fs.cpSync(
+  path.join(nm, 'valhalla-browser/dist/licenses'),
+  path.join(www, 'lib/valhalla-browser/licenses'),
+  { recursive: true }
+);
+for (const file of ['LICENSE', 'NOTICE.md']) {
+  fs.copyFileSync(
+    path.join(nm, 'valhalla-browser', file),
+    path.join(www, 'lib/valhalla-browser', file)
+  );
+}
 fs.copyFileSync(path.join(nm, 'maplibre-gl/dist/maplibre-gl.css'), path.join(www, 'lib/maplibre-gl.css'));
 fs.copyFileSync(
   path.join(nm, 'maplibre-gl/dist/maplibre-gl-worker.mjs'),
@@ -71,6 +92,15 @@ require('esbuild').buildSync({
   globalName: 'maplibregl',
   target: 'es2019',
   outfile: path.join(www, 'lib/maplibre-gl.js')
+});
+
+require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'route-engine.mjs')],
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  target: 'es2022',
+  outfile: path.join(www, 'lib/route-engine.js')
 });
 
 require('esbuild').buildSync({
@@ -121,6 +151,7 @@ writeScriptBundle('core.bundle.js', [
   'app/navigation.js',
   'app/state.js',
   'app/offline-maps.js',
+  'app/offline-route-graphs.js',
   'app/map.js',
   'app/recording-panel.js',
   'app/route-photos.js',
@@ -139,6 +170,7 @@ writeScriptBundle('core.bundle.js', [
   'app/sensors.js',
   'app/pois.js',
   'app/group-rankings.js',
+  'app/group-duels.js',
   'app/groups.js',
   'app/safety.js',
   'app/garage.js',
@@ -171,6 +203,7 @@ if (!versionLabel.test(html)) {
   throw new Error('No se pudo encontrar la etiqueta de versión en index.html');
 }
 html = html.replace(versionLabel, `$1v${appVersion} (build ${appBuild})$2`);
+html = applyContentSecurityPolicy(html, appEnvironment);
 fs.writeFileSync(file, html);
 
 // Comprueba que el HTML que se empaquetará no referencia scripts o CSS locales ausentes.
@@ -196,8 +229,9 @@ for (const marker of ['__APP_VERSION__', '__SW_HASH__']) {
 }
 const builtSw = swSource
   .replace('__APP_VERSION__', appVersion)
-  .replace('__SW_HASH__', swHash);
-if (builtSw.includes('__APP_VERSION__') || builtSw.includes('__SW_HASH__')) {
+  .replace('__SW_HASH__', swHash)
+  .replace("'__CLOUD_SERVER__'", JSON.stringify(appEnvironment.cloudServer));
+if (builtSw.includes('__APP_VERSION__') || builtSw.includes('__SW_HASH__') || builtSw.includes('__CLOUD_SERVER__')) {
   throw new Error('Quedaron marcadores sin sustituir en el service worker generado');
 }
 fs.writeFileSync(

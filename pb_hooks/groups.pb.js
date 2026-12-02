@@ -293,6 +293,8 @@ routerAdd("GET", "/api/mtb/groups/rankings", (e) => {
                 userId,
                 nickname: (member ? member.getString("nickname").trim() : "") || membership.getString("nickname") || "Apodo pendiente",
                 isMe: userId === user.id,
+                bikeCategory: member ? member.getString("bikeCategory") : "",
+                skillLevel: member ? member.getString("skillLevel") : "",
                 maxDistanceKm: ranking.maxDistanceKm ?? null,
                 distanceMovingTimeSec: ranking.distanceMovingTimeSec ?? null,
                 maxElevationGainM: ranking.maxElevationGainM ?? null,
@@ -303,8 +305,10 @@ routerAdd("GET", "/api/mtb/groups/rankings", (e) => {
                 segmentLeads: segmentLeads[userId] || 0
             };
         });
+        const group = $app.findRecordById("mtb_groups", safeGroupId);
         return e.json(200, {
-            group: { id: safeGroupId, name: $app.findRecordById("mtb_groups", safeGroupId).getString("name") },
+            group: { id: safeGroupId, name: group.getString("name") },
+            isAdmin: group.getString("owner") === user.id,
             season,
             members
         });
@@ -411,7 +415,7 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
         }
         const activityAt = new Date(activityAtMs).toISOString();
         const metrics = calculateGroupActivityMetrics(track);
-        const { distanceKm, movingTimeSec, maxSpeedKmh, elevationGain } = metrics;
+        const { distanceKm, movingTimeSec, maxSpeedKmh, elevationGain, reviewReasons } = metrics;
 
         const filter = "group = {:group} && owner = {:owner}";
         const filterParams = { group: safeGroupId, owner: user.id };
@@ -433,6 +437,19 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             { group: safeGroupId, owner: user.id, clientId }
         );
         const entry = existing.length ? existing[0] : new Record($app.findCollectionByNameOrId("mtb_group_ranking_entries"));
+        const reviewReason = reviewReasons.join("; ").slice(0, 500);
+        const previousReviewInputMatches = existing.length
+            && entry.getString("route") === route.id
+            && entry.getString("routeSyncedAt") === routeSyncedAt
+            && entry.getString("activityAt") === activityAt
+            && entry.getFloat("distanceKm") === distanceKm
+            && entry.getFloat("movingTimeSec") === Math.round(movingTimeSec)
+            && entry.getFloat("maxSpeedKmh") === maxSpeedKmh
+            && entry.getFloat("elevationGain") === elevationGain
+            && entry.getString("reviewReason") === reviewReason;
+        const reviewStatus = previousReviewInputMatches && entry.getString("reviewStatus")
+            ? entry.getString("reviewStatus")
+            : reviewReasons.length ? "pending" : "approved";
         entry.set("group", safeGroupId);
         entry.set("owner", user.id);
         entry.set("routeSyncedAt", routeSyncedAt);
@@ -443,11 +460,15 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
         entry.set("movingTimeSec", Math.round(movingTimeSec));
         entry.set("maxSpeedKmh", maxSpeedKmh);
         entry.set("elevationGain", elevationGain);
+        entry.set("reviewStatus", reviewStatus);
+        entry.set("reviewReason", previousReviewInputMatches ? entry.getString("reviewReason") : reviewReason);
+        entry.set("reviewedAt", previousReviewInputMatches ? entry.getString("reviewedAt") : "");
+        entry.set("reviewedBy", previousReviewInputMatches ? entry.getString("reviewedBy") : "");
         $app.save(entry);
 
         const entriesAfter = existingEntries.filter(item => item.getFloat("clientId") !== clientId);
         entriesAfter.push(entry);
-        const ranking = groupRankingSummaryFromEntries(entriesAfter)[user.id];
+        const ranking = groupRankingSummaryFromEntries(entriesAfter)[user.id] || previousRanking;
         return e.json(200, {
             maxDistanceKm: ranking.maxDistanceKm,
             distanceMovingTimeSec: ranking.distanceMovingTimeSec,
@@ -456,10 +477,12 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             maxSpeedKmh: ranking.maxSpeedKmh,
             activityCount: ranking.activityCount,
             leaguePoints: ranking.leaguePoints,
-            newDistanceRecord: distanceKm > previousRanking.maxDistanceKm,
-            newAscentRecord: elevationGain > (previousRanking.maxElevationGainM || 0),
-            newTimeRecord: movingTimeSec > previousRanking.bestMovingTimeSec,
-            newSpeedRecord: maxSpeedKmh > previousRanking.maxSpeedKmh
+            newDistanceRecord: !reviewReasons.length && distanceKm > previousRanking.maxDistanceKm,
+            newAscentRecord: !reviewReasons.length && elevationGain > (previousRanking.maxElevationGainM || 0),
+            newTimeRecord: !reviewReasons.length && movingTimeSec > previousRanking.bestMovingTimeSec,
+            newSpeedRecord: !reviewReasons.length && maxSpeedKmh > previousRanking.maxSpeedKmh,
+            reviewStatus,
+            reviewReason: entry.getString("reviewReason")
         });
     } catch (err) {
         if (err && err.clientMessage) {
@@ -468,6 +491,93 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             console.log("[groups/rankings/share] Unexpected failure:", err);
         }
         return e.json(err.status || 400, { message: err.clientMessage || "No se pudieron compartir las marcas de la actividad." });
+    }
+}, $apis.requireAuth("users"));
+
+routerAdd("GET", "/api/mtb/groups/rankings/review", (e) => {
+    const { requireSafeValue, safeMembership, findRecordsByIds } = require(`${__hooks}/groups_utils.js`);
+    try {
+        const user = $app.findRecordById("users", e.auth.id);
+        const groupId = user.getString("groupCode");
+        if (!groupId) return e.json(404, { message: "No hay un grupo activo." });
+        const safeGroupId = requireSafeValue(groupId, "groupId");
+        if (!safeMembership(safeGroupId, user.id).length) {
+            return e.json(403, { message: "Ya no tienes autorización para consultar este grupo." });
+        }
+        const group = $app.findRecordById("mtb_groups", safeGroupId);
+        if (group.getString("owner") !== user.id) {
+            return e.json(403, { message: "Solo el administrador puede revisar las marcas." });
+        }
+        const entries = $app.findRecordsByFilter(
+            "mtb_group_ranking_entries",
+            'group = {:group} && reviewStatus = "pending"',
+            "-created",
+            100,
+            0,
+            { group: safeGroupId }
+        );
+        const owners = new Map(findRecordsByIds(
+            $app,
+            "users",
+            entries.map(entry => entry.getString("owner"))
+        ).map(owner => [owner.id, owner]));
+        return e.json(200, {
+            items: entries.map(entry => {
+                const owner = owners.get(entry.getString("owner"));
+                return {
+                    id: entry.id,
+                    nickname: owner ? owner.getString("nickname").trim() : "Ciclista",
+                    activityAt: entry.getString("activityAt"),
+                    distanceKm: entry.getFloat("distanceKm"),
+                    maxSpeedKmh: entry.getFloat("maxSpeedKmh"),
+                    elevationGain: entry.getFloat("elevationGain"),
+                    reviewReason: entry.getString("reviewReason")
+                };
+            })
+        });
+    } catch (err) {
+        return e.json(err.status || 400, { message: err.clientMessage || "No se pudieron cargar las marcas pendientes." });
+    }
+}, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/mtb/groups/rankings/review", (e) => {
+    const { requireSafeValue, safeMembership, requireVerifiedCommunityUser, clientError } = require(`${__hooks}/groups_utils.js`);
+    try {
+        const body = new DynamicModel({ entryId: "", decision: "" });
+        e.bindBody(body);
+        const entryId = requireSafeValue(body.entryId, "entryId");
+        const decision = String(body.decision || "");
+        if (decision !== "approved" && decision !== "rejected") {
+            throw clientError("La decisión de revisión no es válida.");
+        }
+        const user = $app.findRecordById("users", e.auth.id);
+        requireVerifiedCommunityUser(user);
+        const groupId = user.getString("groupCode");
+        if (!groupId) throw clientError("No hay un grupo activo.", 404);
+        const safeGroupId = requireSafeValue(groupId, "groupId");
+        if (!safeMembership(safeGroupId, user.id).length) {
+            throw clientError("Ya no tienes autorización para revisar este grupo.", 403);
+        }
+        const group = $app.findRecordById("mtb_groups", safeGroupId);
+        if (group.getString("owner") !== user.id) {
+            throw clientError("Solo el administrador puede revisar las marcas.", 403);
+        }
+        let result;
+        $app.runInTransaction(txApp => {
+            const entry = txApp.findRecordById("mtb_group_ranking_entries", entryId);
+            if (entry.getString("group") !== safeGroupId
+                || entry.getString("reviewStatus") !== "pending") {
+                throw clientError("La marca pendiente no existe en este grupo.", 404);
+            }
+            entry.set("reviewStatus", decision);
+            entry.set("reviewedAt", new Date().toISOString());
+            entry.set("reviewedBy", user.id);
+            txApp.save(entry);
+            result = { id: entry.id, reviewStatus: decision };
+        });
+        return e.json(200, result);
+    } catch (err) {
+        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo guardar la revisión." });
     }
 }, $apis.requireAuth("users"));
 

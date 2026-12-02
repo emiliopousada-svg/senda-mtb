@@ -1274,6 +1274,35 @@ nav {
 .community-status.error { color: #ff9e9e; }
 .community-route-list { display: grid; width: 100%; min-width: 0; max-width: 100%; gap: 9px; margin-top: 12px; }
 .group-ranking-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.group-ranking-filters {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 7px 10px; margin-top: 10px;
+}
+.group-ranking-filters label { color: var(--text-secondary); font-size: .78rem; }
+.group-ranking-filters select { min-width: 0; min-height: 38px; }
+.group-ranking-filters .hint { grid-column: 1 / -1; margin: 0; font-size: .74rem; }
+.group-ranking-review-list { display: grid; gap: 8px; }
+.group-ranking-review-item {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
+    padding: 10px; border: 1px solid rgba(255,255,255,.1); border-radius: 10px;
+}
+.group-ranking-review-item p { margin: 3px 0 0; color: var(--text-secondary); font-size: .78rem; }
+.group-ranking-review-actions { display: flex; align-items: center; gap: 6px; }
+.group-duels-list { display: grid; gap: 8px; }
+.group-duel-item {
+    display: grid; gap: 4px; padding: 10px;
+    border: 1px solid rgba(255,255,255,.1); border-radius: 10px;
+    background: rgba(143,166,199,.05);
+}
+.group-duel-item p { margin: 0; color: var(--text-secondary); font-size: .78rem; }
+.group-duel-actions,.community-duel-controls { display: flex; align-items: center; gap: 7px; }
+.community-duel-controls { margin-top: 8px; }
+.community-duel-controls select { flex: 1 1 auto; min-width: 0; min-height: 38px; }
+@media (max-width: 520px) {
+    .group-ranking-filters { grid-template-columns: 1fr 1fr; }
+    .group-ranking-review-item { grid-template-columns: 1fr; }
+    .group-ranking-review-actions { justify-content: flex-end; }
+}
 .group-ranking-categories { display: grid; gap: 10px; margin-top: 12px; }
 .group-ranking-category {
     display: grid; grid-template-columns: minmax(110px, .75fr) minmax(0, 1.25fr);

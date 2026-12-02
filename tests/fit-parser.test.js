@@ -129,3 +129,35 @@ test('GPX parser falls back to the main thread if the worker has no DOMParser', 
     assert.equal(fallbackUsed, true);
     assert.deepEqual(JSON.parse(JSON.stringify(result)), { name: 'route.gpx', segs: [['<gpx/>']] });
 });
+
+test('route parser falls back to the main thread when the worker fails to load', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-files.js'), 'utf8');
+    const start = source.indexOf('function parseTrackInWorker(');
+    const end = source.indexOf('\nasync function parseFitTrack(', start);
+    let fallbackUsed = false;
+    let worker;
+    class FakeWorker {
+        constructor() { worker = this; }
+        postMessage() {
+            this.onerror({ message: 'worker script unavailable' });
+        }
+        terminate() { this.terminated = true; }
+    }
+    const context = vm.createContext({
+        Worker: FakeWorker,
+        URL,
+        document: { baseURI: 'https://example.test/index.html' },
+        console: { warn() {} },
+        parseTrack(text, filename) {
+            fallbackUsed = true;
+            return { name: filename, segs: [[text]] };
+        }
+    });
+    vm.runInContext(`${source.slice(start, end)}\nglobalThis.parseTrackInWorker = parseTrackInWorker;`, context);
+
+    const result = await context.parseTrackInWorker('<gpx/>', 'route.gpx');
+
+    assert.equal(fallbackUsed, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), { name: 'route.gpx', segs: [['<gpx/>']] });
+    assert.equal(worker.terminated, true);
+});

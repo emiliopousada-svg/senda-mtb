@@ -42,7 +42,9 @@ function profileLocationContext({ initialStorage = {}, response = null } = {}) {
         ['profile-account-details', { open: false }],
         ['profile-location', { textContent: '' }],
         ['profile-location-input', { value: '' }],
-        ['profile-editor-note', { textContent: '' }]
+        ['profile-editor-note', { textContent: '' }],
+        ['profile-bike-category', { value: '' }],
+        ['profile-skill-level', { value: '' }]
     ]);
     const calls = [];
     const context = vm.createContext({
@@ -116,6 +118,18 @@ test('profile hydrates the account locality after login', () => {
     assert.equal(elements.get('profile-location').textContent, 'Ponte Caldelas, Galicia');
     assert.equal(elements.get('profile-location-input').value, 'Ponte Caldelas, Galicia');
     assert.equal(storage.get('mtb_pro_profile_location_user_user-1'), 'Ponte Caldelas, Galicia');
+});
+
+test('profile hydrates only supported competition category values', () => {
+    const { context, elements } = profileLocationContext();
+
+    context.profileApplyCompetitionCategories({ bikeCategory: 'e_mtb', skillLevel: 'advanced' });
+    assert.equal(elements.get('profile-bike-category').value, 'e_mtb');
+    assert.equal(elements.get('profile-skill-level').value, 'advanced');
+
+    context.profileApplyCompetitionCategories({ bikeCategory: 'unknown', skillLevel: 'expert' });
+    assert.equal(elements.get('profile-bike-category').value, '');
+    assert.equal(elements.get('profile-skill-level').value, '');
 });
 
 test('profile syncs a queued locality to the signed-in account', async () => {

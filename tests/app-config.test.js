@@ -6,7 +6,11 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const { resolveBuildEnvironment, applyBuildEnvironment } = require('../scripts/app-environment');
+const {
+    resolveBuildEnvironment,
+    applyBuildEnvironment,
+    applyContentSecurityPolicy
+} = require('../scripts/app-environment');
 
 const root = path.join(__dirname, '..');
 const configSource = fs.readFileSync(path.join(root, 'app', 'config.js'), 'utf8');
@@ -50,6 +54,16 @@ test('la compilación por defecto (releases) deja producción sin cambios', () =
     const env = resolveBuildEnvironment({ GITHUB_REF: 'refs/tags/v9.9.9' }, configSource);
     assert.deepEqual(env, { name: 'production', serverOverride: '', cloudServer: 'https://mtbpro.ddns.net', label: 'Producción' });
     assert.equal(applyBuildEnvironment(configSource, env), configSource);
+});
+
+test('el CSP de producción excluye HTTP local y solo desarrollo lo habilita', () => {
+    const sourceHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const productionHtml = applyContentSecurityPolicy(sourceHtml, { name: 'production' });
+    const developmentHtml = applyContentSecurityPolicy(sourceHtml, { name: 'development' });
+
+    assert.match(productionHtml, /connect-src 'self' https:;/);
+    assert.doesNotMatch(productionHtml, /http:\/\/(?:localhost|127\.0\.0\.1):\*/);
+    assert.match(developmentHtml, /http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*/);
 });
 
 test('desarrollo apunta al PocketBase local y admite http solo en loopback', () => {

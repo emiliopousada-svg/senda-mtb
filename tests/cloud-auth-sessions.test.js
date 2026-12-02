@@ -24,12 +24,20 @@ function sourceFrom(startMarker, source) {
     return source.slice(start);
 }
 
+function sessionToken(expiresAt) {
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor(expiresAt / 1000) })).toString('base64url');
+    return `header.${payload}.signature`;
+}
+
 function cloudContext(cloudApi = async () => ({ record: { id: 'user-1' } })) {
     const values = new Map([['mtb_pro_server', 'https://server.example']]);
     const context = vm.createContext({
         APP_CONFIG: {},
         DEFAULT_CLOUD_SERVER: 'https://server.example',
         ROUTE_NICKNAME_LIMIT: 32,
+        TextDecoder,
+        Uint8Array,
+        atob: value => Buffer.from(value, 'base64').toString('binary'),
         cancelCloudSyncRetry() {},
         cancelCloudPreferencesSync() {},
         cloudApi,
@@ -40,8 +48,11 @@ function cloudContext(cloudApi = async () => ({ record: { id: 'user-1' } })) {
             removeItem(key) { values.delete(key); }
         },
         normalizeServer(value) { return new URL(value).origin; },
+        navigator: { onLine: true },
         renderAccountAvatar() {},
-        resetAccountProfileCache() {}
+        resetAccountProfileCache() {},
+        setTimeout() { return 1; },
+        clearTimeout() {}
     });
     const start = cloudSource.indexOf('const Cloud = {');
     const end = cloudSource.indexOf('\n};', start);
@@ -369,6 +380,54 @@ test('refreshing a session cannot apply a response from a changed server', async
         resolveRequest = resolve;
     }));
     context.Cloud.setSession({ id: 'user-a' });
+
+    test('concurrent session refreshes share one PocketBase request', async () => {
+        let resolveRefresh;
+        let requestCount = 0;
+        const { context } = cloudContext(() => {
+            requestCount++;
+            return new Promise(resolve => { resolveRefresh = resolve; });
+        });
+        context.Cloud.setSession({ id: 'user-a' });
+
+        const first = context.Cloud.refreshSession();
+        const second = context.Cloud.refreshSession();
+        assert.equal(requestCount, 1);
+        resolveRefresh({ token: 'new-token', record: { id: 'user-a' } });
+
+        assert.deepEqual(await Promise.all([first, second]), [
+            { id: 'user-a' },
+            { id: 'user-a' }
+        ]);
+    });
+
+    test('an expiring bearer token is refreshed before protected requests continue', async () => {
+        const oldToken = sessionToken(Date.now() + 60 * 1000);
+        const newToken = sessionToken(Date.now() + 60 * 60 * 1000);
+        const requests = [];
+        const { context, values } = cloudContext(async path => {
+            requests.push(path);
+            return { token: newToken, record: { id: 'user-a' } };
+        });
+        context.Cloud.setSession({ id: 'user-a' }, oldToken);
+
+        await context.Cloud.ensureFreshSession();
+
+        assert.deepEqual(requests, ['/api/collections/users/auth-refresh']);
+        assert.equal(values.get('mtb_pro_token'), newToken);
+    });
+
+    test('an unauthorized refresh clears the matching local session', async () => {
+        const { context } = cloudContext(async () => {
+            throw Object.assign(new Error('expired'), { status: 401 });
+        });
+        context.Cloud.setSession({ id: 'user-a' }, 'expired-token');
+
+        await assert.rejects(context.Cloud.refreshSession(), error => error.status === 401);
+
+        assert.equal(context.Cloud.loggedIn(), false);
+        assert.equal(context.Cloud.uid, '');
+    });
     const refreshing = context.Cloud.refreshSession();
 
     context.Cloud.clearSession();
@@ -504,6 +563,97 @@ test('cloud API requests can stay pinned to the server captured by a sync', asyn
     assert.deepEqual(requests, ['https://old.example/api/collections/routes/records']);
     assert.equal(requestOptions.credentials, 'omit');
     assert.deepEqual(serverStatuses, [['connected', 'https://old.example']]);
+});
+
+test('cloud API refreshes active sessions before normal requests but not auth-refresh itself', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() { calls.push('refresh'); },
+            async getSessionToken() { return 'token'; }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        dashboardSetServerStatus() {},
+        isRetryableCloudStatus: () => false,
+        fetch: async url => {
+            calls.push(new URL(url).pathname);
+            return { ok: true, status: 200, json: async () => ({}) };
+        }
+    });
+    vm.runInContext(
+        sourceBetween('async function cloudApi(', '\nfunction normalizeServer(', cloudApiSource),
+        context
+    );
+
+    await context.cloudApi('/api/collections/routes/records');
+    await context.cloudApi('/api/collections/users/auth-refresh');
+
+    assert.deepEqual(calls, [
+        'refresh',
+        '/api/collections/routes/records',
+        '/api/collections/users/auth-refresh'
+    ]);
+});
+
+test('cloud API sends new password credentials when the previous session cannot refresh', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() {
+                calls.push('refresh');
+                throw new Error('previous token expired');
+            },
+            async getSessionToken() { return 'old-token'; }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        dashboardSetServerStatus() {},
+        isRetryableCloudStatus: () => false,
+        fetch: async url => {
+            calls.push(new URL(url).pathname);
+            return { ok: true, status: 200, json: async () => ({ token: 'new-token' }) };
+        }
+    });
+    vm.runInContext(
+        sourceBetween('async function cloudApi(', '\nfunction normalizeServer(', cloudApiSource),
+        context
+    );
+
+    const result = await context.cloudApi(
+        '/api/collections/users/auth-with-password',
+        'POST',
+        { identity: 'rider@example.com', password: 'valid-password' }
+    );
+
+    assert.deepEqual(calls, ['/api/collections/users/auth-with-password']);
+    assert.equal(result.token, 'new-token');
+});
+
+test('initial session refresh captures the user ID after it is stored', () => {
+    const { context } = cloudContext();
+    let scheduledUid = null;
+    context.Cloud.scheduleSessionRefresh = function () {
+        scheduledUid = this.uid;
+    };
+
+    context.Cloud.setSession({ id: 'first-login-user' }, 'new-session-token');
+
+    assert.equal(scheduledUid, 'first-login-user');
 });
 
 test('cloud API authorization reads the token from the session storage abstraction', async () => {

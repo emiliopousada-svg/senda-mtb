@@ -9,7 +9,7 @@ const statisticsEngine = require('../app/statistics-engine.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-following.js'), 'utf8');
 
-function routeContext({ maxMathArguments = Infinity } = {}) {
+function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: cloudApiImpl } = {}) {
     const announcements = [];
     const messages = [];
     const navigationWakes = [];
@@ -60,7 +60,11 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         BACKONROUTE_M: 30,
         offRouteState: false,
         offRouteAudioContext: null,
-        navigator: {},
+        URL,
+        document: { baseURI: 'https://example.test/' },
+        navigator: { onLine: online },
+        cloudApi: cloudApiImpl,
+        AbortController,
         dist(a, b) {
             const radians = Math.PI / 180;
             const dLat = (b[0] - a[0]) * radians;
@@ -105,7 +109,7 @@ function routeContext({ maxMathArguments = Infinity } = {}) {
         navigationWakes,
         backgroundStops,
         elements,
-        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute })', context)
+        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, requestRouteRecalculation })', context)
     };
 }
 
@@ -122,6 +126,28 @@ function routePoints(direction = 'right') {
     return points;
 }
 
+function encodePolyline6(points) {
+    let previousLatitude = 0, previousLongitude = 0;
+    let encoded = '';
+    const append = value => {
+        let chunk = value < 0 ? ~(value << 1) : value << 1;
+        while (chunk >= 0x20) {
+            encoded += String.fromCharCode((0x20 | (chunk & 0x1f)) + 63);
+            chunk >>= 5;
+        }
+        encoded += String.fromCharCode(chunk + 63);
+    };
+    for (const point of points) {
+        const latitude = Math.round(point[0] * 1e6);
+        const longitude = Math.round(point[1] * 1e6);
+        append(latitude - previousLatitude);
+        append(longitude - previousLongitude);
+        previousLatitude = latitude;
+        previousLongitude = longitude;
+    }
+    return encoded;
+}
+
 test('route maneuver analysis finds left and right turns but ignores straight tracks', () => {
     const { api } = routeContext();
     for (const direction of ['right', 'left']) {
@@ -135,6 +161,69 @@ test('route maneuver analysis finds left and right turns but ignores straight tr
 
     const straight = Array.from({ length: 21 }, (_, index) => meterPoint(index * 10, 0));
     assert.equal(api.buildRouteManeuvers(straight, api.buildRouteCumulativeDistances(straight)).length, 0);
+});
+
+test('real routing instructions replace geometric turns and include mapped street names', async () => {
+    const calls = [];
+    const { api, context, announcements } = routeContext({
+        online: true,
+        cloudApi: async (...args) => {
+            calls.push(args);
+            return {
+                source: 'valhalla',
+                maneuvers: [{
+                    segmentId: 0,
+                    distanceMeters: 25,
+                    instruction: 'Gira a la derecha por Camino do Río.'
+                }]
+            };
+        }
+    });
+    const attribution = [];
+    context.setRouteDirectionsAttribution = enabled => attribution.push(enabled);
+
+    api.followRoute({ id: 'route-real', name: 'Ruta', points: routePoints(), pois: [] });
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], '/api/mtb/navigation/maneuvers');
+    assert.equal(calls[0][1], 'POST');
+    assert.ok(calls[0][2].segments[0].points.length <= 2000);
+    assert.equal(context.followedRoute.maneuvers[0].instruction, 'Gira a la derecha por Camino do Río.');
+    assert.deepEqual(attribution, [false, true]);
+    api.checkUpcomingRouteTurn({ index: 0, fraction: 0, distance: 0, segmentId: 0 });
+    assert.deepEqual(announcements, ['En 30 metros, Gira a la derecha por Camino do Río.']);
+    api.unfollowRoute();
+    assert.deepEqual(attribution, [false, true, false]);
+});
+
+test('routing outage preserves geometric guidance and reports the fallback', async () => {
+    const { api, context, messages } = routeContext({
+        online: true,
+        cloudApi: async () => { throw new Error('routing service unavailable'); }
+    });
+
+    api.followRoute({ id: 'route-fallback', name: 'Ruta', points: routePoints(), pois: [] });
+    const geometricManeuverCount = context.followedRoute.maneuvers.length;
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(context.followedRoute.maneuvers.length, geometricManeuverCount);
+    assert.match(messages[messages.length - 1], /se mantienen los giros aproximados/);
+});
+
+test('offline route following does not contact the routing service', () => {
+    let routingCalls = 0;
+    const { api, context } = routeContext({
+        online: false,
+        cloudApi: async () => { routingCalls++; }
+    });
+
+    api.followRoute({ id: 'route-offline', name: 'Ruta', points: routePoints(), pois: [] });
+
+    assert.equal(routingCalls, 0);
+    assert.equal(context.followedRoute.maneuvers.length, 1);
 });
 
 test('route following preserves separators and does not measure or match across them', () => {
@@ -160,6 +249,12 @@ test('route following preserves separators and does not measure or match across 
     assert.equal(context.followedRoute.cumulativeMeters[2], context.followedRoute.cumulativeMeters[1]);
     assert.equal(context.followedRoute.cumulativeMeters[3], context.followedRoute.cumulativeMeters[2]);
     assert.ok(context.followedRoute.breakBefore[3]);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(
+            api.buildRouteDirectionsSegments(context.followedRoute).map(segment => segment.segmentId)
+        )),
+        [0, 3]
+    );
 
     context.followedRoute.progressIndex = 0;
     context.followedRoute.lastGlobalScanAt = Date.now();
@@ -168,6 +263,122 @@ test('route following preserves separators and does not measure or match across 
         -8 + 50 / (111320 * Math.cos(42 * Math.PI / 180))
     );
     assert.ok(match.distance > 40);
+});
+
+test('route directions discard singleton fragments before gaps and recording breaks', () => {
+    const { api } = routeContext();
+    const pointA = meterPoint(0, 0);
+    const pointB = meterPoint(0, 100);
+    const pointC = meterPoint(10, 100);
+    const gapRoute = {
+        pts: [pointA, null, pointB, pointC],
+        breakBefore: [false, false, true, false],
+        segmentIds: [0, null, 2, 2],
+        cumulativeMeters: [0, 0, 0, 10]
+    };
+    const breakRoute = {
+        pts: [pointA, pointB, pointC],
+        breakBefore: [false, true, false],
+        segmentIds: [0, 1, 1],
+        cumulativeMeters: [0, 0, 10]
+    };
+
+    for (const route of [gapRoute, breakRoute]) {
+        const segments = api.buildRouteDirectionsSegments(route);
+        assert.equal(segments.length, 1);
+        assert.equal(segments[0].points.length, 2);
+        assert.deepEqual(
+            JSON.parse(JSON.stringify(segments[0].points)),
+            [pointB, pointC]
+        );
+    }
+});
+
+test('failed offline engine replacement does not leave a disposed engine cached', async () => {
+    const { api, context } = routeContext();
+    let created = 0;
+    let disposed = 0;
+    context.window.MTBRouteEngine = {
+        async createRouter({ manifestUrl }) {
+            created++;
+            if (manifestUrl === 'region-b') throw new Error('replacement failed');
+            return { async dispose() { disposed++; } };
+        }
+    };
+
+    const firstEngine = await api.getOfflineRouteEngine('region-a');
+    await assert.rejects(api.getOfflineRouteEngine('region-b'), /replacement failed/);
+    const recoveredEngine = await api.getOfflineRouteEngine('region-a');
+
+    assert.notEqual(recoveredEngine, firstEngine);
+    assert.equal(created, 3);
+    assert.equal(disposed, 1);
+});
+
+test('concurrent requests share one offline engine initialization', async () => {
+    const { api, context } = routeContext();
+    let createCount = 0;
+    let resolveEngine;
+    const engine = { async dispose() {} };
+    context.window.MTBRouteEngine = {
+        createRouter() {
+            createCount++;
+            return new Promise(resolve => { resolveEngine = resolve; });
+        }
+    };
+
+    const first = api.getOfflineRouteEngine('region-a');
+    const second = api.getOfflineRouteEngine('region-a');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(createCount, 1);
+    resolveEngine(engine);
+
+    const [firstEngine, secondEngine] = await Promise.all([first, second]);
+    assert.equal(firstEngine, engine);
+    assert.equal(secondEngine, engine);
+});
+
+test('internal AbortError releases route rerouting state for a later retry', async () => {
+    const { api, context, messages } = routeContext({
+        online: true,
+        cloudApi: async () => {
+            const error = new Error('routing request interrupted');
+            error.name = 'AbortError';
+            throw error;
+        }
+    });
+    const points = [meterPoint(0, 0), meterPoint(600, 0)];
+    const route = {
+        pts: points,
+        segmentIds: [0, 0],
+        cumulativeMeters: [0, 600],
+        lastRecalculationAt: 0,
+        rerouting: false
+    };
+    context.followedRoute = route;
+
+    api.requestRouteRecalculation(points[0][0], points[0][1], { index: 0 });
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(route.rerouting, false);
+    assert.ok(messages.some(message => /routing request interrupted/.test(message)));
+});
+
+test('route direction trace sampling is bounded for large GPX tracks', () => {
+    const { api } = routeContext();
+    const points = Array.from({ length: 50000 }, (_, index) => meterPoint(index, Math.sin(index / 100) * 25));
+    const cumulativeMeters = api.buildRouteCumulativeDistances(points);
+    const segments = api.buildRouteDirectionsSegments({
+        pts: points,
+        breakBefore: [],
+        segmentIds: Array(points.length).fill(0),
+        cumulativeMeters
+    });
+
+    assert.equal(segments.length, 1);
+    assert.ok(segments[0].points.length <= 2000);
+    assert.equal(segments[0].lengthMeters, cumulativeMeters[points.length - 1]);
 });
 
 test('unfollowing stops route-only background GPS but preserves recording GPS', () => {
@@ -292,6 +503,75 @@ test('route deviation wakes the dimmed OLED cockpit once and return to route kee
     api.checkOffRoute(42, -8, { distance: 20 });
     assert.equal(navigationWakes.length, 1);
     assert.equal(announcements[1], 'Has vuelto a la ruta.');
+});
+
+test('sustained route deviation requests an online reroute and replaces only the remaining track', async () => {
+    const calls = [];
+    const origin = meterPoint(20, 100);
+    let route;
+    const { api, context } = routeContext({
+        online: true,
+        cloudApi: async (path, method, body) => {
+            calls.push({ path, method, body });
+            if (path === '/api/mtb/navigation/recalculate') {
+                return {
+                    source: 'valhalla',
+                    shape: encodePolyline6([origin, route.pts[targetIndex]]),
+                    distanceMeters: 540,
+                    maneuvers: []
+                };
+            }
+            return { source: 'valhalla', maneuvers: [] };
+        }
+    });
+    const profilePoints = Array.from({ length: 41 }, (_, index) => [...meterPoint(index * 25, 0), 100]);
+    const points = profilePoints.map(point => [point[0], point[1]]);
+    const breakBefore = points.map(() => false);
+    const segmentIds = points.map(() => 0);
+    const cumulativeMeters = api.buildRouteCumulativeDistances(points, breakBefore);
+    route = {
+        pts: points,
+        profilePoints,
+        breakBefore,
+        segmentIds,
+        cumulativeMeters,
+        spatialIndex: api.buildRouteSpatialIndex(points, breakBefore),
+        maneuvers: [],
+        nextManeuverIndex: 0,
+        nextManeuverWakeIndex: 0,
+        progressIndex: 0,
+        gainCum: new Float64Array(points.length),
+        offRouteFixCount: 2,
+        offRouteSince: Date.now() - 9000,
+        lastRecalculationAt: 0,
+        rerouting: false,
+        name: 'Test route'
+    };
+    context.followedRoute = route;
+    const match = { index: 0, distance: 100, segmentId: 0 };
+    const targetIndex = api.routeRejoinTargetIndex(route, match);
+    context.offRouteState = true;
+
+    api.checkOffRoute(origin[0], origin[1], match);
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    const request = calls.find(call => call.path === '/api/mtb/navigation/recalculate');
+    assert.ok(request);
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(JSON.parse(JSON.stringify(request.body)), {
+        origin,
+        destination: points[targetIndex]
+    });
+    assert.equal(route.recalculationSource, 'valhalla-online');
+    assert.equal(route.pts.length, 2 + points.length - targetIndex - 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(route.pts[0])), origin);
+    assert.deepEqual(JSON.parse(JSON.stringify(route.pts[1])), points[targetIndex]);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(route.pts.slice(2))),
+        points.slice(targetIndex + 1)
+    );
+    assert.equal(route.rerouting, false);
 });
 
 test('route matching uses spatial candidates instead of repeatedly scanning a large route', () => {

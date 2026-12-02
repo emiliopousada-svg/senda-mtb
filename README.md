@@ -2,7 +2,7 @@
 
 App de ciclismo de montaña con GPS, registro de actividades, mapas offline, rutas GPX/KML/GeoJSON, estadísticas, sensores Bluetooth y funciones sociales.
 
-Versión indicada en el proyecto: **0.2.96**
+Versión indicada en el proyecto: **0.2.97**
 
 ## Identidad y alcance
 
@@ -34,6 +34,10 @@ gradle -p android assembleDebug
 ```
 
 `npm run build` prepara `www/` y sincroniza Capacitor con Android. El APK debug se genera en `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Desarrollo web
+
+Para desarrollar en navegador, ejecuta `npm run dev`. El comando prepara `www/` con el entorno `development` y sirve la app en `http://127.0.0.1:4173`; abre esa dirección, no el `index.html` del repositorio. El servidor escucha solo en loopback y desactiva la caché. Inicia PocketBase local aparte con `pocketbase serve` (puerto predeterminado `8090`). Puedes cambiar el puerto web con `MTB_DEV_PORT` o indicar otro servidor con `MTB_CLOUD_SERVER`.
 
 ### APK en GitHub Actions y Releases
 
@@ -93,15 +97,18 @@ La configuración que cambia según el entorno está en `APP_ENVIRONMENTS`, dent
 ```sh
 # Linux / macOS
 MTB_APP_ENV=staging MTB_CLOUD_SERVER=https://pruebas.example.com npm run build
-MTB_APP_ENV=development npm run prepare-web
+npm run dev
 ```
 
 ```powershell
 # Windows PowerShell
 $env:MTB_APP_ENV = 'staging'; $env:MTB_CLOUD_SERVER = 'https://pruebas.example.com'; npm run build
+Remove-Item Env:MTB_APP_ENV -ErrorAction SilentlyContinue
+Remove-Item Env:MTB_CLOUD_SERVER -ErrorAction SilentlyContinue
+npm run dev
 ```
 
-La compilación falla si el entorno no existe, si `staging` no tiene servidor o si la URL no es válida. Las etiquetas `vX.Y.Z` solo se compilan en producción y sin `MTB_CLOUD_SERVER`. Fuera de producción, Ajustes muestra el entorno junto a la versión (por ejemplo, `v0.2.35 (build local) · Pruebas`). Android bloquea el tráfico `http://`, así que en el móvil usa `staging` con un servidor HTTPS; `development` es para el navegador. Si sirves `index.html` sin compilar, la app usa producción.
+La compilación falla si el entorno no existe, si `staging` no tiene servidor o si la URL no es válida. Las etiquetas `vX.Y.Z` solo se compilan en producción y sin `MTB_CLOUD_SERVER`. Fuera de producción, Ajustes muestra el entorno junto a la versión (por ejemplo, `v0.2.35 (build local) · Pruebas`). Android bloquea el tráfico `http://`, así que en el móvil usa `staging` con un servidor HTTPS; `development` es para el navegador. El CSP del HTML fuente y del build de producción no permite conexiones HTTP locales; solo el `www/` generado por `npm run dev` las habilita.
 
 ## iOS
 

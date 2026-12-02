@@ -4,6 +4,17 @@
 // ============================================================
 const ROUTE_SPATIAL_CELL_SIZE_M = 100;
 const ROUTE_SPATIAL_SEARCH_RADIUS_CELLS = 3;
+const ROUTE_DIRECTIONS_MAX_POINTS_PER_SEGMENT = 2000;
+const ROUTE_DIRECTIONS_MAX_TOTAL_POINTS = 8000;
+const ROUTE_DIRECTIONS_MAX_SEGMENTS = 4;
+const ROUTE_REROUTE_MIN_FIXES = 3;
+const ROUTE_REROUTE_DELAY_MS = 8000;
+const ROUTE_REROUTE_RETRY_MS = 30000;
+const ROUTE_REJOIN_LOOKAHEAD_M = 500;
+let offlineRouteEngine = null;
+let offlineRouteEngineManifest = null;
+let offlineRouteEngineInitializations = new Map();
+let offlineRouteEngineInitializationQueue = Promise.resolve();
 
 function pointSegDistM(p, a, b) { // metros de p al segmento a-b (proyección local)
     const k = Math.cos(p[0] * Math.PI / 180);
@@ -187,6 +198,374 @@ function buildRouteManeuvers(points, cumulative, breakBefore = []) {
     return candidates;
 }
 
+function buildRouteDirectionsSegments(route) {
+    const segments = [];
+    let totalPoints = 0;
+    let tooManySegments = false;
+    let segmentStart = null;
+    const points = route.pts;
+    const flushSegment = end => {
+        if (segmentStart === null) return;
+        if (end - segmentStart < 1) {
+            segmentStart = null;
+            return;
+        }
+        if (segments.length >= ROUTE_DIRECTIONS_MAX_SEGMENTS) {
+            tooManySegments = true;
+            segmentStart = null;
+            return;
+        }
+        const segmentLength = route.cumulativeMeters[end] - route.cumulativeMeters[segmentStart];
+        const targetSpacing = Math.max(12, segmentLength / (ROUTE_DIRECTIONS_MAX_POINTS_PER_SEGMENT - 1));
+        const selected = [segmentStart];
+        for (let index = segmentStart + 1; index < end; index++) {
+            const previousSelected = selected[selected.length - 1];
+            const distanceFromPrevious = route.cumulativeMeters[index]
+                - route.cumulativeMeters[previousSelected];
+            const incoming = bearingBetween(points[index - 1], points[index]);
+            const outgoing = bearingBetween(points[index], points[index + 1]);
+            const turnAngle = Math.abs(((outgoing - incoming + 540) % 360) - 180);
+            if (distanceFromPrevious >= targetSpacing || (distanceFromPrevious >= 5 && turnAngle >= 30)) {
+                selected.push(index);
+            }
+        }
+        selected.push(end);
+        const bounded = selected.length <= ROUTE_DIRECTIONS_MAX_POINTS_PER_SEGMENT
+            ? selected
+            : Array.from({ length: ROUTE_DIRECTIONS_MAX_POINTS_PER_SEGMENT }, (_, index) =>
+                selected[Math.round(index * (selected.length - 1) / (ROUTE_DIRECTIONS_MAX_POINTS_PER_SEGMENT - 1))]
+            );
+        const tracePoints = bounded.map(index => points[index]);
+        totalPoints += tracePoints.length;
+        segments.push({
+            segmentId: route.segmentIds ? route.segmentIds[segmentStart] : segmentStart,
+            startDistanceMeters: route.cumulativeMeters[segmentStart],
+            lengthMeters: segmentLength,
+            points: tracePoints
+        });
+        segmentStart = null;
+    };
+
+    for (let index = 0; index <= points.length; index++) {
+        const point = index < points.length ? points[index] : null;
+        const validPoint = Array.isArray(point)
+            && Number.isFinite(point[0]) && Number.isFinite(point[1]);
+        const startsNewSegment = validPoint && segmentStart !== null
+            && route.breakBefore[index];
+        if (!validPoint || startsNewSegment) flushSegment(index - 1);
+        if (validPoint && segmentStart === null) segmentStart = index;
+    }
+
+    if (tooManySegments || segments.length > ROUTE_DIRECTIONS_MAX_SEGMENTS
+        || totalPoints > ROUTE_DIRECTIONS_MAX_TOTAL_POINTS) return null;
+    return segments.length ? segments : null;
+}
+
+function requestRealRouteDirections(route) {
+    if (typeof navigator === 'undefined' || navigator.onLine === false
+        || typeof cloudApi !== 'function' || typeof AbortController !== 'function') return;
+    const segments = buildRouteDirectionsSegments(route);
+    if (!segments) return;
+
+    const controller = new AbortController();
+    route.directionsController = controller;
+    Promise.resolve().then(() => cloudApi('/api/mtb/navigation/maneuvers', 'POST', { segments }, {
+        timeoutMs: 10000,
+        signal: controller.signal
+    })).then(result => {
+        if (followedRoute !== route || controller.signal.aborted) return;
+        if (!result || result.source !== 'valhalla' || !Array.isArray(result.maneuvers)) {
+            throw new Error('El servicio de navegación devolvió indicaciones no válidas.');
+        }
+        const lastAnnouncedDistance = route.lastManeuverAnnouncedDistance;
+        const maneuvers = result.maneuvers
+            .filter(maneuver => maneuver
+                && Number.isFinite(maneuver.distanceMeters)
+                && Number.isSafeInteger(maneuver.segmentId)
+                && typeof maneuver.instruction === 'string')
+            .map(maneuver => ({
+                distanceMeters: maneuver.distanceMeters,
+                segmentId: maneuver.segmentId,
+                instruction: maneuver.instruction
+                    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .slice(0, 180)
+            }))
+            .filter(maneuver => maneuver.instruction
+                && (lastAnnouncedDistance === undefined
+                    || maneuver.distanceMeters > lastAnnouncedDistance + 20))
+            .sort((a, b) => a.distanceMeters - b.distanceMeters);
+        route.maneuvers = maneuvers;
+        route.nextManeuverIndex = 0;
+        route.nextManeuverWakeIndex = 0;
+        if (typeof setRouteDirectionsAttribution === 'function') {
+            setRouteDirectionsAttribution(true);
+        }
+    }).catch(error => {
+        if (followedRoute !== route || controller.signal.aborted
+            || error.name === 'AbortError') return;
+        console.warn('No se pudieron cargar indicaciones giro a giro:', error);
+        toast('No se pudieron cargar indicaciones reales; se mantienen los giros aproximados.', 5000);
+    }).finally(() => {
+        if (route.directionsController === controller) route.directionsController = null;
+    });
+}
+
+function decodeRoutePolyline6(encoded) {
+    if (typeof encoded !== 'string' || !encoded.length || encoded.length > 1000000) {
+        throw new Error('El servicio de routing devolvió una geometría no válida.');
+    }
+    const points = [];
+    let index = 0, latitude = 0, longitude = 0;
+    while (index < encoded.length) {
+        let result = 0, shift = 0, byte;
+        do {
+            if (index >= encoded.length || shift > 30) throw new Error('La geometría de routing está truncada.');
+            byte = encoded.charCodeAt(index++) - 63;
+            if (byte < 0 || byte > 63) throw new Error('La geometría de routing contiene caracteres no válidos.');
+            result |= (byte & 0x1f) << shift;
+            shift += 5;
+        } while (byte >= 0x20);
+        latitude += result & 1 ? ~(result >> 1) : result >> 1;
+
+        result = 0;
+        shift = 0;
+        do {
+            if (index >= encoded.length || shift > 30) throw new Error('La geometría de routing está truncada.');
+            byte = encoded.charCodeAt(index++) - 63;
+            if (byte < 0 || byte > 63) throw new Error('La geometría de routing contiene caracteres no válidos.');
+            result |= (byte & 0x1f) << shift;
+            shift += 5;
+        } while (byte >= 0x20);
+        longitude += result & 1 ? ~(result >> 1) : result >> 1;
+
+        const point = [latitude / 1e6, longitude / 1e6];
+        if (Math.abs(point[0]) > 90 || Math.abs(point[1]) > 180) {
+            throw new Error('La geometría de routing contiene coordenadas no válidas.');
+        }
+        points.push(point);
+        if (points.length > 20000) throw new Error('La geometría de routing supera el límite de puntos.');
+    }
+    if (points.length < 2) throw new Error('La ruta recalculada no tiene suficientes puntos.');
+    return points;
+}
+
+function routeManeuversFromLeg(leg) {
+    if (!leg || !Array.isArray(leg.maneuvers)) return [];
+    let distanceMeters = 0;
+    const maneuvers = [];
+    leg.maneuvers.forEach(maneuver => {
+        if (!maneuver) return;
+        const lengthMeters = Number(maneuver.length) * 1000;
+        const instruction = typeof maneuver.instruction === 'string'
+            ? maneuver.instruction.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180)
+            : '';
+        const type = Number(maneuver.type);
+        if (instruction && Number.isFinite(lengthMeters) && lengthMeters >= 0
+            && type !== 1 && type !== 4 && type !== 5 && type !== 6) {
+            maneuvers.push({ distanceMeters, instruction });
+        }
+        if (Number.isFinite(lengthMeters) && lengthMeters > 0) distanceMeters += lengthMeters;
+    });
+    return maneuvers;
+}
+
+async function getOfflineRouteEngine(manifestUrl) {
+    if (offlineRouteEngine && offlineRouteEngineManifest === manifestUrl) return offlineRouteEngine;
+    const pending = offlineRouteEngineInitializations.get(manifestUrl);
+    if (pending) return pending;
+    const initialization = offlineRouteEngineInitializationQueue.catch(() => {}).then(async () => {
+        if (offlineRouteEngine && offlineRouteEngineManifest === manifestUrl) return offlineRouteEngine;
+        const previousEngine = offlineRouteEngine;
+        offlineRouteEngine = null;
+        offlineRouteEngineManifest = null;
+        if (previousEngine) await previousEngine.dispose();
+        if (!window.MTBRouteEngine) {
+            await new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => reject(new Error('El motor de routing local no está disponible.')), 10000);
+                window.addEventListener('mtb-route-engine-ready', () => {
+                    clearTimeout(timeout);
+                    resolve();
+                }, { once: true });
+            });
+        }
+        const engine = await window.MTBRouteEngine.createRouter({
+            manifestUrl,
+            transport: 'individual-tiles',
+            workerUrl: new URL('lib/worker.js', document.baseURI),
+            wasmUrl: new URL('lib/valhalla-browser.wasm', document.baseURI),
+            timeoutMs: 15000,
+            memoryBudgetBytes: 32 * 1024 * 1024
+        });
+        offlineRouteEngine = engine;
+        offlineRouteEngineManifest = manifestUrl;
+        return engine;
+    });
+    offlineRouteEngineInitializations.set(manifestUrl, initialization);
+    offlineRouteEngineInitializationQueue = initialization;
+    try {
+        return await initialization;
+    } finally {
+        if (offlineRouteEngineInitializations.get(manifestUrl) === initialization) {
+            offlineRouteEngineInitializations.delete(manifestUrl);
+        }
+    }
+}
+
+async function calculateRouteRecalculation(origin, destination, signal) {
+    let installedGraph = null;
+    if (typeof getOfflineRoutingGraphForRoute === 'function') {
+        try {
+            installedGraph = await getOfflineRoutingGraphForRoute(origin, destination);
+        } catch (error) {
+            console.warn('No se pudo localizar un grafo de routing offline:', error);
+        }
+    }
+    if (installedGraph) {
+        try {
+            const router = await getOfflineRouteEngine(installedGraph.manifestUrl);
+            const result = await router.route({
+                origin: { lat: origin[0], lon: origin[1] },
+                destination: { lat: destination[0], lon: destination[1] },
+                costing: 'bicycle'
+            }, { signal });
+            const leg = result && result.native && result.native.trip
+                && result.native.trip.legs && result.native.trip.legs[0];
+            if (!leg) throw new Error('El motor local no encontró un camino hasta la ruta.');
+            const distanceMeters = Number(leg.summary && leg.summary.length) * 1000;
+            return {
+                source: 'valhalla-local',
+                shape: leg.shape,
+                distanceMeters,
+                maneuvers: routeManeuversFromLeg(leg)
+            };
+        } catch (error) {
+            if (signal.aborted || error.name === 'AbortError' || navigator.onLine === false) throw error;
+            console.warn('El grafo offline no pudo calcular la reincorporación; se probará Valhalla online:', error);
+        }
+    }
+    if (navigator.onLine === false) {
+        throw new Error('Sin conexión y sin un grafo offline que cubra el tramo de reincorporación. Descarga el grafo de esta región antes de salir.');
+    }
+    if (typeof cloudApi !== 'function') throw new Error('El servicio online de recálculo no está disponible.');
+    const result = await cloudApi('/api/mtb/navigation/recalculate', 'POST', {
+        origin,
+        destination
+    }, { timeoutMs: 12000, signal });
+    if (!result || result.source !== 'valhalla' || typeof result.shape !== 'string'
+        || !Array.isArray(result.maneuvers) || !Number.isFinite(result.distanceMeters)) {
+        throw new Error('El servicio online devolvió un recálculo no válido.');
+    }
+    return { ...result, source: 'valhalla-online' };
+}
+
+function routeRejoinTargetIndex(route, match) {
+    if (!route || !Array.isArray(route.pts) || !Array.isArray(route.segmentIds)
+        || !Array.isArray(route.cumulativeMeters) || !Number.isInteger(match.index)) return null;
+    const startIndex = Math.max(0, Math.min(route.pts.length - 1, match.index + 1));
+    const segmentId = route.segmentIds[match.index];
+    if (segmentId === null || segmentId === undefined) return null;
+    const startDistance = route.cumulativeMeters[match.index] || 0;
+    let targetIndex = null;
+    for (let index = startIndex; index < route.pts.length; index++) {
+        if (!Array.isArray(route.pts[index]) || route.segmentIds[index] !== segmentId) break;
+        targetIndex = index;
+        if ((route.cumulativeMeters[index] || 0) - startDistance >= ROUTE_REJOIN_LOOKAHEAD_M) break;
+    }
+    return targetIndex;
+}
+
+function applyRecalculatedRoute(route, targetIndex, result, origin) {
+    if (!result || !Number.isFinite(result.distanceMeters) || result.distanceMeters <= 0) {
+        throw new Error('El servicio de routing devolvió una distancia no válida.');
+    }
+    const points = decodeRoutePolyline6(result.shape);
+    if (dist(points[0], origin) > 100
+        || dist(points[points.length - 1], route.pts[targetIndex]) > 100) {
+        throw new Error('El camino recalculado no conecta con la posición y la ruta prevista.');
+    }
+    points[0] = origin;
+    points[points.length - 1] = route.pts[targetIndex];
+    const oldPoints = route.pts;
+    const oldProfilePoints = route.profilePoints;
+    const remaining = oldPoints.slice(targetIndex + 1);
+    const remainingProfile = oldProfilePoints.slice(targetIndex + 1);
+    const reroutedPoints = points.map(point => [point[0], point[1]]);
+    const nextPoints = reroutedPoints.concat(remaining);
+    const nextProfilePoints = reroutedPoints.map(point => [point[0], point[1], null, null, null])
+        .concat(remainingProfile);
+    const nextBreakBefore = nextPoints.map((_, index) => index >= reroutedPoints.length
+        ? route.breakBefore[targetIndex + 1 + index - reroutedPoints.length] === true
+        : false);
+    let segmentId = null;
+    const nextSegmentIds = nextPoints.map((point, index) => {
+        if (!Array.isArray(point)) {
+            segmentId = null;
+            return null;
+        }
+        if (segmentId === null || nextBreakBefore[index]) segmentId = index;
+        return segmentId;
+    });
+    const nextCumulative = buildRouteCumulativeDistances(nextPoints, nextBreakBefore);
+    route.pts = nextPoints;
+    route.profilePoints = nextProfilePoints;
+    route.breakBefore = nextBreakBefore;
+    route.segmentIds = nextSegmentIds;
+    route.cumulativeMeters = nextCumulative;
+    route.spatialIndex = buildRouteSpatialIndex(nextPoints, nextBreakBefore);
+    route.maneuvers = buildRouteManeuvers(nextPoints, nextCumulative, nextBreakBefore);
+    route.nextManeuverIndex = 0;
+    route.nextManeuverWakeIndex = 0;
+    route.lastManeuverAnnouncedDistance = undefined;
+    route.gainCum = gainCumulative(nextProfilePoints);
+    route.progressIndex = 0;
+    route.recalculationSource = result.source;
+    if (route.directionsController) route.directionsController.abort();
+    offRouteState = false;
+    if (savedRouteLayer) savedRouteLayer.setLatLngs(buildSegments(nextPoints));
+    renderMapRouteProfile({
+        points: nextProfilePoints,
+        name: route.name,
+        elevationGain: route.gainCum.length ? route.gainCum[route.gainCum.length - 1] : 0
+    });
+    if (typeof setRouteDirectionsAttribution === 'function') setRouteDirectionsAttribution(true);
+    requestRealRouteDirections(route);
+    return points.length;
+}
+
+function requestRouteRecalculation(lat, lon, match) {
+    const route = followedRoute;
+    if (!route || !Array.isArray(route.pts) || route.rerouting
+        || Date.now() - (route.lastRecalculationAt || 0) < ROUTE_REROUTE_RETRY_MS) return;
+    const targetIndex = routeRejoinTargetIndex(route, match);
+    if (targetIndex === null || !Array.isArray(route.pts[targetIndex])) return;
+    const controller = new AbortController();
+    route.rerouting = true;
+    route.lastRecalculationAt = Date.now();
+    route.recalculationController = controller;
+    toast('Buscando un camino para reincorporarte a la ruta…', 5000);
+    calculateRouteRecalculation([lat, lon], route.pts[targetIndex], controller.signal).then(result => {
+        if (followedRoute !== route || controller.signal.aborted) return;
+        const points = applyRecalculatedRoute(route, targetIndex, result, [lat, lon]);
+        route.offRouteFixCount = 0;
+        route.offRouteSince = 0;
+        route.rerouting = false;
+        toast(`Ruta recalculada para reincorporarte (${points} puntos).`, 5000);
+    }).catch(error => {
+        if (followedRoute !== route) return;
+        if (controller.signal.aborted) {
+            route.rerouting = false;
+            return;
+        }
+        console.error('No se pudo recalcular la ruta:', error);
+        route.rerouting = false;
+        toast(error.message || 'No se pudo recalcular la ruta; sigue las indicaciones de desvío.', 7000);
+    }).finally(() => {
+        if (route.recalculationController === controller) route.recalculationController = null;
+    });
+}
+
 function unlockOffRouteSound() {
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor) return;
@@ -340,8 +719,12 @@ function checkUpcomingRouteTurn(match) {
         const distanceText = remaining <= 15
             ? 'ahora'
             : `en ${Math.max(10, Math.round(remaining / 10) * 10)} metros`;
-        announceRouteVoice(`Gira a la ${maneuver.direction} ${distanceText}.`);
-        toast(`Giro a la ${maneuver.direction} ${distanceText}`, 4500);
+        const message = maneuver.instruction
+            ? `${distanceText === 'ahora' ? 'Ahora' : `En ${distanceText.slice(3)}`}, ${maneuver.instruction.replace(/[.!?]+$/, '')}.`
+            : `Gira a la ${maneuver.direction} ${distanceText}.`;
+        followedRoute.lastManeuverAnnouncedDistance = maneuver.distanceMeters;
+        announceRouteVoice(message);
+        toast(message, 4500);
         return;
     }
 }
@@ -357,8 +740,28 @@ function checkOffRoute(lat, lon, match) {
         announceRouteVoice(`Atención. Estás fuera de la ruta, a ${distance}. Comprueba el mapa cuando sea seguro.`);
         playOffRouteSound();
         if (navigator.vibrate && localStorage.getItem('mtb_pro_route_vibration') !== '0') navigator.vibrate([200, 100, 200]);
-    } else if (offRouteState && min < BACKONROUTE_M) {
+    }
+    if (min > OFFROUTE_M) {
+        if (!followedRoute.offRouteSince) followedRoute.offRouteSince = Date.now();
+        followedRoute.offRouteFixCount = (followedRoute.offRouteFixCount || 0) + 1;
+        if (followedRoute.offRouteFixCount >= ROUTE_REROUTE_MIN_FIXES
+            && Date.now() - followedRoute.offRouteSince >= ROUTE_REROUTE_DELAY_MS) {
+            requestRouteRecalculation(lat, lon, match);
+        }
+    } else {
+        followedRoute.offRouteFixCount = 0;
+        followedRoute.offRouteSince = 0;
+    }
+    if (offRouteState && min < BACKONROUTE_M) {
         offRouteState = false;
+        followedRoute.offRouteFixCount = 0;
+        followedRoute.offRouteSince = 0;
+        followedRoute.lastRecalculationAt = 0;
+        if (followedRoute.recalculationController) {
+            followedRoute.recalculationController.abort();
+            followedRoute.recalculationController = null;
+            followedRoute.rerouting = false;
+        }
         toast('✅ De nuevo en la ruta');
         announceRouteVoice('Has vuelto a la ruta.');
         playBackOnRouteSound();
@@ -439,7 +842,17 @@ function followRoute(r) {
     goToPage(0);
     unlockOffRouteSound();
     clearLastRideMapPreview();
+    if (followedRoute && followedRoute.directionsController) {
+        followedRoute.directionsController.abort();
+    }
+    if (followedRoute && followedRoute.recalculationController) {
+        followedRoute.recalculationController.abort();
+    }
+    if (typeof setRouteDirectionsAttribution === 'function') {
+        setRouteDirectionsAttribution(false);
+    }
     const points = r.points.map(p => Array.isArray(p) ? [p[0], p[1]] : null);
+    const profilePoints = r.points.map(p => Array.isArray(p) ? [...p] : null);
     const breakBefore = r.points.map((p, index) => index > 0
         && (!Array.isArray(p) || p[5] === 1 || !Array.isArray(r.points[index - 1])));
     let segmentId = null;
@@ -457,6 +870,7 @@ function followRoute(r) {
         name: r.name,
         kind: r.kind,
         pts: points,
+        profilePoints,
         breakBefore,
         segmentIds,
         spatialIndex: buildRouteSpatialIndex(points, breakBefore),
@@ -464,21 +878,27 @@ function followRoute(r) {
         maneuvers: buildRouteManeuvers(points, cumulativeMeters, breakBefore),
         nextManeuverIndex: 0,
         nextManeuverWakeIndex: 0,
+        lastManeuverAnnouncedDistance: undefined,
         pois: Array.isArray(r.pois) ? r.pois : [],
         gainCum: gainCumulative(r.points),
-        progressIndex: 0
+        progressIndex: 0,
+        offRouteFixCount: 0,
+        offRouteSince: 0,
+        lastRecalculationAt: 0,
+        rerouting: false
     };
+    requestRealRouteDirections(followedRoute);
     showRoutePoisOnMap([...(isRecording ? recordingPois : []), ...followedRoute.pois]);
     renderMapRouteProfile(r);
     const hasRecentPrecisePosition = lastLat !== null && lastLon !== null
         && Number.isFinite(lastAccuracy) && lastAccuracy <= MAX_ACC_M
         && Date.now() - lastPositionAt <= 15000;
+    offRouteState = false;
     if (hasRecentPrecisePosition) {
         const match = findFollowedRouteMatch(lastLat, lastLon);
         updateMapRouteProfilePosition(match);
         checkOffRoute(lastLat, lastLon, match);
     }
-    offRouteState = false;
     if (map) {
         savedRouteLayer.setLatLngs(buildSegments(r.points));
         const b = savedRouteLayer.getBounds();
@@ -505,6 +925,15 @@ function followRoute(r) {
 
 function unfollowRoute() {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (typeof setRouteDirectionsAttribution === 'function') {
+        setRouteDirectionsAttribution(false);
+    }
+    if (followedRoute && followedRoute.directionsController) {
+        followedRoute.directionsController.abort();
+    }
+    if (followedRoute && followedRoute.recalculationController) {
+        followedRoute.recalculationController.abort();
+    }
     followedRoute = null;
     if (!isRecording && typeof stopBgWatcher === 'function') {
         void stopBgWatcher({ resumeForegroundGps: false });

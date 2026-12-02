@@ -10,6 +10,9 @@ routerAdd("POST", "/api/mtb/community/efforts", (e) => {
     const {
         requireSafeValue,
         requireVerifiedCommunityUser,
+        safeMembership,
+        firstTrackTimestampMs,
+        recordGroupDuelAttempt,
     } = require(`${__hooks}/groups_utils.js`)
     const {
         clientError,
@@ -81,6 +84,23 @@ routerAdd("POST", "/api/mtb/community/efforts", (e) => {
             const match = matchActivity({ points: activityPoints }, communityLines)
             if (!match) {
                 throw clientError("No se encontró una coincidencia suficiente con el trazado comunitario.")
+            }
+            const groupId = user.getString("groupCode")
+            const activityAtMs = firstTrackTimestampMs(privateTrack)
+            if (kind === "segment" && groupId && Number.isFinite(activityAtMs)
+                && safeMembership(groupId, user.id, txApp).length) {
+                try {
+                    recordGroupDuelAttempt(txApp, {
+                        groupId,
+                        ownerId: user.id,
+                        segmentId: target.id,
+                        sourceRouteId: privateRoute.id,
+                        activityAtMs,
+                        elapsedSeconds: match.elapsedSeconds,
+                    })
+                } catch (error) {
+                    console.error("[community/efforts] Could not record group duel attempt:", error)
+                }
             }
 
             const effortCollection = kind === "route"

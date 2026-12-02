@@ -58,7 +58,7 @@ function xmlLocalName(element) {
 
 function xmlElementsByLocalName(root, name) {
     const elements = typeof root.getElementsByTagNameNS === 'function'
-        ? root.getElementsByTagNameNS('*', name)
+        ? root.getElementsByTagNameNS('*', '*')
         : root.getElementsByTagName('*');
     return Array.from(elements)
         .filter(element => xmlLocalName(element) === name);
@@ -229,11 +229,15 @@ function parseTrackInWorker(text, fname) {
             worker.terminate();
             callback(value);
         };
+        const fallback = error => {
+            if (error) console.warn('Falló el trabajador de importación; se usará el modo compatible:', error);
+            try { finish(resolve, parseTrack(text, fname)); }
+            catch (parseError) { finish(reject, parseError); }
+        };
         worker.onmessage = event => {
             const result = event.data || {};
             if (result.fallback) {
-                try { finish(resolve, parseTrack(text, fname)); }
-                catch (error) { finish(reject, error); }
+                fallback();
             } else if (result.error) {
                 finish(reject, new Error(result.error.message || 'No se pudo procesar el archivo.'));
             } else if (result.parsed) {
@@ -243,15 +247,15 @@ function parseTrackInWorker(text, fname) {
             }
         };
         worker.onerror = event => {
-            finish(reject, new Error(event.message || 'Falló el trabajador de importación.'));
+            fallback(new Error(event.message || 'Falló el trabajador de importación.'));
         };
         worker.onmessageerror = () => {
-            finish(reject, new Error('No se pudo recibir el resultado de la importación.'));
+            fallback(new Error('No se pudo recibir el resultado de la importación.'));
         };
         try {
             worker.postMessage({ text, fname });
         } catch (error) {
-            finish(reject, error);
+            fallback(error);
         }
     });
 }

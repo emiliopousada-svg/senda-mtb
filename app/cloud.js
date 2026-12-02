@@ -38,6 +38,11 @@ const Cloud = {
     secureTokenCache: null,
     secureTokenLoaded: false,
     secureTokenQueue: Promise.resolve(),
+    authRefreshInFlight: null,
+    authRefreshKey: null,
+    authRefreshTimer: null,
+    sessionRefreshSkewMs: 5 * 60 * 1000,
+    sessionRefreshRetryMs: 60 * 1000,
     authGeneration: 0,
     profileGeneration: 0,
     emailVerified: false,
@@ -149,6 +154,79 @@ const Cloud = {
         this.profileGeneration++;
     },
     loggedIn()   { return !!(this.server && this.sessionActive && this.uid); },
+    getSessionTokenExpiration(token) {
+        if (typeof token !== 'string') return null;
+        const parts = token.split('.');
+        if (parts.length !== 3) return null;
+        try {
+            const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+            const binary = atob(padded);
+            const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+            const payload = JSON.parse(new TextDecoder().decode(bytes));
+            return Number.isFinite(payload.exp) && payload.exp > 0 ? payload.exp * 1000 : null;
+        } catch (error) {
+            return null;
+        }
+    },
+    scheduleSessionRefresh(token, retryDelayMs) {
+        if (this.authRefreshTimer !== null) clearTimeout(this.authRefreshTimer);
+        this.authRefreshTimer = null;
+        const expiresAt = this.getSessionTokenExpiration(token);
+        if (!expiresAt || !this.sessionActive) return;
+
+        const server = this.server;
+        const uid = this.uid;
+        const generation = this.authGeneration;
+        const isCurrentSession = () => this.loggedIn() && this.server === server
+            && this.uid === uid && this.authGeneration === generation;
+        const retryWithCurrentToken = () => {
+            if (!isCurrentSession()) return;
+            Promise.resolve(this.getSessionToken()).then(currentToken => {
+                if (currentToken && isCurrentSession()) {
+                    this.scheduleSessionRefresh(currentToken, this.sessionRefreshRetryMs);
+                }
+            }).catch(storageError => {
+                console.error('No se pudo recuperar el token para reintentar la renovación:', storageError);
+            });
+        };
+        const remainingMs = expiresAt - Date.now();
+        const delay = retryDelayMs === undefined
+            ? Math.max(1000, remainingMs - this.sessionRefreshSkewMs)
+            : Math.max(1000, Math.min(retryDelayMs, remainingMs - 1000));
+        this.authRefreshTimer = setTimeout(() => {
+            this.authRefreshTimer = null;
+            if (!isCurrentSession()) return;
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                retryWithCurrentToken();
+                return;
+            }
+            this.refreshSession().then(record => {
+                if (!record) retryWithCurrentToken();
+            }).catch(error => {
+                if (error.status === 401) {
+                    if (typeof renderAccount === 'function') renderAccount();
+                    return;
+                }
+                console.warn('No se pudo renovar la sesión de PocketBase:', error);
+                retryWithCurrentToken();
+            });
+        }, Math.min(delay, 2147483647));
+    },
+    async ensureFreshSession() {
+        if (!this.loggedIn()) return;
+        const token = await this.getSessionToken();
+        const expiresAt = this.getSessionTokenExpiration(token);
+        if (!expiresAt || expiresAt - Date.now() > this.sessionRefreshSkewMs) return;
+
+        await this.refreshSession();
+        if (!this.loggedIn()) return;
+        const refreshedToken = await this.getSessionToken();
+        const refreshedExpiration = this.getSessionTokenExpiration(refreshedToken);
+        if (refreshedExpiration && refreshedExpiration - Date.now() <= this.sessionRefreshSkewMs) {
+            throw new Error('No se pudo renovar la sesión antes de que caducara.');
+        }
+    },
     setSession(rec, token, expectedGeneration) {
         const applySession = () => {
             if (expectedGeneration !== undefined && expectedGeneration !== this.authGeneration) return false;
@@ -160,6 +238,7 @@ const Cloud = {
             this.sessionActive = true;
             this.sessionState = 'active';
             localStorage.setItem('mtb_pro_uid', rec.id);
+            if (typeof token === 'string' && token) this.scheduleSessionRefresh(token);
             localStorage.setItem('mtb_pro_avatar_last_uid', rec.id);
             if (typeof garageHandleAccountSession === 'function') {
                 try { garageHandleAccountSession(rec.id, this.server); }
@@ -192,6 +271,23 @@ const Cloud = {
         return applySession();
     },
     async refreshSession() {
+        const refreshKey = `${this.server}\0${this.uid}\0${this.authGeneration}\0${this.profileGeneration}`;
+        if (this.authRefreshInFlight && this.authRefreshKey === refreshKey) {
+            return this.authRefreshInFlight;
+        }
+        const request = this.refreshSessionOnce();
+        this.authRefreshInFlight = request;
+        this.authRefreshKey = refreshKey;
+        try {
+            return await request;
+        } finally {
+            if (this.authRefreshInFlight === request) {
+                this.authRefreshInFlight = null;
+                this.authRefreshKey = null;
+            }
+        }
+    },
+    async refreshSessionOnce() {
         const server = this.server;
         const uid = this.uid;
         const generation = this.authGeneration;
@@ -204,6 +300,7 @@ const Cloud = {
         } catch (error) {
             if (server !== this.server || uid !== this.uid || generation !== this.authGeneration
                 || profileGeneration !== this.profileGeneration || !this.loggedIn()) return null;
+            if (error.status === 401) await this.clearSession();
             throw error;
         }
         if (!result || !result.record || !result.record.id) {
@@ -254,6 +351,10 @@ const Cloud = {
         this.authGeneration++;
         this.sessionActive = false;
         this.sessionState = 'none';
+        this.authRefreshInFlight = null;
+        this.authRefreshKey = null;
+        if (this.authRefreshTimer !== null) clearTimeout(this.authRefreshTimer);
+        this.authRefreshTimer = null;
         this.emailVerified = false;
         this.secureTokenCache = null;
         this.secureTokenLoaded = true;

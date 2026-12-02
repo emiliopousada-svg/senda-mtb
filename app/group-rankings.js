@@ -5,6 +5,7 @@ let groupRankingDeletesSyncing = false;
 let groupRankingMembers = [];
 let groupRankingRequest = null;
 let groupRankingRequestId = 0;
+let groupRankingIsAdmin = false;
 const GROUP_RANKING_MEDALS = ['\u{1F947}', '\u{1F948}', '\u{1F949}'];
 
 function cancelGroupRankingRequest() {
@@ -19,7 +20,11 @@ function renderGroupMetricRanking(containerId, key, format) {
     const container = $(containerId);
     if (!container) return;
     container.replaceChildren();
+    const bikeCategory = $('group-ranking-bike-filter')?.value || '';
+    const skillLevel = $('group-ranking-level-filter')?.value || '';
     const entries = groupRankingMembers
+        .filter(member => (!bikeCategory || member.bikeCategory === bikeCategory)
+            && (!skillLevel || member.skillLevel === skillLevel))
         .filter(member => Number.isFinite(Number(member[key])) && Number(member[key]) > 0)
         .sort((a, b) => Number(b[key]) - Number(a[key]))
         .slice(0, GROUP_RANKING_MEDALS.length);
@@ -48,6 +53,23 @@ function renderGroupMetricRanking(containerId, key, format) {
     });
 }
 
+function renderGroupRankingsFromCache() {
+    renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', member => {
+        const duration = Number(member.distanceMovingTimeSec);
+        return `${Number(member.maxDistanceKm).toFixed(1)} km${duration > 0 ? ` · ${fmtDur(duration)}` : ''}`;
+    });
+    renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', member => `+${Math.round(Number(member.maxElevationGainM))} m`);
+    renderGroupMetricRanking('group-ranking-speed', 'maxSpeedKmh', member => `${Number(member.maxSpeedKmh).toFixed(1)} km/h`);
+    renderGroupMetricRanking('group-ranking-time', 'bestMovingTimeSec', member => fmtDur(Number(member.bestMovingTimeSec)));
+    renderGroupMetricRanking('group-ranking-consistency', 'activityCount', member => `${member.activityCount} ${member.activityCount === 1 ? 'salida' : 'salidas'}`);
+    renderGroupMetricRanking('group-ranking-points', 'leaguePoints', member => `${Math.round(Number(member.leaguePoints))} pts`);
+    if (groupRankingMembers.some(member => Number(member.segmentLeads) > 0)) {
+        renderGroupMetricRanking('group-ranking-segments', 'segmentLeads', member => `${member.segmentLeads} ${Number(member.segmentLeads) === 1 ? 'segmento liderado' : 'segmentos liderados'}`);
+    } else {
+        renderGroupRankingPending('group-ranking-segments', 'Nadie del grupo tiene tiempos en segmentos. Recorre un segmento comunitario para estrenar esta categoría.');
+    }
+}
+
 function renderGroupRankingPending(containerId, message) {
     const container = $(containerId);
     if (!container) return;
@@ -56,6 +78,83 @@ function renderGroupRankingPending(containerId, message) {
     note.className = 'community-ranking-pending';
     note.textContent = message;
     container.appendChild(note);
+}
+
+function renderGroupRankingReviewItems(items) {
+    const container = $('group-ranking-review-list');
+    container.replaceChildren();
+    if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No hay marcas pendientes de revisión.';
+        container.appendChild(empty);
+        return;
+    }
+    items.forEach(item => {
+        const row = document.createElement('article');
+        row.className = 'group-ranking-review-item';
+        const details = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = item.nickname || 'Ciclista';
+        const reason = document.createElement('p');
+        reason.textContent = item.reviewReason || 'La actividad necesita una revisión manual.';
+        const metrics = document.createElement('p');
+        metrics.textContent = `${Number(item.distanceKm).toFixed(1)} km · ${Number(item.maxSpeedKmh).toFixed(1)} km/h punta · +${Math.round(Number(item.elevationGain))} m`;
+        details.append(title, reason, metrics);
+        const actions = document.createElement('div');
+        actions.className = 'group-ranking-review-actions';
+        [['approved', 'Aprobar'], ['rejected', 'Rechazar']].forEach(([decision, label]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn-small secondary';
+            button.textContent = label;
+            button.addEventListener('click', () => submitGroupRankingReview(item.id, decision, button));
+            actions.appendChild(button);
+        });
+        row.append(details, actions);
+        container.appendChild(row);
+    });
+}
+
+function setGroupRankingReviewCardHidden(hidden) {
+    const card = $('group-ranking-review-card');
+    if (card) card.hidden = hidden;
+}
+
+async function loadGroupRankingReviews() {
+    const card = $('group-ranking-review-card');
+    if (!card) return;
+    card.hidden = !groupRankingIsAdmin;
+    if (!groupRankingIsAdmin) return;
+    const status = $('group-ranking-review-status');
+    status.classList.remove('error');
+    status.textContent = 'Cargando marcas pendientes…';
+    try {
+        const result = await cloudApi('/api/mtb/groups/rankings/review');
+        if (!groupRankingIsAdmin || !card.isConnected) return;
+        const items = Array.isArray(result.items) ? result.items : [];
+        renderGroupRankingReviewItems(items);
+        status.textContent = `${items.length} marca(s) pendiente(s)`;
+    } catch (error) {
+        if (!groupRankingIsAdmin || !card.isConnected) return;
+        status.textContent = `No se pudieron cargar las marcas pendientes: ${error.message || 'error de conexión'}`;
+        status.classList.add('error');
+    }
+}
+
+async function submitGroupRankingReview(entryId, decision, button) {
+    button.disabled = true;
+    try {
+        await cloudApi('/api/mtb/groups/rankings/review', 'POST', { entryId, decision });
+        await loadGroupRankingReviews();
+        await loadGroupRankings();
+        toast(decision === 'approved' ? 'Marca aprobada y añadida al ranking.' : 'Marca rechazada y excluida del ranking.');
+    } catch (error) {
+        console.warn('No se pudo guardar la revisión de la marca:', error);
+        toast(`No se pudo revisar la marca: ${error.message || 'error de conexión'}`, 6000);
+    } finally {
+        button.disabled = false;
+    }
 }
 
 function renderCommunityCompetitionStatus(message, isError = false) {
@@ -70,6 +169,9 @@ async function loadGroupRankings() {
     if (!Cloud.loggedIn() || !groupJoined) {
         cancelGroupRankingRequest();
         groupRankingMembers = [];
+        groupRankingIsAdmin = false;
+        setGroupRankingReviewCardHidden(true);
+        if (typeof loadGroupDuels === 'function') void loadGroupDuels();
         renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', () => '');
         renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', () => '');
         renderGroupMetricRanking('group-ranking-speed', 'maxSpeedKmh', () => '');
@@ -114,6 +216,8 @@ async function loadGroupRankings() {
 
     status.classList.remove('error');
     status.textContent = 'Cargando marcas del grupo…';
+    groupRankingIsAdmin = false;
+    setGroupRankingReviewCardHidden(true);
     renderCommunityCompetitionStatus('Consultando la temporada activa…');
     groupRankingMembers = [];
     renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', () => '');
@@ -130,20 +234,11 @@ async function loadGroupRankings() {
             });
             if (!isCurrentRequest()) return;
             groupRankingMembers = Array.isArray(result.members) ? result.members : [];
-            renderGroupMetricRanking('group-ranking-distance', 'maxDistanceKm', member => {
-                const duration = Number(member.distanceMovingTimeSec);
-                return `${Number(member.maxDistanceKm).toFixed(1)} km${duration > 0 ? ` · ${fmtDur(duration)}` : ''}`;
-            });
-            renderGroupMetricRanking('group-ranking-ascent', 'maxElevationGainM', member => `+${Math.round(Number(member.maxElevationGainM))} m`);
-            renderGroupMetricRanking('group-ranking-speed', 'maxSpeedKmh', member => `${Number(member.maxSpeedKmh).toFixed(1)} km/h`);
-            renderGroupMetricRanking('group-ranking-time', 'bestMovingTimeSec', member => fmtDur(Number(member.bestMovingTimeSec)));
-            renderGroupMetricRanking('group-ranking-consistency', 'activityCount', member => `${member.activityCount} ${member.activityCount === 1 ? 'salida' : 'salidas'}`);
-            renderGroupMetricRanking('group-ranking-points', 'leaguePoints', member => `${Math.round(Number(member.leaguePoints))} pts`);
-            if (groupRankingMembers.some(member => Number(member.segmentLeads) > 0)) {
-                renderGroupMetricRanking('group-ranking-segments', 'segmentLeads', member => `${member.segmentLeads} ${Number(member.segmentLeads) === 1 ? 'segmento liderado' : 'segmentos liderados'}`);
-            } else {
-                renderGroupRankingPending('group-ranking-segments', 'Nadie del grupo tiene tiempos en segmentos. Recorre un segmento comunitario para estrenar esta categoría.');
-            }
+            renderGroupRankingsFromCache();
+            groupRankingIsAdmin = result.isAdmin === true;
+            setGroupRankingReviewCardHidden(!groupRankingIsAdmin);
+            if (groupRankingIsAdmin) void loadGroupRankingReviews();
+            if (typeof loadGroupDuels === 'function') void loadGroupDuels();
 
             const seasonText = result.season
                 ? ` · Temporada ${result.season.seasonNumber} (Semana ${result.season.currentWeek}/4)`
@@ -282,9 +377,11 @@ async function shareRouteToGroupRanking(route, button, options = {}) {
         if (result.newAscentRecord) records.push('mayor desnivel');
         if (result.newTimeRecord) records.push('mayor tiempo en movimiento');
         if (result.newSpeedRecord) records.push('nueva velocidad punta');
-        toast(automatic
-            ? `Marcas añadidas automáticamente al ranking de ${groupInfo?.name || 'tu grupo'}.`
-            : records.length ? `Marca compartida: ${records.join(' y ')}.` : 'Marcas compartidas; ya conservabas un mejor récord.');
+        toast(result.reviewStatus === 'pending'
+            ? 'Marcas recibidas; quedan pendientes de revisión y aún no cuentan en la clasificación.'
+            : automatic
+                ? `Marcas añadidas automáticamente al ranking de ${groupInfo?.name || 'tu grupo'}.`
+                : records.length ? `Marca compartida: ${records.join(' y ')}.` : 'Marcas compartidas; ya conservabas un mejor récord.');
         if (currentPage === 2 && isCurrent()) await loadGroupRankings();
         return true;
     } catch (error) {

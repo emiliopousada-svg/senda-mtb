@@ -165,8 +165,11 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
         || Object.prototype.hasOwnProperty.call(record, 'age')
     );
     const hasAvatarConsent = record && Object.prototype.hasOwnProperty.call(record, 'avatarPublic');
+    const hasCompetitionProfile = Object.prototype.hasOwnProperty.call(record || {}, 'bikeCategory')
+        || Object.prototype.hasOwnProperty.call(record || {}, 'skillLevel');
     if (!uid || !record || (!hasPhysicalProfile && !hasAvatarConsent
-        && !Object.prototype.hasOwnProperty.call(record, 'homeLocation'))) return;
+        && !Object.prototype.hasOwnProperty.call(record, 'homeLocation')
+        && !hasCompetitionProfile)) return;
     if (typeof profileApplyAccountLocation === 'function') profileApplyAccountLocation(record);
     if (!hasPhysicalProfile && !hasAvatarConsent) return;
     const weight = $('acc-profile-weight');
