@@ -366,9 +366,8 @@ async function startBgWatcher() {
                 backgroundMessage: isRecording ? 'Grabando tu ruta…' : 'Siguiendo tu ruta…',
                 requestPermissions: true,
                 stale: false,
-                // A modestly wider filter reduces native location callbacks and GPS work
-                // while keeping track spacing close to the existing 4 m recording gate.
-                distanceFilter: 6
+                // While recording, receive fixes frequently enough to detect and mark GPS gaps.
+                distanceFilter: isRecording ? 0 : 6
             }, (loc, err) => {
                 if (my !== bgToken) return;
                 if (err) {
@@ -723,6 +722,7 @@ function resetAutoPauseState() {
 
 function resetRecordingState() {
     resetAutoPauseState();
+    if (typeof resetGpsRecordingTrackState === 'function') resetGpsRecordingTrackState();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
     clearTimeout(draftSaveTimer);
     clearTimeout(draftSaveMaxWaitTimer);

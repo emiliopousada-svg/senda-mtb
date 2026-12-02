@@ -32,6 +32,7 @@ const MAP_STYLE_NAMES = {
 const MAP_STYLE_KEY = 'mtb_pro_map_style';
 const DEFAULT_MAP_STYLE = 'topographic';
 const MAP_STYLE_TRANSITION_TIMEOUT_MS = 12000;
+const MAP_TILE_FETCH_TIMEOUT_MS = 8000;
 function selectedMapStyle() {
     let value = null;
     try { value = typeof localStorage !== 'undefined' ? localStorage.getItem(MAP_STYLE_KEY) : null; } catch (e) {}
@@ -48,7 +49,7 @@ let pendingMapStyleTransition = null;
 const mapTileResources = new WeakMap();
 
 function trackMapTileResource(tile) {
-    const resource = { active: true, cleanup: null };
+    const resource = { active: true, cleanup: null, controllers: new Set() };
     mapTileResources.set(tile, resource);
     return resource;
 }
@@ -57,6 +58,8 @@ function releaseMapTileResource(tile) {
     const resource = mapTileResources.get(tile);
     if (!resource) return;
     resource.active = false;
+    resource.controllers.forEach(controller => controller.abort());
+    resource.controllers.clear();
     if (resource.cleanup) resource.cleanup();
     mapTileResources.delete(tile);
 }
@@ -66,7 +69,22 @@ function attachMapTileResourceCleanup(layer) {
     return layer;
 }
 
-function setMapTileImageSource(resource, image, source, onLoad, onError) {
+async function fetchTileBlob(url, options = {}, resource = null, timeoutMs = MAP_TILE_FETCH_TIMEOUT_MS) {
+    if (resource && !resource.active) throw new Error('La tesela ya no está activa.');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    if (resource && resource.controllers) resource.controllers.add(controller);
+    try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        const blob = await response.blob();
+        return { response, blob };
+    } finally {
+        clearTimeout(timeout);
+        if (resource && resource.controllers) resource.controllers.delete(controller);
+    }
+}
+
+function setMapTileImageSource(resource, image, source, onLoad, onError, timeoutMs = 0) {
     if (!resource.active) return false;
     if (resource.cleanup) resource.cleanup();
 
@@ -76,9 +94,11 @@ function setMapTileImageSource(resource, image, source, onLoad, onError) {
     const cleanup = () => {
         image.onload = null;
         image.onerror = null;
+        if (loadTimeout !== null) clearTimeout(loadTimeout);
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         if (resource.cleanup === cleanup) resource.cleanup = null;
     };
+    let loadTimeout = null;
     resource.cleanup = cleanup;
     image.onload = () => {
         cleanup();
@@ -88,6 +108,13 @@ function setMapTileImageSource(resource, image, source, onLoad, onError) {
         cleanup();
         onError(new Error('Error mostrando tesela de mapa'));
     };
+    if (timeoutMs > 0) {
+        loadTimeout = setTimeout(() => {
+            if (resource.cleanup !== cleanup) return;
+            cleanup();
+            onError(new Error('Tiempo agotado al cargar la tesela de mapa.'));
+        }, timeoutMs);
+    }
     image.src = objectUrl || source;
     return true;
 }
@@ -373,7 +400,9 @@ async function countCachedOnlineTiles() {
     });
 }
 function ignTileUrl(z, x, y) { const tmsY = Math.pow(2, z) - 1 - y; return IGN_TILE_URL.replace('{z}', z).replace('{x}', x).replace('{ty}', tmsY); }
-async function fetchAndStoreTile(z, x, y, automatic = false, downloadedByteLimit = OFFLINE_BYTE_LIMIT) {
+async function fetchAndStoreTile(
+    z, x, y, automatic = false, downloadedByteLimit = OFFLINE_BYTE_LIMIT, resource = null
+) {
     const key = tileKey(z, x, y);
     const db = await openOfflineDb();
     const manual = await new Promise((resolve, reject) => {
@@ -393,13 +422,16 @@ async function fetchAndStoreTile(z, x, y, automatic = false, downloadedByteLimit
         if (!automatic) await saveOfflineTile(z, x, y, cached, false, downloadedByteLimit);
         return cached;
     }
-    const response = await fetch(ignTileUrl(z, x, y), { mode: 'cors', cache: 'force-cache' });
+    const { response, blob } = await fetchTileBlob(
+        ignTileUrl(z, x, y),
+        { mode: 'cors', cache: 'force-cache' },
+        resource
+    );
     if (!response.ok) {
         const error = new Error(`IGN respondió ${response.status}`);
         error.status = response.status;
         throw error;
     }
-    const blob = await response.blob();
     if (!blob || !blob.size) throw new Error('Tesela vacía');
     await saveOfflineTile(z, x, y, blob, automatic, downloadedByteLimit);
     return blob;
@@ -439,10 +471,13 @@ function createOfflineTileLayer() {
                             () => finish(new Error('Error mostrando mapa guardado')));
                         return;
                     }
-                    const response = await fetch(ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y), { mode: 'cors' });
+                    const { response, blob: blobOnline } = await fetchTileBlob(
+                        ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y),
+                        { mode: 'cors' },
+                        resource
+                    );
                     if (!isCurrentTile()) return;
                     if (!response.ok) throw new Error('Tesela no disponible');
-                    const blobOnline = await response.blob();
                     if (!isCurrentTile()) return;
                     // Guarda automáticamente las teselas que se van viendo, además de las descargadas manualmente.
                     saveOfflineTile(sourceCoords.z, sourceCoords.x, sourceCoords.y, blobOnline, true).catch(error => {
@@ -455,7 +490,7 @@ function createOfflineTileLayer() {
                     // Último intento directo: permite ver el mapa si el servidor admite la carga como imagen.
                     setMapTileImageSource(resource, img,
                         ignTileUrl(sourceCoords.z, sourceCoords.x, sourceCoords.y),
-                        () => finish(null), () => finish(err));
+                        () => finish(null), () => finish(err), MAP_TILE_FETCH_TIMEOUT_MS);
                 }
             })();
             return img;
@@ -558,7 +593,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                         const igZoom = Math.min(sourceCoords.z, 17);
                         const scale = Math.pow(2, sourceCoords.z - igZoom);
                         const igX = Math.floor(sourceCoords.x / scale), igY = Math.floor(sourceCoords.y / scale);
-                        const blob = await fetchAndStoreTile(igZoom, igX, igY, true);
+                        const blob = await fetchAndStoreTile(igZoom, igX, igY, true, OFFLINE_BYTE_LIMIT, resource);
                         if (!isCurrentTile()) return;
                         showBlob(blob, igZoom, igX, igY);
                         return;
@@ -570,10 +605,9 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                 }
             };
             const fetchAndCache = async () => {
-                const response = await fetch(tileUrl, { mode: 'cors' });
+                const { response, blob } = await fetchTileBlob(tileUrl, { mode: 'cors' }, resource);
                 if (!isCurrentTile()) return null;
                 if (!response.ok) throw new Error(`El servidor de mapas respondió ${response.status}`);
-                const blob = await response.blob();
                 if (!isCurrentTile()) return null;
                 if (!blob.size) throw new Error('El servidor de mapas devolvió una tesela vacía');
                 if (ONLINE_TILE_OFFLINE_CACHE_ENABLED) {
@@ -610,6 +644,11 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                     if (blob && isCurrentTile()) showBlob(blob);
                 } catch (error) {
                     if (!isCurrentTile()) return;
+                    if (error && error.name === 'AbortError') {
+                        if (await fallbackToCachedStyle()) return;
+                        await fallbackToIgn();
+                        return;
+                    }
                     img.style.width = `${tileSize}px`;
                     img.style.height = `${tileSize}px`;
                     img.style.left = '0';
@@ -617,7 +656,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                     setMapTileImageSource(resource, img, tileUrl, () => finish(null), async () => {
                         if (await fallbackToCachedStyle()) return;
                         await fallbackToIgn();
-                    });
+                    }, MAP_TILE_FETCH_TIMEOUT_MS);
                 }
             })();
             return tile;
@@ -1128,6 +1167,7 @@ if (typeof module !== 'undefined' && module.exports) {
         MAX_DOWNLOADED_IGN_TILES,
         MAX_TILES_PER_DOWNLOAD,
         ONLINE_TILE_OFFLINE_CACHE_ENABLED,
+        MAP_TILE_FETCH_TIMEOUT_MS,
         formatOnlineTileCacheStatus,
         isTileProviderRateLimit,
         ignTileUrl,
@@ -1136,7 +1176,8 @@ if (typeof module !== 'undefined' && module.exports) {
         trackMapTileResource,
         releaseMapTileResource,
         attachMapTileResourceCleanup,
-        setMapTileImageSource
+        setMapTileImageSource,
+        fetchTileBlob
     };
 }
 

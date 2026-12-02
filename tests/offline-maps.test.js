@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const offlineMapsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
 const {
     REGION_BOUNDS,
     regionTiles,
@@ -82,9 +83,8 @@ test('a tile unloaded before an async blob resolves never creates a temporary UR
 });
 
 test('online tile requests start after Leaflet registers the returned tile', async () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
-    const start = source.indexOf('function createCachedOnlineTileLayer(');
-    const end = source.indexOf('\nfunction createMapStyleLayer(', start);
+    const start = offlineMapsSource.indexOf('function createCachedOnlineTileLayer(');
+    const end = offlineMapsSource.indexOf('\nfunction createMapStyleLayer(', start);
     const requestedUrls = [];
     const completedTiles = [];
     const gridLayer = {
@@ -131,6 +131,7 @@ test('online tile requests start after Leaflet registers the returned tile', asy
         MAP_TILE_ZOOM_OFFSET: 0,
         MAP_TILE_SIZE: 256,
         MAP_MAX_ZOOM: 20,
+        MAP_TILE_FETCH_TIMEOUT_MS: 8000,
         ONLINE_TILE_OFFLINE_CACHE_ENABLED: false,
         navigator: { onLine: true },
         attachMapTileResourceCleanup: layer => layer,
@@ -144,9 +145,13 @@ test('online tile requests start after Leaflet registers the returned tile', asy
             return true;
         }
     });
+    context.fetchTileBlob = async (url, options) => {
+        const response = await context.fetch(url, options);
+        return { response, blob: await response.blob() };
+    };
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
-    vm.runInContext(source.slice(start, end), context);
+    vm.runInContext(offlineMapsSource.slice(start, end), context);
 
     const layer = context.createCachedOnlineTileLayer(
         'satellite',
@@ -161,6 +166,69 @@ test('online tile requests start after Leaflet registers the returned tile', asy
     assert.deepEqual(requestedUrls, ['https://tiles.example/5/4/3']);
     assert.equal(tile.children[0].src, 'blob:loaded-tile');
     assert.deepEqual(completedTiles, [null]);
+});
+
+test('tile fetches abort after their timeout and release their timer', async () => {
+    let aborted = false;
+    const context = vm.createContext({
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        mapTileResources: new WeakMap(),
+        fetch: (_url, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+                aborted = true;
+                const error = new Error('aborted');
+                error.name = 'AbortError';
+                reject(error);
+            });
+        })
+    });
+    vm.runInContext(
+        `const MAP_TILE_FETCH_TIMEOUT_MS = 8000;\n${offlineMapsSource.slice(
+            offlineMapsSource.indexOf('async function fetchTileBlob('),
+            offlineMapsSource.indexOf('\nfunction setMapTileImageSource(', offlineMapsSource.indexOf('async function fetchTileBlob('))
+        )}`,
+        context
+    );
+
+    await assert.rejects(context.fetchTileBlob('https://tiles.example/1/1/1', {}, null, 10), {
+        name: 'AbortError'
+    });
+    assert.equal(aborted, true);
+});
+
+test('unloading a tile aborts its pending network fetch', async () => {
+    let aborted = false;
+    const context = vm.createContext({
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        mapTileResources: new WeakMap(),
+        fetch: (_url, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+                aborted = true;
+                const error = new Error('aborted');
+                error.name = 'AbortError';
+                reject(error);
+            });
+        })
+    });
+    const resourceStart = offlineMapsSource.indexOf('function trackMapTileResource(');
+    const resourceEnd = offlineMapsSource.indexOf('\nfunction attachMapTileResourceCleanup(', resourceStart);
+    const fetchStart = offlineMapsSource.indexOf('async function fetchTileBlob(');
+    const fetchEnd = offlineMapsSource.indexOf('\nfunction setMapTileImageSource(', fetchStart);
+    vm.runInContext([
+        offlineMapsSource.slice(resourceStart, resourceEnd),
+        offlineMapsSource.slice(fetchStart, fetchEnd),
+        'globalThis.tile = {}; globalThis.resource = trackMapTileResource(tile);'
+    ].join('\n'), context);
+
+    const request = context.fetchTileBlob('https://tiles.example/1/1/1', {}, context.resource, 8000);
+    await new Promise(resolve => setImmediate(resolve));
+    context.releaseMapTileResource(context.tile);
+    await assert.rejects(request, { name: 'AbortError' });
+    assert.equal(aborted, true);
 });
 
 test('REGION_BOUNDS defines valid bounding boxes for all 18 supported regions', () => {

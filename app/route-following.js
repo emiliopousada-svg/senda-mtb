@@ -2,7 +2,8 @@
 
 //  AVISO DE DESVÍO
 // ============================================================
-const ROUTE_GLOBAL_RESCAN_INTERVAL_MS = 5000;
+const ROUTE_SPATIAL_CELL_SIZE_M = 100;
+const ROUTE_SPATIAL_SEARCH_RADIUS_CELLS = 3;
 
 function pointSegDistM(p, a, b) { // metros de p al segmento a-b (proyección local)
     const k = Math.cos(p[0] * Math.PI / 180);
@@ -21,6 +22,86 @@ function pointSegFraction(p, a, b) {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
     if (!l2) return 0;
     return Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2));
+}
+
+function buildRouteSpatialIndex(points, breakBefore = []) {
+    let latitudeTotal = 0, latitudeCount = 0;
+    points.forEach(point => {
+        if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
+        latitudeTotal += point[0];
+        latitudeCount++;
+    });
+    const longitudeScale = 111320 * Math.cos((latitudeCount ? latitudeTotal / latitudeCount : 0) * Math.PI / 180);
+    const cells = new Map();
+    const longSegments = [];
+    const addSegment = (key, index) => {
+        let segments = cells.get(key);
+        if (!segments) cells.set(key, segments = []);
+        segments.push(index);
+    };
+
+    for (let index = 0; index < points.length - 1; index++) {
+        const from = points[index], to = points[index + 1];
+        if (!Array.isArray(from) || !Array.isArray(to)
+            || !Number.isFinite(from[0]) || !Number.isFinite(from[1])
+            || !Number.isFinite(to[0]) || !Number.isFinite(to[1])
+            || breakBefore[index + 1]) continue;
+        const fromX = from[1] * longitudeScale, fromY = from[0] * 110540;
+        const toX = to[1] * longitudeScale, toY = to[0] * 110540;
+        const cellX = Math.floor((toX - fromX) / ROUTE_SPATIAL_CELL_SIZE_M);
+        const cellY = Math.floor((toY - fromY) / ROUTE_SPATIAL_CELL_SIZE_M);
+        const requiredSteps = Math.max(Math.abs(cellX), Math.abs(cellY), 1);
+        if (requiredSteps > 4096) {
+            longSegments.push(index);
+            continue;
+        }
+        const steps = requiredSteps;
+        let previousKey = null;
+        for (let step = 0; step <= steps; step++) {
+            const fraction = step / steps;
+            const key = `${Math.floor((fromX + (toX - fromX) * fraction) / ROUTE_SPATIAL_CELL_SIZE_M)}:`
+                + `${Math.floor((fromY + (toY - fromY) * fraction) / ROUTE_SPATIAL_CELL_SIZE_M)}`;
+            if (key !== previousKey) addSegment(key, index);
+            previousKey = key;
+        }
+    }
+
+    return { cells, longitudeScale, longSegments };
+}
+
+function findRouteSpatialMatch(position, spatialIndex, points, breakBefore = [], segmentIds = null) {
+    const x = position[1] * spatialIndex.longitudeScale;
+    const y = position[0] * 110540;
+    const cellX = Math.floor(x / ROUTE_SPATIAL_CELL_SIZE_M);
+    const cellY = Math.floor(y / ROUTE_SPATIAL_CELL_SIZE_M);
+    const candidates = new Set();
+    for (let offsetY = -ROUTE_SPATIAL_SEARCH_RADIUS_CELLS;
+        offsetY <= ROUTE_SPATIAL_SEARCH_RADIUS_CELLS; offsetY++) {
+        for (let offsetX = -ROUTE_SPATIAL_SEARCH_RADIUS_CELLS;
+            offsetX <= ROUTE_SPATIAL_SEARCH_RADIUS_CELLS; offsetX++) {
+            const segments = spatialIndex.cells.get(`${cellX + offsetX}:${cellY + offsetY}`);
+            if (segments) segments.forEach(index => candidates.add(index));
+        }
+    }
+    if (spatialIndex.longSegments) {
+        spatialIndex.longSegments.forEach(index => candidates.add(index));
+    }
+
+    let bestIndex = null, bestDistance = Infinity;
+    candidates.forEach(index => {
+        if (!Array.isArray(points[index]) || !Array.isArray(points[index + 1])
+            || (breakBefore && breakBefore[index + 1])) return;
+        const distance = pointSegDistM(position, points[index], points[index + 1]);
+        if (distance < bestDistance) {
+            bestIndex = index;
+            bestDistance = distance;
+        }
+    });
+    return bestIndex === null ? null : {
+        index: bestIndex,
+        distance: bestDistance,
+        segmentId: segmentIds ? segmentIds[bestIndex] : null
+    };
 }
 
 function buildRouteCumulativeDistances(points, breakBefore = []) {
@@ -182,15 +263,31 @@ function findFollowedRouteMatch(lat, lon) {
     };
 
     let match = scan(Math.max(0, hint - 30), Math.min(lastSegment, hint + 180));
-    if ((!match || match.distance > 250)
-        && Date.now() - (followedRoute.lastGlobalScanAt || 0) >= ROUTE_GLOBAL_RESCAN_INTERVAL_MS) {
-        const globalMatch = scan(0, lastSegment);
-        followedRoute.lastGlobalScanAt = Date.now();
-        if (globalMatch) match = globalMatch;
+    if ((!match || match.distance > 250) && followedRoute.spatialIndex) {
+        const nearbyMatch = findRouteSpatialMatch(
+            position,
+            followedRoute.spatialIndex,
+            pts,
+            followedRoute.breakBefore,
+            followedRoute.segmentIds
+        );
+        if (nearbyMatch) {
+            match = nearbyMatch;
+        } else {
+            return {
+                index: hint,
+                distance: OFFROUTE_M + 1,
+                distanceLowerBound: true,
+                segmentId: followedRoute.segmentIds ? followedRoute.segmentIds[hint] : null
+            };
+        }
+    } else if (!match || match.distance > 250) {
+        const fullMatch = scan(0, lastSegment);
+        if (fullMatch) match = fullMatch;
     }
     if (!match) return null;
     match.fraction = pointSegFraction(position, pts[match.index], pts[match.index + 1]);
-    followedRoute.progressIndex = match.index;
+    if (!match.distanceLowerBound) followedRoute.progressIndex = match.index;
     return match;
 }
 
@@ -255,8 +352,9 @@ function checkOffRoute(lat, lon, match) {
     if (!offRouteState && min > OFFROUTE_M) {
         offRouteState = true;
         if (typeof screenWakeForNavigation === 'function') screenWakeForNavigation();
-        toast(`⚠️ Te has salido de la ruta (${Math.round(min)} m)`, 5000);
-        announceRouteVoice(`Atención. Estás a unos ${Math.round(min)} metros fuera de la ruta. Comprueba el mapa cuando sea seguro.`);
+        const distance = match.distanceLowerBound ? 'más de 60 m' : `${Math.round(min)} m`;
+        toast(`⚠️ Te has salido de la ruta (${distance})`, 5000);
+        announceRouteVoice(`Atención. Estás fuera de la ruta, a ${distance}. Comprueba el mapa cuando sea seguro.`);
         playOffRouteSound();
         if (navigator.vibrate && localStorage.getItem('mtb_pro_route_vibration') !== '0') navigator.vibrate([200, 100, 200]);
     } else if (offRouteState && min < BACKONROUTE_M) {
@@ -361,18 +459,21 @@ function followRoute(r) {
         pts: points,
         breakBefore,
         segmentIds,
+        spatialIndex: buildRouteSpatialIndex(points, breakBefore),
         cumulativeMeters,
         maneuvers: buildRouteManeuvers(points, cumulativeMeters, breakBefore),
         nextManeuverIndex: 0,
         nextManeuverWakeIndex: 0,
         pois: Array.isArray(r.pois) ? r.pois : [],
         gainCum: gainCumulative(r.points),
-        progressIndex: 0,
-        lastGlobalScanAt: 0
+        progressIndex: 0
     };
     showRoutePoisOnMap([...(isRecording ? recordingPois : []), ...followedRoute.pois]);
     renderMapRouteProfile(r);
-    if (lastLat !== null && lastLon !== null) {
+    const hasRecentPrecisePosition = lastLat !== null && lastLon !== null
+        && Number.isFinite(lastAccuracy) && lastAccuracy <= MAX_ACC_M
+        && Date.now() - lastPositionAt <= 15000;
+    if (hasRecentPrecisePosition) {
         const match = findFollowedRouteMatch(lastLat, lastLon);
         updateMapRouteProfilePosition(match);
         checkOffRoute(lastLat, lastLon, match);
@@ -382,10 +483,10 @@ function followRoute(r) {
         savedRouteLayer.setLatLngs(buildSegments(r.points));
         const b = savedRouteLayer.getBounds();
         if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
-        if (lastLat !== null && lastLon !== null) {
+        if (hasRecentPrecisePosition) {
             map.setView([lastLat, lastLon], Math.max(16, Math.min(map.getMaxZoom(), map.getZoom())));
         }
-        if (r.points.length >= 2 && lastLat !== null && lastLon !== null) {
+        if (r.points.length >= 2 && hasRecentPrecisePosition) {
             const routeHeading = routeHeadingFromFollowedRoute(followedRoute.progressIndex);
             if (routeHeading != null) {
                 lastHeading = routeHeading;

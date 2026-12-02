@@ -5,6 +5,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.95] - 2026-12-02
+
+### Corregido
+* **GPS offline:** separa los tramos tras interrupciones de fixes fiables y usa actualizaciones nativas frecuentes durante la grabación para distinguirlas de la quietud.
+* **Permisos GPS:** verifica y solicita ubicación precisa antes de iniciar una grabación; permite abrir los ajustes si se deniega.
+* **Navegación:** descarta fixes imprecisos para progreso y avisos, y acelera el reemparejamiento en rutas largas mediante un índice espacial.
+* **Mapas offline:** limita las descargas de teselas a 8 segundos y cancela las peticiones de capas que ya no están visibles.
+
 ## [0.2.94] - 2026-12-02
 
 ### Corregido

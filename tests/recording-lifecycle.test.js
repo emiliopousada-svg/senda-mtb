@@ -14,7 +14,8 @@ const {
     GPS_LOW_POWER_OPTIONS,
     GPS_MAX_ACC_M,
     GPS_MIN_STEP_M,
-    GPS_MAX_SPEED_MS
+    GPS_MAX_SPEED_MS,
+    GPS_MAX_TRACK_GAP_MS
 } = require('../app/gps.js');
 
 const {
@@ -564,6 +565,24 @@ test('a registered background watcher becomes active before its first GPS fix', 
     assert.equal(context.bgActive, true);
     assert.equal(context.bgStarting, false);
     assert.deepEqual(calls, ['addWatcher', 'clearGpsWatch']);
+});
+
+test('background GPS disables the distance filter during recording but keeps it for route following', async () => {
+    const options = [];
+    const { context: recordingContext } = bgWatcherContext({
+        async addWatcher(settings) { options.push(settings); return 'recording-watcher'; }
+    });
+    recordingContext.isRecording = true;
+    await recordingContext.startBgWatcher();
+
+    assert.equal(options[0].distanceFilter, 0);
+
+    const { context: followingContext } = bgWatcherContext({
+        async addWatcher(settings) { options.push(settings); return 'following-watcher'; }
+    });
+    await followingContext.startBgWatcher();
+
+    assert.equal(options[1].distanceFilter, 6);
 });
 
 test('background watcher failure while recording hidden sends a local notification', async () => {
@@ -1723,6 +1742,9 @@ test('deferred GPS rendering falls back to the raw GPS speed after Bluetooth exp
         lastHeading: null,
         lastGpsSpeedKmh: 0,
         lastPosSave: Date.now(),
+        lastReliableGpsTimestamp: null,
+        pendingGpsTrackBreak: false,
+        GPS_MAX_TRACK_GAP_MS,
         MAX_ACC_M: 50,
         MAX_SPEED_MS: 40,
         dist: () => 0,
@@ -1809,6 +1831,138 @@ test('buildSegments splits multi-segment tracks on pause breaks without cross-ga
     assert.equal(nullSeparated.length, 2);
     assert.equal(nullSeparated[0].length, 1);
     assert.equal(nullSeparated[1].length, 1);
+});
+
+test('GPS recording splits long fix gaps without counting the unobserved distance', () => {
+    function createContext() {
+        const context = vm.createContext({
+            MAX_ACC_M: 30,
+            MIN_STEP_M: 4,
+            MAX_SPEED_MS: 25,
+            GPS_MAX_TRACK_GAP_MS,
+            isRecording: true,
+            isPaused: false,
+            autoPaused: false,
+            autoPauseAnchor: null,
+            recordingIndoor: false,
+            followedRoute: null,
+            gpsLocationServiceDisabled: false,
+            gpsLocationUnavailable: false,
+            lastLat: null,
+            lastLon: null,
+            lastAccuracy: null,
+            lastPositionAt: 0,
+            lastCourseFix: null,
+            lastHeading: null,
+            lastGpsSpeedKmh: 0,
+            lastPosSave: Date.now(),
+            lastReliableGpsTimestamp: null,
+            pendingGpsTrackBreak: false,
+            lastAccepted: null,
+            lastElevationFix: null,
+            resumeBreak: false,
+            totalDistance: 0,
+            points: [],
+            currentHr: null,
+            currentCadence: null,
+            currentPower: null,
+            sensorStates: {
+                cadence: { lastCadenceAt: 0 },
+                power: { lastReadingAt: 0 }
+            },
+            document: { getElementById: () => null },
+            localStorage: { setItem() {} },
+            dist(a, b) {
+                const latitudeMeters = (b[0] - a[0]) * 111320;
+                const longitudeMeters = (b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180);
+                return Math.hypot(latitudeMeters, longitudeMeters);
+            },
+            gpsSpeedFromFix: () => null,
+            preferredSpeedKmh: () => 0,
+            scheduleGpsVisualUpdate() {},
+            updateAutoPauseMovement() {},
+            updateAutoPauseResume() {},
+            publishMyLocation() {},
+            isUsableAltitude: () => false,
+            elev: { reset() {}, add() {} },
+            scheduleDraftSave() {}
+        });
+        const positionStart = gpsSource.indexOf('function onPos(pos) {');
+        const positionEnd = gpsSource.indexOf('\n// ============================================================', positionStart);
+        assert.notEqual(positionStart, -1);
+        assert.notEqual(positionEnd, -1);
+        vm.runInContext(
+            `${gpsSource.slice(positionStart, positionEnd)}\nglobalThis.testOnPos = onPos;`,
+            context
+        );
+        return context;
+    }
+
+    function addFix(context, latitude, timestamp) {
+        context.testOnPos({
+            coords: {
+                latitude,
+                longitude: -8,
+                accuracy: 5,
+                speed: 5,
+                heading: 90
+            },
+            timestamp
+        });
+    }
+
+    const gapContext = createContext();
+    addFix(gapContext, 42, 1000);
+    addFix(gapContext, 42.001, 1000 + GPS_MAX_TRACK_GAP_MS + 1000);
+    addFix(gapContext, 42.0012, 1000 + GPS_MAX_TRACK_GAP_MS + 6000);
+
+    assert.equal(gapContext.points.length, 3);
+    assert.equal(gapContext.points[1][5], 1);
+    assert.equal(gapContext.points[2][5], null);
+    const expectedDistance = gapContext.dist([42.001, -8], [42.0012, -8]) / 1000;
+    assert.ok(Math.abs(gapContext.totalDistance - expectedDistance) < 1e-12);
+    assert.equal(buildSegments(gapContext.points).length, 2);
+
+    const normalContext = createContext();
+    addFix(normalContext, 42, 1000);
+    addFix(normalContext, 42.0002, 10000);
+    assert.equal(normalContext.points[1][5], null);
+    assert.ok(normalContext.totalDistance > 0);
+
+    const continuousContext = createContext();
+    addFix(continuousContext, 42, 1000);
+    for (let timestamp = 2000; timestamp <= 17000; timestamp += 1000) {
+        addFix(continuousContext, 42, timestamp);
+    }
+    addFix(continuousContext, 42.00005, 18000);
+
+    assert.equal(continuousContext.points.length, 2);
+    assert.equal(continuousContext.points[1][5], null);
+    assert.ok(continuousContext.totalDistance > 0);
+
+    const recoveredNearLastPointContext = createContext();
+    addFix(recoveredNearLastPointContext, 42, 1000);
+    addFix(recoveredNearLastPointContext, 42, 1000 + GPS_MAX_TRACK_GAP_MS + 1000);
+    addFix(recoveredNearLastPointContext, 42.00005, 1000 + GPS_MAX_TRACK_GAP_MS + 2000);
+
+    assert.equal(recoveredNearLastPointContext.points.length, 2);
+    assert.equal(recoveredNearLastPointContext.points[1][5], 1);
+    assert.equal(recoveredNearLastPointContext.totalDistance, 0);
+
+    const autoPausedContext = createContext();
+    addFix(autoPausedContext, 42, 1000);
+    autoPausedContext.isPaused = true;
+    autoPausedContext.autoPaused = true;
+    addFix(autoPausedContext, 42, 11000);
+    addFix(autoPausedContext, 42, 21000);
+    addFix(autoPausedContext, 42, 31000);
+    autoPausedContext.isPaused = false;
+    autoPausedContext.autoPaused = false;
+    addFix(autoPausedContext, 42.0003, 36000);
+
+    assert.equal(autoPausedContext.points.length, 2);
+    assert.equal(autoPausedContext.points[1][5], null);
+    assert.ok(autoPausedContext.totalDistance > 0);
 });
 
 test('GPS route rendering catches up in bounded foreground batches without bridging pause breaks', () => {
