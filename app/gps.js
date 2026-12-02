@@ -20,6 +20,11 @@ const GPS_FOLLOW_OPTIONS = { enableHighAccuracy: true, maximumAge: 1000, timeout
 const GPS_RECENTER_ACCURACY_M = 100;
 const GPS_VISUAL_UPDATE_INTERVAL_MS = 1000;
 const GPS_ROUTE_RENDER_BATCH_SIZE = 1000;
+function gpsBackgroundIsActive() {
+    const service = typeof window !== 'undefined' && window.MtbGpsBackground;
+    return !!(service && service.isActive());
+}
+
 let gpsWatchId = null, gpsRetryTimer = null, gpsRetryDelay = 2000;
 let gpsHighAccuracyMode = null;
 let gpsPermissionDenied = false, gpsPermissionNoticeShown = false;
@@ -455,14 +460,14 @@ function handleGpsError(error) {
 }
 
 function requestCurrentGpsFix() {
-    if (gpsAppExitPrepared || !navigator.geolocation || gpsOneShotPending || bgActive) return;
+    if (gpsAppExitPrepared || !navigator.geolocation || gpsOneShotPending || gpsBackgroundIsActive()) return;
     const callbackToken = gpsCallbackToken;
     gpsOneShotPending = true;
     navigator.geolocation.getCurrentPosition(pos => {
         if (callbackToken !== gpsCallbackToken || gpsAppExitPrepared) return;
         gpsOneShotPending = false;
         gpsRetryDelay = 2000;
-        if (!bgActive) onPos(pos);
+        if (!gpsBackgroundIsActive()) onPos(pos);
     }, error => {
         if (callbackToken !== gpsCallbackToken || gpsAppExitPrepared) return;
         gpsOneShotPending = false;
@@ -473,7 +478,7 @@ function requestCurrentGpsFix() {
 function startGps(force = false) {
     if (gpsAppExitPrepared) return;
     if (!navigator.geolocation) { toast('Este dispositivo no tiene geolocalización'); return; }
-    if (bgActive) {
+    if (gpsBackgroundIsActive()) {
         clearGpsWatch();
         return;
     }
@@ -493,7 +498,7 @@ function startGps(force = false) {
         if (callbackToken !== gpsCallbackToken || gpsAppExitPrepared) return;
         gpsRetryDelay = 2000;
         gpsPermissionDenied = false;
-        if (!bgActive) onPos(pos);
+        if (!gpsBackgroundIsActive()) onPos(pos);
     }, error => {
         if (callbackToken !== gpsCallbackToken || gpsAppExitPrepared) return;
         handleGpsError(error);
@@ -506,7 +511,7 @@ function refreshGpsMode() {
         void startBgWatcher();
     }
     if (document.visibilityState === 'hidden') {
-        if (bgActive || (!isRecording && !followedRoute)) clearGpsWatch();
+        if (gpsBackgroundIsActive() || (!isRecording && !followedRoute)) clearGpsWatch();
         return;
     }
     startGps();

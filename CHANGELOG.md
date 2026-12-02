@@ -16,6 +16,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Calendario:** elimina eventos de ejemplo que podían parecer citas reales.
 * **Documentación de seguridad:** corrige los plazos de retención y aclara que TLS depende de la configuración desplegada.
 * **Build Android:** alinea el wrapper de Gradle 8.13 con AGP y el flujo de CI.
+* **Arquitectura GPS:** encapsula el watcher nativo y sus reintentos en un servicio con estado privado y dependencias explícitas.
 
 ## [0.2.95] - 2026-12-02
 
