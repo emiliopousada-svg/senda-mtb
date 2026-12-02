@@ -5,6 +5,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.93] - 2026-12-02
+
+### Corregido
+* **GPS en segundo plano:** cambia a seguimiento nativo cuando el watcher devuelve un ID válido, sin esperar al primer fix preciso; avisa con una notificación local si el seguimiento falla con la app oculta.
+* **Borradores:** aísla los guardados asíncronos por sesión para que una escritura antigua no altere los contadores de puntos de una grabación nueva.
+
 ## [0.2.92] - 2026-12-02
 
 ### Corregido

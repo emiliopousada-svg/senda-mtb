@@ -189,11 +189,13 @@ function bgWatcherContext(backgroundGeolocation) {
     const context = vm.createContext({
         appExitInProgress: false,
         isRecording: false,
+        isPaused: false,
         bgWatcherId: null,
         bgToken: 0,
         bgDeniedShown: false,
         bgStarting: false,
         bgStartPromise: null,
+        bgFailureNotificationToken: null,
         bgStartPromises: new Set(),
         bgActive: false,
         bgWatcherRemovals: new Set(),
@@ -210,12 +212,14 @@ function bgWatcherContext(backgroundGeolocation) {
         clearGpsWatch() {},
         onPos() {},
         startGps() {},
+        toast() {},
         console: { warn() {} }
     });
     const pluginStart = recordingSource.indexOf('function bgPlugin() {');
     const pluginEnd = recordingSource.indexOf('\nfunction removeBgWatcher', pluginStart);
     const removalStart = recordingSource.indexOf('function removeBgWatcher(bg, id) {');
     const removalEnd = recordingSource.indexOf('\nasync function ensureNotifPermission', removalStart);
+    const handlerStart = recordingSource.indexOf('function handleBgWatcherError(my, bg, error) {');
     const start = recordingSource.indexOf('async function startBgWatcher() {');
     const stop = recordingSource.indexOf('\nasync function stopBgWatcher(', start);
     const stopEnd = recordingSource.indexOf('\nasync function prepareAppExit()', stop);
@@ -223,12 +227,14 @@ function bgWatcherContext(backgroundGeolocation) {
     assert.notEqual(pluginEnd, -1);
     assert.notEqual(removalStart, -1);
     assert.notEqual(removalEnd, -1);
+    assert.notEqual(handlerStart, -1);
     assert.notEqual(start, -1);
     assert.notEqual(stop, -1);
     assert.notEqual(stopEnd, -1);
     vm.runInContext([
         recordingSource.slice(pluginStart, pluginEnd),
         recordingSource.slice(removalStart, removalEnd),
+        recordingSource.slice(handlerStart, start),
         recordingSource.slice(start, stop),
         recordingSource.slice(stop + 1, stopEnd),
         'globalThis.startBgWatcher = startBgWatcher; globalThis.stopBgWatcher = stopBgWatcher;'
@@ -487,6 +493,37 @@ test('failed background watcher removal prevents app exit and retains its ID for
     assert.equal(vm.runInContext('bgWatcherId', context), 'watcher-1');
 });
 
+test('a watcher pending cleanup is removed before a fresh background watcher replaces it', async () => {
+    const calls = [];
+    let removeAttempts = 0;
+    const { context } = bgWatcherContext({
+        async addWatcher() {
+            calls.push('addWatcher');
+            return 'watcher-2';
+        },
+        async removeWatcher({ id }) {
+            calls.push(['removeWatcher', id]);
+            removeAttempts++;
+            if (removeAttempts === 1) throw new Error('native removal failed');
+        }
+    });
+    vm.runInContext('bgWatcherId = "watcher-1"; bgActive = true;', context);
+    await context.stopBgWatcher({ resumeForegroundGps: false });
+    context.clearGpsWatch = () => calls.push('clearGpsWatch');
+
+    assert.equal(context.bgWatcherId, 'watcher-1');
+    assert.equal(context.bgWatcherCleanupIds.has('watcher-1'), true);
+    assert.equal(await context.startBgWatcher(), true);
+
+    assert.deepEqual(calls, [
+        ['removeWatcher', 'watcher-1'],
+        ['removeWatcher', 'watcher-1'],
+        'addWatcher',
+        'clearGpsWatch'
+    ]);
+    assert.equal(context.bgWatcherId, 'watcher-2');
+});
+
 test('background watcher startup is blocked while app exit is in progress', async () => {
     const calls = [];
     const { context } = bgWatcherContext({
@@ -504,9 +541,78 @@ test('background watcher startup reuses an existing watcher before its first usa
         addWatcher() { calls.push('addWatcher'); }
     });
     vm.runInContext('bgWatcherId = "watcher-1"; bgActive = false;', context);
+    context.clearGpsWatch = () => calls.push('clearGpsWatch');
 
     assert.equal(await context.startBgWatcher(), true);
-    assert.deepEqual(calls, []);
+    assert.equal(context.bgActive, true);
+    assert.deepEqual(calls, ['clearGpsWatch']);
+});
+
+test('a registered background watcher becomes active before its first GPS fix', async () => {
+    const calls = [];
+    const { context } = bgWatcherContext({
+        async addWatcher() {
+            calls.push('addWatcher');
+            return 'watcher-1';
+        }
+    });
+    context.clearGpsWatch = () => calls.push('clearGpsWatch');
+
+    assert.equal(await context.startBgWatcher(), true);
+
+    assert.equal(context.bgWatcherId, 'watcher-1');
+    assert.equal(context.bgActive, true);
+    assert.equal(context.bgStarting, false);
+    assert.deepEqual(calls, ['addWatcher', 'clearGpsWatch']);
+});
+
+test('background watcher failure while recording hidden sends a local notification', async () => {
+    const { context } = bgWatcherContext({ async removeWatcher() {} });
+    const notifications = [];
+    context.isRecording = true;
+    context.bgToken = 7;
+    context.bgWatcherId = 'watcher-1';
+    context.window.Capacitor.Plugins.LocalNotifications = {
+        async checkPermissions() { return { display: 'granted' }; },
+        async schedule(value) { notifications.push(value); }
+    };
+
+    context.handleBgWatcherError(
+        7,
+        context.window.Capacitor.Plugins.BackgroundGeolocation,
+        new Error('location provider stopped')
+    );
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(notifications.length, 1);
+    assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
+});
+
+test('stale background GPS notification is skipped after recording resumes or app becomes visible', async () => {
+    let resolvePermission;
+    const notifications = [];
+    const { context } = bgWatcherContext({ async removeWatcher() {} });
+    context.isRecording = true;
+    context.bgToken = 7;
+    context.bgWatcherId = 'watcher-1';
+    context.window.Capacitor.Plugins.LocalNotifications = {
+        checkPermissions() {
+            return new Promise(resolve => { resolvePermission = resolve; });
+        },
+        async schedule(value) { notifications.push(value); }
+    };
+
+    context.handleBgWatcherError(
+        7,
+        context.window.Capacitor.Plugins.BackgroundGeolocation,
+        new Error('location provider stopped')
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    context.document.visibilityState = 'visible';
+    resolvePermission({ display: 'granted' });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(notifications, []);
 });
 
 test('resuming waits for a paused watcher removal and retains the ID after a delayed failure', async () => {
@@ -723,13 +829,14 @@ function draftRestoreContext(draft, chunks = [], modalResult = true) {
     return { context, calls };
 }
 
-function draftSaveContext(initialPoints, sensorSamples = []) {
+function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = null) {
     const writes = [];
     const context = vm.createContext({
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DB: {
-            async kvSaveDraft(draft, chunks) {
+            kvSaveDraft(draft, chunks) {
                 writes.push({ draft, chunks });
+                if (saveDraftWrite) return saveDraftWrite(draft, chunks, writes.length);
             }
         },
         Date,
@@ -749,17 +856,27 @@ function draftSaveContext(initialPoints, sensorSamples = []) {
         draftSaveMaxWaitTimer: null,
         draftSavePromise: null,
         pendingDraft: null,
+        draftSessionId: 0,
         draftStateVersion: 1,
         draftRevision: 0,
         draftSavedRevision: 0,
-        draftSavedPointCount: 0
+        draftSavedPointCount: 0,
+        resetAutoPauseState() {},
+        resetSensorRecordingBaselines() {},
+        makeElevTracker() { return {}; },
+        followedRoute: null,
+        showRoutePoisOnMap() {}
     });
+    const resetStart = recordingSource.indexOf('function resetRecordingState() {');
+    const resetEnd = recordingSource.indexOf('\nfunction resetCadenceDisplay()', resetStart);
     const start = recordingSource.indexOf('function draftMovingMs() {');
     const end = recordingSource.indexOf('\nasync function clearDraft()', start);
+    assert.notEqual(resetStart, -1);
+    assert.notEqual(resetEnd, -1);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
     vm.runInContext(
-        `${recordingSource.slice(start, end)}\nglobalThis.saveDraft = saveDraft;`,
+        `${recordingSource.slice(resetStart, resetEnd)}\n${recordingSource.slice(start, end)}\nglobalThis.saveDraft = saveDraft;`,
         context
     );
     return { context, writes };
@@ -1202,6 +1319,37 @@ test('draft autosaves persist only new point chunks and small metadata', async (
     assert.equal(writes[2].chunks.length, 0);
 });
 
+test('a draft write completing after reset cannot advance the new session chunk pointer', async () => {
+    let finishFirstWrite;
+    const oldPoints = Array.from({ length: 501 }, (_, index) => [42, -8, null, index, null]);
+    const { context, writes } = draftSaveContext(oldPoints, [], (_draft, _chunks, writeNumber) => {
+        if (writeNumber === 1) return new Promise(resolve => { finishFirstWrite = resolve; });
+    });
+
+    const previousSave = context.saveDraft();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].draft.pointCount, 501);
+
+    context.resetRecordingState();
+    context.points = [[43, -9, null, 1, null], [43.1, -9.1, null, 2, null]];
+    context.startedAt = '2026-12-02T09:00:00Z';
+    const currentSave = context.saveDraft();
+    assert.equal(writes.length, 1);
+
+    finishFirstWrite();
+    await Promise.all([previousSave, currentSave]);
+
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1].draft.pointCount, 2);
+    assert.deepEqual(
+        Array.from(writes[1].chunks, chunk => [chunk.index, chunk.points.length]),
+        [[0, 2]]
+    );
+    assert.equal(context.draftSavedPointCount, 2);
+    assert.equal(context.draftSavedRevision, 1);
+});
+
 test('draft snapshots preserve and isolate virtual sensor samples', async () => {
     const samples = [{ elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }];
     const { context, writes } = draftSaveContext([], samples);
@@ -1489,7 +1637,7 @@ test('starting a route remembers its normalized activity type', () => {
         following: false,
         updateCenterBtn() {},
         publishMyLocation() {},
-        beginTracking() { calls.push(['tracking']); }
+        startTrackingSafely() { calls.push(['tracking']); }
     });
     const start = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
     const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
@@ -1543,6 +1691,7 @@ test('recording starts GPS and speed prefers a fresh Bluetooth sensor', async ()
         appExitInProgress: false,
         acquireWake: async () => calls.push('wake'),
         startBgWatcher: async () => { calls.push('gps'); return false; },
+        notifyBgTrackingInterrupted() {},
         toast: message => calls.push(message),
         navigator: {}
     });
@@ -1554,7 +1703,7 @@ test('recording starts GPS and speed prefers a fresh Bluetooth sensor', async ()
         `${recordingSource.slice(trackingStart, trackingEnd)}\nglobalThis.testBeginTracking = beginTracking;`,
         trackingContext
     );
-    await trackingContext.testBeginTracking(true);
+    assert.equal(await trackingContext.testBeginTracking(true), false);
     assert.equal(calls.includes('gps'), true);
     assert.equal(calls[0], 'wake');
 });
