@@ -30,7 +30,6 @@ const SHELL_URLS = [
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
-  'icon.svg',
   'estrella-galicia.svg',
   'app/styles.css',
   'app/dashboard.css',
