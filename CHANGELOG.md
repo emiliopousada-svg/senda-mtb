@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.94] - 2026-12-02
+
+### Corregido
+* **Mapas offline:** inicializa las estadísticas descargadas cuando se guarda manualmente una tesela sin metadatos previos.
+* **Fotos de ruta:** deja que el plugin nativo gestione los permisos de almacenamiento en Android, evitando bloquear la copia a Documentos por `publicStorage`.
+* **Android:** migra el botón Atrás al `OnBackPressedDispatcher` y libera comprobaciones JS que no responden.
+
 ## [0.2.93] - 2026-12-02
 
 ### Corregido

@@ -15,6 +15,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.splashscreen.SplashScreen;
 
 import com.getcapacitor.Bridge;
@@ -24,12 +25,15 @@ import com.getcapacitor.WebViewListener;
 public class MainActivity extends BridgeActivity {
     private static final long MIN_SPLASH_DURATION_MS = 800;
     private static final long MAX_SPLASH_DURATION_MS = 15000;
+    private static final long BACK_CHECK_TIMEOUT_MS = 2000;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable splashTimeout = this::finishStartupSplash;
     private final Runnable splashMinimumElapsed = this::finishStartupSplash;
 
     private boolean backCheckPending = false;
+    private long backCheckGeneration = 0;
+    private Runnable pendingBackCheckTimeout;
     private boolean splashDismissed = false;
     private View startupSplashView;
     private WebViewListener startupWebViewListener;
@@ -42,6 +46,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocationSettingsPlugin.class);
         registerPlugin(ScreenControlPlugin.class);
         super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleHardwareBack();
+            }
+        });
 
         showStartupSplash();
         mainHandler.postDelayed(splashTimeout, MAX_SPLASH_DURATION_MS);
@@ -141,6 +151,9 @@ public class MainActivity extends BridgeActivity {
     public void onDestroy() {
         mainHandler.removeCallbacks(splashTimeout);
         mainHandler.removeCallbacks(splashMinimumElapsed);
+        clearPendingBackCheckTimeout();
+        backCheckPending = false;
+        backCheckGeneration++;
         if (startupSplashView != null) {
             ViewGroup parent = (ViewGroup) startupSplashView.getParent();
             if (parent != null) parent.removeView(startupSplashView);
@@ -154,17 +167,29 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
     }
 
-    @Override
-    public void onBackPressed() {
+    private void handleHardwareBack() {
         if (backCheckPending) return;
 
-        if (getBridge() != null && getBridge().getWebView() != null) {
+        Bridge bridge = getBridge();
+        if (bridge != null && bridge.getWebView() != null) {
             backCheckPending = true;
+            long generation = ++backCheckGeneration;
+            Runnable timeout = () -> {
+                if (backCheckGeneration != generation) return;
+                pendingBackCheckTimeout = null;
+                backCheckPending = false;
+                backCheckGeneration++;
+            };
+            pendingBackCheckTimeout = timeout;
+            mainHandler.postDelayed(timeout, BACK_CHECK_TIMEOUT_MS);
 
-            getBridge().getWebView().evaluateJavascript(
+            bridge.getWebView().evaluateJavascript(
                     "(function(){return !!(window.mtbHandleHardwareBack && window.mtbHandleHardwareBack());})()",
                     result -> {
+                        if (backCheckGeneration != generation) return;
+                        clearPendingBackCheckTimeout();
                         backCheckPending = false;
+                        backCheckGeneration++;
                         if (!"true".equals(result)) showExitDialog();
                     });
 
@@ -172,6 +197,12 @@ public class MainActivity extends BridgeActivity {
         }
 
         showExitDialog();
+    }
+
+    private void clearPendingBackCheckTimeout() {
+        if (pendingBackCheckTimeout == null) return;
+        mainHandler.removeCallbacks(pendingBackCheckTimeout);
+        pendingBackCheckTimeout = null;
     }
 
     private void showExitDialog() {
