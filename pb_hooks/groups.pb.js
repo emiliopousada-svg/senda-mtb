@@ -216,7 +216,22 @@ routerAdd("GET", "/api/mtb/groups/live", (e) => {
         if (!safeMembership(safeGroupId, user.id).length) {
             return e.json(403, { message: "Ya no tienes autorización para consultar este grupo." });
         }
-        const locations = findAllRecordsByFilter("live_locations", "groupCode = {:group}", "-updated", $app, { group: safeGroupId });
+        const membershipRecords = findAllRecordsByFilter(
+            "mtb_group_members",
+            "group = {:group}",
+            "",
+            $app,
+            { group: safeGroupId }
+        );
+        const memberIds = new Set(membershipRecords.map(member => member.getString("user")));
+        const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+        const locations = findAllRecordsByFilter(
+            "live_locations",
+            "groupCode = {:group} && updated >= {:cutoff}",
+            "-updated",
+            $app,
+            { group: safeGroupId, cutoff }
+        ).filter(location => memberIds.has(location.getString("owner")));
         const profileById = new Map(findRecordsByIds($app, "users", locations.map(location => location.getString("owner")))
             .map(profile => [profile.id, profile]));
         const items = locations.map((location) => {

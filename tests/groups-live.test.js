@@ -114,6 +114,28 @@ test('a failed live-location refresh removes stale friends from the avatar roste
     assert.match(elements.get('friends-group-status').textContent, /No se pudo verificar/);
 });
 
+test('live-location refresh does not fall back to direct collection reads when the secure endpoint is unavailable', async () => {
+    const { context, elements } = groupsContext();
+    const requests = [];
+    context.cloudApi = async url => {
+        requests.push(url);
+        if (url === '/api/mtb/auth/session') {
+            return { record: { groupCode: 'group-1' } };
+        }
+        if (url === '/api/mtb/groups/my') return { activeGroupId: 'group-1' };
+        throw Object.assign(new Error('not found'), { status: 404 });
+    };
+
+    await context.refreshFriends();
+
+    assert.deepEqual(requests, [
+        '/api/mtb/auth/session',
+        '/api/mtb/groups/my',
+        '/api/mtb/groups/live'
+    ]);
+    assert.match(elements.get('friends-group-status').textContent, /No se pudo verificar/);
+});
+
 test('a session refresh that clears the group revokes access in the same live refresh', async () => {
     const { context, cloud, storage } = groupsContext();
     let removed = 0;

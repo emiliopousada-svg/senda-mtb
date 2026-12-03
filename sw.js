@@ -5,6 +5,7 @@
 const SHELL = 'mtbpro-shell-v__APP_VERSION__-v18-__SW_HASH__';
 const SHELL_PREFIX = 'mtbpro-shell-';
 const ROUTING_GRAPH_CACHE = 'mtbpro-routing-graphs-v1';
+const ROUTING_ENGINE_CACHE = 'mtbpro-routing-engine-v1';
 const CLOUD_SERVER = '__CLOUD_SERVER__';
 
 const DEFERRED_APP_URLS = [
@@ -22,6 +23,11 @@ const ON_DEMAND_LIBRARY_URLS = [
   'lib/worker.js',
   'lib/valhalla-browser.wasm'
 ];
+const ROUTING_ENGINE_PATHS = new Set([
+  'lib/route-engine.js',
+  'lib/worker.js',
+  'lib/valhalla-browser.wasm'
+].map(url => new URL(url, self.registration.scope).pathname));
 
 const SHELL_URLS = [
   './',
@@ -105,10 +111,50 @@ self.addEventListener('fetch', e => {
     e.respondWith(routingGraphNetworkFirst(req, url));
     return;
   }
+  if (isRoutingEngineRequest(req, url)) {
+    e.respondWith(routingEngineNetworkFirst(req));
+    return;
+  }
   if (isAppRequest(req, url)) {
     e.respondWith(networkFirst(req));
   }
 });
+
+function isRoutingEngineRequest(req, url) {
+  return url.origin === APP_SCOPE.origin
+    && ROUTING_ENGINE_PATHS.has(url.pathname)
+    && !url.search
+    && !req.headers.has('authorization')
+    && req.cache !== 'no-store';
+}
+
+async function routingEngineNetworkFirst(req) {
+  let cache = null;
+  try {
+    cache = await caches.open(ROUTING_ENGINE_CACHE);
+  } catch (error) {
+    console.warn('No se pudo abrir la caché del motor de routing:', error);
+  }
+  try {
+    const response = await fetch(req);
+    if (cache && response.status === 200 && isCacheableResponse(response)) {
+      try {
+        await cache.put(req, response.clone());
+      } catch (error) {
+        console.warn('No se pudo guardar el motor de routing en caché:', error);
+      }
+    }
+    return response;
+  } catch (error) {
+    if (!cache) return Response.error();
+    try {
+      return (await cache.match(req)) || Response.error();
+    } catch (cacheError) {
+      console.warn('No se pudo leer la caché del motor de routing:', cacheError);
+      return Response.error();
+    }
+  }
+}
 
 function isRoutingGraphRequest(req, url) {
   return url.origin === APP_SCOPE.origin

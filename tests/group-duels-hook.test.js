@@ -167,7 +167,7 @@ test('duel listing keeps open duels visible beyond the finished-history limit', 
     assert.ok(listing.data.duels.some(duel => duel.id === 'old-pending'));
 });
 
-test('duel listing reads each participant best time independently', () => {
+test('duel listing shows GPX-derived best times as unverified and never declares a winner', () => {
     const duel = storedRecord('mtb_group_duels', 'duel-completed', {
         group: 'group-1',
         segment: 'segment-1',
@@ -192,7 +192,9 @@ test('duel listing reads each participant best time independently', () => {
     assert.equal(listing.status, 200);
     assert.equal(listing.data.duels[0].challengerTime, 60);
     assert.equal(listing.data.duels[0].opponentTime, 70);
-    assert.equal(listing.data.duels[0].winnerId, 'user-1');
+    assert.equal(listing.data.duels[0].winnerId, null);
+    assert.equal(listing.data.duels[0].winnerName, '');
+    assert.equal(listing.data.duels[0].resultVerification, 'unverified');
 });
 
 test('duel invitation starts only after opponent acceptance and lasts seven days', () => {

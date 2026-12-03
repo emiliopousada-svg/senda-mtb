@@ -63,6 +63,7 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
         URL,
         document: { baseURI: 'https://example.test/' },
         navigator: { onLine: online },
+        getOfflineRoutingGraphForRoute: async () => null,
         cloudApi: cloudApiImpl,
         AbortController,
         dist(a, b) {
@@ -109,7 +110,7 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
         navigationWakes,
         backgroundStops,
         elements,
-        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, requestRouteRecalculation })', context)
+        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, calculateRouteRecalculation, requestRouteRecalculation })', context)
     };
 }
 
@@ -224,6 +225,50 @@ test('offline route following does not contact the routing service', () => {
 
     assert.equal(routingCalls, 0);
     assert.equal(context.followedRoute.maneuvers.length, 1);
+});
+
+test('route recalculation uses the installed local graph while offline', async () => {
+    let cloudCalls = 0;
+    let localRoutes = 0;
+    const installedGraph = { manifestUrl: 'https://example.test/graphs/galicia/manifest.json' };
+    const { api, context } = routeContext({
+        online: false,
+        cloudApi: async () => { cloudCalls++; }
+    });
+    context.getOfflineRoutingGraphForRoute = async () => installedGraph;
+    context.window.MTBRouteEngine = {
+        async createRouter(options) {
+            assert.equal(options.manifestUrl, installedGraph.manifestUrl);
+            return {
+                async route() {
+                    localRoutes++;
+                    return {
+                        native: {
+                            trip: {
+                                legs: [{
+                                    shape: 'offline-shape',
+                                    summary: { length: 2 },
+                                    maneuvers: []
+                                }]
+                            }
+                        }
+                    };
+                }
+            };
+        }
+    };
+
+    const result = await api.calculateRouteRecalculation(
+        [42, -8],
+        [43, -7],
+        new AbortController().signal
+    );
+
+    assert.equal(result.source, 'valhalla-local');
+    assert.equal(result.shape, 'offline-shape');
+    assert.equal(result.distanceMeters, 2000);
+    assert.equal(localRoutes, 1);
+    assert.equal(cloudCalls, 0);
 });
 
 test('route following preserves separators and does not measure or match across them', () => {
