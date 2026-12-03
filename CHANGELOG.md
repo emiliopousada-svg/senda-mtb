@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.100] - 2026-12-03
+
+### Añadido
+* **Rutas:** exportación TCX para rutas guardadas y realizadas.
+* **Ubicación en directo:** permite elegir una frecuencia de publicación de 30 o 60 segundos.
+
+### Mejorado
+* **Cuenta y perfil:** simplifica el registro y reorganiza la sincronización, los datos personales y las medallas.
+* **Sincronización:** permite recuperar manualmente rutas antiguas de origen remoto desconocido con confirmación.
+* **Android:** habilita el bridge moderno de Capacitor con compatibilidad de respaldo.
+
 ## [0.2.99] - 2026-12-03
 
 ### Corregido
