@@ -167,6 +167,7 @@ test('group live-location opt-in appears with the active group, not in general s
     assert.doesNotMatch(html.slice(settingsStart, settingsEnd), /id="safety-group-sharing"/);
     assert.ok(connectedStart >= 0 && sharingStart > connectedStart && adminStart > sharingStart);
     assert.match(html.slice(sharingStart, adminStart), /id="safety-group-sharing"/);
+    assert.match(html.slice(sharingStart, adminStart), /id="safety-group-sharing-interval"/);
     assert.ok(groupPrivacyHint >= 0);
     assert.match(html.slice(groupPrivacyHint, groupPrivacyHint + 250), /estadísticas personales sin unirte a uno/);
     assert.ok(safetyStart >= 0 && safetyEnd > safetyStart);
@@ -211,6 +212,20 @@ test('live-location permission is explicit and scoped to the current account and
     context.safetyRender();
     assert.equal(context.safetyGroupTrackingEnabled(), false);
     assert.equal(getElement('safety-group-sharing').checked, false);
+});
+
+test('live-location cadence is local, bounded and survives safety settings reload', () => {
+    const { getElement, context, storage } = loadSafetyUi();
+    const interval = getElement('safety-group-sharing-interval');
+
+    assert.equal(context.safetyGroupTrackingIntervalMs(), 30000);
+    interval.value = '60000';
+    interval.listeners.change();
+    assert.equal(context.safetyGroupTrackingIntervalMs(), 60000);
+    assert.equal(JSON.parse(storage.get('mtb_pro_safety_settings')).groupLiveTrackingIntervalMs, 60000);
+    context.safetyLoadState();
+    assert.equal(context.safetyGroupTrackingIntervalMs(), 60000);
+    assert.equal(interval.value, '60000');
 });
 
 test('stopping live-location sharing revokes its scope and removes the current location', async () => {

@@ -624,6 +624,22 @@ async function exportSavedRouteGpx(route) {
     }
 }
 
+function routeTcxFilename(route) {
+    const baseName = String(route?.name || 'ruta')
+        .replace(/\.(?:gpx|tcx)$/i, '').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '_').trim() || 'ruta';
+    return `${baseName}.tcx`;
+}
+
+async function exportSavedRouteTcx(route) {
+    try {
+        toast('Preparando archivo TCX para guardar o compartir...');
+        await download(routeTcxFilename(route), routeToTcx(route), 'application/vnd.garmin.tcx+xml');
+    } catch (error) {
+        console.warn('No se pudo exportar la ruta TCX:', error);
+        toast('No se pudo exportar la ruta TCX.');
+    }
+}
+
 async function shareSavedRoute(route) {
     const filename = routeGpxFilename(route);
     const cap = window.Capacitor;
@@ -995,6 +1011,7 @@ function createRouteCard(route, options = {}) {
             ['share', 'Compartir', 'secondary'],
             ['edit-route', '✏️ Cambiar', 'secondary'],
             ['gpx', '⬇️ GPX', 'secondary'],
+            ['tcx', '⬇️ TCX', 'secondary'],
             ['del', '🗑️', 'danger']
         ] : routesTab === 'done' ? [
             ['follow', 'Seguir', ''],
@@ -1002,6 +1019,7 @@ function createRouteCard(route, options = {}) {
             ['group-ranking', '🏆 Grupo', 'secondary'],
             ['edit-route', '✏️ Cambiar', 'secondary'],
             ['gpx', '⬇️ GPX', 'secondary'],
+            ['tcx', '⬇️ TCX', 'secondary'],
             ['del', '🗑️ Eliminar', 'danger']
         ] : [];
         if (routesTab === 'done') {
@@ -1010,7 +1028,7 @@ function createRouteCard(route, options = {}) {
         }
         if (!routeCanBeFollowed(route)) routeActions = routeActions.filter(([action]) => action !== 'follow');
         if (route.indoor === true) {
-            routeActions = routeActions.filter(([action]) => !['share', 'gpx'].includes(action));
+            routeActions = routeActions.filter(([action]) => !['share', 'gpx', 'tcx'].includes(action));
         }
         if (!trashed && canPublishCommunity && routesTab !== 'done' && !routeActions.some(([action]) => action === 'community')) {
             routeActions.splice(showFullActions ? 1 : 0, 0, ['community', '🌍 Publicar', 'secondary']);
@@ -1296,6 +1314,8 @@ $('saved-routes-list').addEventListener('click', async e => {
         await editSavedRoute(r);
     } else if (btn.dataset.act === 'gpx') {
         await exportSavedRouteGpx(r);
+    } else if (btn.dataset.act === 'tcx') {
+        await exportSavedRouteTcx(r);
     } else if (btn.dataset.act === 'community') {
         try { await DB.loadRoutePhotos(r); }
         catch (error) { console.warn('No se pudieron cargar las fotos de la ruta:', error); }

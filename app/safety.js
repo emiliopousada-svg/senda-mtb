@@ -6,6 +6,11 @@ const SAFETY_SETTINGS_KEY = 'mtb_pro_safety_settings';
 const SAFETY_LEGACY_SESSION_KEY = 'mtb_pro_safety_session';
 const SAFETY_LEGACY_NOTIFICATION_ID = 2480116;
 const SAFETY_MAX_CONTACTS = 5;
+const SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS = 30000;
+
+function safetyNormalizeGroupTrackingInterval(value) {
+    return Number(value) === 60000 ? 60000 : SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS;
+}
 
 function safetyNormalizePhone(value) {
     const compact = String(value || '').trim().replace(/[\s()-]/g, '');
@@ -57,7 +62,10 @@ function safetyBuildSOSMessage(location = {}) {
 }
 
 let safetyContacts = [];
-let safetySettings = { groupLiveTrackingScope: '' };
+let safetySettings = {
+    groupLiveTrackingScope: '',
+    groupLiveTrackingIntervalMs: SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS
+};
 let safetyContactFormOpen = false;
 
 function safetyElement(id) {
@@ -102,7 +110,10 @@ function safetyLoadState() {
             safetySettings = {
                 groupLiveTrackingScope: typeof parsedSettings.groupLiveTrackingScope === 'string'
                     ? parsedSettings.groupLiveTrackingScope
-                    : ''
+                    : '',
+                groupLiveTrackingIntervalMs: safetyNormalizeGroupTrackingInterval(
+                    parsedSettings.groupLiveTrackingIntervalMs
+                )
             };
         }
     } catch (error) {
@@ -206,6 +217,28 @@ function safetyGroupTrackingEnabled() {
     return Boolean(activeScope) && safetySettings.groupLiveTrackingScope === activeScope;
 }
 
+function safetyGroupTrackingIntervalMs() {
+    return safetyNormalizeGroupTrackingInterval(safetySettings.groupLiveTrackingIntervalMs);
+}
+
+function safetySetGroupTrackingInterval(value) {
+    const interval = safetyNormalizeGroupTrackingInterval(value);
+    const previous = safetySettings.groupLiveTrackingIntervalMs;
+    safetySettings.groupLiveTrackingIntervalMs = interval;
+    try {
+        safetyPersistSettings();
+    } catch (error) {
+        safetySettings.groupLiveTrackingIntervalMs = previous;
+        console.error('No se pudo guardar la frecuencia de ubicación en directo:', error);
+        safetyUpdateGroupStatus();
+        const status = safetyElement('safety-group-status');
+        if (status) status.textContent = 'No se pudo guardar la frecuencia de actualización.';
+        return false;
+    }
+    safetyUpdateGroupStatus();
+    return true;
+}
+
 async function safetySetGroupTracking(enabled) {
     const activeScope = safetyCurrentGroupTrackingScope();
     if (enabled && !activeScope) {
@@ -266,7 +299,9 @@ async function safetySetGroupTracking(enabled) {
 function safetyUpdateGroupStatus() {
     const status = safetyElement('safety-group-status');
     const toggle = safetyElement('safety-group-sharing');
+    const intervalSelect = safetyElement('safety-group-sharing-interval');
     const sharingEnabled = safetyGroupTrackingEnabled();
+    if (intervalSelect) intervalSelect.value = String(safetyGroupTrackingIntervalMs());
     if (toggle) {
         toggle.checked = sharingEnabled;
         toggle.disabled = !safetyCurrentGroupTrackingScope();
@@ -280,9 +315,9 @@ function safetyUpdateGroupStatus() {
         status.textContent = 'Desactivada. Puedes consultar el grupo sin compartir tu posición.';
     } else if (typeof isRecording !== 'undefined' && isRecording
         && typeof isPaused !== 'undefined' && !isPaused) {
-        status.textContent = 'Activada para este grupo. Tu posición se comparte solo mientras grabas.';
+        status.textContent = `Activada para este grupo. Tu posición se comparte solo mientras grabas, cada ${safetyGroupTrackingIntervalMs() / 1000} segundos.`;
     } else {
-        status.textContent = 'Activada para este grupo; se compartirá cuando grabes una ruta.';
+        status.textContent = `Activada para este grupo; se compartirá cada ${safetyGroupTrackingIntervalMs() / 1000} segundos cuando grabes una ruta.`;
     }
 }
 
@@ -439,6 +474,11 @@ function safetyBindUI() {
     if (groupToggle) {
         groupToggle.checked = safetyGroupTrackingEnabled();
         groupToggle.addEventListener('change', () => safetySetGroupTracking(groupToggle.checked));
+    }
+    const groupInterval = safetyElement('safety-group-sharing-interval');
+    if (groupInterval) {
+        groupInterval.value = String(safetyGroupTrackingIntervalMs());
+        groupInterval.addEventListener('change', () => safetySetGroupTrackingInterval(groupInterval.value));
     }
 
     safetyElement('safety-add-contact')?.addEventListener('click', () => {

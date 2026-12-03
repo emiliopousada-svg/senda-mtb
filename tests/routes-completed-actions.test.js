@@ -279,7 +279,7 @@ test('completed route cards center follow and editing actions and open details f
     const actions = card.children[card.children.length - 1];
 
     assert.deepEqual(actions.children.map(button => button.dataset.act), [
-        'follow', 'group-ranking', 'edit-route', 'gpx', 'del'
+        'follow', 'group-ranking', 'edit-route', 'gpx', 'tcx', 'del'
     ]);
     assert.equal(actions.children[0].textContent, 'Seguir');
     assert.equal(card.children[1].children.some(child => child.className === 'route-view-button'), false);
@@ -320,7 +320,7 @@ test('completed route cards center follow and editing actions and open details f
     const savedCard = context.createRouteCard({ ...route, id: 10 });
     assert.ok(savedCard.className.includes('route-card-designed'));
     assert.deepEqual(savedCard.children[savedCard.children.length - 1].children.map(button => button.dataset.act), [
-        'follow', 'share', 'group-ranking', 'edit-route', 'gpx', 'del'
+        'follow', 'share', 'group-ranking', 'edit-route', 'gpx', 'tcx', 'del'
     ]);
     const savedMetrics = savedCard.children[1].children.find(child => child.className === 'route-card-metrics');
     assert.equal(savedMetrics.children.length, 3);

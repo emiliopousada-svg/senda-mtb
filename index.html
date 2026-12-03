@@ -514,6 +514,12 @@
                             <input type="checkbox" id="safety-group-sharing">
                             <span><strong>Compartir mi ubicación en directo con este grupo</strong><span class="hint">Desactivado por defecto. Si lo activas, los miembros del grupo podrán ver tu posición mientras grabas. Puedes dejar de compartir sin salir del grupo.</span></span>
                         </label>
+                        <label class="group-icon-label" for="safety-group-sharing-interval">Frecuencia de actualización</label>
+                        <select id="safety-group-sharing-interval" aria-label="Frecuencia de actualización de ubicación compartida">
+                            <option value="30000">Cada 30 segundos</option>
+                            <option value="60000">Cada 60 segundos</option>
+                        </select>
+                        <p class="hint">La frecuencia se guarda solo en este dispositivo. Las posiciones siguen mostrando coordenadas precisas al grupo mientras compartes.</p>
                         <p id="safety-group-status" class="hint" role="status" aria-live="polite"></p>
                     </div>
                     <details id="group-admin-panel" class="group-admin-panel" style="display:none;">
@@ -642,7 +648,7 @@
                     <div id="routes-import-box" hidden>
                         <input type="file" id="route-file-input" accept=".gpx,.kml,.geojson,.json,.fit,application/vnd.ant.fit" aria-label="Archivo del track a importar">
                         <button class="btn secondary" id="btn-import-route" type="button">📥 Importar track</button>
-                        <p class="hint">Importa GPX, KML, GeoJSON o FIT. Los tracks guardados se pueden previsualizar, exportar o seguir; al grabar una salida siguiendo un track, se guarda como actividad realizada.</p>
+                        <p class="hint">Importa GPX, KML, GeoJSON o FIT. Los tracks guardados se pueden exportar como GPX o TCX, previsualizar o seguir; al grabar una salida siguiendo un track, se guarda como actividad realizada.</p>
                     </div>
                     <p class="hint" id="routes-import-login" role="status" hidden>Inicia sesión o crea una cuenta para importar rutas.</p>
                     <div class="routes-filters">
