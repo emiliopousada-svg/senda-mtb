@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.99] - 2026-12-03
+
+### Corregido
+* **Ubicación en vivo:** limita la respuesta del grupo a miembros actuales y posiciones recientes, y restringe las lecturas directas de posiciones al propietario mediante migración.
+* **Duelos comunitarios:** los tiempos derivados de GPX quedan como no verificados y no determinan un ganador automático.
+* **Sincronización de rutas:** detecta cambios remotos concurrentes y conserva las ediciones locales ante conflictos.
+* **Mapas offline:** reutiliza teselas guardadas de menor zoom y mantiene disponible el motor de routing tras actualizar el Service Worker.
+
+### Despliegue
+* **PocketBase:** aplicar la migración `1796240302_tighten_live_location_collection_access.js` para restringir la lectura directa de ubicaciones al propietario.
+
 ## [0.2.98] - 2026-12-02
 
 ### Corregido
