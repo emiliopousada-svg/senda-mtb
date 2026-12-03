@@ -250,6 +250,7 @@ async function safetySetGroupTracking(enabled) {
 
     const previousScope = safetySettings.groupLiveTrackingScope;
     safetySettings.groupLiveTrackingScope = enabled ? activeScope : '';
+    if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
     let preferenceFailed = false;
     let removalFailed = false;
     try {
@@ -284,6 +285,7 @@ async function safetySetGroupTracking(enabled) {
             && typeof publishMyLocation === 'function') {
         await publishMyLocation(true);
     }
+    if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
     safetyUpdateGroupStatus();
     safetyRender();
     const groupStatus = safetyElement('safety-group-status');

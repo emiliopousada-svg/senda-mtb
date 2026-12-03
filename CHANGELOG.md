@@ -5,6 +5,26 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.101] - 2026-12-03
+
+### Añadido
+* **Puntos de interés:** nuevas categorías, aportaciones de usuarios, agrupación en el mapa y descarga regional de puntos de OpenStreetMap para uso offline.
+* **Ubicación de grupo:** muestra si la posición se está compartiendo o está pendiente de enviarse.
+
+### Mejorado
+* **Perfil y navegación:** actualiza los totales del perfil y vuelve al inicio de cada pantalla al pulsar su acceso inferior.
+* **Grabaciones y rutas:** diferencia los nombres de las salidas del mismo día; muestra cinco rutas recientes con acceso al listado completo y simplifica los filtros.
+* **Conexión y cuenta:** muestra el estado real del servidor y permite cerrar la sesión localmente cuando no se puede revocar en el servidor.
+
+### Corregido
+* **Android:** corrige la apertura de la cámara al añadir fotografías a una ruta.
+* **Exportación:** informa cuando una ruta no tiene tiempos válidos para TCX y permite compartir archivos aunque la carpeta temporal ya exista.
+
+### Despliegue
+* **PocketBase:** aplicar la migración `1796300000_expand_map_poi_types.js` o añadir sus tipos de POI a la colección existente.
+* **POI offline:** configurar una instancia Overpass propia con HTTPS y CORS para descargar nuevos puntos de OpenStreetMap; consulta `MAP_PROVIDERS.md`. La versión se publica sin instancia configurada.
+* **Validación:** comprobar la cámara en un dispositivo Android y la sincronización de las nuevas categorías contra PocketBase antes de dar por verificado su funcionamiento real.
+
 ## [0.2.100] - 2026-12-03
 
 ### Añadido

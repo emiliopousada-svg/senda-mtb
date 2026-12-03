@@ -127,6 +127,7 @@ function offlineMapsUpdateAccessState() {
     if (loginNote) loginNote.hidden = hasAccount;
     if (!hasAccount && offlineDownloadRunning) {
         stopOfflineDownload = true;
+        if (typeof cancelOfflinePoiDownload === 'function') cancelOfflinePoiDownload();
         const status = $('offline-storage-note');
         if (status) status.textContent = 'Descarga pausada al cerrar sesión.';
     }
@@ -972,7 +973,7 @@ async function downloadRegionOffline() {
     try { tiles = regionTiles(region, maxZoom); }
     catch (error) { toast(error.message, 7000); return; }
     const detailName = maxZoom === 14 ? 'alto (zoom 7–14)' : 'estándar (zoom 7–13)';
-    return downloadTileSetOffline(tiles, regionName, detailName, $('btn-download-region'));
+    return downloadTileSetOffline(tiles, regionName, detailName, $('btn-download-region'), { key: region, areas: REGION_BOUNDS[region] });
 }
 
 async function downloadVisibleDetailOffline() {
@@ -985,7 +986,7 @@ async function downloadVisibleDetailOffline() {
     return downloadTileSetOffline(tiles, 'zona visible del mapa', 'detalle alto (zoom 15–17)', $('btn-download-visible-detail'));
 }
 
-async function downloadTileSetOffline(tiles, regionName, detailName, downloadButton) {
+async function downloadTileSetOffline(tiles, regionName, detailName, downloadButton, poiRegion = null) {
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
     if (!tiles.length) { toast('No hay teselas en el área seleccionada.'); return; }
@@ -1083,6 +1084,24 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             setOfflineProgress(done, tiles.length, errors, stored);
             $('offline-storage-note').textContent = `Proceso terminado. Teselas IGN descargadas: ${stored.count.toLocaleString('es-ES')} (${formatOfflineBytes(stored.bytes)} de ${formatOfflineBytes(MAX_DOWNLOADED_IGN_BYTES)}); caché IGN automática: ${automatic.toLocaleString('es-ES')}. La caché persistente de estilos online está desactivada; cualquier tesela online antigua permanece inactiva y se elimina con «Borrar mapas». Los datos guardados consumen cuota del dispositivo. Los errores se pueden reintentar volviendo a pulsar descargar.`;
             toast(errors ? `Mapa descargado con ${errors} teselas pendientes` : `Mapa de ${regionName} guardado para usar sin conexión`, 5000);
+            if (!errors && poiRegion) {
+                try {
+                    $('offline-storage-note').textContent = `Mapa de ${regionName} guardado. Descargando puntos de OpenStreetMap...`;
+                    const count = await downloadOfflinePoiRegion(poiRegion.key, poiRegion.areas);
+                    await refreshOfflinePois();
+                    $('offline-storage-note').textContent = `Mapa de ${regionName} y ${count.toLocaleString('es-ES')} puntos de OpenStreetMap guardados sin conexión.`;
+                    toast(`Mapa y ${count.toLocaleString('es-ES')} puntos guardados`, 5000);
+                } catch (error) {
+                    console.warn('No se pudieron descargar los puntos de OpenStreetMap:', error);
+                    $('offline-storage-note').textContent = stopOfflineDownload
+                        ? 'Mapa guardado; descarga de puntos cancelada. Los puntos anteriores se conservan.'
+                        : (typeof APP_POI_OVERPASS_URL === 'undefined' || !APP_POI_OVERPASS_URL)
+                            ? 'Mapa guardado, pero los puntos de OpenStreetMap no están disponibles: falta configurar su servidor.'
+                            : 'Mapa guardado, pero no se pudieron actualizar los puntos de OpenStreetMap. Repite la descarga para intentarlo de nuevo.';
+                    toast(stopOfflineDownload ? 'Descarga de puntos cancelada; mapa conservado.' : 'Mapa guardado; no se pudieron descargar los puntos de interés.', 7000);
+                }
+            }
+            return errors === 0;
         }
     } catch (e) {
         console.error(e);
@@ -1179,13 +1198,18 @@ async function clearOfflineTiles() {
     }
 
     toast('Mapas guardados borrados.');
+    if (typeof refreshOfflinePois === 'function') await refreshOfflinePois();
     await openOfflineMaps();
 }
 
 if (typeof $ === 'function') {
     $('btn-download-region')?.addEventListener('click', downloadRegionOffline);
     $('btn-download-visible-detail')?.addEventListener('click', downloadVisibleDetailOffline);
-    $('btn-cancel-download')?.addEventListener('click', () => { stopOfflineDownload = true; $('offline-storage-note').textContent = 'Parando la descarga…'; });
+    $('btn-cancel-download')?.addEventListener('click', () => {
+        stopOfflineDownload = true;
+        if (typeof cancelOfflinePoiDownload === 'function') cancelOfflinePoiDownload();
+        $('offline-storage-note').textContent = 'Parando la descarga…';
+    });
     $('offline-region')?.addEventListener('change', updateOfflineEstimateUI);
     $('offline-detail')?.addEventListener('change', updateOfflineEstimateUI);
     updateOfflineEstimateUI();

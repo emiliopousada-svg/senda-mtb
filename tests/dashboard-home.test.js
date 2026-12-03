@@ -383,25 +383,29 @@ test('control center contains recording, sensor, map and miscellaneous settings 
     assert.doesNotMatch(toolsSource, /case 'social'|social-workspace/);
 });
 
-test('home network status follows internet connectivity, independently of server health', () => {
+test('home status follows server health rather than the device network alone', () => {
     const { context, network, accountIndicator } = dashboardContext('TrailRider');
-    assert.equal(network.classes.connected, true);
-    assert.match(network.innerHTML, /En línea/);
+    assert.notEqual(network.classes.connected, true);
     assert.equal(accountIndicator.classes.connected, undefined);
 
+    context.dashboardSetServerStatus('connected');
+    assert.equal(network.classes.connected, true);
+    context.dashboardSetServerStatus('offline');
+    assert.equal(network.classes.connected, false);
+    assert.match(network.innerHTML, /Servidor: sin conexión/);
     context.dashboardSetServerStatus('connected');
     context.navigator.onLine = false;
     context.dashboardUpdateNetworkStatus();
     assert.equal(network.classes.connected, false);
     assert.equal(network.classes.offline, true);
-    assert.match(network.innerHTML, /Sin conexión/);
-    assert.equal(accountIndicator.classes.connected, true);
-    assert.equal(accountIndicator.classes.offline, false);
-    assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: conectado');
+    assert.match(network.innerHTML, /Servidor: sin conexión/);
+    assert.equal(accountIndicator.classes.connected, false);
+    assert.equal(accountIndicator.classes.offline, true);
+    assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: sin conexión');
 });
 
 test('server indicator reflects the PocketBase health endpoint response', async () => {
-    const { context, accountIndicator } = dashboardContext('TrailRider');
+    const { context, accountIndicator, network } = dashboardContext('TrailRider');
     let requestedUrl = '';
     context.fetch = async (url, options) => {
         requestedUrl = url;
@@ -417,6 +421,8 @@ test('server indicator reflects the PocketBase health endpoint response', async 
     context.fetch = async () => { throw new Error('server unavailable'); };
     assert.equal(await context.dashboardCheckServerStatus(), false);
     assert.equal(accountIndicator.classes.offline, true);
+    assert.equal(network.classes.offline, true);
+    assert.equal(network.classes.connected, false);
     assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: sin conexión');
 });
 
@@ -434,6 +440,19 @@ test('overlapping health checks for the same server share one request', async ()
     assert.equal(requestCount, 1);
     resolveHealth({ ok: true });
     assert.deepEqual(await Promise.all([first, second]), [true, true]);
+});
+
+test('going offline cancels the health check and ignores a late successful response', async () => {
+    const { context, network } = dashboardContext('TrailRider');
+    let resolveHealth;
+    context.fetch = () => new Promise(resolve => { resolveHealth = resolve; });
+    const pending = context.dashboardCheckServerStatus();
+    context.navigator.onLine = false;
+    context.dashboardUpdateNetworkStatus();
+    resolveHealth({ ok: true });
+    assert.equal(await pending, false);
+    assert.equal(network.classes.connected, false);
+    assert.equal(network.classes.offline, true);
 });
 
 test('changing servers aborts the old health request and ignores its late response', async () => {
@@ -487,11 +506,24 @@ test('home navigation renders the dashboard only through page navigation', () =>
     };
 
     documentListeners.get('click')[0]({
-        target: { closest: () => ({ dataset: { page: '5' } }) },
+        target: { closest: () => ({ dataset: { page: '5' }, classList: { contains: () => false } }) },
         preventDefault() {}
     });
 
     assert.equal(renderCount, 1);
+});
+
+test('only bottom navigation asks to reset the destination scroll', () => {
+    const { context, documentListeners } = dashboardContext('TrailRider');
+    const calls = [];
+    context.goToPage = (page, options) => calls.push({ page, resetScroll: options.resetScroll });
+    for (const isNavButton of [true, false]) {
+        documentListeners.get('click')[0]({
+            target: { closest: () => ({ dataset: { page: '3' }, classList: { contains: () => isNavButton } }) },
+            preventDefault() {}
+        });
+    }
+    assert.deepEqual(calls, [{ page: 3, resetScroll: true }, { page: 3, resetScroll: false }]);
 });
 
 test('profile hides the synchronization server URL and shows the illuminated server status', () => {

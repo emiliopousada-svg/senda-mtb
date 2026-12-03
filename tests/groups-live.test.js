@@ -10,6 +10,7 @@ function element() {
     const node = {
         children: [],
         listeners: {},
+        dataset: {},
         style: {},
         classList: { toggle() {} },
         addEventListener(name, callback) { this.listeners[name] = callback; },
@@ -97,6 +98,25 @@ test('group live-location cadence accepts only the 30 and 60 second privacy opti
     assert.equal(context.groupLiveLocationIntervalMs(), 60000);
     context.safetyGroupTrackingIntervalMs = () => 120000;
     assert.equal(context.groupLiveLocationIntervalMs(), 30000);
+});
+
+test('live sharing is active only with a recent confirmed send and current GPS', () => {
+    const { context } = groupsContext();
+    context.safetyGroupTrackingEnabled = () => true;
+    context.isRecording = true;
+    context.isPaused = false;
+    context.recordingIndoor = false;
+    context.lastPositionAt = Date.now();
+    assert.equal(context.groupLiveSharingState(), 'pending');
+    vm.runInContext('liveLocationConfirmedAt = Date.now(); liveLocationConfirmedKey = liveLocationIdentityKey()', context);
+    assert.equal(context.groupLiveSharingState(), 'active');
+    context.navigator.onLine = false;
+    assert.equal(context.groupLiveSharingState(), 'pending');
+    context.navigator.onLine = true;
+    context.lastPositionAt = Date.now() - 120000;
+    assert.equal(context.groupLiveSharingState(), 'pending');
+    context.isPaused = true;
+    assert.equal(context.groupLiveSharingState(), 'off');
 });
 
 test('a failed live-location refresh removes stale friends from the avatar roster', async () => {
@@ -286,7 +306,7 @@ test('live-location publishing fails closed unless the safety opt-in is availabl
 });
 
 test('explicit live-location opt-in publishes only the active group location', async () => {
-    const { context } = groupsContext();
+    const { context, elements } = groupsContext();
     const writes = [];
     context.safetyGroupTrackingEnabled = () => true;
     context.MAX_ACC_M = 100;
@@ -309,6 +329,9 @@ test('explicit live-location opt-in publishes only the active group location', a
         throw new Error(`Unexpected request: ${url}`);
     };
 
+    context.updateGroupLiveSharingIndicator();
+    assert.equal(elements.get('btn-start').dataset.groupSharing, 'pending');
+    assert.equal(elements.get('map-panel-toggle').dataset.groupSharing, 'pending');
     await context.publishMyLocation(true);
 
     assert.equal(writes.length, 1);
@@ -316,6 +339,13 @@ test('explicit live-location opt-in publishes only the active group location', a
     assert.equal(writes[0].payload.groupCode, 'group-1');
     assert.equal(writes[0].payload.lat, 40);
     assert.equal(writes[0].payload.lon, -3);
+    assert.equal(elements.get('btn-start').dataset.groupSharing, 'active');
+    assert.equal(elements.get('map-panel-toggle').dataset.groupSharing, 'active');
+
+    context.cloudApi = async () => { throw Object.assign(new Error('offline'), { retryable: true }); };
+    await context.publishMyLocation(true);
+    assert.equal(elements.get('btn-start').dataset.groupSharing, 'pending');
+    assert.equal(elements.get('map-panel-toggle').dataset.groupSharing, 'pending');
 });
 
 test('live-location publishing refreshes an expired session and retries once', async () => {

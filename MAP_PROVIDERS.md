@@ -57,11 +57,27 @@ Toda pantalla que muestre mapas renderizados con Leaflet en senda-mtb incluye la
 * **OSM / CyclOSM / OpenTopoMap:** `© Colaboradores de OpenStreetMap, SRTM | Estilo CyclOSM / OpenTopoMap`
 * **Esri World Imagery:** `Tiles © Esri, Vantor, Earthstar Geographics, and the GIS User Community`
 
+Los POI de OpenStreetMap muestran su atribución al visualizarse en el mapa.
+
+### POI regionales sin conexión
+
+Los POI regionales se consultan mediante Overpass al terminar la descarga de teselas y se guardan por separado en el dispositivo. No hay proveedor configurado por defecto: la instancia pública desaconseja su uso como backend de aplicaciones para usuarios generales. Sin un proveedor se conserva el mapa descargado, pero no se descargan POI nuevos.
+
+Para habilitarlos:
+
+1. Prepara una instancia Overpass propia con capacidad suficiente y expón su endpoint `/api/interpreter` mediante HTTPS. Configura CORS para los orígenes reales del cliente, incluido el origen de Capacitor en Android y, para pruebas, el de la vista web utilizada.
+2. Indica la URL completa del endpoint en `APP_POI_OVERPASS_URL` de `app/config.js`, sin credenciales, parámetros ni fragmento. El valor se incorpora al compilar la aplicación, por lo que cambiarlo requiere generar y distribuir un cliente actualizado.
+3. Descarga una zona desde los mapas offline y comprueba que, al finalizar las teselas, también se descargan los POI. Reinicia la aplicación sin conexión y confirma que se muestran las categorías esperadas y la atribución OSM.
+4. Verifica también una descarga fallida o cancelada: las teselas terminadas y los POI descargados anteriormente deben conservarse. Revisa los límites y la capacidad del servidor antes de ampliar el uso.
+
+Las regiones usan rectángulos aproximados y pueden incluir zonas vecinas. Las consultas grandes pueden fallar por límites del servidor o tiempo de espera; una descarga no equivale a límites administrativos exactos ni garantiza que los datos OSM estén completos o actualizados.
+
 ## 5. Fuentes y revisión de condiciones
 
 Fuentes oficiales consultadas el **25 de noviembre de 2026**; las condiciones pueden cambiar y deben revisarse antes de ampliar las descargas offline:
 
 * [Política de uso de teselas OSMF](https://operations.osmfoundation.org/policies/tiles/) (aplica al servidor estándar `tile.openstreetmap.org`, no automáticamente a todos los proveedores basados en OSM).
+* [Uso compartido de Overpass](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) (recomienda una instancia propia para aplicaciones dirigidas a usuarios generales).
 * [Información y condiciones de OpenTopoMap](https://opentopomap.org/about) (uso en aplicaciones condicionado a no sobrecargar el servidor con descargas masivas).
 * [Información de CyclOSM](https://www.cyclosm.org/) (describe caché temporal para el estilo por defecto; no confirma permiso general de descarga offline permanente).
 * [Política de datos IGN](https://www.ign.es/web/ign/portal/politica-datos) y [licencia IGN](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf). No se encontró en estas referencias un límite de tasa específico para el endpoint TMS utilizado por la app.

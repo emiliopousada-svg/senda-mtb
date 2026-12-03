@@ -10,6 +10,17 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-photos.j
 const start = source.indexOf('async function saveRoutePhotoToPhone(');
 const end = source.indexOf('\nfunction routePoiPopupContent(', start);
 
+test('Android route photo capture can resolve the camera and share its temporary picture', () => {
+    const root = path.join(__dirname, '..');
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const manifest = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    const filePaths = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'res', 'xml', 'file_paths.xml'), 'utf8');
+    assert.match(html, /id="route-photo-input"[^>]*accept="image\/\*"[^>]*capture="environment"/);
+    assert.match(manifest, /<queries>[\s\S]*?<action android:name="android\.media\.action\.IMAGE_CAPTURE"/);
+    assert.match(filePaths, /<external-files-path\s+name="camera_photos"\s+path="Pictures\/"\s*\/>/);
+    assert.match(filePaths, /<cache-path\s+name="shared_files"\s+path="share\/"\s*\/>/);
+});
+
 function createPhotoSaver(platform, filesystem) {
     const context = vm.createContext({
         window: {

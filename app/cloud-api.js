@@ -59,7 +59,10 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
             cache: 'no-store',
             redirect: 'error'
         });
-        if (typeof dashboardSetServerStatus === 'function') dashboardSetServerStatus('connected', server);
+        if (typeof dashboardSetServerStatus === 'function') {
+            if (res.ok) dashboardSetServerStatus('connected', server);
+            else if (res.status >= 500) dashboardSetServerStatus('offline', server);
+        }
         if (!res.ok) {
             let msg = '';
             try {

@@ -57,6 +57,9 @@ const versionedConfig = configText.replace(
 fs.writeFileSync(appConfig, applyBuildEnvironment(versionedConfig, appEnvironment));
 fs.copyFileSync(path.join(nm, 'leaflet/dist/leaflet.css'), path.join(www, 'lib/leaflet/leaflet.css'));
 fs.copyFileSync(path.join(nm, 'leaflet/dist/leaflet.js'), path.join(www, 'lib/leaflet/leaflet.js'));
+for (const file of ['leaflet.markercluster.js', 'MarkerCluster.css', 'MarkerCluster.Default.css']) {
+  fs.copyFileSync(path.join(nm, 'leaflet.markercluster/dist', file), path.join(www, 'lib/leaflet', file));
+}
 fs.copyFileSync(path.join(root, 'vendor/leaflet-rotate.umd.min.js'), path.join(www, 'lib/leaflet/leaflet-rotate.umd.min.js'));
 fs.cpSync(path.join(nm, 'leaflet/dist/images'), path.join(www, 'lib/leaflet/images'), { recursive: true });
 fs.copyFileSync(path.join(nm, 'chart.js/dist/chart.umd.js'), path.join(www, 'lib/chart.umd.js'));
@@ -151,6 +154,7 @@ writeScriptBundle('core.bundle.js', [
   'app/navigation.js',
   'app/state.js',
   'app/offline-maps.js',
+  'app/offline-pois.js',
   'app/offline-route-graphs.js',
   'app/map.js',
   'app/recording-panel.js',

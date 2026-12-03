@@ -15,6 +15,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+    <link rel="stylesheet" href="lib/leaflet/MarkerCluster.css">
+    <link rel="stylesheet" href="lib/leaflet/MarkerCluster.Default.css">
     <link rel="stylesheet" href="app/styles.css?v=virtual-activity-chart-20261201">
     <link rel="stylesheet" href="app/dashboard.css?v=recording-metric-icons-20261201">
 </head>
@@ -95,24 +97,40 @@
             <div class="side-controls">
                 <button class="btn-icon-only active" id="btn-center" type="button" title="Centrar y seguir mi posición" aria-label="Centrar y seguir mi posición">
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="7.5"></circle>
-                        <circle cx="12" cy="12" r="2"></circle>
-                        <path d="M12 2.5v3M21.5 12h-3M12 21.5v-3M2.5 12h3"></path>
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="m15.6 8.4-2.2 7.2-1.6-3.4-3.4-1.6z"></path>
                     </svg>
                 </button>
                 <button class="btn-icon-only" id="btn-map-style" type="button" title="Cambiar capa del mapa" aria-label="Cambiar capa del mapa">
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="m3 7 6-3 6 3 6-3v13l-6 3-6-3-6 3z"></path>
-                        <path d="M9 4v13m6-10v13M3 7l6 3 6-3 6 3"></path>
+                        <path d="m12 3 9 5-9 5-9-5 9-5z"></path>
+                        <path d="m3 12 9 5 9-5M3 16l9 5 9-5"></path>
                     </svg>
                 </button>
                 <button class="btn-icon-only cockpit-map-button" id="btn-map-cockpit" type="button" data-page="6" title="Volver al Cockpit" aria-label="Volver al Cockpit">
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 17a8 8 0 1 1 16 0"></path>
-                        <path d="M12 12 16.5 7.5M12 4.5v1.5M19.5 12H18"></path>
-                        <circle cx="12" cy="12" r="1.5"></circle>
+                        <path d="M4 19a9 9 0 1 1 16 0z"></path>
+                        <path d="M12 5v2M5.5 12h2M16.5 12h2M12 16l4-5"></path>
+                        <circle cx="12" cy="16" r="1"></circle>
                     </svg>
                 </button>
+                <button class="btn-icon-only" id="btn-map-pois" type="button" title="Puntos de interés" aria-label="Puntos de interés" aria-expanded="false" aria-controls="map-poi-panel">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
+                </button>
+                <div id="map-poi-panel" class="map-poi-panel" role="group" aria-label="Puntos de interés" hidden>
+                    <strong>Marcar mi posición</strong>
+                    <div class="poi-add-grid">
+                        <button type="button" data-poi-add="fountain"><span aria-hidden="true">🚰</span> Agua</button>
+                        <button type="button" data-poi-add="bar"><img src="estrella-galicia.svg" alt=""> Bar</button>
+                        <button type="button" data-poi-add="viewpoint"><span aria-hidden="true">🏔️</span> Mirador</button>
+                        <button type="button" data-poi-add="repair"><span aria-hidden="true">🔧</span> Taller</button>
+                        <button type="button" data-poi-add="hospital"><span aria-hidden="true">🏥</span> Hospital</button>
+                        <button type="button" data-poi-add="pharmacy"><span aria-hidden="true">💊</span> Farmacia</button>
+                        <button type="button" data-poi-add="church"><span aria-hidden="true">⛪</span> Iglesia</button>
+                        <button type="button" data-poi-add="shelter"><span aria-hidden="true">🏠</span> Refugio</button>
+                        <button type="button" data-poi-add="food"><span aria-hidden="true">🍽️</span> Comida</button>
+                    </div>
+                </div>
             </div>
             <div class="map-bottom-panel" id="map-bottom-panel">
                 <div id="map-route-profile" aria-live="polite">
@@ -658,12 +676,6 @@
                                 <option value="all">Todas las rutas</option>
                             </select>
                         </div>
-                        <div id="route-user-filter-field">
-                            <label for="route-user-filter" class="hint">Mostrar usuario</label>
-                            <select id="route-user-filter" aria-label="Filtrar rutas por usuario">
-                                <option value="">Todos los usuarios</option>
-                            </select>
-                        </div>
                         <div>
                             <label for="route-sort-filter" class="hint">Ordenar por</label>
                             <select id="route-sort-filter" aria-label="Ordenar rutas">
@@ -912,7 +924,7 @@
                         <div class="hero-topline">
                             <span class="eyebrow">SENDA MTB <i></i> <span class="hero-eyebrow-long">CENTRO DE ACTIVIDAD</span></span>
                             <div class="hero-connectivity-status">
-                                <span id="dashboard-network-status" class="status-chip" aria-live="polite"><i></i>En línea</span>
+                                <span id="dashboard-network-status" class="status-chip" aria-live="polite"><i></i>Servidor: comprobando…</span>
                                 <span id="dashboard-gps-status" class="status-chip" aria-live="polite"><i></i>GPS · Buscando</span>
                             </div>
                         </div>
@@ -1086,6 +1098,7 @@
                         <button class="tool-card" type="button" data-tool="recording"><span aria-hidden="true">🎛</span><strong>Panel de grabación</strong></button>
                         <button class="tool-card" type="button" data-tool="sensors"><span aria-hidden="true">📡</span><strong>Sensores Bluetooth</strong></button>
                         <button class="tool-card" type="button" data-tool="maps"><span aria-hidden="true">🗺</span><strong>Mapas</strong></button>
+                        <button class="tool-card" type="button" data-tool="pois"><span aria-hidden="true">📍</span><strong>Puntos de interés</strong></button>
                         <button class="tool-card" type="button" data-tool="misc-settings"><span aria-hidden="true">⚙</span><strong>Ajustes varios</strong></button>
                     </div>
                     <section class="tools-app-version" aria-labelledby="tools-app-version-title">
@@ -1127,6 +1140,23 @@
                         <label for="sensor-wheel-circumference" class="hint">Circunferencia de rueda para velocímetro (mm)</label>
                         <input type="number" id="sensor-wheel-circumference" min="500" max="3000" step="1" value="2100" aria-label="Circunferencia de rueda en milímetros">
                         <p class="hint">Las lecturas de pulso, cadencia, potencia y velocidad se guardan en las rutas grabadas. Si no llega velocidad Bluetooth, se usa el GPS.</p>
+                    </section>
+                </section>
+                <section id="pois-workspace" class="tools-control-workspace" aria-labelledby="pois-title" hidden>
+                    <button class="safety-back" type="button" data-tools-back>← Centro de control</button>
+                    <section class="card">
+                        <h2 id="pois-title">📍 Puntos de interés</h2>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="fountain"><span><strong>🚰 Agua</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="bar"><span><strong>🍺 Bares y cafeterías</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="food"><span><strong>🍽️ Comida</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="repair"><span><strong>🔧 Talleres y tiendas de bicicletas</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="viewpoint"><span><strong>🏔️ Miradores</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="hospital"><span><strong>🏥 Centros sanitarios</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="pharmacy"><span><strong>💊 Farmacias</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="church"><span><strong>⛪ Iglesias y lugares de culto</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="shelter"><span><strong>🏠 Refugios y albergues</strong></span></label>
+                        <label class="setting-toggle"><input type="checkbox" data-poi-category="other"><span><strong>📍 Otros puntos</strong></span></label>
+                        <p class="hint">Los datos de OpenStreetMap y de usuarios pueden estar incompletos o desactualizados. No están verificados para emergencias.</p>
                     </section>
                 </section>
                 <section id="maps-workspace" class="tools-control-workspace" aria-labelledby="maps-title" hidden>
@@ -1515,6 +1545,7 @@
 
     <script defer src="lib/route-engine.js" type="module"></script>
     <script defer src="lib/leaflet/leaflet.js"></script>
+    <script defer src="lib/leaflet/leaflet.markercluster.js"></script>
     <script defer src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
     <script defer src="app/core.bundle.js"></script>
 </body>

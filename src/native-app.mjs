@@ -49,7 +49,11 @@ export function getAppInfo() {
 }
 
 export async function shareFile(name, text) {
-    await Filesystem.mkdir({ path: 'share', directory: Directory.Cache, recursive: true });
+    try {
+        await Filesystem.mkdir({ path: 'share', directory: Directory.Cache, recursive: true });
+    } catch (error) {
+        if (error?.code !== 'OS-PLUG-FILE-0010') throw error;
+    }
     const file = await Filesystem.writeFile({
         path: `share/${name}`,
         data: text,

@@ -315,8 +315,12 @@ test('profile renders account identity without external social placeholders', ()
     assert.doesNotMatch(profilePage, /Zonas de rendimiento|profile-hr-max|profile-ftp/);
     assert.match(profilePage, /<h2 id="profile-achievements-title">- MEDALLAS-<\/h2>/);
     assert.match(dashboardStyles, /\.profile-stat-grid \{[^}]*width:min\(100%,520px\);/);
-    assert.match(dashboardStyles, /\.profile-stat-card \{[^}]*min-height:98px;[^}]*aspect-ratio:1\.28\/1/);
+    assert.match(dashboardStyles, /\.profile-stat-card \{[^}]*min-height:78px;[^}]*border-radius:6px/);
     assert.match(dashboardStyles, /\.profile-stat-label,\.profile-stat-card strong \{[^}]*text-align:center/);
+    for (const [metric, image] of [['distance', 'routes-hero-mountains.png'], ['ascent', 'profile-hero.png'], ['time', 'stats-hero.png']]) {
+        assert.ok(dashboardStyles.includes(`.profile-stat-${metric} { background-image:linear-gradient`));
+        assert.ok(dashboardStyles.includes(`url("${image}")`));
+    }
     assert.match(dashboardStyles, /\.profile-badge-icon::after/);
     assert.doesNotMatch(profilePage, /<h2[^>]*>Medallas conseguidas<\/h2>/);
     assert.ok(metricsPosition < medalsPosition && medalsPosition < bikePosition);
