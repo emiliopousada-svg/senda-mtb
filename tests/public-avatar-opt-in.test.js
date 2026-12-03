@@ -147,7 +147,7 @@ function runLiveGroupEndpoint(avatarPublic) {
                 owner: 'friend-1',
                 groupCode: 'group-1',
                 name: 'Rider',
-                updated: '2026-11-30'
+                updated: new Date(Date.now() - 30 * 1000).toISOString()
             }[field] || '';
         },
         getFloat(field) { return field === 'lat' ? 45 : field === 'lon' ? -3 : 4; }
@@ -170,13 +170,20 @@ function runLiveGroupEndpoint(avatarPublic) {
         id: 'viewer-1',
         getString(field) { return field === 'groupCode' ? 'group-1' : ''; }
     };
+    const membership = {
+        getString(field) {
+            return { group: 'group-1', user: 'friend-1' }[field] || '';
+        }
+    };
     let handler;
     let response;
     const utils = {
         requireSafeValue: value => value,
         safeMembership: () => [{ id: 'membership-1' }],
         findRecordsByIds: () => [profile],
-        findAllRecordsByFilter: () => locations
+        findAllRecordsByFilter: collection => collection === 'mtb_group_members'
+            ? [membership]
+            : locations
     };
     const context = vm.createContext({
         __hooks: 'hooks',

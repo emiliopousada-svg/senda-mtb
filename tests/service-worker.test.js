@@ -1,10 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const statisticsEngine = require('../app/statistics-engine.js');
 
 function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok'), caches: cacheApi = {} } = {}) {
     const self = {
@@ -25,7 +27,7 @@ function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok')
     const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
         .replace("'__CLOUD_SERVER__'", "'https://example.test'");
     vm.runInContext(source, context);
-    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingGraphRequest, routingGraphNetworkFirst })', context);
+    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingEngineRequest, isRoutingGraphRequest, routingEngineNetworkFirst, routingGraphNetworkFirst, ROUTING_ENGINE_CACHE })', context);
 }
 
 function request(overrides = {}) {
@@ -77,6 +79,43 @@ test('service worker proxies only public graph-package requests through the agre
     }), graphUrl), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL(`${graphUrl.href}?token=private`)), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL('https://example.test/mtb/api/routes')), false);
+});
+
+test('routing engine assets use a dedicated cache and fall back to it offline', async () => {
+    const stored = new Response('cached engine asset');
+    const assetUrl = new URL('https://example.test/mtb/lib/worker.js');
+    const policy = serviceWorkerPolicy({
+        fetch: async () => { throw new Error('offline'); },
+        caches: {
+            async open(name) {
+                assert.equal(name, 'mtbpro-routing-engine-v1');
+                return {
+                    async match(req) {
+                        assert.equal(req.url, assetUrl.href);
+                        return stored.clone();
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const req = new Request(assetUrl);
+
+    assert.equal(policy.isRoutingEngineRequest(req, assetUrl), true);
+    assert.equal(policy.isAppRequest(req, assetUrl), false);
+    const response = await policy.routingEngineNetworkFirst(req);
+    assert.equal(await response.text(), 'cached engine asset');
+});
+
+test('routing engine assets reject query strings and private or no-store requests', () => {
+    const policy = serviceWorkerPolicy();
+    const assetUrl = new URL('https://example.test/mtb/lib/worker.js');
+    assert.equal(policy.isRoutingEngineRequest(request(), assetUrl), true);
+    assert.equal(policy.isRoutingEngineRequest(request(), new URL(`${assetUrl.href}?v=2`)), false);
+    assert.equal(policy.isRoutingEngineRequest(request({
+        headers: new Headers({ Authorization: 'Bearer private-token' })
+    }), assetUrl), false);
+    assert.equal(policy.isRoutingEngineRequest(request({ cache: 'no-store' }), assetUrl), false);
 });
 
 test('service worker returns a network graph when caching the response fails', async () => {
@@ -138,10 +177,11 @@ test('service worker activation deletes old app shells but preserves unrelated o
     const handlers = new Map();
     const deleted = [];
     const claimed = { value: false };
-    const cacheNames = new Set([
-        'mtbpro-shell-v0.2.25-v15',
-        'other-app-shell-v4',
-        'shared-library-cache'
+    const stores = new Map([
+        ['mtbpro-shell-v0.2.25-v15', new Map()],
+        ['mtbpro-routing-engine-v1', new Map()],
+        ['other-app-shell-v4', new Map()],
+        ['shared-library-cache', new Map()]
     ]);
     const self = {
         registration: { scope: 'https://example.test/mtb/' },
@@ -154,27 +194,50 @@ test('service worker activation deletes old app shells but preserves unrelated o
         Headers,
         Response,
         caches: {
-            async keys() { return Array.from(cacheNames); },
+            async open(name) {
+                if (!stores.has(name)) stores.set(name, new Map());
+                const store = stores.get(name);
+                return {
+                    async match(request) {
+                        const url = typeof request === 'string' ? request : request.url;
+                        const response = store.get(url);
+                        return response && response.clone();
+                    },
+                    async put(request, response) {
+                        const url = typeof request === 'string' ? request : request.url;
+                        store.set(url, response.clone());
+                    }
+                };
+            },
+            async keys() { return Array.from(stores.keys()); },
             async delete(name) {
                 deleted.push(name);
-                return cacheNames.delete(name);
+                return stores.delete(name);
             }
         }
     };
+    const oldShell = stores.get('mtbpro-shell-v0.2.25-v15');
+    for (const asset of ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm']) {
+        oldShell.set(`https://example.test/mtb/${asset}`, new Response(asset));
+    }
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
         .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
     const shell = vm.runInContext('SHELL', context);
-    cacheNames.add(shell);
+    await context.caches.open(shell);
 
     let activationPromise;
     handlers.get('activate')({ waitUntil: promise => { activationPromise = promise; } });
     await activationPromise;
 
     assert.deepEqual(deleted, ['mtbpro-shell-v0.2.25-v15']);
-    assert.equal(cacheNames.has(shell), true);
-    assert.equal(cacheNames.has('other-app-shell-v4'), true);
-    assert.equal(cacheNames.has('shared-library-cache'), true);
+    assert.equal(stores.has(shell), true);
+    assert.equal(stores.has('mtbpro-routing-engine-v1'), true);
+    assert.equal(stores.has('other-app-shell-v4'), true);
+    assert.equal(stores.has('shared-library-cache'), true);
+    const engineCache = await context.caches.open('mtbpro-routing-engine-v1');
+    const migratedAsset = await engineCache.match('https://example.test/mtb/lib/worker.js');
+    assert.equal(await migratedAsset.text(), 'lib/worker.js');
     assert.equal(claimed.value, true);
 });
 
@@ -293,4 +356,283 @@ test('manifest icons exist with the declared sizes', () => {
         const height = file.readUInt32BE(20);
         assert.equal(`${width}x${height}`, icon.sizes, `${icon.src} no mide ${icon.sizes}`);
     }
+});
+
+test('offline routing survives a service worker update that purges old app shell caches', async () => {
+    const stores = new Map();
+    const caches = {
+        async open(name) {
+            if (!stores.has(name)) stores.set(name, new Map());
+            const map = stores.get(name);
+            const cacheKey = req => new URL(typeof req === 'string' ? req : req.url, 'https://example.test/mtb/').href;
+            return {
+                async match(req) {
+                    const stored = map.get(cacheKey(req));
+                    return stored ? stored.clone() : undefined;
+                },
+                async put(req, response) {
+                    map.set(cacheKey(req), response.clone());
+                },
+                async delete(req) {
+                    return map.delete(cacheKey(req));
+                }
+            };
+        },
+        async keys() { return Array.from(stores.keys()); },
+        async delete(name) { return stores.delete(name); }
+    };
+
+    const configBytes = JSON.stringify({ mjolnir: { tile_dir: '/tiles' } });
+    const tileBytes = 'valhalla-tile-bytes';
+    const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+    const catalogJson = JSON.stringify({
+        schema: 1,
+        regions: {
+            galicia: {
+                release: 'galicia-2026-06',
+                manifest: 'galicia/galicia-2026-06/manifest.json'
+            }
+        }
+    });
+    const manifestJson = JSON.stringify({
+        schema: 1,
+        release: 'galicia-2026-06',
+        config: {
+            url: 'valhalla.json',
+            sha256: sha256(configBytes),
+            size: Buffer.byteLength(configBytes)
+        },
+        tiles: {
+            '0/001/001.gph': {
+                path: '0/001/001.gph',
+                sha256: sha256(tileBytes),
+                size: Buffer.byteLength(tileBytes)
+            }
+        }
+    });
+
+    let online = true;
+    const networkFetch = async input => {
+        if (!online) throw new TypeError('Failed to fetch: offline');
+        const url = typeof input === 'string' ? input : input.url;
+        if (url.endsWith('/api/mtb/navigation/graphs/catalog.json')) return new Response(catalogJson, { status: 200 });
+        if (url.endsWith('/api/mtb/navigation/graphs/galicia/galicia-2026-06/manifest.json')) return new Response(manifestJson, { status: 200 });
+        if (url.endsWith('/api/mtb/navigation/graphs/galicia/galicia-2026-06/valhalla.json')) return new Response(configBytes, { status: 200 });
+        if (url.endsWith('/api/mtb/navigation/graphs/galicia/galicia-2026-06/tiles/0/001/001.gph')) return new Response(tileBytes, { status: 200 });
+        if (url.endsWith('/lib/route-engine.js')) return new Response('window.MTBRouteEngine = {};', { status: 200 });
+        if (url.endsWith('/lib/worker.js')) return new Response('// valhalla worker', { status: 200 });
+        if (url.endsWith('/lib/valhalla-browser.wasm')) return new Response('wasm-binary', { status: 200 });
+        return new Response('shell-asset', { status: 200 });
+    };
+
+    function bootServiceWorker(versionTag) {
+        const handlers = new Map();
+        const self = {
+            registration: { scope: 'https://example.test/mtb/' },
+            addEventListener: (type, handler) => handlers.set(type, handler),
+            skipWaiting: async () => {},
+            clients: { claim: async () => {} }
+        };
+        const context = vm.createContext({
+            self,
+            URL,
+            Headers,
+            Request,
+            Response,
+            caches,
+            console: { warn() {} },
+            fetch: input => networkFetch(typeof input === 'string'
+                ? new URL(input, 'https://example.test/mtb/').href
+                : input)
+        });
+        const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
+            .replace('__APP_VERSION__', versionTag)
+            .replace('__SW_HASH__', versionTag)
+            .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+        vm.runInContext(source, context);
+        const shellName = vm.runInContext('SHELL', context);
+        const engineCacheName = vm.runInContext('ROUTING_ENGINE_CACHE', context);
+
+        return {
+            shellName,
+            engineCacheName,
+            async activateVersion() {
+                let installPromise;
+                handlers.get('install')({ waitUntil: p => { installPromise = p; } });
+                await installPromise;
+                let activatePromise;
+                handlers.get('activate')({ waitUntil: p => { activatePromise = p; } });
+                await activatePromise;
+            },
+            async dispatchFetch(url, options = {}) {
+                const req = new Request(url, options);
+                let respondedWith = null;
+                handlers.get('fetch')({
+                    request: req,
+                    respondWith: promise => { respondedWith = promise; }
+                });
+                return respondedWith ? await respondedWith : await networkFetch(req);
+            }
+        };
+    }
+
+    // 1. Install and activate SW v1
+    const sw1 = bootServiceWorker('0.2.25');
+    await sw1.activateVersion();
+
+    // 2. Download graph and routing engine through SW v1 while online
+    const downloadElements = new Map([
+        ['offline-region', { value: 'galicia', selectedIndex: 0, options: [{ text: 'Galicia' }] }],
+        ['btn-download-routing-graph', { disabled: false, addEventListener() {} }],
+        ['btn-cancel-routing-graph', { disabled: true, addEventListener() {} }],
+        ['btn-clear-routing-graphs', { addEventListener() {} }],
+        ['offline-routing-graph-status', { textContent: '' }],
+        ['offline-routing-graph-progress-fill', { style: { width: '0%' } }],
+        ['offline-routing-graph-progress', { hidden: true }]
+    ]);
+    const downloadContext = vm.createContext({
+        URL,
+        Request,
+        Response,
+        AbortController,
+        Uint8Array,
+        crypto: crypto.webcrypto,
+        caches,
+        location: { origin: 'https://example.test' },
+        document: { baseURI: 'https://example.test/mtb/' },
+        window: { caches },
+        navigator: { onLine: true, serviceWorker: { controller: {} } },
+        REGION_BOUNDS: { galicia: [{ west: -10, east: -5, south: 40, north: 45 }] },
+        $: id => downloadElements.get(id) || null,
+        offlineMapsRequireAccount: () => true,
+        formatOfflineBytes: bytes => `${bytes} B`,
+        toast() {},
+        console,
+        fetch: (input, init) => sw1.dispatchFetch(input instanceof URL ? input.href : input, init)
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-route-graphs.js'), 'utf8'), downloadContext);
+    await downloadContext.downloadRoutingGraph();
+
+    assert.equal(stores.get(sw1.engineCacheName).has('https://example.test/mtb/lib/route-engine.js'), true);
+    assert.equal(stores.get(sw1.engineCacheName).has('https://example.test/mtb/lib/worker.js'), true);
+    assert.equal(stores.get(sw1.engineCacheName).has('https://example.test/mtb/lib/valhalla-browser.wasm'), true);
+    assert.equal(stores.get(sw1.shellName).has('https://example.test/mtb/lib/valhalla-browser.wasm'), false);
+
+    const graphMarkerUrl = 'https://example.test/mtb/api/mtb/navigation/graphs/.installed/galicia.json';
+    const graphIndex = await caches.open('mtbpro-routing-graph-index-v1');
+    const currentMarker = await (await graphIndex.match(graphMarkerUrl)).json();
+    delete currentMarker.schema;
+    delete currentMarker.engineVersion;
+    delete currentMarker.engineCacheName;
+    delete currentMarker.engineCompatibility;
+    await graphIndex.put(graphMarkerUrl, new Response(JSON.stringify(currentMarker)));
+    const oldShellCache = await caches.open(sw1.shellName);
+    const oldEngineCache = await caches.open(sw1.engineCacheName);
+    for (const asset of ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm']) {
+        const assetUrl = `https://example.test/mtb/${asset}`;
+        await oldShellCache.put(assetUrl, await oldEngineCache.match(assetUrl));
+    }
+    await caches.delete(sw1.engineCacheName);
+
+    // 3. Upgrade to SW v2 and purge old mtbpro-shell-* cache
+    const sw2 = bootServiceWorker('0.2.26');
+    await sw2.activateVersion();
+
+    assert.equal(stores.has(sw1.shellName), false);
+    assert.equal(stores.has(sw2.shellName), true);
+    assert.equal(stores.has(sw2.engineCacheName), true);
+    assert.equal(stores.has('mtbpro-routing-graphs-v1'), true);
+    assert.equal(stores.has('mtbpro-routing-graph-index-v1'), true);
+
+    // 4. Start app offline and calculate an offline route
+    online = false;
+    const appShellResponse = await sw2.dispatchFetch('https://example.test/mtb/app/core.bundle.js');
+    const engineScriptResponse = await sw2.dispatchFetch('https://example.test/mtb/lib/route-engine.js');
+    assert.equal(appShellResponse.status, 200);
+    assert.equal(engineScriptResponse.status, 200);
+
+    const offlineAppContext = vm.createContext({
+        URL,
+        Request,
+        Response,
+        AbortController,
+        Uint8Array,
+        Math,
+        Number,
+        Array,
+        Map,
+        Set,
+        Promise,
+        setTimeout,
+        clearTimeout,
+        crypto: crypto.webcrypto,
+        caches,
+        location: { origin: 'https://example.test' },
+        document: { baseURI: 'https://example.test/mtb/' },
+        navigator: { onLine: false },
+        MTBStatisticsEngine: statisticsEngine,
+        REGION_BOUNDS: { galicia: [{ west: -10, east: -5, south: 40, north: 45 }] },
+        $: () => null,
+        console,
+        fetch: (input, init) => sw2.dispatchFetch(input instanceof URL ? input.href : input, init)
+    });
+    offlineAppContext.window = {
+        caches,
+        addEventListener() {},
+        MTBRouteEngine: {
+            async createRouter({ manifestUrl, workerUrl, wasmUrl }) {
+                const [manifestRes, workerRes, wasmRes] = await Promise.all([
+                    offlineAppContext.fetch(manifestUrl),
+                    offlineAppContext.fetch(workerUrl),
+                    offlineAppContext.fetch(wasmUrl)
+                ]);
+                assert.equal(manifestRes.status, 200);
+                assert.equal(workerRes.status, 200);
+                assert.equal(wasmRes.status, 200);
+                const manifest = await manifestRes.json();
+                const configRes = await offlineAppContext.fetch(new URL(manifest.config.url, manifestUrl).href);
+                const tileRes = await offlineAppContext.fetch(new URL(`tiles/${manifest.tiles['0/001/001.gph'].path}`, manifestUrl).href);
+                assert.equal(configRes.status, 200);
+                assert.equal(tileRes.status, 200);
+                return {
+                    async route() {
+                        return {
+                            native: {
+                                trip: {
+                                    legs: [{
+                                        shape: '_p~iF~ps|U_ulLnnqC',
+                                        summary: { length: 1.25 },
+                                        maneuvers: [{ type: 10, instruction: 'Gira a la derecha', length: 0.4 }]
+                                    }]
+                                }
+                            }
+                        };
+                    },
+                    async dispose() {}
+                };
+            }
+        }
+    };
+
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-route-graphs.js'), 'utf8'), offlineAppContext);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'route-following.js'), 'utf8'), offlineAppContext);
+
+    const route = await offlineAppContext.calculateRouteRecalculation(
+        [42.5, -8.5],
+        [42.51, -8.49],
+        new AbortController().signal
+    );
+    assert.equal(route.source, 'valhalla-local');
+    assert.equal(route.shape, '_p~iF~ps|U_ulLnnqC');
+    assert.equal(route.distanceMeters, 1250);
+    assert.equal(route.maneuvers.length, 1);
+    const upgradedMarker = await (await (await caches.open('mtbpro-routing-graph-index-v1'))
+        .match(graphMarkerUrl)).json();
+    assert.equal(upgradedMarker.schema, 1);
+    assert.equal(upgradedMarker.engineVersion, 1);
+    assert.equal(upgradedMarker.engineCompatibility, 'valhalla-browser-v1');
+
+    // 5. If the routing engine cache is missing, the graph is no longer reported as installed
+    await caches.delete(sw2.engineCacheName);
+    assert.equal(await offlineAppContext.getInstalledRoutingGraph('galicia'), null);
 });

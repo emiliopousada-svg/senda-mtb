@@ -27,7 +27,7 @@ if (!/^\d+\.\d+\.\d+$/.test(appVersion)) {
 fs.rmSync(www, { recursive: true, force: true });
 fs.mkdirSync(path.join(www, 'lib', 'leaflet'), { recursive: true });
 
-for (const f of ['index.html', 'manifest.json', 'icon.svg']) {
+for (const f of ['index.html', 'manifest.json']) {
   fs.copyFileSync(path.join(root, f), path.join(www, f));
 }
 for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'estrella-galicia.svg']) {

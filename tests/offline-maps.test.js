@@ -25,6 +25,91 @@ const {
     setMapTileImageSource
 } = require('../app/offline-maps.js');
 
+async function renderOfflineTileFromCachedParent({
+    coords,
+    zoomOffset = 0,
+    tileSize = 256,
+    online = false,
+    storedZoom = coords.z + zoomOffset - 1
+}) {
+    const calls = [];
+    const requests = [];
+    const blob = new Blob(['saved-parent-tile']);
+    const parentZoom = storedZoom;
+    const scale = 2 ** (coords.z + zoomOffset - parentZoom);
+    const parentX = Math.floor(coords.x / scale);
+    const parentY = Math.floor(coords.y / scale);
+    const key = `${coords.x}:${coords.y}:${coords.z}`;
+    let layer;
+    const gridLayer = {
+        extend(definition) {
+            return class TestGridLayer {
+                constructor(options) {
+                    this.options = options;
+                    this._tiles = {};
+                    this._map = {};
+                    this.createTile = definition.createTile;
+                    this.listeners = new Map();
+                }
+
+                _tileCoordsToKey(tileCoords) { return `${tileCoords.x}:${tileCoords.y}:${tileCoords.z}`; }
+                getTileSize() { return { x: tileSize, y: tileSize }; }
+                on(name, listener) { this.listeners.set(name, listener); }
+            };
+        }
+    };
+    const context = vm.createContext({
+        L: { GridLayer: gridLayer },
+        document: {
+            createElement(tagName) {
+                const element = {
+                    style: {},
+                    children: [],
+                    setAttribute() {},
+                    appendChild(child) { this.children.push(child); }
+                };
+                if (tagName === 'div' && layer) layer._tiles[key] = { el: element };
+                return element;
+            }
+        },
+        MAP_TILE_SIZE: tileSize,
+        MAP_TILE_ZOOM_OFFSET: zoomOffset,
+        MAP_MAX_ZOOM: 20,
+        navigator: { onLine: online },
+        getOfflineTile: async (z, x, y) => {
+            calls.push([z, x, y]);
+            return z === parentZoom && x === parentX && y === parentY ? blob : null;
+        },
+        fetchTileBlob: async url => {
+            requests.push(url);
+            throw new Error('No network is available.');
+        },
+        ignTileUrl: () => 'https://tiles.example/unavailable',
+        saveOfflineTile: async () => {},
+        trackMapTileResource: () => ({ active: true }),
+        attachMapTileResourceCleanup: mapLayer => mapLayer,
+        setMapTileImageSource(_resource, image, source, onLoad) {
+            image.src = source === blob ? 'blob:saved-parent-tile' : source;
+            onLoad();
+            return true;
+        }
+    });
+    const start = offlineMapsSource.indexOf('function createOfflineTileLayer() {');
+    const end = offlineMapsSource.indexOf('\nfunction createCachedOnlineTileLayer(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${offlineMapsSource.slice(start, end)}\nglobalThis.testCreateOfflineTileLayer = createOfflineTileLayer;`,
+        context
+    );
+
+    layer = context.testCreateOfflineTileLayer();
+    let completed;
+    const tile = layer.createTile(coords, error => { completed = error; });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    return { calls, requests, tile, completed };
+}
+
 test('tileunload revokes temporary tile URLs and detaches handlers across 200 tile cycles', () => {
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -80,6 +165,56 @@ test('a tile unloaded before an async blob resolves never creates a temporary UR
     } finally {
         URL.createObjectURL = originalCreateObjectURL;
     }
+});
+
+test('offline tiles reuse and crop a saved parent tile above the downloaded zoom level', async () => {
+    const coords = { x: 101, y: 121, z: 14 };
+    const { calls, requests, tile, completed } = await renderOfflineTileFromCachedParent({
+        coords,
+        online: false
+    });
+    assert.deepEqual(calls, [
+        [14, 101, 121],
+        [13, 50, 60]
+    ]);
+    assert.deepEqual(requests, []);
+    assert.equal(completed, null);
+    assert.equal(tile.children[0].src, 'blob:saved-parent-tile');
+    assert.equal(tile.children[0].style.width, '512px');
+    assert.equal(tile.children[0].style.height, '512px');
+    assert.equal(tile.children[0].style.left, '-256px');
+    assert.equal(tile.children[0].style.top, '-256px');
+});
+
+test('tiles fall back to downloaded parents when the device reports online without internet', async () => {
+    const { calls, requests, tile, completed } = await renderOfflineTileFromCachedParent({
+        coords: { x: 101, y: 121, z: 14 },
+        online: true
+    });
+
+    assert.deepEqual(calls, [
+        [14, 101, 121],
+        [13, 50, 60]
+    ]);
+    assert.deepEqual(requests, ['https://tiles.example/unavailable']);
+    assert.equal(completed, null);
+    assert.equal(tile.children[0].src, 'blob:saved-parent-tile');
+});
+
+test('retina offline tiles crop the matching child from the nearest saved parent', async () => {
+    const { tile, completed } = await renderOfflineTileFromCachedParent({
+        coords: { x: 161, y: 193, z: 16 },
+        zoomOffset: 1,
+        tileSize: 128,
+        online: false,
+        storedZoom: 13
+    });
+
+    assert.equal(completed, null);
+    assert.equal(tile.children[0].style.width, '2048px');
+    assert.equal(tile.children[0].style.height, '2048px');
+    assert.equal(tile.children[0].style.left, '-128px');
+    assert.equal(tile.children[0].style.top, '-128px');
 });
 
 test('online tile requests start after Leaflet registers the returned tile', async () => {

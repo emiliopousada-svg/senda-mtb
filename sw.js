@@ -5,6 +5,8 @@
 const SHELL = 'mtbpro-shell-v__APP_VERSION__-v18-__SW_HASH__';
 const SHELL_PREFIX = 'mtbpro-shell-';
 const ROUTING_GRAPH_CACHE = 'mtbpro-routing-graphs-v1';
+const ROUTING_ENGINE_CACHE = 'mtbpro-routing-engine-v1';
+const ROUTING_ENGINE_PREFIX = 'mtbpro-routing-engine-';
 const CLOUD_SERVER = '__CLOUD_SERVER__';
 
 const DEFERRED_APP_URLS = [
@@ -17,7 +19,10 @@ const DEFERRED_APP_URLS = [
 const ON_DEMAND_LIBRARY_URLS = [
   'lib/maplibre-gl.css',
   'lib/maplibre-gl.js',
-  'lib/maplibre-gl-worker.mjs',
+  'lib/maplibre-gl-worker.mjs'
+];
+
+const ROUTING_ENGINE_URLS = [
   'lib/route-engine.js',
   'lib/worker.js',
   'lib/valhalla-browser.wasm'
@@ -30,7 +35,6 @@ const SHELL_URLS = [
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png',
-  'icon.svg',
   'estrella-galicia.svg',
   'app/styles.css',
   'app/dashboard.css',
@@ -68,6 +72,8 @@ const APP_PATHS = new Set(SHELL_URLS
   .concat(ON_DEMAND_LIBRARY_URLS)
   .filter(url => !/^https?:\/\//i.test(url))
   .map(url => new URL(url, APP_SCOPE).pathname));
+const ROUTING_ENGINE_PATHS = new Set(ROUTING_ENGINE_URLS
+  .map(url => new URL(url, APP_SCOPE).pathname));
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -90,12 +96,34 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys
-        .filter(k => k.startsWith(SHELL_PREFIX) && k !== SHELL)
-        .map(k => caches.delete(k))))
+      .then(async keys => {
+        const obsoleteCaches = keys.filter(k =>
+          (k.startsWith(SHELL_PREFIX) && k !== SHELL)
+          || (k.startsWith(ROUTING_ENGINE_PREFIX) && k !== ROUTING_ENGINE_CACHE));
+        await preserveRoutingEngineAssets(obsoleteCaches);
+        await Promise.all(obsoleteCaches.map(k => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
   );
 });
+
+async function preserveRoutingEngineAssets(sourceCacheNames) {
+  if (!sourceCacheNames.length) return;
+  const engineCache = await caches.open(ROUTING_ENGINE_CACHE);
+  for (const asset of ROUTING_ENGINE_URLS) {
+    const assetUrl = new URL(asset, APP_SCOPE).href;
+    const currentResponse = await engineCache.match(assetUrl);
+    if (currentResponse && currentResponse.ok) continue;
+    for (const cacheName of sourceCacheNames) {
+      const sourceCache = await caches.open(cacheName);
+      const response = await sourceCache.match(assetUrl);
+      if (response && response.ok) {
+        await engineCache.put(assetUrl, response);
+        break;
+      }
+    }
+  }
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -105,10 +133,50 @@ self.addEventListener('fetch', e => {
     e.respondWith(routingGraphNetworkFirst(req, url));
     return;
   }
+  if (isRoutingEngineRequest(req, url)) {
+    e.respondWith(routingEngineNetworkFirst(req));
+    return;
+  }
   if (isAppRequest(req, url)) {
-    e.respondWith(networkFirst(req));
+    e.respondWith(networkFirstInCache(req, SHELL));
   }
 });
+
+function isRoutingEngineRequest(req, url) {
+  return url.origin === APP_SCOPE.origin
+    && !url.search
+    && req.cache !== 'no-store'
+    && !req.headers.has('authorization')
+    && ROUTING_ENGINE_PATHS.has(url.pathname);
+}
+
+async function routingEngineNetworkFirst(req) {
+  let cache = null;
+  try {
+    cache = await caches.open(ROUTING_ENGINE_CACHE);
+  } catch (error) {
+    console.warn('No se pudo abrir la caché del motor de routing:', error);
+  }
+  try {
+    const response = await fetch(req);
+    if (cache && response.status === 200 && isCacheableResponse(response)) {
+      try {
+        await cache.put(req, response.clone());
+      } catch (error) {
+        console.warn('No se pudo guardar el motor de routing en caché:', error);
+      }
+    }
+    return response;
+  } catch (error) {
+    if (!cache) return Response.error();
+    try {
+      return (await cache.match(req)) || Response.error();
+    } catch (cacheError) {
+      console.warn('No se pudo leer la caché del motor de routing:', cacheError);
+      return Response.error();
+    }
+  }
+}
 
 function isRoutingGraphRequest(req, url) {
   return url.origin === APP_SCOPE.origin
@@ -178,8 +246,8 @@ function isCacheableResponse(response) {
   return !/(?:^|,)\s*(?:private|no-store)(?:\s|=|,|$)/i.test(cacheControl);
 }
 
-async function networkFirst(req) {
-  const cache = await caches.open(SHELL);
+async function networkFirstInCache(req, cacheName) {
+  const cache = await caches.open(cacheName);
   try {
     const response = await fetch(req);
     if (isCacheableResponse(response)) await cache.put(req, response.clone());
@@ -187,4 +255,8 @@ async function networkFirst(req) {
   } catch (error) {
     return (await cache.match(req)) || Response.error();
   }
+}
+
+async function networkFirst(req) {
+  return networkFirstInCache(req, SHELL);
 }

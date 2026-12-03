@@ -891,6 +891,9 @@ function createRouteCard(route, options = {}) {
     } else if (route.remoteDeletionPending) {
         subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}Pendiente de revisar en la sincronización`;
     }
+    if (route.syncConflict) {
+        subtitle.textContent += `${subtitle.textContent ? ' · ' : ''}Conflicto de sincronización: versiones local y del servidor conservadas`;
+    }
     subtitle.hidden = !subtitle.textContent;
     const description = document.createElement('p');
     description.className = 'route-card-description';
