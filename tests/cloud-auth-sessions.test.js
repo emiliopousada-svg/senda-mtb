@@ -1306,6 +1306,82 @@ test('legacy routes with unknown remote server are not re-created without a matc
     assert.equal(context.getSavedRoutes().length, 1);
 });
 
+test('manual recovery re-uploads legacy routes with unknown origins only after confirmation', async () => {
+    let createCount = 0;
+    let deleteCount = 0;
+    const persistedRoutes = [];
+    const route = {
+        id: 61,
+        remoteId: 'unknown-remote',
+        kind: 'local',
+        name: 'Legacy route',
+        points: [[42, -8], [42.01, -8.01]],
+        dirty: false
+    };
+    const { context, remoteDeletionDialogs } = routeSyncContext({
+        routes: [route],
+        putLocal: async saved => persistedRoutes.push({ ...saved }),
+        deleteRoute: async () => { deleteCount++; },
+        remoteDeletionConfirmed(options) {
+            assert.equal(options.title, 'Servidor de origen desconocido');
+            assert.match(options.message, /no borraré nada del servidor desconocido/);
+            return true;
+        },
+        cloudApi: async path => {
+            if (path === '/api/collections/routes/records') {
+                createCount++;
+                return { id: 'remote-current', updated: '2026-12-03 12:00:00.000Z' };
+            }
+            return { token: 'file-token' };
+        }
+    });
+
+    await context.syncRoutes(true);
+
+    assert.equal(remoteDeletionDialogs.length, 1);
+    assert.equal(createCount, 1);
+    assert.equal(deleteCount, 0);
+    assert.equal(route.remoteId, 'remote-current');
+    assert.equal(route.remoteServer, 'https://server.example');
+    assert.equal(route.remoteOwnerId, 'user-a');
+    assert.equal(route.dirty, false);
+    assert.deepEqual(route.points, [[42, -8], [42.01, -8.01]]);
+    assert.equal(persistedRoutes.length, 2);
+    assert.equal(persistedRoutes[0].remoteId, null);
+    assert.equal(persistedRoutes[0].dirty, true);
+    assert.equal(persistedRoutes[1].remoteId, 'remote-current');
+    assert.equal(persistedRoutes[1].dirty, false);
+});
+
+test('declining legacy route recovery preserves the unknown remote reference', async () => {
+    let createCount = 0;
+    const route = {
+        id: 62,
+        remoteId: 'unknown-remote',
+        kind: 'local',
+        name: 'Keep local route',
+        points: [[42, -8], [42.01, -8.01]],
+        dirty: false
+    };
+    const { context, remoteDeletionDialogs, toasts } = routeSyncContext({
+        routes: [route],
+        remoteDeletionConfirmed: false,
+        cloudApi: async path => {
+            if (path === '/api/collections/routes/records') createCount++;
+            return { token: 'file-token', id: 'remote-new' };
+        }
+    });
+
+    await context.syncRoutes(true);
+
+    assert.equal(remoteDeletionDialogs.length, 1);
+    assert.equal(createCount, 0);
+    assert.equal(route.remoteId, 'unknown-remote');
+    assert.equal(route.remoteServer, undefined);
+    assert.equal(route.dirty, false);
+    assert.match(toasts[0], /servidor de origen desconocido/);
+});
+
 test('completed route download updates memory before stopping a stale sync', async () => {
     const { context, cloud } = routeSyncContext({
         remote: [{
