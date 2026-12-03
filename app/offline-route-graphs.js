@@ -68,19 +68,31 @@ async function getInstalledRoutingGraph(region) {
         const marker = await response.json();
         if (!marker || marker.region !== region
             || typeof marker.release !== 'string'
-            || typeof marker.manifestUrl !== 'string'
-            || marker.schema !== ROUTING_GRAPH_SUPPORTED_SCHEMA
-            || marker.engineVersion !== ROUTING_ENGINE_VERSION
-            || marker.engineCacheName !== ROUTING_ENGINE_CACHE_NAME
-            || marker.engineCompatibility !== ROUTING_ENGINE_COMPATIBILITY) {
-            await cache.delete(markerUrl);
-            return null;
-        }
+            || typeof marker.manifestUrl !== 'string') return null;
+        if ((marker.schema !== undefined && marker.schema !== ROUTING_GRAPH_SUPPORTED_SCHEMA)
+            || (marker.engineVersion !== undefined && marker.engineVersion !== ROUTING_ENGINE_VERSION)
+            || (marker.engineCacheName !== undefined && marker.engineCacheName !== ROUTING_ENGINE_CACHE_NAME)
+            || (marker.engineCompatibility !== undefined
+                && marker.engineCompatibility !== ROUTING_ENGINE_COMPATIBILITY)) return null;
         if (!(await isRoutingEngineAvailable())) {
-            await cache.delete(markerUrl);
             return null;
         }
-        return marker;
+        const compatibleMarker = {
+            ...marker,
+            schema: ROUTING_GRAPH_SUPPORTED_SCHEMA,
+            engineVersion: ROUTING_ENGINE_VERSION,
+            engineCacheName: ROUTING_ENGINE_CACHE_NAME,
+            engineCompatibility: ROUTING_ENGINE_COMPATIBILITY
+        };
+        if (marker.schema !== compatibleMarker.schema
+            || marker.engineVersion !== compatibleMarker.engineVersion
+            || marker.engineCacheName !== compatibleMarker.engineCacheName
+            || marker.engineCompatibility !== compatibleMarker.engineCompatibility) {
+            await cache.put(markerUrl, new Response(JSON.stringify(compatibleMarker), {
+                headers: { 'Content-Type': 'application/json' }
+            }));
+        }
+        return compatibleMarker;
     } catch (error) {
         console.warn('No se pudo leer el estado del grafo offline:', error);
         return null;

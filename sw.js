@@ -96,13 +96,34 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys
-        .filter(k => (k.startsWith(SHELL_PREFIX) && k !== SHELL)
-          || (k.startsWith(ROUTING_ENGINE_PREFIX) && k !== ROUTING_ENGINE_CACHE))
-        .map(k => caches.delete(k))))
+      .then(async keys => {
+        const obsoleteCaches = keys.filter(k =>
+          (k.startsWith(SHELL_PREFIX) && k !== SHELL)
+          || (k.startsWith(ROUTING_ENGINE_PREFIX) && k !== ROUTING_ENGINE_CACHE));
+        await preserveRoutingEngineAssets(obsoleteCaches);
+        await Promise.all(obsoleteCaches.map(k => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
   );
 });
+
+async function preserveRoutingEngineAssets(sourceCacheNames) {
+  if (!sourceCacheNames.length) return;
+  const engineCache = await caches.open(ROUTING_ENGINE_CACHE);
+  for (const asset of ROUTING_ENGINE_URLS) {
+    const assetUrl = new URL(asset, APP_SCOPE).href;
+    const currentResponse = await engineCache.match(assetUrl);
+    if (currentResponse && currentResponse.ok) continue;
+    for (const cacheName of sourceCacheNames) {
+      const sourceCache = await caches.open(cacheName);
+      const response = await sourceCache.match(assetUrl);
+      if (response && response.ok) {
+        await engineCache.put(assetUrl, response);
+        break;
+      }
+    }
+  }
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;

@@ -9,6 +9,7 @@ const vm = require('node:vm');
 test('live group endpoint returns only current members with positions newer than two minutes', () => {
     const handlers = new Map();
     const now = Date.now();
+    const pocketBaseTimestamp = timestamp => new Date(timestamp).toISOString().replace('T', ' ');
     const memberships = [
         { getString: field => field === 'user' ? 'member-1' : 'group-a' },
         { getString: field => field === 'user' ? 'member-2' : 'group-a' }
@@ -21,10 +22,10 @@ test('live group endpoint returns only current members with positions newer than
         getFloat() { return 1; }
     });
     const locations = [
-        location('fresh', 'member-1', 'group-a', new Date(now - 30_000).toISOString()),
-        location('former-member', 'member-3', 'group-a', new Date(now - 30_000).toISOString()),
-        location('stale', 'member-2', 'group-a', new Date(now - 180_000).toISOString()),
-        location('other-group', 'member-2', 'group-b', new Date(now - 30_000).toISOString())
+        location('fresh', 'member-1', 'group-a', pocketBaseTimestamp(now - 30_000)),
+        location('former-member', 'member-3', 'group-a', pocketBaseTimestamp(now - 30_000)),
+        location('stale', 'member-2', 'group-a', pocketBaseTimestamp(now - 180_000)),
+        location('other-group', 'member-2', 'group-b', pocketBaseTimestamp(now - 30_000))
     ];
     let locationFilter = '';
     let locationParams;
@@ -38,7 +39,7 @@ test('live group endpoint returns only current members with positions newer than
             locationFilter = filter;
             locationParams = params;
             return locations.filter(item => item.getString('groupCode') === params.group
-                && Date.parse(item.getString('updated')) >= Date.parse(params.cutoff));
+                && item.getString('updated') >= params.cutoff);
         },
         findRecordsByIds(_app, collection, ids) {
             assert.equal(collection, 'users');
@@ -79,6 +80,7 @@ test('live group endpoint returns only current members with positions newer than
     });
 
     assert.match(locationFilter, /updated >= \{:cutoff\}/);
+    assert.match(locationParams.cutoff, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.ok(Date.parse(locationParams.cutoff) <= now - 119_000);
     assert.equal(response.status, 200);
     assert.deepEqual(response.body.items.map(item => item.id), ['fresh']);

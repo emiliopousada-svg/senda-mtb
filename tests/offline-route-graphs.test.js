@@ -263,7 +263,7 @@ test('installed graph remains usable after shell activation purges the previous 
     assert.equal((await app.getOfflineRoutingGraphForRoute([42, -8], [43, -7])).release, 'r1');
 });
 
-test('installed graph marker is removed when its engine assets or compatibility version are unavailable', async () => {
+test('unavailable or incompatible engine assets do not discard the installed graph marker', async () => {
     const caches = memoryCacheStorage();
     const app = graphContext({ caches });
     const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
@@ -280,7 +280,7 @@ test('installed graph marker is removed when its engine assets or compatibility 
     await metaCache.put(markerUrl, new Response(JSON.stringify(marker)));
 
     assert.equal(await app.getInstalledRoutingGraph('galicia'), null);
-    assert.equal(await metaCache.match(markerUrl), undefined);
+    assert.ok(await metaCache.match(markerUrl));
 
     const engineCache = await caches.open(app.ROUTING_ENGINE_CACHE_NAME);
     for (const asset of app.ROUTING_ENGINE_ASSETS) {
@@ -292,5 +292,31 @@ test('installed graph marker is removed when its engine assets or compatibility 
     })));
 
     assert.equal(await app.getInstalledRoutingGraph('galicia'), null);
-    assert.equal(await metaCache.match(markerUrl), undefined);
+    assert.ok(await metaCache.match(markerUrl));
+});
+
+test('legacy graph marker is upgraded when compatible routing assets are available', async () => {
+    const caches = memoryCacheStorage();
+    const app = graphContext({ caches });
+    const engineCache = await caches.open(app.ROUTING_ENGINE_CACHE_NAME);
+    for (const asset of app.ROUTING_ENGINE_ASSETS) {
+        await engineCache.put(new URL(asset, 'https://example.test/').href, new Response('ready'));
+    }
+    const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
+    const markerUrl = app.routingGraphMarkerUrl('galicia').href;
+    await metaCache.put(markerUrl, new Response(JSON.stringify({
+        region: 'galicia',
+        release: 'r0',
+        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/r0/manifest.json',
+        installedAt: Date.now()
+    })));
+
+    const installed = await app.getInstalledRoutingGraph('galicia');
+    const persisted = await (await metaCache.match(markerUrl)).json();
+
+    assert.equal(installed.release, 'r0');
+    assert.equal(persisted.schema, app.ROUTING_GRAPH_SUPPORTED_SCHEMA);
+    assert.equal(persisted.engineVersion, app.ROUTING_ENGINE_VERSION);
+    assert.equal(persisted.engineCacheName, app.ROUTING_ENGINE_CACHE_NAME);
+    assert.equal(persisted.engineCompatibility, app.ROUTING_ENGINE_COMPATIBILITY);
 });

@@ -177,11 +177,11 @@ test('service worker activation deletes old app shells but preserves unrelated o
     const handlers = new Map();
     const deleted = [];
     const claimed = { value: false };
-    const cacheNames = new Set([
-        'mtbpro-shell-v0.2.25-v15',
-        'mtbpro-routing-engine-v1',
-        'other-app-shell-v4',
-        'shared-library-cache'
+    const stores = new Map([
+        ['mtbpro-shell-v0.2.25-v15', new Map()],
+        ['mtbpro-routing-engine-v1', new Map()],
+        ['other-app-shell-v4', new Map()],
+        ['shared-library-cache', new Map()]
     ]);
     const self = {
         registration: { scope: 'https://example.test/mtb/' },
@@ -194,28 +194,50 @@ test('service worker activation deletes old app shells but preserves unrelated o
         Headers,
         Response,
         caches: {
-            async keys() { return Array.from(cacheNames); },
+            async open(name) {
+                if (!stores.has(name)) stores.set(name, new Map());
+                const store = stores.get(name);
+                return {
+                    async match(request) {
+                        const url = typeof request === 'string' ? request : request.url;
+                        const response = store.get(url);
+                        return response && response.clone();
+                    },
+                    async put(request, response) {
+                        const url = typeof request === 'string' ? request : request.url;
+                        store.set(url, response.clone());
+                    }
+                };
+            },
+            async keys() { return Array.from(stores.keys()); },
             async delete(name) {
                 deleted.push(name);
-                return cacheNames.delete(name);
+                return stores.delete(name);
             }
         }
     };
+    const oldShell = stores.get('mtbpro-shell-v0.2.25-v15');
+    for (const asset of ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm']) {
+        oldShell.set(`https://example.test/mtb/${asset}`, new Response(asset));
+    }
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
         .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
     const shell = vm.runInContext('SHELL', context);
-    cacheNames.add(shell);
+    await context.caches.open(shell);
 
     let activationPromise;
     handlers.get('activate')({ waitUntil: promise => { activationPromise = promise; } });
     await activationPromise;
 
     assert.deepEqual(deleted, ['mtbpro-shell-v0.2.25-v15']);
-    assert.equal(cacheNames.has(shell), true);
-    assert.equal(cacheNames.has('mtbpro-routing-engine-v1'), true);
-    assert.equal(cacheNames.has('other-app-shell-v4'), true);
-    assert.equal(cacheNames.has('shared-library-cache'), true);
+    assert.equal(stores.has(shell), true);
+    assert.equal(stores.has('mtbpro-routing-engine-v1'), true);
+    assert.equal(stores.has('other-app-shell-v4'), true);
+    assert.equal(stores.has('shared-library-cache'), true);
+    const engineCache = await context.caches.open('mtbpro-routing-engine-v1');
+    const migratedAsset = await engineCache.match('https://example.test/mtb/lib/worker.js');
+    assert.equal(await migratedAsset.text(), 'lib/worker.js');
     assert.equal(claimed.value, true);
 });
 
@@ -496,6 +518,22 @@ test('offline routing survives a service worker update that purges old app shell
     assert.equal(stores.get(sw1.engineCacheName).has('https://example.test/mtb/lib/valhalla-browser.wasm'), true);
     assert.equal(stores.get(sw1.shellName).has('https://example.test/mtb/lib/valhalla-browser.wasm'), false);
 
+    const graphMarkerUrl = 'https://example.test/mtb/api/mtb/navigation/graphs/.installed/galicia.json';
+    const graphIndex = await caches.open('mtbpro-routing-graph-index-v1');
+    const currentMarker = await (await graphIndex.match(graphMarkerUrl)).json();
+    delete currentMarker.schema;
+    delete currentMarker.engineVersion;
+    delete currentMarker.engineCacheName;
+    delete currentMarker.engineCompatibility;
+    await graphIndex.put(graphMarkerUrl, new Response(JSON.stringify(currentMarker)));
+    const oldShellCache = await caches.open(sw1.shellName);
+    const oldEngineCache = await caches.open(sw1.engineCacheName);
+    for (const asset of ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm']) {
+        const assetUrl = `https://example.test/mtb/${asset}`;
+        await oldShellCache.put(assetUrl, await oldEngineCache.match(assetUrl));
+    }
+    await caches.delete(sw1.engineCacheName);
+
     // 3. Upgrade to SW v2 and purge old mtbpro-shell-* cache
     const sw2 = bootServiceWorker('0.2.26');
     await sw2.activateVersion();
@@ -588,6 +626,11 @@ test('offline routing survives a service worker update that purges old app shell
     assert.equal(route.shape, '_p~iF~ps|U_ulLnnqC');
     assert.equal(route.distanceMeters, 1250);
     assert.equal(route.maneuvers.length, 1);
+    const upgradedMarker = await (await (await caches.open('mtbpro-routing-graph-index-v1'))
+        .match(graphMarkerUrl)).json();
+    assert.equal(upgradedMarker.schema, 1);
+    assert.equal(upgradedMarker.engineVersion, 1);
+    assert.equal(upgradedMarker.engineCompatibility, 'valhalla-browser-v1');
 
     // 5. If the routing engine cache is missing, the graph is no longer reported as installed
     await caches.delete(sw2.engineCacheName);

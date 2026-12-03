@@ -224,7 +224,7 @@ routerAdd("GET", "/api/mtb/groups/live", (e) => {
             { group: safeGroupId }
         );
         const memberIds = new Set(membershipRecords.map(member => member.getString("user")));
-        const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+        const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString().replace("T", " ");
         const locations = findAllRecordsByFilter(
             "live_locations",
             "groupCode = {:group} && updated >= {:cutoff}",
