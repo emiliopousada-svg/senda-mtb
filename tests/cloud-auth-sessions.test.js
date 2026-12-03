@@ -830,12 +830,18 @@ test('a 404 while updating a remote route defers re-upload until deletion is rev
             id: 24,
             remoteId: 'remote-24',
             remoteServer: 'https://server.example',
+            remoteUpdated: '2026-11-20T10:00:00.000Z',
             kind: 'recorded',
             name: 'Ridge',
             dirty: true
         }],
         fetchRemoteRoutes: async () => ({
-            records: [{ id: 'remote-24', clientId: 24, name: 'Ridge' }],
+            records: [{
+                id: 'remote-24',
+                clientId: 24,
+                name: 'Ridge',
+                updated: '2026-11-20T10:00:00.000Z'
+            }],
             fullAudit: false
         }),
         cloudApi: async (path, method) => {
@@ -852,6 +858,132 @@ test('a 404 while updating a remote route defers re-upload until deletion is rev
     assert.equal(route.remoteId, 'remote-24');
     assert.equal(route.remoteDeletionPending.remoteId, 'remote-24');
     assert.deepEqual(requests.map(request => request.method), ['PATCH']);
+    assert.equal(persisted.length, 1);
+});
+
+test('a remote route changed on another device is kept alongside local edits instead of overwritten', async () => {
+    const requests = [];
+    const persisted = [];
+    const baseline = '2026-11-20T10:00:00.000Z';
+    const remoteVersion = '2026-11-21T10:00:00.000Z';
+    const { context } = routeSyncContext({
+        routes: [{
+            id: 25,
+            remoteId: 'remote-25',
+            remoteServer: 'https://server.example',
+            remoteUpdated: baseline,
+            kind: 'recorded',
+            name: 'Ridge',
+            dirty: true
+        }],
+        fetchRemoteRoutes: async () => ({
+            records: [{ id: 'remote-25', clientId: 25, name: 'Ridge', updated: remoteVersion }],
+            fullAudit: false
+        }),
+        cloudApi: async (path, method) => {
+            requests.push({ path, method });
+            throw new Error('A conflict must not issue a remote write.');
+        },
+        putLocal: async route => persisted.push({ ...route })
+    });
+
+    await context.syncRoutes();
+
+    const [route] = context.getSavedRoutes();
+    assert.equal(route.dirty, true);
+    assert.equal(route.remoteUpdated, baseline);
+    assert.equal(route.syncConflict.remoteUpdated, remoteVersion);
+    assert.equal(persisted.length, 1);
+    assert.deepEqual(requests, []);
+});
+
+test('a local edit made while downloading a remote update is preserved and marked conflicted', async () => {
+    const persisted = [];
+    const remoteVersion = '2026-11-21T10:00:00.000Z';
+    const { context } = routeSyncContext({
+        routes: [{
+            id: 27,
+            remoteId: 'remote-27',
+            remoteServer: 'https://server.example',
+            remoteUpdated: '2026-11-20T10:00:00.000Z',
+            kind: 'recorded',
+            name: 'Ridge',
+            points: [[1, 1]],
+            dirty: false
+        }],
+        remote: [{
+            id: 'remote-27',
+            clientId: 27,
+            track: 'track.json',
+            updated: remoteVersion,
+            createdBy: 'Rider',
+            kind: 'recorded',
+            name: 'Ridge'
+        }],
+        remoteTrackData: [[2, 2]],
+        putLocal: async route => persisted.push({ ...route })
+    });
+    let finishDownload;
+    context.fetch = async () => new Promise(resolve => {
+        finishDownload = () => resolve({
+            ok: true,
+            async text() { return JSON.stringify([[2, 2]]); }
+        });
+    });
+
+    const syncing = context.syncRoutes();
+    await new Promise(resolve => setImmediate(resolve));
+    const [route] = context.getSavedRoutes();
+    route.points = [[3, 3]];
+    route.dirty = true;
+    finishDownload();
+    await syncing;
+
+    assert.deepEqual(Array.from(route.points[0]), [3, 3]);
+    assert.equal(route.dirty, true);
+    assert.equal(route.syncConflict.remoteUpdated, remoteVersion);
+    assert.equal(persisted.length, 1);
+    assert.deepEqual(Array.from(persisted[0].points[0]), [3, 3]);
+});
+
+test('manual route conflict resolution confirms and rechecks the server version before replacing it', async () => {
+    const requests = [];
+    const persisted = [];
+    const baseline = '2026-11-20T10:00:00.000Z';
+    const remoteVersion = '2026-11-21T10:00:00.000Z';
+    const { context, remoteDeletionDialogs } = routeSyncContext({
+        remoteDeletionConfirmed: true,
+        routes: [{
+            id: 26,
+            remoteId: 'remote-26',
+            remoteServer: 'https://server.example',
+            remoteUpdated: baseline,
+            kind: 'recorded',
+            name: 'Ridge',
+            dirty: true
+        }],
+        fetchRemoteRoutes: async () => ({
+            records: [{ id: 'remote-26', clientId: 26, name: 'Ridge', updated: remoteVersion }],
+            fullAudit: false
+        }),
+        cloudApi: async (path, method) => {
+            requests.push({ path, method });
+            if (!method) return { id: 'remote-26', updated: remoteVersion };
+            if (method === 'PATCH') return { id: 'remote-26', updated: remoteVersion };
+            throw new Error(`Unexpected request: ${method}`);
+        },
+        putLocal: async route => persisted.push({ ...route })
+    });
+
+    await context.syncRoutes(true);
+
+    const [route] = context.getSavedRoutes();
+    assert.equal(remoteDeletionDialogs.length, 1);
+    assert.match(remoteDeletionDialogs[0].message, /ha cambiado en este dispositivo y también en el servidor/);
+    assert.deepEqual(requests.map(request => request.method), [undefined, 'PATCH']);
+    assert.equal(route.dirty, false);
+    assert.equal(route.remoteUpdated, remoteVersion);
+    assert.equal(route.syncConflict, undefined);
     assert.equal(persisted.length, 1);
 });
 

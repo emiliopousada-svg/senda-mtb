@@ -55,12 +55,6 @@ routerAdd("GET", "/api/mtb/groups/duels", (e) => {
             }
             const challengerTime = bestAttemptTime(challenger)
             const opponentTime = bestAttemptTime(opponent)
-            let winnerId = null
-            if (status === "completed" && challengerTime !== opponentTime) {
-                if (challengerTime === null) winnerId = opponentTime === null ? null : opponent
-                else if (opponentTime === null || challengerTime < opponentTime) winnerId = challenger
-                else winnerId = opponent
-            }
             const segment = segmentById.get(duel.getString("segment"))
             return {
                 id: duel.id,
@@ -75,8 +69,9 @@ routerAdd("GET", "/api/mtb/groups/duels", (e) => {
                 endsAt,
                 challengerTime,
                 opponentTime,
-                winnerId,
-                winnerName: winnerId ? memberNames.get(winnerId) || "Miembro" : ""
+                winnerId: null,
+                winnerName: "",
+                resultVerification: "unverified"
             }
         })
         return e.json(200, {

@@ -113,7 +113,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (isRoutingEngineRequest(req, url)) {
-    e.respondWith(networkFirstInCache(req, ROUTING_ENGINE_CACHE));
+    e.respondWith(routingEngineNetworkFirst(req));
     return;
   }
   if (isAppRequest(req, url)) {
@@ -127,6 +127,34 @@ function isRoutingEngineRequest(req, url) {
     && req.cache !== 'no-store'
     && !req.headers.has('authorization')
     && ROUTING_ENGINE_PATHS.has(url.pathname);
+}
+
+async function routingEngineNetworkFirst(req) {
+  let cache = null;
+  try {
+    cache = await caches.open(ROUTING_ENGINE_CACHE);
+  } catch (error) {
+    console.warn('No se pudo abrir la caché del motor de routing:', error);
+  }
+  try {
+    const response = await fetch(req);
+    if (cache && response.status === 200 && isCacheableResponse(response)) {
+      try {
+        await cache.put(req, response.clone());
+      } catch (error) {
+        console.warn('No se pudo guardar el motor de routing en caché:', error);
+      }
+    }
+    return response;
+  } catch (error) {
+    if (!cache) return Response.error();
+    try {
+      return (await cache.match(req)) || Response.error();
+    } catch (cacheError) {
+      console.warn('No se pudo leer la caché del motor de routing:', cacheError);
+      return Response.error();
+    }
+  }
 }
 
 function isRoutingGraphRequest(req, url) {

@@ -729,7 +729,6 @@ async function refreshFriends(retryAuth = true, ownsPending = false) {
                 return;
             }
         }
-        const f = encodeURIComponent('groupCode = "' + expectedGroup + '"');
         let res;
         if (groupLiveEndpointUnsupportedFor !== Cloud.server) {
             try {
@@ -740,7 +739,12 @@ async function refreshFriends(retryAuth = true, ownsPending = false) {
                 groupLiveEndpointUnsupportedFor = Cloud.server;
             }
         }
-        if (!res) res = await cloudApi('/api/collections/live_locations/records?filter=' + f + '&perPage=200&sort=-updated');
+        if (!res) {
+            throw Object.assign(
+                new Error('El servidor debe actualizarse para consultar posiciones de grupo de forma segura.'),
+                { status: 404 }
+            );
+        }
         if (!isCurrent()) return;
         if (!res || !Array.isArray(res.items)) {
             throw new Error('El servidor devolvió una lista de posiciones inválida.');

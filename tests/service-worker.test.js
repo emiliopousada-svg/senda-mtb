@@ -27,7 +27,7 @@ function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok')
     const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
         .replace("'__CLOUD_SERVER__'", "'https://example.test'");
     vm.runInContext(source, context);
-    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingGraphRequest, routingGraphNetworkFirst })', context);
+    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingEngineRequest, isRoutingGraphRequest, routingEngineNetworkFirst, routingGraphNetworkFirst, ROUTING_ENGINE_CACHE })', context);
 }
 
 function request(overrides = {}) {
@@ -79,6 +79,43 @@ test('service worker proxies only public graph-package requests through the agre
     }), graphUrl), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL(`${graphUrl.href}?token=private`)), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL('https://example.test/mtb/api/routes')), false);
+});
+
+test('routing engine assets use a dedicated cache and fall back to it offline', async () => {
+    const stored = new Response('cached engine asset');
+    const assetUrl = new URL('https://example.test/mtb/lib/worker.js');
+    const policy = serviceWorkerPolicy({
+        fetch: async () => { throw new Error('offline'); },
+        caches: {
+            async open(name) {
+                assert.equal(name, 'mtbpro-routing-engine-v1');
+                return {
+                    async match(req) {
+                        assert.equal(req.url, assetUrl.href);
+                        return stored.clone();
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const req = new Request(assetUrl);
+
+    assert.equal(policy.isRoutingEngineRequest(req, assetUrl), true);
+    assert.equal(policy.isAppRequest(req, assetUrl), false);
+    const response = await policy.routingEngineNetworkFirst(req);
+    assert.equal(await response.text(), 'cached engine asset');
+});
+
+test('routing engine assets reject query strings and private or no-store requests', () => {
+    const policy = serviceWorkerPolicy();
+    const assetUrl = new URL('https://example.test/mtb/lib/worker.js');
+    assert.equal(policy.isRoutingEngineRequest(request(), assetUrl), true);
+    assert.equal(policy.isRoutingEngineRequest(request(), new URL(`${assetUrl.href}?v=2`)), false);
+    assert.equal(policy.isRoutingEngineRequest(request({
+        headers: new Headers({ Authorization: 'Bearer private-token' })
+    }), assetUrl), false);
+    assert.equal(policy.isRoutingEngineRequest(request({ cache: 'no-store' }), assetUrl), false);
 });
 
 test('service worker returns a network graph when caching the response fails', async () => {
@@ -142,6 +179,7 @@ test('service worker activation deletes old app shells but preserves unrelated o
     const claimed = { value: false };
     const cacheNames = new Set([
         'mtbpro-shell-v0.2.25-v15',
+        'mtbpro-routing-engine-v1',
         'other-app-shell-v4',
         'shared-library-cache'
     ]);
@@ -175,6 +213,7 @@ test('service worker activation deletes old app shells but preserves unrelated o
 
     assert.deepEqual(deleted, ['mtbpro-shell-v0.2.25-v15']);
     assert.equal(cacheNames.has(shell), true);
+    assert.equal(cacheNames.has('mtbpro-routing-engine-v1'), true);
     assert.equal(cacheNames.has('other-app-shell-v4'), true);
     assert.equal(cacheNames.has('shared-library-cache'), true);
     assert.equal(claimed.value, true);

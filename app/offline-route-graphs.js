@@ -5,6 +5,7 @@ const ROUTING_GRAPH_META_CACHE_NAME = 'mtbpro-routing-graph-index-v1';
 const ROUTING_ENGINE_CACHE_NAME = 'mtbpro-routing-engine-v1';
 const ROUTING_ENGINE_VERSION = 1;
 const ROUTING_GRAPH_SUPPORTED_SCHEMA = 1;
+const ROUTING_ENGINE_COMPATIBILITY = 'valhalla-browser-v1';
 const ROUTING_ENGINE_ASSETS = ['lib/route-engine.js', 'lib/worker.js', 'lib/valhalla-browser.wasm'];
 const ROUTING_GRAPH_CATALOG_PATH = 'api/mtb/navigation/graphs/catalog.json';
 const ROUTING_GRAPH_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024;
@@ -54,13 +55,14 @@ async function isRoutingEngineAvailable() {
     const matches = await Promise.all(
         ROUTING_ENGINE_ASSETS.map(asset => cache.match(routingGraphAppUrl(asset).href))
     );
-    return matches.every(Boolean);
+    return matches.every(response => Boolean(response && response.ok));
 }
 
 async function getInstalledRoutingGraph(region) {
     if (!('caches' in window)) return null;
     const cache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
-    const response = await cache.match(routingGraphMarkerUrl(region).href);
+    const markerUrl = routingGraphMarkerUrl(region).href;
+    const response = await cache.match(markerUrl);
     if (!response) return null;
     try {
         const marker = await response.json();
@@ -68,13 +70,32 @@ async function getInstalledRoutingGraph(region) {
             || typeof marker.release !== 'string'
             || typeof marker.manifestUrl !== 'string'
             || marker.schema !== ROUTING_GRAPH_SUPPORTED_SCHEMA
-            || marker.engineVersion !== ROUTING_ENGINE_VERSION) {
+            || marker.engineVersion !== ROUTING_ENGINE_VERSION
+            || marker.engineCacheName !== ROUTING_ENGINE_CACHE_NAME
+            || marker.engineCompatibility !== ROUTING_ENGINE_COMPATIBILITY) {
+            await cache.delete(markerUrl);
             return null;
         }
-        return (await isRoutingEngineAvailable()) ? marker : null;
+        if (!(await isRoutingEngineAvailable())) {
+            await cache.delete(markerUrl);
+            return null;
+        }
+        return marker;
     } catch (error) {
         console.warn('No se pudo leer el estado del grafo offline:', error);
         return null;
+    }
+}
+
+async function cacheRoutingEngineAssets(signal) {
+    const cache = await caches.open(ROUTING_ENGINE_CACHE_NAME);
+    for (const asset of ROUTING_ENGINE_ASSETS) {
+        const url = routingGraphAppUrl(asset);
+        const response = await fetch(url.href, { signal, cache: 'reload' });
+        if (response.status !== 200 || response.type === 'opaque') {
+            throw new Error('No se pudo preparar el motor de routing offline.');
+        }
+        await cache.put(url.href, response.clone());
     }
 }
 
@@ -268,13 +289,7 @@ async function downloadRoutingGraph() {
             }
         });
         await routingGraphAwaitWorkers(workers, controller);
-        for (const asset of ROUTING_ENGINE_ASSETS) {
-            const response = await fetch(routingGraphAppUrl(asset), { signal: controller.signal, cache: 'reload' });
-            if (!response.ok) throw new Error('No se pudo preparar el motor de routing offline.');
-        }
-        if (!(await isRoutingEngineAvailable())) {
-            throw new Error('No se pudo almacenar el motor de routing offline.');
-        }
+        await cacheRoutingEngineAssets(controller.signal);
         const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
         const marker = {
             region,
@@ -283,6 +298,7 @@ async function downloadRoutingGraph() {
             schema: manifest.schema,
             engineVersion: ROUTING_ENGINE_VERSION,
             engineCacheName: ROUTING_ENGINE_CACHE_NAME,
+            engineCompatibility: ROUTING_ENGINE_COMPATIBILITY,
             installedAt: Date.now()
         };
         await metaCache.put(routingGraphMarkerUrl(region).href, new Response(JSON.stringify(marker), {

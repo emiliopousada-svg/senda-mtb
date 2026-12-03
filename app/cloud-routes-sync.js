@@ -707,6 +707,20 @@ async function syncRoutes(manual = false) {
                         const routeData = await downloadRouteData(matched);
                         if (!isCurrentSync()) return;
                         if (!routeData) return;
+                        if (r.dirty) {
+                            r.syncConflict = {
+                                remoteUpdated,
+                                detectedAt: Date.now()
+                            };
+                            try { await putLocal(r); }
+                            catch (error) {
+                                if (!isCurrentSync()) return;
+                                noteSyncFailure(`No se pudo guardar el conflicto de «${r.name || 'ruta'}» en este teléfono: ${error.message}`, error);
+                            }
+                            noteSyncFailure(`«${r.name || 'ruta'}» cambió localmente durante la sincronización; conservé sus cambios y no apliqué la versión remota.`);
+                            blockedIds.add(r.id);
+                            continue;
+                        }
                         r.points = routeData.points;
                         if (!Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
                             && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, routeData.activityType)) {
@@ -722,6 +736,7 @@ async function syncRoutes(manual = false) {
                             r.dirty = true;
                         }
                         r.remoteUpdated = remoteUpdated;
+                        delete r.syncConflict;
                         remoteTrackChanged = true;
                     } catch (e) {
                         if (!isCurrentSync()) return;
@@ -752,7 +767,7 @@ async function syncRoutes(manual = false) {
                 if (remoteIndoor) r.indoor = true;
                 else delete r.indoor;
                 if (remoteCreator) r.createdBy = remoteCreator;
-                r.dirty = uploadLocalMetadata;
+                r.dirty = r.dirty === true || uploadLocalMetadata;
                 if (changed) {
                     if (!isCurrentSync()) return;
                     try { await putLocal(r, { replacePhotos }); }
@@ -776,6 +791,70 @@ async function syncRoutes(manual = false) {
                 r.remoteServer = retryServer;
                 r.remoteOwnerId = retryUid;
                 remoteIdOnCurrentServer = true;
+            }
+            if (matched && r.dirty) {
+                const matchedVersion = String(matched.updated || matched.created || 'unknown');
+                const baselineVersion = String(r.remoteUpdated || '');
+                const hasVersionConflict = !baselineVersion || baselineVersion === 'unknown'
+                    || matchedVersion === 'unknown' || matchedVersion !== baselineVersion;
+                if (hasVersionConflict) {
+                    let overwriteConfirmed = false;
+                    if (manual) {
+                        overwriteConfirmed = await modal({
+                            message: `«${r.name || 'Ruta'}» ha cambiado en este dispositivo y también en el servidor. Si reemplazas la versión del servidor, sus cambios se perderán. Si cancelas, se conservarán ambas versiones sin sincronizar.`,
+                            ok: 'Reemplazar versión del servidor',
+                            cancel: 'Conservar ambas'
+                        });
+                    }
+                    if (overwriteConfirmed) {
+                        try {
+                            const latest = await syncCloudApi(
+                                `/api/collections/routes/records/${encodeURIComponent(matched.id)}`
+                            );
+                            if (!isCurrentSync()) return;
+                            const latestVersion = String(latest.updated || latest.created || 'unknown');
+                            if (latestVersion === matchedVersion) {
+                                r.remoteUpdated = latestVersion;
+                                delete r.syncConflict;
+                            } else {
+                                r.syncConflict = {
+                                    remoteUpdated: latestVersion,
+                                    detectedAt: Date.now()
+                                };
+                            }
+                        } catch (error) {
+                            if (!isCurrentSync()) return;
+                            noteSyncFailure(`No se pudo comprobar la versión actual de «${r.name || 'ruta'}»: ${error.message}`, error);
+                            blockedIds.add(r.id);
+                            continue;
+                        }
+                        if (r.syncConflict) {
+                            try { await putLocal(r); }
+                            catch (error) {
+                                if (!isCurrentSync()) return;
+                                noteSyncFailure(`No se pudo guardar el conflicto de «${r.name || 'ruta'}» en este teléfono: ${error.message}`, error);
+                            }
+                            noteSyncFailure(`«${r.name || 'ruta'}» volvió a cambiar en el servidor; conserva ambas versiones y vuelve a revisarlas.`);
+                            blockedIds.add(r.id);
+                            continue;
+                        }
+                    } else {
+                        r.syncConflict = {
+                            remoteUpdated: matchedVersion,
+                            detectedAt: Date.now()
+                        };
+                        try { await putLocal(r); }
+                        catch (error) {
+                            if (!isCurrentSync()) return;
+                            noteSyncFailure(`No se pudo guardar el conflicto de «${r.name || 'ruta'}» en este teléfono: ${error.message}`, error);
+                        }
+                        noteSyncFailure(`«${r.name || 'ruta'}» cambió en ambos dispositivos; conservé la versión local y no sobrescribí el servidor.`);
+                        blockedIds.add(r.id);
+                        continue;
+                    }
+                } else {
+                    delete r.syncConflict;
+                }
             }
             if (remoteIdOnCurrentServer && !r.dirty) {
                 if (pendingDeletionCleared) {
@@ -804,6 +883,7 @@ async function syncRoutes(manual = false) {
                 r.remoteOwnerId = retryUid;
                 r.remoteUpdated = String(rec.updated || rec.created || 'unknown');
                 r.dirty = false;
+                delete r.syncConflict;
                 if (r.kind === 'recorded' && Cloud.groupCode) {
                     await syncRouteRanking(r);
                     if (!isCurrentSync()) return;

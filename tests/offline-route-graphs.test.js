@@ -9,7 +9,32 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-route-graphs.js'), 'utf8');
 
-function graphContext({ fetch = async () => new Response('fresh') } = {}) {
+function memoryCacheStorage() {
+    const stores = new Map();
+    const cacheKey = request => typeof request === 'string' ? request : request.url;
+    return {
+        async open(name) {
+            if (!stores.has(name)) stores.set(name, new Map());
+            const entries = stores.get(name);
+            return {
+                async match(request) {
+                    const response = entries.get(cacheKey(request));
+                    return response && response.clone();
+                },
+                async put(request, response) {
+                    entries.set(cacheKey(request), response.clone());
+                },
+                async delete(request) {
+                    return entries.delete(cacheKey(request));
+                }
+            };
+        },
+        async keys() { return Array.from(stores.keys()); },
+        async delete(name) { return stores.delete(name); }
+    };
+}
+
+function graphContext({ fetch = async () => new Response('fresh'), caches = memoryCacheStorage() } = {}) {
     const context = vm.createContext({
         URL,
         Response,
@@ -17,12 +42,14 @@ function graphContext({ fetch = async () => new Response('fresh') } = {}) {
         crypto: crypto.webcrypto,
         location: { origin: 'https://example.test' },
         document: { baseURI: 'https://example.test/' },
-        window: {},
+        window: { caches },
+        caches,
         REGION_BOUNDS: { galicia: [{ west: -10, east: -5, south: 40, north: 45 }] },
+        console: { warn() {} },
         fetch
     });
     vm.runInContext(source, context);
-    return vm.runInContext('({ validateRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers })', context);
+    return vm.runInContext('({ validateRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
 }
 
 test('graph catalog accepts only versioned manifests under the approved PocketBase API', () => {
@@ -176,4 +203,94 @@ test('graph download aborts and settles sibling workers after a worker fails', a
     );
     assert.equal(controller.signal.aborted, true);
     assert.equal(siblingSettled, true);
+});
+
+test('installed graph remains usable after shell activation purges the previous shell', async () => {
+    const caches = memoryCacheStorage();
+    const app = graphContext({
+        caches,
+        fetch: async url => new Response(`asset:${url}`)
+    });
+    await app.cacheRoutingEngineAssets(new AbortController().signal);
+    const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
+    const markerUrl = app.routingGraphMarkerUrl('galicia').href;
+    const marker = {
+        region: 'galicia',
+        release: 'r1',
+        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/r1/manifest.json',
+        schema: app.ROUTING_GRAPH_SUPPORTED_SCHEMA,
+        engineVersion: app.ROUTING_ENGINE_VERSION,
+        engineCacheName: app.ROUTING_ENGINE_CACHE_NAME,
+        engineCompatibility: app.ROUTING_ENGINE_COMPATIBILITY
+    };
+    await metaCache.put(markerUrl, new Response(JSON.stringify(marker)));
+    await caches.open('mtbpro-shell-old');
+    const beforeActivation = await app.getInstalledRoutingGraph('galicia');
+    assert.equal(beforeActivation.release, 'r1');
+
+    const handlers = new Map();
+    const self = {
+        registration: { scope: 'https://example.test/' },
+        addEventListener: (type, handler) => handlers.set(type, handler),
+        clients: { claim: async () => {} }
+    };
+    const swContext = vm.createContext({
+        self,
+        URL,
+        Headers,
+        Request,
+        Response,
+        fetch: async () => { throw new Error('offline'); },
+        caches,
+        console: { warn() {} }
+    });
+    const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+    vm.runInContext(swSource, swContext);
+    const currentShell = vm.runInContext('SHELL', swContext);
+    await caches.open(currentShell);
+
+    let activationPromise;
+    handlers.get('activate')({ waitUntil: promise => { activationPromise = promise; } });
+    await activationPromise;
+
+    const swPolicy = vm.runInContext('({ routingEngineNetworkFirst })', swContext);
+    const assetUrl = new URL(app.ROUTING_ENGINE_ASSETS[1], 'https://example.test/');
+    const engineResponse = await swPolicy.routingEngineNetworkFirst(new Request(assetUrl));
+    assert.equal(await engineResponse.text(), `asset:${assetUrl.href}`);
+    assert.equal((await caches.keys()).includes('mtbpro-shell-old'), false);
+    assert.equal((await caches.keys()).includes(app.ROUTING_ENGINE_CACHE_NAME), true);
+    assert.equal((await app.getOfflineRoutingGraphForRoute([42, -8], [43, -7])).release, 'r1');
+});
+
+test('installed graph marker is removed when its engine assets or compatibility version are unavailable', async () => {
+    const caches = memoryCacheStorage();
+    const app = graphContext({ caches });
+    const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
+    const markerUrl = app.routingGraphMarkerUrl('galicia').href;
+    const marker = {
+        region: 'galicia',
+        release: 'r1',
+        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/r1/manifest.json',
+        schema: app.ROUTING_GRAPH_SUPPORTED_SCHEMA,
+        engineVersion: app.ROUTING_ENGINE_VERSION,
+        engineCacheName: app.ROUTING_ENGINE_CACHE_NAME,
+        engineCompatibility: app.ROUTING_ENGINE_COMPATIBILITY
+    };
+    await metaCache.put(markerUrl, new Response(JSON.stringify(marker)));
+
+    assert.equal(await app.getInstalledRoutingGraph('galicia'), null);
+    assert.equal(await metaCache.match(markerUrl), undefined);
+
+    const engineCache = await caches.open(app.ROUTING_ENGINE_CACHE_NAME);
+    for (const asset of app.ROUTING_ENGINE_ASSETS) {
+        await engineCache.put(new URL(asset, 'https://example.test/').href, new Response('ready'));
+    }
+    await metaCache.put(markerUrl, new Response(JSON.stringify({
+        ...marker,
+        engineCompatibility: 'obsolete-engine'
+    })));
+
+    assert.equal(await app.getInstalledRoutingGraph('galicia'), null);
+    assert.equal(await metaCache.match(markerUrl), undefined);
 });

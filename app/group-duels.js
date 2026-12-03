@@ -102,6 +102,8 @@ function groupDuelRender(items) {
         const challengerTime = item.challengerTime ? fmtDur(item.challengerTime) : 'sin marca';
         const opponentTime = item.opponentTime ? fmtDur(item.opponentTime) : 'sin marca';
         detail.textContent = `${challengerTime} · ${opponentTime}`;
+        const verification = document.createElement('p');
+        verification.textContent = 'Tiempos calculados desde GPX; no acreditan el rendimiento.';
         const status = document.createElement('p');
         if (item.status === 'pending') status.textContent = item.opponentId === Cloud.uid
             ? 'Te han retado; acepta para iniciar el plazo de siete días.'
@@ -109,9 +111,9 @@ function groupDuelRender(items) {
         else if (item.status === 'active') {
             status.textContent = `Activo hasta ${new Date(item.endsAt).toLocaleString('es-ES')}.`;
         } else if (item.status === 'completed') {
-            status.textContent = item.winnerName ? `Ganador: ${item.winnerName}.` : 'Empate o sin tiempos válidos.';
+            status.textContent = 'Plazo finalizado; no hay un ganador verificado.';
         } else status.textContent = 'Reto rechazado.';
-        card.append(title, segment, detail, status);
+        card.append(title, segment, detail, verification, status);
         if (item.status === 'pending' && item.opponentId === Cloud.uid) {
             const actions = document.createElement('div');
             actions.className = 'group-duel-actions';
