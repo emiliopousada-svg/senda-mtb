@@ -12,7 +12,11 @@ if (savedFountains.some(p => p && p.type === 'imported')) {
     savedFountains = savedFountains.filter(p => !(p && p.type === 'imported'));
     try { localStorage.setItem('mtb_pro_saved_fountains', JSON.stringify(savedFountains)); } catch (e) {}
 }
-let fountainMarkers = [];
+let poiMarkerGroup = null;
+const poiVisibleCategories = new Set();
+let offlineOsmPois = [];
+let poiOsmAttributionVisible = false;
+const POI_OSM_ATTRIBUTION = 'POI: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 function persistFountains() {
     try {
@@ -53,8 +57,13 @@ function poiSyncStorageKey(name) {
 const POI_TYPES = {
     fountain: { emoji: '🚰', defaultName: 'Fuente de Agua', ask: false, confirm: '¿Eliminar esta fuente guardada?' },
     bar:      { emoji: '🍺', defaultName: 'Bar', ask: true, prompt: 'Nombre del bar donde paras:', confirm: '¿Eliminar esta parada?' },
-    // Ya no se pueden añadir sitios de comida, pero los guardados se siguen mostrando y se pueden borrar.
-    food:     { emoji: '🍽️', defaultName: 'Sitio de comida', ask: true, prompt: 'Nombre del sitio de comida:', confirm: '¿Eliminar este sitio de comida?' }
+    food:     { emoji: '🍽️', defaultName: 'Sitio de comida', ask: true, prompt: 'Nombre del sitio de comida:', confirm: '¿Eliminar este sitio de comida?' },
+    repair:   { emoji: '🔧', defaultName: 'Taller de bicicletas', ask: true, prompt: 'Nombre del taller:', confirm: '¿Eliminar este taller?' },
+    viewpoint: { emoji: '🏔️', defaultName: 'Mirador', ask: true, prompt: 'Nombre del mirador:', confirm: '¿Eliminar este mirador?' },
+    hospital: { emoji: '🏥', defaultName: 'Centro sanitario', ask: true, prompt: 'Nombre del centro sanitario:', confirm: '¿Eliminar este centro sanitario?' },
+    pharmacy: { emoji: '💊', defaultName: 'Farmacia', ask: true, prompt: 'Nombre de la farmacia:', confirm: '¿Eliminar esta farmacia?' },
+    church: { emoji: '⛪', defaultName: 'Iglesia o lugar de culto', ask: true, prompt: 'Nombre del lugar:', confirm: '¿Eliminar este lugar?' },
+    shelter: { emoji: '🏠', defaultName: 'Refugio o albergue', ask: true, prompt: 'Nombre del refugio o albergue:', confirm: '¿Eliminar este lugar?' }
 };
 const IMPORTED_POI_CATEGORIES = {
     point: { emoji: '📍', label: 'Punto de interés' },
@@ -73,6 +82,30 @@ const IMPORTED_POI_CATEGORIES = {
     convenience: { emoji: '🛒', label: 'Tienda' }
 };
 const poiType = f => (POI_TYPES[f.type] ? f.type : 'fountain'); // las fuentes antiguas no tienen tipo
+
+function poiDisplayCategory(poi) {
+    if (poi.source === 'osm') return poi.category;
+    if (!poi.localOnly) return poiType(poi);
+    if (poi.category === 'drinking_water' || poi.category === 'fountain') return 'fountain';
+    if (poi.category === 'bar' || poi.category === 'cafe') return 'bar';
+    if (poi.category === 'restaurant' || poi.category === 'fast_food') return 'food';
+    if (poi.category === 'bicycle_repair_station' || poi.category === 'bicycle') return 'repair';
+    return 'other';
+}
+
+try {
+    const savedCategories = JSON.parse(localStorage.getItem('mtb_pro_visible_poi_categories') || '[]');
+    if (Array.isArray(savedCategories)) savedCategories.forEach(category => {
+        if (POI_TYPES[category] || category === 'other') poiVisibleCategories.add(category);
+    });
+} catch (error) {
+    console.warn('No se pudieron leer las categorías de puntos:', error);
+}
+
+function savePoiCategories() {
+    try { localStorage.setItem('mtb_pro_visible_poi_categories', JSON.stringify([...poiVisibleCategories])); }
+    catch (error) { console.warn('No se pudieron guardar las categorías de puntos:', error); }
+}
 
 async function syncSharedPois(manual = false) {
     if (!Cloud.server || !Cloud.loggedIn() || !navigator.onLine || poiSyncRunning
@@ -93,6 +126,7 @@ async function syncSharedPois(manual = false) {
         const incrementalUnsupportedKey = poiSyncStorageKey('incremental_unsupported');
         if (localStorage.getItem(incrementalUnsupportedKey) === '1') fullAudit = true;
         const syncStartedAt = Date.now();
+        const rejectedPoints = [];
         if (Cloud.loggedIn()) {
             let migrated = false;
             for (const f of savedFountains) {
@@ -133,6 +167,8 @@ async function syncSharedPois(manual = false) {
                             persistFountains();
                             continue;
                         }
+                        rejectedPoints.push({ type: payload.type, message: String(e.message || 'Error de validación') });
+                        continue;
                     }
                     throw e;
                 }
@@ -209,6 +245,11 @@ async function syncSharedPois(manual = false) {
             localStorage.setItem(cursorKey, new Date(Math.max(0, cursorBase - POI_SYNC_CURSOR_OVERLAP_MS)).toISOString());
         }
         if (fullAudit) localStorage.setItem(auditKey, String(Date.now()));
+        if (rejectedPoints.length) {
+            poiSyncLastError = `El servidor rechazó ${rejectedPoints.length} punto(s), incluidos ${rejectedPoints[0].type}: ${rejectedPoints[0].message}`.slice(0, 180);
+            poiSyncRetryAfter = Date.now() + 60000;
+            return false;
+        }
         poiSyncRetryAfter = 0;
         poiSyncLastError = '';
         return true;
@@ -229,10 +270,8 @@ function poiIcon(type) {
             className: 'poi-icon', iconSize: [40, 30], iconAnchor: [20, 15]
         });
     }
-    if (type === 'food') {
-        return L.divIcon({ html: '🍽️', className: 'poi-icon', iconSize: [30, 30], iconAnchor: [15, 15] });
-    }
-    return L.divIcon({ html: '🚰', className: 'poi-icon', iconSize: [30, 30], iconAnchor: [15, 15] });
+    const meta = POI_TYPES[type] || POI_TYPES.fountain;
+    return L.divIcon({ html: meta.emoji, className: 'poi-icon', iconSize: [30, 30], iconAnchor: [15, 15] });
 }
 
 function importedPoiIcon(category) {
@@ -242,10 +281,39 @@ function importedPoiIcon(category) {
 
 function loadSavedFountains() {
     if (!map) return;
-    fountainMarkers.forEach(m => map.removeLayer(m));
-    fountainMarkers = [];
+    if (!poiMarkerGroup) {
+        poiMarkerGroup = L.markerClusterGroup({ maxClusterRadius: 45, showCoverageOnHover: false, disableClusteringAtZoom: 17 }).addTo(map);
+    }
+    poiMarkerGroup.clearLayers();
+    const markers = [];
+    const showOsmAttribution = offlineOsmPois.some(poi => poiVisibleCategories.has(poiDisplayCategory(poi)));
+    if (typeof routeDirectionsAttributionControl !== 'undefined' && routeDirectionsAttributionControl
+        && showOsmAttribution !== poiOsmAttributionVisible) {
+        if (showOsmAttribution) routeDirectionsAttributionControl.addAttribution(POI_OSM_ATTRIBUTION);
+        else routeDirectionsAttributionControl.removeAttribution(POI_OSM_ATTRIBUTION);
+        poiOsmAttributionVisible = showOsmAttribution;
+    }
 
-    savedFountains.forEach(f => {
+    savedFountains.concat(offlineOsmPois).forEach(f => {
+        if (!poiVisibleCategories.has(poiDisplayCategory(f))) return;
+        if (f.source === 'osm') {
+            const meta = POI_TYPES[f.category];
+            if (!meta) return;
+            const wrap = document.createElement('div');
+            const strong = document.createElement('strong');
+            strong.textContent = `${meta.emoji} ${f.name || meta.defaultName}`;
+            const source = document.createElement('small');
+            source.textContent = 'OpenStreetMap · © OpenStreetMap contributors (ODbL)';
+            wrap.append(strong, document.createElement('br'), source);
+            if (f.waterNote) {
+                const note = document.createElement('small');
+                note.textContent = f.waterNote;
+                wrap.append(document.createElement('br'), note);
+            }
+            const marker = L.marker([f.lat, f.lng], { icon: poiIcon(f.category) }).bindPopup(wrap);
+            markers.push(marker);
+            return;
+        }
         if (f.localOnly) {
             const category = IMPORTED_POI_CATEGORIES[f.category] ? f.category : 'point';
             const wrap = document.createElement('div');
@@ -268,7 +336,8 @@ function loadSavedFountains() {
             btn.style.cssText = 'background:#d32f2f; color:white; border:none; padding:4px 8px; border-radius:4px; margin-top:5px; cursor:pointer; font-size:0.75rem;';
             btn.addEventListener('click', () => removeFountain(f.id));
             wrap.append(document.createElement('br'), btn);
-            fountainMarkers.push(L.marker([f.lat, f.lng], { icon: importedPoiIcon(category) }).addTo(map).bindPopup(wrap));
+            const marker = L.marker([f.lat, f.lng], { icon: importedPoiIcon(category) }).bindPopup(wrap);
+            markers.push(marker);
             return;
         }
         const type = poiType(f);
@@ -293,8 +362,10 @@ function loadSavedFountains() {
             wrap.append(document.createElement('br'), btn);
         }
 
-        fountainMarkers.push(L.marker([f.lat, f.lng], { icon: poiIcon(type) }).addTo(map).bindPopup(wrap));
+        const marker = L.marker([f.lat, f.lng], { icon: poiIcon(type) }).bindPopup(wrap);
+        markers.push(marker);
     });
+    poiMarkerGroup.addLayers(markers);
 }
 
 async function removeFountain(id) {
@@ -328,7 +399,12 @@ async function removeFountain(id) {
 let lastPoiAt = 0;
 async function addPoi(type) {
     const meta = POI_TYPES[type];
-    if (lastLat === null || lastLon === null) { toast('Buscando señal GPS para marcar tu ubicación exacta...'); return; }
+    if (!meta) return;
+    if (!Number.isFinite(lastLat) || !Number.isFinite(lastLon)
+        || !lastPositionAt || Date.now() - lastPositionAt > 60000) {
+        toast('Buscando una posición GPS actual para marcar el punto...');
+        return;
+    }
     if (Date.now() - lastPoiAt < 1500) return; // evita duplicados por doble toque
     lastPoiAt = Date.now();
     const lat = lastLat, lng = lastLon; // la posición del momento del toque
@@ -346,7 +422,13 @@ async function addPoi(type) {
         date: new Date().toLocaleDateString('es-ES'), pendingShare: true
     };
     savedFountains.push(point);
-    persistFountains();
+    if (!persistFountains()) {
+        savedFountains.pop();
+        return;
+    }
+    poiVisibleCategories.add(poiDisplayCategory(point));
+    savePoiCategories();
+    updatePoiControls();
     loadSavedFountains();
     const shared = await syncSharedPois();
     if (navigator.vibrate) navigator.vibrate(60);
@@ -357,6 +439,60 @@ async function addPoi(type) {
             ? 'El servidor no confirmó el punto; vuelve a sincronizar.'
             : poiSyncPendingMessage()}`);
 }
+
+function updatePoiControls() {
+    document.querySelectorAll('[data-poi-category]').forEach(input => {
+        input.checked = poiVisibleCategories.has(input.dataset.poiCategory);
+    });
+}
+
+async function refreshOfflinePois() {
+    offlineOsmPois = await loadOfflinePoiRegions();
+    loadSavedFountains();
+}
+
+const poiPanel = $('map-poi-panel');
+const poiButton = $('btn-map-pois');
+poiButton.addEventListener('click', () => {
+    poiPanel.hidden = !poiPanel.hidden;
+    poiButton.setAttribute('aria-expanded', String(!poiPanel.hidden));
+    poiButton.classList.toggle('active', !poiPanel.hidden);
+});
+poiPanel.addEventListener('click', event => {
+    const button = event.target.closest('button[data-poi-add]');
+    if (!button) return;
+    poiPanel.hidden = true;
+    poiButton.setAttribute('aria-expanded', 'false');
+    poiButton.classList.remove('active');
+    addPoi(button.dataset.poiAdd).catch(error => {
+        console.warn('No se pudo guardar el punto:', error);
+        toast('No se pudo guardar el punto de interés.');
+    });
+});
+document.addEventListener('change', event => {
+    const input = event.target;
+    if (!input.matches?.('input[data-poi-category]')) return;
+    if (input.checked) poiVisibleCategories.add(input.dataset.poiCategory);
+    else poiVisibleCategories.delete(input.dataset.poiCategory);
+    savePoiCategories();
+    updatePoiControls();
+    loadSavedFountains();
+});
+document.addEventListener('click', event => {
+    if (poiPanel.hidden || poiPanel.contains(event.target) || poiButton.contains(event.target)) return;
+    poiPanel.hidden = true;
+    poiButton.setAttribute('aria-expanded', 'false');
+    poiButton.classList.remove('active');
+});
+document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || poiPanel.hidden) return;
+    poiPanel.hidden = true;
+    poiButton.setAttribute('aria-expanded', 'false');
+    poiButton.classList.remove('active');
+    poiButton.focus();
+});
+
+updatePoiControls();
 
 window.addEventListener('online', syncSharedPois);
 document.addEventListener('visibilitychange', () => {

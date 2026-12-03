@@ -6,6 +6,8 @@ let groupJoined = false, groupSyncAvailable = false, friendsTimer = null, restor
 let restoreGroupQueuedContext = null;
 let friendsRefreshPending = false, lastLivePush = 0, lastFriendsRefreshAt = 0, livePushPending = false;
 let livePushPromise = null;
+let liveLocationConfirmedAt = 0;
+let liveLocationConfirmedKey = '';
 let friendsRefreshQueued = false, friendsRefreshContext = '';
 let lastGroupAuthRefreshAt = 0, lastGroupMembershipCheckAt = 0;
 let pendingLiveLocation = null, pendingLiveLocationLoaded = false;
@@ -30,6 +32,40 @@ function groupName() { return Cloud.groupCode || ''; }
 
 function groupLocationSharingEnabled() {
     return typeof safetyGroupTrackingEnabled === 'function' && safetyGroupTrackingEnabled();
+}
+
+function groupLiveSharingState() {
+    if (!groupLocationSharingEnabled() || !groupJoined || !Cloud.loggedIn()
+        || typeof isRecording === 'undefined' || !isRecording
+        || typeof isPaused === 'undefined' || isPaused
+        || (typeof recordingIndoor !== 'undefined' && recordingIndoor)) return 'off';
+    if (!navigator.onLine || !liveLocationConfirmedAt
+        || liveLocationConfirmedKey !== liveLocationIdentityKey()
+        || Date.now() - liveLocationConfirmedAt >= FRIEND_STALE_MS
+        || typeof lastPositionAt === 'undefined' || !Number.isFinite(lastPositionAt)
+        || Date.now() - lastPositionAt >= FRIEND_STALE_MS) return 'pending';
+    return 'active';
+}
+
+function updateGroupLiveSharingIndicator() {
+    const button = $('btn-start');
+    if (!button) return;
+    const state = groupLiveSharingState();
+    const description = {
+        active: 'Posición compartida con el grupo',
+        pending: 'Posición del grupo pendiente de envío',
+        off: 'Envío de posición al grupo desactivado o en pausa'
+    }[state];
+    button.dataset.groupSharing = state;
+    button.title = `${description}. Mantén pulsado 1 segundo para iniciar, pausar o reanudar.`;
+    const label = $('lbl-start');
+    button.setAttribute('aria-label', `${label?.textContent || 'Actividad'}. ${description}`);
+    const panelToggle = $('map-panel-toggle');
+    if (panelToggle) {
+        panelToggle.dataset.groupSharing = state;
+        panelToggle.title = description;
+        panelToggle.setAttribute('aria-description', description);
+    }
 }
 
 function groupLiveLocationIntervalMs() {
@@ -915,6 +951,9 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
             return;
         }
         lastLivePush = Date.now();
+        liveLocationConfirmedAt = lastLivePush;
+        liveLocationConfirmedKey = liveLocationIdentityKey();
+        updateGroupLiveSharingIndicator();
         if (pendingLiveLocation && pendingLiveLocation.revision === snapshot.revision) {
             await clearPendingLiveLocation();
         } else if (pendingLiveLocation) {
@@ -926,6 +965,9 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
         }
         refreshFriends();
     } catch (e) {
+        liveLocationConfirmedAt = 0;
+        liveLocationConfirmedKey = '';
+        updateGroupLiveSharingIndicator();
         console.warn('No se pudo compartir la ubicaci\u00f3n:', e);
         if ((e.status === 401 || e.status === 403) && !authRetried) {
             const identity = liveLocationIdentityKey();
@@ -977,10 +1019,16 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
 }
 
 async function removeMyLiveLocation({ waitForPendingPush = false } = {}) {
+    liveLocationConfirmedAt = 0;
+    liveLocationConfirmedKey = '';
+    updateGroupLiveSharingIndicator();
     if (waitForPendingPush && livePushPromise) {
         try { await livePushPromise; }
         catch (error) { console.warn('No se pudo completar el envío de ubicación pendiente:', error); }
     }
+    liveLocationConfirmedAt = 0;
+    liveLocationConfirmedKey = '';
+    updateGroupLiveSharingIndicator();
     const server = Cloud.server;
     const ownerId = Cloud.uid;
     const activeGroup = groupJoined ? groupName() : '';
@@ -1228,6 +1276,14 @@ $('btn-leave').addEventListener('click', leaveGroupLocally);
 // ============================================================
 
 window.addEventListener('online', restoreGroup);
+window.addEventListener('offline', () => {
+    liveLocationConfirmedAt = 0;
+    liveLocationConfirmedKey = '';
+    updateGroupLiveSharingIndicator();
+});
+setInterval(() => {
+    if (document.visibilityState === 'visible') updateGroupLiveSharingIndicator();
+}, 5000);
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return;
     if (hasPendingGroupLeave()) restoreGroup();

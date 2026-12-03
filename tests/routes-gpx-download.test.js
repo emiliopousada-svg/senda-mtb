@@ -81,6 +81,30 @@ test('native GPX sharing writes a file attachment with a save/share dialog title
     ]);
 });
 
+test('native GPX sharing reuses an existing cache directory and propagates other errors', async () => {
+    const nativeSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'native-app.mjs'), 'utf8');
+    const nativeStart = nativeSource.indexOf('export async function shareFile(');
+    const calls = [];
+    let mkdirError = { code: 'OS-PLUG-FILE-0010' };
+    const context = vm.createContext({
+        Directory: { Cache: 'cache' },
+        Encoding: { UTF8: 'utf8' },
+        Filesystem: {
+            async mkdir() { throw mkdirError; },
+            async writeFile(options) { calls.push(options.path); return { uri: 'file:///cache/share/Bosque.gpx' }; }
+        },
+        Share: { async share(options) { calls.push(options.files[0]); } }
+    });
+    vm.runInContext(nativeSource.slice(nativeStart).replace('export async function', 'async function'), context);
+
+    await context.shareFile('Bosque.gpx', '<gpx/>');
+    assert.deepEqual(calls, ['share/Bosque.gpx', 'file:///cache/share/Bosque.gpx']);
+
+    mkdirError = new Error('Storage unavailable');
+    await assert.rejects(context.shareFile('Bosque.gpx', '<gpx/>'), /Storage unavailable/);
+    assert.equal(calls.length, 2);
+});
+
 test('saved GPX export safely handles missing route names', async () => {
     const helperStart = routesSource.indexOf('function routeGpxFilename(route) {');
     const helperEnd = routesSource.indexOf('\nasync function shareSavedRoute(route)', helperStart);
@@ -123,6 +147,29 @@ test('saved TCX export uses a safe filename and the TCX media type', async () =>
         'Bosque.tcx', '<TrainingCenterDatabase/>', 'application/vnd.garmin.tcx+xml'
     ]]);
     assert.deepEqual(messages, ['Preparando archivo TCX para guardar o compartir...']);
+});
+
+test('saved TCX export explains missing times and does not download', async () => {
+    const helperStart = routesSource.indexOf('function routeGpxFilename(route) {');
+    const helperEnd = routesSource.indexOf('\nasync function shareSavedRoute(route)', helperStart);
+    const messages = [];
+    const downloads = [];
+    const context = vm.createContext({
+        routeToTcx() {
+            const error = new Error('Esta ruta no tiene tiempos válidos en todos sus puntos. Expórtala como GPX.');
+            error.code = 'TCX_MISSING_TIME';
+            throw error;
+        },
+        async download(...args) { downloads.push(args); },
+        toast(message) { messages.push(message); },
+        console: { warn() {} }
+    });
+    vm.runInContext(routesSource.slice(helperStart, helperEnd), context);
+
+    await context.exportSavedRouteTcx({ name: 'Bosque' });
+
+    assert.deepEqual(downloads, []);
+    assert.equal(messages.at(-1), 'Esta ruta no tiene tiempos válidos en todos sus puntos. Expórtala como GPX.');
 });
 
 test('native GPX cancellation is not reported as a successful download', async () => {

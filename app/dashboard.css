@@ -93,15 +93,15 @@
 .profile-editor-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
 .profile-editor-actions .btn { flex:1 1 170px; min-height:40px; }
 .profile-stat-grid { display:grid; width:min(100%,520px); grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin-inline:auto; }
-.profile-stat-card { position:relative; display:grid; min-width:0; min-height:98px; aspect-ratio:1.28/1; align-content:center; justify-items:center; gap:7px; overflow:hidden; padding:10px 8px; border:1px solid rgba(255,118,31,.3); border-radius:12px; background-color:#101317; background-position:center; background-size:cover; background-repeat:no-repeat; color:#f4f6fa; font:inherit; text-align:center; cursor:pointer; box-shadow:0 6px 16px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.1); transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease; }
-.profile-stat-card:hover { transform:translateY(-2px); border-color:rgba(255,142,69,.65); box-shadow:0 9px 20px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.14); }
+.profile-stat-card { display:grid; min-width:0; min-height:78px; align-content:center; justify-items:center; gap:8px; padding:11px 12px; border:1px solid rgba(255,255,255,.12); border-radius:6px; background-color:#1b2026; background-size:cover; background-repeat:no-repeat; color:#f4f6fa; font:inherit; text-align:center; cursor:pointer; transition:border-color .15s ease; }
+.profile-stat-card:hover { border-color:rgba(255,255,255,.3); }
 .profile-stat-icon { display:none; }
-.profile-stat-label,.profile-stat-card strong { position:relative; z-index:1; display:block; width:100%; max-width:100%; overflow-wrap:anywhere; text-align:center; text-shadow:0 1px 6px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.65); }
-.profile-stat-label { color:#f1f5fa; font-size:.65rem; font-weight:800; line-height:1.25; }
-.profile-stat-card strong { color:#fff; font-size:.94rem; font-variant-numeric:tabular-nums; font-weight:820; line-height:1.15; }
-.profile-stat-distance { background-image:linear-gradient(rgba(7,9,13,.54),rgba(7,9,13,.58)),url("profile-distance-card.png"); }
-.profile-stat-ascent { background-image:linear-gradient(rgba(7,9,13,.5),rgba(7,9,13,.58)),url("profile-ascent-card.png"); }
-.profile-stat-time { background-image:linear-gradient(rgba(7,9,13,.52),rgba(7,9,13,.58)),url("profile-time-card.png"); }
+.profile-stat-label,.profile-stat-card strong { display:block; width:100%; max-width:100%; overflow-wrap:anywhere; text-align:center; }
+.profile-stat-label { color:#aeb8c2; font-size:.62rem; font-weight:700; line-height:1.25; }
+.profile-stat-card strong { color:#f4f6fa; font-size:.94rem; font-variant-numeric:tabular-nums; font-weight:760; line-height:1.15; }
+.profile-stat-distance { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("routes-hero-mountains.png"); background-position:center,right center; }
+.profile-stat-ascent { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.58)),url("profile-hero.png"); background-position:center,center; }
+.profile-stat-time { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("stats-hero.png"); background-position:center,right center; }
 .profile-ride-count { grid-column:1/-1; margin:0; color:#8591a0; font-size:.64rem; text-align:right; }
 .profile-bike-card,.profile-panel { padding:14px; }
 .profile-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -1519,6 +1519,8 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 @keyframes map-recording-hold-fill { to { transform:scaleX(1); } }
 .map-recording-hold-hint { grid-column:1/-1; margin:-3px 0 0; color:#aab5c3; font-size:.62rem; line-height:1.25; text-align:center; }
 .map-recording-actions #btn-start.recording { border-color:#ff9d22; color:#fff; background:linear-gradient(100deg,rgba(83,45,9,.88),rgba(20,15,10,.96)); }
+.map-recording-actions #btn-start[data-group-sharing="active"],.map-recording-actions #btn-start.recording[data-group-sharing="active"] { border-color:#60db87; box-shadow:inset 0 0 0 1px #60db87; }
+.map-recording-actions #btn-start[data-group-sharing="pending"],.map-recording-actions #btn-start.recording[data-group-sharing="pending"] { border-style:dashed; border-color:#ffd36b; }
 .map-recording-actions #ico-start { color:#ff741d; font-size:1.45rem; font-weight:900; letter-spacing:-.1em; }
 .map-recording-actions #btn-follow-route { border:1px solid rgba(92,174,255,.55); color:#eaf5ff; background:linear-gradient(120deg,rgba(24,66,94,.96),rgba(15,30,43,.98)); box-shadow:0 8px 22px rgba(0,0,0,.2); }
 .map-recording-actions #btn-follow-route.is-cancel,.map-recording-actions #btn-stop { border:0; color:#fff; background:linear-gradient(120deg,#f12e39,#b50012); box-shadow:0 8px 22px rgba(219,0,20,.25); }
@@ -1544,6 +1546,8 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 #page-map.panel-collapsed .map-panel-toggle {
     bottom:calc(var(--map-panel-h,100px) + var(--map-nav-offset,0px) - 8px);
 }
+#page-map.panel-collapsed .map-panel-toggle[data-group-sharing="active"] { border-color:#60db87; box-shadow:inset 0 0 0 1px #60db87; }
+#page-map.panel-collapsed .map-panel-toggle[data-group-sharing="pending"] { border-color:#ffd36b; border-style:dashed; }
 #page-map .map-bottom-panel { transition:opacity .24s ease,transform .32s cubic-bezier(.2,.8,.2,1); }
 #page-map .side-controls,#page-map .map-zoom-controls { transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .22s ease; }
 #page-map.side-controls-collapsed .side-controls { opacity:0; transform:translateX(calc(-100% - 20px)); pointer-events:none; }

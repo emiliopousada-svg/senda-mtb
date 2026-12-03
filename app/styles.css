@@ -397,6 +397,27 @@ html, body {
     color: #ffad77;
 }
 #btn-map-cockpit:focus-visible { outline: 2px solid #ff9858; outline-offset: 2px; }
+.map-poi-panel {
+    position: absolute;
+    left: calc(100% + 10px);
+    bottom: 0;
+    width: min(230px, calc(100vw - 90px));
+    padding: 12px;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 8px;
+    background: rgba(25, 29, 33, .97);
+    box-shadow: 0 4px 16px rgba(0,0,0,.4);
+    color: #fff;
+}
+.map-poi-panel[hidden] { display: none; }
+.map-poi-panel strong { display: block; margin-bottom: 8px; font-size: .9rem; }
+.poi-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.poi-add-grid button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px; border: 1px solid rgba(255,255,255,.16); border-radius: 4px; background: #303438; color: #fff; font-size: .75rem; cursor: pointer; }
+.poi-add-grid button span, .poi-add-grid button img { width: 24px; flex: 0 0 24px; text-align: center; }
+.poi-add-grid button img { height: 20px; object-fit: contain; }
+@media (max-height: 500px) {
+    .map-poi-panel { top: 0; bottom: auto; max-height: calc(100dvh - 100px); overflow-y: auto; }
+}
 .map-zoom-controls {
     position: absolute;
     top: calc(env(safe-area-inset-top, 0px) + 190px);
@@ -1859,7 +1880,7 @@ body {
     cursor: pointer;
 }
 .routes-load-more:hover { background: rgba(255, 106, 0, .18); }
-.routes-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.routes-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; margin: 12px 0; }
 .routes-filters > div { min-width: 0; }
 .routes-filters label { display: block; margin-bottom: 4px; }
 .routes-filters select { width: 100%; min-width: 0; padding: 10px; }

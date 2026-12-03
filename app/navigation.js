@@ -264,7 +264,7 @@ function renderPage(index) {
     }
 }
 
-function goToPage(index) {
+function goToPage(index, { resetScroll = false } = {}) {
     if (!Number.isInteger(index) || index < 0 || index >= swiper.children.length) {
         console.warn('Se ignoró una navegación a una pantalla no válida:', index);
         return;
@@ -274,6 +274,7 @@ function goToPage(index) {
         if (pageHistory.length > 20) pageHistory.shift();
     }
     renderPage(index);
+    if (resetScroll) swiper.children[index].scrollTop = 0;
 }
 
 function previousMainMenuPage(index) {

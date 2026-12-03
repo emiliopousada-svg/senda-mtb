@@ -6,6 +6,7 @@ const toolsWorkspaceIds = [
     'recording-settings-workspace',
     'sensors-workspace',
     'maps-workspace',
+    'pois-workspace',
     'misc-settings-workspace'
 ];
 
@@ -74,6 +75,9 @@ document.querySelector('.tools-grid')?.addEventListener('click', event => {
         case 'maps':
             toolsOpenWorkspace('maps-workspace');
             openOfflineMaps();
+            break;
+        case 'pois':
+            toolsOpenWorkspace('pois-workspace');
             break;
         case 'misc-settings':
             toolsOpenWorkspace('misc-settings-workspace');

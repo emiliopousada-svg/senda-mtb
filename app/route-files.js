@@ -80,9 +80,13 @@ function routeToTcx(r) {
             segmentOpen = true;
         }
         validPointCount++;
-        out.push('<Trackpoint>');
         const time = Number.isFinite(point[3]) ? new Date(point[3]) : null;
-        if (time && Number.isFinite(time.getTime())) out.push(`<Time>${time.toISOString()}</Time>`);
+        if (!time || !Number.isFinite(time.getTime()) || time.getUTCFullYear() < 1 || time.getUTCFullYear() > 9999) {
+            const error = new Error('Esta ruta no tiene tiempos válidos en todos sus puntos. Expórtala como GPX.');
+            error.code = 'TCX_MISSING_TIME';
+            throw error;
+        }
+        out.push('<Trackpoint>', `<Time>${time.toISOString()}</Time>`);
         out.push('<Position>', `<LatitudeDegrees>${point[0]}</LatitudeDegrees>`,
             `<LongitudeDegrees>${point[1]}</LongitudeDegrees>`, '</Position>');
         if (Number.isFinite(point[2])) out.push(`<AltitudeMeters>${point[2]}</AltitudeMeters>`);

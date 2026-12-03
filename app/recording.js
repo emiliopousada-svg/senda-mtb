@@ -460,6 +460,7 @@ function stopTimers() {
 function setBtnState(s) {
     btnStart.classList.toggle('recording', s !== 'idle');
     lblStart.textContent = { idle: 'Iniciar actividad', recording: 'Pausar actividad', paused: 'Reanudar actividad', 'auto-paused': 'Pausa automática' }[s];
+    if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
     icoStart.textContent = s === 'recording' ? 'Ⅱ' : '▶';
     $('map-live-title').textContent = ({ idle: 'Lista para grabar', recording: 'Grabación en directo', paused: 'Actividad en pausa', 'auto-paused': 'Pausa automática' })[s];
     $('page-map').dataset.recordingState = s;
@@ -1004,7 +1005,14 @@ async function finishRecording() {
     const hasRoute = hasGpsTrack || hasIndoorActivity;
     let routeName = null;
     if (hasRoute) {
-        routeName = await promptRequiredRouteName(fmtDate(startedAt));
+        const startTime = new Date(startedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+        const baseName = `${fmtDate(startedAt)} · ${startTime}`;
+        const prefix = routeActivityPrefix(recordingActivityType, recordingIndoor);
+        const existingNames = new Set(savedRoutes.map(route => route.name));
+        let suggestedName = baseName;
+        let number = 2;
+        while (existingNames.has(`${prefix}${suggestedName}`)) suggestedName = `${baseName} (${number++})`;
+        routeName = await promptRequiredRouteName(suggestedName);
         if (routeName === null) {
             toast('La ruta no se ha guardado; puedes finalizarla cuando quieras.');
             return;

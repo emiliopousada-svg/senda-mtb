@@ -636,7 +636,7 @@ async function exportSavedRouteTcx(route) {
         await download(routeTcxFilename(route), routeToTcx(route), 'application/vnd.garmin.tcx+xml');
     } catch (error) {
         console.warn('No se pudo exportar la ruta TCX:', error);
-        toast('No se pudo exportar la ruta TCX.');
+        toast(error?.code === 'TCX_MISSING_TIME' ? error.message : 'No se pudo exportar la ruta TCX.');
     }
 }
 
@@ -666,6 +666,7 @@ async function shareSavedRoute(route) {
 
 function setRoutesTab(tab) {
     if (tab === 'community' && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
+    const changedTab = routesTab !== tab;
     routesTab = tab;
     if (tab === 'trash') {
         DB.purgeExpiredTrashedRoutes()
@@ -675,13 +676,17 @@ function setRoutesTab(tab) {
                 toast('No se pudieron actualizar las rutas caducadas de la papelera.', 6000);
             });
     }
-    routesShowAll = tab === 'pending' || tab === 'virtual';
+    routesShowAll = tab === 'virtual';
+    if (changedTab) {
+        $('route-activity-filter').value = 'all';
+    }
     if (tab === 'done' || tab === 'pending' || tab === 'virtual') $('route-sort-filter').value = routeSortByTab[tab];
     const communityTab = tab === 'community';
     document.querySelectorAll('[data-routes-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.routesTab === tab)));
     routesUpdateImportAccess();
-    $('routes-latest-section').hidden = tab !== 'done';
-    $('routes-show-all').hidden = tab !== 'done';
+    $('routes-latest-section').hidden = tab !== 'done' && tab !== 'pending';
+    $('routes-show-all').hidden = tab !== 'done' && tab !== 'pending';
+    $('routes-latest-title').textContent = tab === 'pending' ? 'Últimas rutas guardadas' : 'Últimas actividades';
     $('community-tab').hidden = !communityTab;
     $('routes-tab-hint').textContent = tab === 'done'
         ? 'Tus rutas, ordenadas por fecha de realización (más reciente primero). También puedes ordenarlas por distancia, tiempo o desnivel.'
@@ -695,7 +700,10 @@ function setRoutesTab(tab) {
     renderSavedRoutes();
     if (communityTab && typeof loadCommunityRoutes === 'function') loadCommunityRoutes();
 }
-document.querySelectorAll('[data-routes-tab]').forEach(b => b.addEventListener('click', () => setRoutesTab(b.dataset.routesTab)));
+document.querySelectorAll('[data-routes-tab]').forEach(b => b.addEventListener('click', () => {
+    setRoutesTab(b.dataset.routesTab);
+    $('page-routes').scrollTop = 0;
+}));
 
 function routeCreatorName(route) {
     return String(Cloud.nickname || route.createdBy || 'Usuario local').trim();
@@ -725,15 +733,8 @@ function renderSavedRoutes() {
     updateRouteSummaryCounts();
     $('route-list-controls').hidden = communityTab || trashTab || (!routesShowAll && !pendingTab);
     $('route-activity-filter-field').hidden = virtualTab;
-    $('route-user-filter-field').hidden = virtualTab;
     c.hidden = communityTab;
     $('routes-show-all').innerHTML = routesShowAll ? 'Ver menos <span aria-hidden="true">↑</span>' : 'Ver todas <span aria-hidden="true">→</span>';
-    const userFilter = $('route-user-filter');
-    const selectedUser = userFilter.value;
-    const users = [...new Set(tabRoutes.map(routeCreatorName))].sort((a, b) => a.localeCompare(b, 'es'));
-    userFilter.replaceChildren(new Option('Todos los usuarios', ''));
-    users.forEach(user => userFilter.add(new Option(user, user)));
-    userFilter.value = users.includes(selectedUser) ? selectedUser : '';
     if (tabRoutes.length === 0) {
         const e = document.createElement('div');
         e.className = 'routes-empty';
@@ -749,9 +750,7 @@ function renderSavedRoutes() {
     }
     const applyFilters = !virtualTab && (routesShowAll || pendingTab);
     const filter = applyFilters ? $('route-activity-filter').value : 'all';
-    const user = applyFilters ? userFilter.value : '';
     const visibleRoutes = tabRoutes.filter(route => {
-        if (user && routeCreatorName(route) !== user) return false;
         if (filter === 'all') return true;
         const activityType = activityTypeForRoute(route);
         const groupKey = activityType || 'other';
@@ -767,8 +766,8 @@ function renderSavedRoutes() {
     const sortedRoutes = trashTab
         ? visibleRoutes.slice().sort((a, b) => Number(b.trashedAt) - Number(a.trashedAt))
         : sortRoutesForList(visibleRoutes, $('route-sort-filter').value || 'recent', routesTab);
-    const routesToRender = !routesShowAll && !pendingTab && !trashTab
-        ? sortedRoutes.slice(0, 3)
+    const routesToRender = !routesShowAll && !virtualTab && !trashTab
+        ? sortedRoutes.slice(0, 5)
         : sortedRoutes;
     routeRenderState = {
         container: c,
@@ -1218,7 +1217,6 @@ async function openSavedRouteDetail(route, options = {}) {
 
 routesFillActivityFilter($('route-activity-filter'));
 $('route-activity-filter').addEventListener('change', renderSavedRoutes);
-$('route-user-filter').addEventListener('change', renderSavedRoutes);
 $('route-sort-filter').addEventListener('change', () => {
     if (routesTab === 'done' || routesTab === 'pending') routeSortByTab[routesTab] = $('route-sort-filter').value;
     renderSavedRoutes();

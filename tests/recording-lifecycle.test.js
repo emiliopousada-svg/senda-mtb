@@ -759,6 +759,31 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true) {
     return { context, elements, calls, storageCalls };
 }
 
+test('recordings on the same day suggest their start time and preserve custom names', async () => {
+    const names = [];
+    for (const startedAt of ['2026-11-24T08:00:00Z', '2026-11-24T11:00:00Z']) {
+        const { context, savedRoutes } = recordingFinishContext();
+        context.startedAt = startedAt;
+        context.promptRequiredRouteName = async suggestion => suggestion;
+        await context.finishRecording();
+        names.push(savedRoutes[0].name);
+    }
+    assert.notEqual(names[0], names[1]);
+    assert.match(names[0], /^🚵 MTB · 2026-11-24 · \d{2}:\d{2}$/);
+
+    const duplicate = recordingFinishContext();
+    duplicate.context.startedAt = '2026-11-24T08:00:00Z';
+    duplicate.savedRoutes.push({ name: names[0] }, { name: `${names[0]} (2)` });
+    duplicate.context.promptRequiredRouteName = async suggestion => suggestion;
+    await duplicate.context.finishRecording();
+    assert.equal(duplicate.savedRoutes[0].name, `${names[0]} (3)`);
+
+    const { context, savedRoutes } = recordingFinishContext();
+    context.promptRequiredRouteName = async () => 'Ruta personalizada';
+    await context.finishRecording();
+    assert.equal(savedRoutes[0].name, '🚵 MTB · Ruta personalizada');
+});
+
 for (const failingEffect of ['renderSavedRoutes', 'refreshStats', 'syncRoutes']) {
     test(`finishing a saved route still clears recording state if ${failingEffect} fails`, async () => {
         const { context, calls, savedRoutes } = recordingFinishContext({ failingEffect });

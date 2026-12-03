@@ -719,6 +719,7 @@ async function logoutCloudAccount() {
     const generation = Cloud.authGeneration;
     const sameAuthContext = () => Cloud.server === server && Cloud.uid === uid
         && Cloud.authGeneration === generation;
+    let revokedRemotely = true;
     try {
         await stopGroup();
         if (!sameAuthContext()) return;
@@ -727,8 +728,13 @@ async function logoutCloudAccount() {
         } catch (error) {
             if (error.status !== 401) {
                 console.error('No se pudo revocar la sesión en PocketBase:', error);
-                toast('No se pudo cerrar sesión en el servidor. Sigues conectado en este dispositivo.', 6000);
-                return;
+                const closeLocally = await modal({
+                    message: 'No se pudo cerrar la sesión en el servidor. ¿Cerrar solo en este dispositivo? Las sesiones y los tokens existentes seguirán activos hasta que caduquen o se revoquen.',
+                    ok: 'Cerrar solo aquí',
+                    cancel: 'Seguir conectado'
+                });
+                if (!closeLocally) return;
+                revokedRemotely = false;
             }
         }
         if (!sameAuthContext()) return;
@@ -740,7 +746,9 @@ async function logoutCloudAccount() {
         }
         renderFriends();
         renderAccount();
-        toast('Sesión cerrada en todos tus dispositivos. Vuelve a iniciar sesión en los demás.');
+        toast(revokedRemotely
+            ? 'Sesión cerrada en todos tus dispositivos. Vuelve a iniciar sesión en los demás.'
+            : 'Sesión cerrada solo en este dispositivo. El servidor no pudo revocar las demás sesiones.', 6000);
     } finally {
         logoutInFlight = false;
         Cloud.logoutInProgress = false;
@@ -1017,6 +1025,7 @@ async function init() {
     setBtnState('idle');
     updateCenterBtn();
     loadSavedFountains();
+    refreshOfflinePois().catch(error => console.warn('No se pudieron cargar los puntos offline:', error));
 
     try {
         await DB.open();

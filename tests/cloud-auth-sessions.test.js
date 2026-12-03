@@ -565,6 +565,20 @@ test('cloud API requests can stay pinned to the server captured by a sync', asyn
     assert.deepEqual(serverStatuses, [['connected', 'https://old.example']]);
 });
 
+test('a server error marks the server offline instead of connected', async () => {
+    const statuses = [];
+    const context = vm.createContext({
+        APP_CONFIG: {}, CLOUD_TIMEOUT_MS: 1000, AbortController, FormData, URL, clearTimeout, setTimeout,
+        Cloud: { server: 'https://server.example', async getSessionToken() { return null; } },
+        dashboardSetServerStatus: (...args) => statuses.push(args),
+        isRetryableCloudStatus: status => status >= 500,
+        fetch: async () => ({ ok: false, status: 502, json: async () => ({ message: 'Bad Gateway' }) })
+    });
+    vm.runInContext(sourceBetween('async function cloudApi(', '\nfunction normalizeServer(', cloudApiSource), context);
+    await assert.rejects(context.cloudApi('/api/test'), /Bad Gateway/);
+    assert.deepEqual(statuses, [['offline', 'https://server.example']]);
+});
+
 test('cloud API refreshes active sessions before normal requests but not auth-refresh itself', async () => {
     const calls = [];
     const context = vm.createContext({
@@ -1937,6 +1951,7 @@ test('logout keeps local credentials when server revocation fails', async () => 
     context.renderFriends = () => {};
     context.renderAccount = () => {};
     context.toast = message => toasts.push(message);
+    context.modal = async () => false;
     context.console = { error() {} };
     vm.runInContext(
         `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
@@ -1947,7 +1962,57 @@ test('logout keeps local credentials when server revocation fails', async () => 
 
     assert.equal(context.Cloud.loggedIn(), true);
     assert.equal(context.Cloud.uid, 'user-1');
-    assert.match(toasts[0], /Sigues conectado en este dispositivo/);
+    assert.equal(toasts.length, 0);
+});
+
+test('logout can clear only this device after explicit confirmation when the server is unavailable', async () => {
+    const { context } = cloudContext(async () => { throw new Error('network unavailable'); });
+    const toasts = [];
+    context.Cloud.setSession({ id: 'user-1' });
+    context.stopGroup = async () => {};
+    context.renderFriends = () => {};
+    context.renderAccount = () => {};
+    context.toast = message => toasts.push(message);
+    context.modal = async options => {
+        assert.match(options.message, /tokens existentes seguirán activos/);
+        return true;
+    };
+    context.console = { error() {} };
+    vm.runInContext(
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        context
+    );
+
+    await context.logoutCloudAccount();
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.equal(context.Cloud.uid, '');
+    assert.match(toasts[0], /solo en este dispositivo/);
+});
+
+test('a late local logout confirmation cannot clear a different session', async () => {
+    let confirmLogout;
+    const confirmation = new Promise(resolve => { confirmLogout = resolve; });
+    const { context } = cloudContext(async () => { throw new Error('network unavailable'); });
+    context.Cloud.setSession({ id: 'user-a' });
+    context.stopGroup = async () => {};
+    context.renderFriends = () => {};
+    context.renderAccount = () => {};
+    context.toast = () => {};
+    context.modal = () => confirmation;
+    context.console = { error() {} };
+    vm.runInContext(
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        context
+    );
+
+    const logout = context.logoutCloudAccount();
+    await new Promise(resolve => setImmediate(resolve));
+    context.Cloud.clearSession();
+    context.Cloud.setSession({ id: 'user-b' });
+    confirmLogout(true);
+    await logout;
+    assert.equal(context.Cloud.uid, 'user-b');
+    assert.equal(context.Cloud.loggedIn(), true);
 });
 
 test('a late group stop does not clear a session created on another server', async () => {

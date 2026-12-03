@@ -218,6 +218,24 @@ test('page navigation translates to each page actual offset', () => {
     });
 });
 
+test('bottom navigation resets each destination even when already selected', () => {
+    const { context, swiper } = navigationContext(
+        [0, 390, 780, 1170, 1560, 1950, 2340, 2730],
+        [390, 390, 390, 390, 390, 390, 390, 390]
+    );
+    for (const index of [5, 3, 0, 2, 1, 4]) {
+        swiper.children[index].scrollTop = 300;
+        context.goToPage(index, { resetScroll: true });
+        assert.equal(swiper.children[index].scrollTop, 0);
+        swiper.children[index].scrollTop = 200;
+        context.goToPage(index, { resetScroll: true });
+        assert.equal(swiper.children[index].scrollTop, 0);
+    }
+    swiper.children[3].scrollTop = 150;
+    context.goToPage(3);
+    assert.equal(swiper.children[3].scrollTop, 150);
+});
+
 test('route page resources are released on exit and refreshed on return', () => {
     const { context, routeResourceEvents } = navigationContext(
         [0, 390, 780, 1170, 1560, 1950, 2340, 2730],

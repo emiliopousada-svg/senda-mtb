@@ -51,6 +51,16 @@ function loadMigration(fileName) {
     return { up, down };
 }
 
+test('map POI type migration preserves existing types and adds new categories idempotently', () => {
+    const migration = loadMigration('1796300000_expand_map_poi_types.js');
+    const field = { type: 'select', values: ['fountain', 'bar', 'food'] };
+    const collection = { fields: { getByName: () => field } };
+    const app = { findCollectionByNameOrId: () => collection, save() {} };
+    migration.up(app);
+    migration.up(app);
+    assert.deepEqual(Array.from(field.values), ['fountain', 'bar', 'food', 'repair', 'viewpoint', 'hospital', 'pharmacy', 'church', 'shelter']);
+});
+
 test('sourcePath index migration permits multiple existing empty paths', () => {
     const migration = loadMigration('1794835006_add_community_route_source_path.js');
     const fields = [];

@@ -100,13 +100,9 @@ function dashboardUpdateGpsStatus() {
 }
 
 function dashboardUpdateNetworkStatus() {
-    const status = $('dashboard-network-status');
-    const online = navigator.onLine;
-    if (status) {
-        status.classList.toggle('connected', online);
-        status.classList.toggle('offline', !online);
-        status.setAttribute('aria-label', online ? 'Conexión a internet disponible' : 'Sin conexión a internet');
-        status.innerHTML = online ? '<i></i><span>En línea</span>' : '<i></i><span>Sin conexión</span>';
+    if (!navigator.onLine) {
+        dashboardCancelServerHealthRequest();
+        dashboardSetServerStatus('offline');
     }
 
     if (typeof renderProfileManualSyncButton === 'function') renderProfileManualSyncButton();
@@ -121,7 +117,6 @@ function dashboardSetServerStatus(state, server) {
         }
     }
     const indicator = $('acc-server-status');
-    if (!indicator) return;
     const status = {
         checking: ['Comprobando…', 'Estado del servidor: comprobando'],
         connected: ['Conectado', 'Estado del servidor: conectado'],
@@ -129,12 +124,22 @@ function dashboardSetServerStatus(state, server) {
     }[state];
     if (!status) return;
 
-    indicator.classList.toggle('connected', state === 'connected');
-    indicator.classList.toggle('offline', state === 'offline');
-    indicator.setAttribute('aria-label', status[1]);
-    indicator.title = status[1];
-    const label = indicator.querySelector('span');
-    if (label) label.textContent = status[0];
+    if (indicator) {
+        indicator.classList.toggle('connected', state === 'connected');
+        indicator.classList.toggle('offline', state === 'offline');
+        indicator.setAttribute('aria-label', status[1]);
+        indicator.title = status[1];
+        const label = indicator.querySelector('span');
+        if (label) label.textContent = status[0];
+    }
+    const homeStatus = $('dashboard-network-status');
+    if (homeStatus) {
+        homeStatus.classList.toggle('connected', state === 'connected');
+        homeStatus.classList.toggle('offline', state === 'offline');
+        homeStatus.setAttribute('aria-label', status[1]);
+        homeStatus.title = status[1];
+        homeStatus.innerHTML = `<i></i><span>Servidor: ${status[0].toLowerCase()}</span>`;
+    }
 }
 
 let dashboardServerHealthCheckId = 0;
@@ -153,6 +158,11 @@ function dashboardCancelServerHealthRequest() {
 
 async function dashboardCheckServerStatus() {
     if (typeof Cloud === 'undefined') return false;
+    if (!navigator.onLine) {
+        dashboardCancelServerHealthRequest();
+        dashboardSetServerStatus('offline');
+        return false;
+    }
 
     let server;
     try { server = Cloud.server; }
@@ -631,7 +641,7 @@ document.addEventListener('click', event => {
     event.preventDefault();
     const page = Number(button.dataset.page);
     if (!Number.isInteger(page)) return;
-    goToPage(page);
+    goToPage(page, { resetScroll: button.classList.contains('nav-btn') });
     if (button.dataset.statsSlide !== undefined) setStatsSlide(Number(button.dataset.statsSlide));
 });
 
