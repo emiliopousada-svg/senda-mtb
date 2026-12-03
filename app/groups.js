@@ -16,7 +16,7 @@ let myLiveRecordId = null;
 let groupLiveEndpointUnsupportedFor = '';
 const friendMarkers = new Map();
 let friendMarkersContext = '';
-const LIVE_INTERVAL_MS = 30000, FRIEND_STALE_MS = 120000;
+const DEFAULT_LIVE_INTERVAL_MS = 30000, FRIEND_STALE_MS = 120000;
 const LIVE_PENDING_KEY = 'pendingLiveLocation';
 const LIVE_PENDING_TTL_MS = FRIEND_STALE_MS;
 const LIVE_RETRY_BASE_MS = 5000, LIVE_RETRY_MAX_MS = 60000;
@@ -30,6 +30,13 @@ function groupName() { return Cloud.groupCode || ''; }
 
 function groupLocationSharingEnabled() {
     return typeof safetyGroupTrackingEnabled === 'function' && safetyGroupTrackingEnabled();
+}
+
+function groupLiveLocationIntervalMs() {
+    const selected = typeof safetyGroupTrackingIntervalMs === 'function'
+        ? safetyGroupTrackingIntervalMs()
+        : DEFAULT_LIVE_INTERVAL_MS;
+    return selected === 60000 ? 60000 : DEFAULT_LIVE_INTERVAL_MS;
 }
 
 function disableGroupLocationSharing() {
@@ -365,7 +372,9 @@ function startFriendsTimer() {
         // están a la vista; al volver, renderPage fuerza una actualización.
         if (currentPage !== 0 && currentPage !== 2) return;
         // Durante la grabación, las publicaciones de posición ya refrescan la lista de amigos.
-        const minimumInterval = isRecording && !isPaused ? LIVE_INTERVAL_MS : FRIENDS_IDLE_REFRESH_MS;
+        const minimumInterval = isRecording && !isPaused
+            ? groupLiveLocationIntervalMs()
+            : FRIENDS_IDLE_REFRESH_MS;
         if (Date.now() - lastFriendsRefreshAt < minimumInterval) return;
         refreshFriends();
     }, FRIENDS_IDLE_REFRESH_MS);
@@ -808,7 +817,8 @@ async function publishMyLocation(force = false) {
     await loadPendingLiveLocation();
     if (!groupLocationSharingEnabled()
         || !groupJoined || !Cloud.loggedIn() || !isRecording || isPaused) return;
-    if (!pendingLiveLocation && !force && Date.now() - lastLivePush < LIVE_INTERVAL_MS && navigator.onLine) return;
+    if (!pendingLiveLocation && !force
+        && Date.now() - lastLivePush < groupLiveLocationIntervalMs() && navigator.onLine) return;
     const snapshot = updatePendingLiveLocation(nickname);
     if (!navigator.onLine || livePushPending) {
         try { await persistPendingLiveLocation(); }
@@ -821,8 +831,8 @@ async function publishMyLocation(force = false) {
         scheduleLiveLocationRetry(snapshot.retryAt);
         return;
     }
-    if (!force && Date.now() - lastLivePush < LIVE_INTERVAL_MS) {
-        snapshot.retryAt = lastLivePush + LIVE_INTERVAL_MS;
+    if (!force && Date.now() - lastLivePush < groupLiveLocationIntervalMs()) {
+        snapshot.retryAt = lastLivePush + groupLiveLocationIntervalMs();
         try { await persistPendingLiveLocation(); }
         catch (error) { reportPendingLiveLocationStorageError(error); }
         scheduleLiveLocationRetry(snapshot.retryAt);
@@ -847,8 +857,9 @@ async function retryPendingLiveLocation() {
         || !Number.isFinite(lastLon) || lastLon < -180 || lastLon > 180
         || !Number.isFinite(lastPositionAt) || Date.now() - lastPositionAt > LIVE_PENDING_TTL_MS
         || !Number.isFinite(lastAccuracy) || lastAccuracy < 0 || lastAccuracy > MAX_ACC_M) return;
-    if (snapshot.retryAt > Date.now()) {
-        scheduleLiveLocationRetry(snapshot.retryAt);
+    const nextAllowedAt = Math.max(snapshot.retryAt, lastLivePush + groupLiveLocationIntervalMs());
+    if (nextAllowedAt > Date.now()) {
+        scheduleLiveLocationRetry(nextAllowedAt);
         return;
     }
     await sendPendingLiveLocation(snapshot);
@@ -908,7 +919,7 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
             await clearPendingLiveLocation();
         } else if (pendingLiveLocation) {
             pendingLiveLocation.retryAttempt = 0;
-            pendingLiveLocation.retryAt = lastLivePush + LIVE_INTERVAL_MS;
+            pendingLiveLocation.retryAt = lastLivePush + groupLiveLocationIntervalMs();
             try { await persistPendingLiveLocation(); }
             catch (error) { reportPendingLiveLocationStorageError(error); }
             scheduleLiveLocationRetry(pendingLiveLocation.retryAt);

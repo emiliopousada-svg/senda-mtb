@@ -90,6 +90,7 @@ test('saved GPX export safely handles missing route names', async () => {
     const messages = [];
     const context = vm.createContext({
         routeToGpx: () => '<gpx/>',
+        routeToTcx: () => '<TrainingCenterDatabase/>',
         async download(...args) { calls.push(args); return true; },
         toast(message) { messages.push(message); },
         console
@@ -100,6 +101,28 @@ test('saved GPX export safely handles missing route names', async () => {
 
     assert.deepEqual(calls, [['ruta.gpx', '<gpx/>', 'application/gpx+xml']]);
     assert.deepEqual(messages, ['Preparando archivo GPX para guardar o compartir...']);
+});
+
+test('saved TCX export uses a safe filename and the TCX media type', async () => {
+    const helperStart = routesSource.indexOf('function routeGpxFilename(route) {');
+    const helperEnd = routesSource.indexOf('\nasync function shareSavedRoute(route)', helperStart);
+    const calls = [];
+    const messages = [];
+    const context = vm.createContext({
+        routeToGpx: () => '<gpx/>',
+        routeToTcx: () => '<TrainingCenterDatabase/>',
+        async download(...args) { calls.push(args); return true; },
+        toast(message) { messages.push(message); },
+        console
+    });
+    vm.runInContext(routesSource.slice(helperStart, helperEnd), context);
+
+    await context.exportSavedRouteTcx({ name: 'Bosque.gpx' });
+
+    assert.deepEqual(calls, [[
+        'Bosque.tcx', '<TrainingCenterDatabase/>', 'application/vnd.garmin.tcx+xml'
+    ]]);
+    assert.deepEqual(messages, ['Preparando archivo TCX para guardar o compartir...']);
 });
 
 test('native GPX cancellation is not reported as a successful download', async () => {

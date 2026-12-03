@@ -47,3 +47,37 @@ test('GPX export skips invalid coordinates', () => {
     assert.doesNotMatch(gpx, /lat="null"|lon="null"/);
     assert.equal((gpx.match(/<trkseg>/g) || []).length, 2);
 });
+
+test('TCX course export escapes names, preserves track breaks and omits missing times', () => {
+    const context = vm.createContext({
+        xmlEsc(value) {
+            return String(value).replace(/[<>&'\"]/g, character => ({
+                '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '\"': '&quot;'
+            })[character]);
+        }
+    });
+    vm.runInContext(routeFilesSource.slice(start, end), context);
+
+    const tcx = context.routeToTcx({
+        name: 'Ridge & trail',
+        points: [
+            [40, -3, 100, Date.parse('2026-01-02T03:04:05.000Z'), 150, null],
+            null,
+            [41, -4, 200, null, null, 1]
+        ]
+    });
+
+    assert.match(tcx, /<Name>Ridge &amp; trail<\/Name>/);
+    assert.equal((tcx.match(/<Track>/g) || []).length, 2);
+    assert.equal((tcx.match(/<Trackpoint>/g) || []).length, 2);
+    assert.match(tcx, /<Time>2026-01-02T03:04:05\.000Z<\/Time>/);
+    assert.equal((tcx.match(/<Time>/g) || []).length, 1);
+    assert.match(tcx, /<AltitudeMeters>100<\/AltitudeMeters>/);
+    assert.match(tcx, /<HeartRateBpm><Value>150<\/Value><\/HeartRateBpm>/);
+});
+
+test('TCX course export rejects routes without valid GPS points', () => {
+    const context = vm.createContext({ xmlEsc: String });
+    vm.runInContext(routeFilesSource.slice(start, end), context);
+    assert.throws(() => context.routeToTcx({ points: [null, [NaN, -3]] }), /no contiene puntos GPS/);
+});

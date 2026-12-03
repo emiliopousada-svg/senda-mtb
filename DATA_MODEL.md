@@ -66,6 +66,7 @@ Las colecciones de PocketBase gestionan usuarios, sincronización y vida social 
 ## 4. Políticas de Retención y Privacidad
 
 1. **Ubicaciones en Directo (`live_locations`):**
+   * El usuario elige una frecuencia local de 30 o 60 segundos mientras comparte; el ajuste no se sincroniza con la cuenta y no reduce la precisión de las coordenadas.
    * Se eliminan tras más de 5 minutos sin actualizarse; el cron comprueba las posiciones cada minuto.
    * La finalización de la actividad o salida del grupo emite un `DELETE` inmediato.
    * El cron del hook `live_cleanup.pb.js` borra registros sin actualizar en más de 5 minutos.

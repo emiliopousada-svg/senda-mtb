@@ -41,10 +41,11 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
 
 1. **Consentimiento Explícito:**
    * La compartición de ubicación en tiempo real requiere activación consciente por parte del usuario.
-   * La interfaz indica claramente cuándo la posición se está transmitiendo y a través de qué canal.
+   * La interfaz indica claramente cuándo la posición se está transmitiendo y a través de qué canal. La frecuencia se puede elegir en este dispositivo: cada 30 o 60 segundos; se comparte la coordenada precisa, no una zona aproximada.
 2. **Ciclo de Vida Efímero de las Coordenadas:**
    * Las posiciones transmitidas en vivo (`live_locations`) se eliminan al finalizar la salida o abandonar el grupo cuando hay conexión.
    * La colección solo permite lectura directa al propietario. El endpoint de grupo verifica que el solicitante y cada propietario pertenecen exactamente al mismo grupo y limita las respuestas a posiciones actualizadas en los últimos dos minutos. Si el servidor no ofrece ese endpoint, el cliente falla de forma cerrada y no consulta la colección directamente.
+   * La frecuencia de publicación no amplía la ventana de lectura: el endpoint oculta posiciones de más de dos minutos y la selección de 60 segundos sigue dentro de ese límite.
    * El backend ejecuta cada minuto el cron `live_cleanup.pb.js`, que purga registros sin actualizaciones durante más de cinco minutos.
 3. **Descargo de Responsabilidad SOS:**
    * Los contactos de emergencia (nombre y teléfono) se guardan en las preferencias privadas de la cuenta (`mtb_user_preferences`, solo accesibles por su propietario) para no tener que volver a introducirlos en otro dispositivo. Sin sesión iniciada se guardan solo en el móvil.

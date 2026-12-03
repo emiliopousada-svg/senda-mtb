@@ -1,6 +1,6 @@
 'use strict';
 
-//  EXPORTAR / IMPORTAR GPX, KML, GEOJSON
+//  EXPORTAR GPX / TCX E IMPORTAR GPX, KML, GEOJSON Y FIT
 // ============================================================
 const MAX_IMPORTED_TRACK_POINTS = 100000;
 
@@ -50,6 +50,51 @@ function routesToGpx(routes) {
         ...tracks,
         '</gpx>'
     ].join('\n');
+}
+
+function routeToTcx(r) {
+    const route = r && typeof r === 'object' ? r : {};
+    const title = String(route.name ?? 'Ruta');
+    const points = Array.isArray(route.points) ? route.points : [];
+    const out = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd">',
+        '<Courses>',
+        `<Course><Name>${xmlEsc(title)}</Name>`
+    ];
+    let segmentOpen = false;
+    let validPointCount = 0;
+    const closeTrack = () => {
+        if (!segmentOpen) return;
+        out.push('</Track>');
+        segmentOpen = false;
+    };
+    points.forEach(point => {
+        if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+            closeTrack();
+            return;
+        }
+        if (!segmentOpen || point[5] === 1) {
+            closeTrack();
+            out.push('<Track>');
+            segmentOpen = true;
+        }
+        validPointCount++;
+        out.push('<Trackpoint>');
+        const time = Number.isFinite(point[3]) ? new Date(point[3]) : null;
+        if (time && Number.isFinite(time.getTime())) out.push(`<Time>${time.toISOString()}</Time>`);
+        out.push('<Position>', `<LatitudeDegrees>${point[0]}</LatitudeDegrees>`,
+            `<LongitudeDegrees>${point[1]}</LongitudeDegrees>`, '</Position>');
+        if (Number.isFinite(point[2])) out.push(`<AltitudeMeters>${point[2]}</AltitudeMeters>`);
+        if (Number.isFinite(point[4]) && point[4] >= 1 && point[4] <= 250) {
+            out.push(`<HeartRateBpm><Value>${Math.round(point[4])}</Value></HeartRateBpm>`);
+        }
+        out.push('</Trackpoint>');
+    });
+    closeTrack();
+    if (!validPointCount) throw new Error('La ruta no contiene puntos GPS para exportar a TCX.');
+    out.push('</Course>', '</Courses>', '</TrainingCenterDatabase>');
+    return out.join('\n');
 }
 
 function xmlLocalName(element) {

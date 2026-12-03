@@ -89,6 +89,16 @@ test('friends without an uploaded avatar use the app icon', () => {
     );
 });
 
+test('group live-location cadence accepts only the 30 and 60 second privacy options', () => {
+    const { context } = groupsContext();
+
+    assert.equal(context.groupLiveLocationIntervalMs(), 30000);
+    context.safetyGroupTrackingIntervalMs = () => 60000;
+    assert.equal(context.groupLiveLocationIntervalMs(), 60000);
+    context.safetyGroupTrackingIntervalMs = () => 120000;
+    assert.equal(context.groupLiveLocationIntervalMs(), 30000);
+});
+
 test('a failed live-location refresh removes stale friends from the avatar roster', async () => {
     const { context, elements } = groupsContext();
     context.renderFriends([{
