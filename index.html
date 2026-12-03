@@ -697,155 +697,158 @@
                         </div>
                     </header>
                     <section class="profile-hero" aria-labelledby="profile-name">
-                                    <div class="profile-identity">
-                                        <div class="profile-avatar">
-                                            <img id="profile-avatar-image" alt="Foto de perfil" hidden>
-                                            <span id="profile-avatar-placeholder" aria-hidden="true">👤</span>
-                                        </div>
-                                        <div class="profile-identity-copy">
-                                            <span class="profile-kicker">CICLISTA MTB</span>
-                                            <h2 id="profile-name">Biker</h2>
-                                            <p><span aria-hidden="true">📍</span> <span id="profile-location">Añade tu localidad habitual</span></p>
-                                        </div>
-                                        <div class="profile-server-controls">
-                                            <div id="acc-server-status" class="account-server-status profile-server-status" role="status" aria-live="polite" aria-label="Estado del servidor">
-                                                <span>Servidor</span>
-                                                <i aria-hidden="true"></i>
-                                            </div>
-                                            <button id="profile-manual-sync" class="account-server-status profile-server-status profile-manual-sync" type="button" aria-label="Sincronizar ahora" aria-busy="false" title="Inicia sesión para sincronizar" disabled>
-                                                <span class="profile-manual-sync-icon" aria-hidden="true">↻</span>
-                                                <span class="profile-manual-sync-label" aria-live="polite">Sincronizar</span>
-                                                <i aria-hidden="true"></i>
-                                            </button>
-                                        </div>
+                        <div class="profile-identity">
+                            <div class="profile-avatar">
+                                <img id="profile-avatar-image" alt="Foto de perfil" hidden>
+                                <span id="profile-avatar-placeholder" aria-hidden="true">👤</span>
+                            </div>
+                            <div class="profile-identity-copy">
+                                <span class="profile-kicker">CICLISTA MTB</span>
+                                <h2 id="profile-name">Biker</h2>
+                                <p><span aria-hidden="true">📍</span> <span id="profile-location">Añade tu localidad habitual</span></p>
+                            </div>
+                            <div class="profile-server-controls">
+                                <div id="acc-server-status" class="account-server-status profile-server-status" role="status" aria-live="polite" aria-label="Estado del servidor">
+                                    <span>Servidor</span>
+                                    <i aria-hidden="true"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <details class="profile-account-details" id="profile-account-details" open>
+                            <summary>
+                                <span aria-hidden="true">☁️</span>
+                                <span class="profile-account-summary-copy">
+                                    <strong>Cuenta y sincronización</strong>
+                                    <small id="profile-account-status">Sin sesión</small>
+                                </span>
+                                <span class="profile-account-button-chevron" aria-hidden="true">›</span>
+                            </summary>
+                            <div class="profile-account-content">
+                                <p class="hint" id="acc-status" role="status" hidden></p>
+                                <section class="profile-sync-panel" aria-labelledby="profile-sync-title">
+                                    <div class="profile-sync-copy">
+                                        <h3 id="profile-sync-title">Sincronización</h3>
+                                        <p class="hint" id="acc-preferences-status" role="status" aria-live="polite">Inicia sesión para sincronizar tus ajustes entre dispositivos.</p>
                                     </div>
-                                    <details class="profile-account-details" id="profile-account-details" open>
-                                        <summary>
-                                            <span aria-hidden="true">☁️</span>
-                                            <span class="profile-account-summary-copy">
-                                                <strong>Cuenta y sincronización</strong>
-                                                <small id="profile-account-status">Sin sesión</small>
-                                            </span>
-                                            <span class="profile-account-button-chevron" aria-hidden="true">›</span>
-                                        </summary>
-                                        <section class="card">
-                                            <p class="hint" id="acc-status" role="status" hidden></p>
-                                            <p class="hint" id="acc-preferences-status" role="status" aria-live="polite">Inicia sesión para sincronizar tus ajustes entre dispositivos.</p>
-                                            <p class="hint">Se sincronizan tus preferencias de uso. La ubicación GPS reciente, los dispositivos Bluetooth y los mapas descargados permanecen solo en este dispositivo.</p>
-                                            <form class="profile-editor" id="profile-editor">
-                                                <label for="profile-location-input">Localidad habitual</label>
-                                                <input type="text" id="profile-location-input" aria-label="Localidad habitual" maxlength="80" autocomplete="address-level2" placeholder="Ej. Ponte Caldelas, Galicia">
-                                                <p class="profile-editor-note" id="profile-editor-note">Se guarda en tu cuenta si has iniciado sesión; no se publica automáticamente.</p>
-                                                <div class="profile-editor-actions">
-                                                    <button class="btn" type="submit">Guardar localidad</button>
-                                                </div>
-                                            </form>
-                                            <form class="profile-editor" id="profile-competition-editor">
-                                                <strong>Categoría competitiva de la liga</strong>
-                                                <label for="profile-bike-category">Tipo de bicicleta</label>
-                                                <select id="profile-bike-category">
-                                                    <option value="">Sin categoría</option>
-                                                    <option value="mtb">MTB muscular</option>
-                                                    <option value="e_mtb">e-MTB</option>
-                                                </select>
-                                                <label for="profile-skill-level">Nivel</label>
-                                                <select id="profile-skill-level">
-                                                    <option value="">Sin categoría</option>
-                                                    <option value="beginner">Principiante</option>
-                                                    <option value="intermediate">Intermedio</option>
-                                                    <option value="advanced">Avanzado</option>
-                                                </select>
-                                                <p class="profile-editor-note" id="profile-competition-note">Opcional y autodeclarada; se muestra a los miembros de tu grupo y solo filtra la clasificación, no cambia el ranking general.</p>
-                                                <div class="profile-editor-actions">
-                                                    <button class="btn" type="submit">Guardar categorías</button>
-                                                </div>
-                                            </form>
-                                            <form id="acc-form" novalidate>
-                                                <label for="acc-nickname">Apodo</label>
-                                                <input type="text" id="acc-nickname" name="nickname" maxlength="32" autocomplete="nickname" placeholder="Obligatorio al crear cuenta">
-                                                <label for="acc-email">Correo</label>
-                                                <input type="email" id="acc-email" name="email" placeholder="tu@correo.com" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-                                                <label for="acc-pass">Contraseña</label>
-                                                <input type="password" id="acc-pass" name="password" placeholder="Mínimo 8 caracteres" autocomplete="current-password" minlength="8" required>
-                                                <label for="acc-weight">Peso (kg)</label>
-                                                <input type="number" id="acc-weight" name="weight" min="25" max="250" step="0.1" inputmode="decimal" placeholder="Se guarda en tu cuenta">
-                                                <label for="acc-height">Altura (cm)</label>
-                                                <input type="number" id="acc-height" name="height" min="120" max="230" step="1" inputmode="numeric" placeholder="Se guarda en tu cuenta">
-                                                <label for="acc-age">Edad (años)</label>
-                                                <input type="number" id="acc-age" name="age" min="10" max="100" step="1" inputmode="numeric" placeholder="Para estimar la FC máxima">
-                                                <label for="acc-register-avatar-file">Foto de perfil (opcional)</label>
-                                                <input type="file" id="acc-register-avatar-file" accept="image/jpeg,image/png,image/webp">
-                                                <p class="hint">Se ajusta a 512 × 512 y se comprime a un máximo de 256 KB.</p>
-                                                <label class="setting-toggle">
-                                                    <input type="checkbox" id="acc-register-avatar-public">
-                                                    <span>Hacer pública mi foto de perfil<small class="hint">Si lo marcas, cualquiera que conozca la URL podrá verla y descargarla, incluso fuera de tus grupos. Puedes retirar el consentimiento después.</small></span>
-                                                </label>
-                                                <p class="hint">Se guardan en tu cuenta. Si ya completaste tu perfil, no hace falta volver a introducirlos.</p>
-                                                <button class="btn" id="acc-login" type="submit">Entrar</button>
-                                                <button class="btn secondary" id="acc-register" type="button">Crear cuenta</button>
-                                            </form>
-                                            <div id="acc-logged" style="display:none;">
-                                                <section id="acc-verification-status" class="account-verification" hidden>
-                                                    <p class="hint">Verifica tu correo para publicar rutas, comentar o participar en grupos comunitarios.</p>
-                                                    <p class="hint" id="acc-verification-message" role="status" aria-live="polite"></p>
-                                                    <button class="btn secondary" id="acc-resend-verification" type="button">Reenviar correo</button>
-                                                    <button class="btn secondary" id="acc-check-verification" type="button">Ya verifiqué mi correo</button>
-                                                </section>
-                                                <div id="acc-nickname-setup" hidden>
-                                                    <p class="hint">Elige un apodo para completar tu cuenta y sincronizar tus rutas.</p>
-                                                    <label for="acc-account-nickname">Apodo</label>
-                                                    <input type="text" id="acc-account-nickname" maxlength="32" autocomplete="nickname" required>
-                                                    <button class="btn" id="acc-nickname-save" type="button">Guardar apodo</button>
-                                                    <button class="btn secondary" id="acc-logout-incomplete" type="button">Cerrar sesión</button>
-                                                </div>
-                                                <div id="acc-ready" hidden>
-                                                    <p id="acc-nickname-summary" class="hint"></p>
-                                                    <button class="btn" id="acc-sync" type="button">Sincronizar ahora</button>
-                                                    <div class="account-options">
-                                                        <div class="account-profile">
-                                                            <div class="account-avatar" id="acc-avatar" aria-label="Avatar del usuario">
-                                                                <span id="acc-avatar-placeholder" aria-hidden="true">👤</span>
-                                                                <img id="acc-avatar-image" alt="Avatar del usuario" hidden>
-                                                            </div>
-                                                            <div class="account-profile-content">
-                                                                <p class="hint" id="acc-profile-summary" hidden></p>
-                                                                <div id="acc-profile-editor">
-                                                                    <label for="acc-profile-weight">Peso (kg)</label>
-                                                                    <input type="number" id="acc-profile-weight" min="25" max="250" step="0.1" inputmode="decimal">
-                                                                    <label for="acc-profile-height">Altura (cm)</label>
-                                                                    <input type="number" id="acc-profile-height" min="120" max="230" step="1" inputmode="numeric">
-                                                                    <label for="acc-profile-age">Edad (años)</label>
-                                                                    <input type="number" id="acc-profile-age" min="10" max="100" step="1" inputmode="numeric">
-                                                                    <label class="setting-toggle">
-                                                                        <input type="checkbox" id="acc-avatar-public">
-                                                                        <span>Hacer pública mi foto de perfil<small class="hint">Al activarlo, cualquiera que conozca la URL podrá verla y descargarla. Desactívalo para retirarla de publicación.</small></span>
-                                                                    </label>
-                                                                    <button class="btn secondary" id="acc-profile-save" type="button">Guardar perfil</button>
-                                                                </div>
-                                                                <button class="btn secondary" id="acc-profile-edit" type="button" hidden>Modificar perfil</button>
-                                                            </div>
+                                    <button id="profile-manual-sync" class="profile-manual-sync" type="button" aria-label="Sincronizar ahora" aria-busy="false" title="Inicia sesión para sincronizar" disabled>
+                                        <span class="profile-manual-sync-icon" aria-hidden="true">↻</span>
+                                        <span class="profile-manual-sync-label" aria-live="polite">Sincronizar ahora</span>
+                                    </button>
+                                    <p class="profile-sync-note">Tus preferencias y rutas se sincronizan con tu cuenta. La ubicación GPS reciente, los dispositivos Bluetooth y los mapas descargados permanecen solo en este dispositivo.</p>
+                                </section>
+                                <section class="profile-account-section" aria-labelledby="profile-access-title">
+                                    <form id="acc-form" class="profile-auth-form" novalidate>
+                                        <h3 id="profile-access-title">Acceso a tu cuenta</h3>
+                                        <p class="hint">Inicia sesión o crea una cuenta con correo y contraseña. Después podrás elegir tu apodo.</p>
+                                        <div class="profile-auth-fields">
+                                            <label for="acc-email">Correo</label>
+                                            <input type="email" id="acc-email" name="email" placeholder="tu@correo.com" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+                                            <label for="acc-pass">Contraseña</label>
+                                            <input type="password" id="acc-pass" name="password" placeholder="Mínimo 8 caracteres" autocomplete="current-password" minlength="8" required>
+                                        </div>
+                                        <div class="profile-auth-actions">
+                                            <button class="btn" id="acc-login" type="submit">Entrar</button>
+                                            <button class="btn secondary" id="acc-register" type="button">Crear cuenta</button>
+                                        </div>
+                                    </form>
+                                    <div id="acc-logged" style="display:none;">
+                                        <section id="acc-verification-status" class="account-verification" hidden>
+                                            <p class="hint">Verifica tu correo para publicar rutas, comentar o participar en grupos comunitarios.</p>
+                                            <p class="hint" id="acc-verification-message" role="status" aria-live="polite"></p>
+                                            <button class="btn secondary" id="acc-resend-verification" type="button">Reenviar correo</button>
+                                            <button class="btn secondary" id="acc-check-verification" type="button">Ya verifiqué mi correo</button>
+                                        </section>
+                                        <div id="acc-nickname-setup" hidden>
+                                            <p class="hint">Elige un apodo para completar tu cuenta y sincronizar tus rutas.</p>
+                                            <label for="acc-account-nickname">Apodo</label>
+                                            <input type="text" id="acc-account-nickname" maxlength="32" autocomplete="nickname" required>
+                                            <button class="btn" id="acc-nickname-save" type="button">Guardar apodo</button>
+                                            <button class="btn secondary" id="acc-logout-incomplete" type="button">Cerrar sesión</button>
+                                        </div>
+                                        <div id="acc-ready" hidden>
+                                            <p id="acc-nickname-summary" class="hint"></p>
+                                            <div class="account-options">
+                                                <div class="account-profile">
+                                                    <div class="account-avatar" id="acc-avatar" aria-label="Avatar del usuario">
+                                                        <span id="acc-avatar-placeholder" aria-hidden="true">👤</span>
+                                                        <img id="acc-avatar-image" alt="Avatar del usuario" hidden>
+                                                    </div>
+                                                    <div class="account-profile-content">
+                                                        <p class="hint" id="acc-profile-summary" hidden></p>
+                                                        <div id="acc-profile-editor">
+                                                            <label for="acc-avatar-file">Foto de perfil</label>
+                                                            <input type="file" id="acc-avatar-file" accept="image/jpeg,image/png,image/webp">
+                                                            <p class="hint">Opcional. Se ajusta y comprime antes de sincronizar.</p>
+                                                            <label for="acc-profile-weight">Peso (kg)</label>
+                                                            <input type="number" id="acc-profile-weight" min="25" max="250" step="0.1" inputmode="decimal">
+                                                            <label for="acc-profile-height">Altura (cm)</label>
+                                                            <input type="number" id="acc-profile-height" min="120" max="230" step="1" inputmode="numeric">
+                                                            <label for="acc-profile-age">Edad (años)</label>
+                                                            <input type="number" id="acc-profile-age" min="10" max="100" step="1" inputmode="numeric">
+                                                            <label class="setting-toggle">
+                                                                <input type="checkbox" id="acc-avatar-public">
+                                                                <span>Hacer pública mi foto de perfil<small class="hint">Al activarlo, cualquiera que conozca la URL podrá verla y descargarla. Desactívalo para retirarla de publicación.</small></span>
+                                                            </label>
+                                                            <button class="btn secondary" id="acc-profile-save" type="button">Guardar perfil</button>
                                                         </div>
-                                                        <button class="btn secondary" id="acc-logout" type="button">Cerrar sesión</button>
+                                                        <button class="btn secondary" id="acc-profile-edit" type="button" hidden>Modificar perfil</button>
                                                     </div>
                                                 </div>
-                                                <section class="account-delete-section" aria-labelledby="acc-delete-title">
-                                                    <button class="btn danger" id="acc-delete-toggle" type="button" aria-expanded="false" aria-controls="acc-delete-form">Eliminar cuenta</button>
-                                                    <form id="acc-delete-form" class="account-delete-form" hidden>
-                                                        <h3 id="acc-delete-title">Borrar cuenta permanentemente</h3>
-                                                        <p class="hint">Se eliminarán la cuenta y los datos sincronizados asociados, incluidas las rutas publicadas y la actividad comunitaria. Si administras un grupo, transfiere la administración o elimínalo antes.</p>
-                                                        <p class="hint">Los datos guardados solo en este dispositivo —como rutas, estadísticas y preferencias— se conservarán para que puedas seguir usando la app de forma privada.</p>
-                                                        <label for="acc-delete-password">Contraseña actual</label>
-                                                        <input id="acc-delete-password" type="password" autocomplete="current-password" required>
-                                                        <p class="hint" id="acc-delete-status" role="status" aria-live="polite"></p>
-                                                        <div class="account-delete-actions">
-                                                            <button class="btn danger" id="acc-delete-submit" type="submit">Eliminar permanentemente</button>
-                                                            <button class="btn secondary" id="acc-delete-cancel" type="button">Cancelar</button>
-                                                        </div>
-                                                    </form>
-                                                </section>
+                                                <button class="btn secondary" id="acc-logout" type="button">Cerrar sesión</button>
                                             </div>
+                                        </div>
+                                        <section class="account-delete-section" aria-labelledby="acc-delete-title">
+                                            <button class="btn danger" id="acc-delete-toggle" type="button" aria-expanded="false" aria-controls="acc-delete-form">Eliminar cuenta</button>
+                                            <form id="acc-delete-form" class="account-delete-form" hidden>
+                                                <h3 id="acc-delete-title">Borrar cuenta permanentemente</h3>
+                                                <p class="hint">Se eliminarán la cuenta y los datos sincronizados asociados, incluidas las rutas publicadas y la actividad comunitaria. Si administras un grupo, transfiere la administración o elimínalo antes.</p>
+                                                <p class="hint">Los datos guardados solo en este dispositivo —como rutas, estadísticas y preferencias— se conservarán para que puedas seguir usando la app de forma privada.</p>
+                                                <label for="acc-delete-password">Contraseña actual</label>
+                                                <input id="acc-delete-password" type="password" autocomplete="current-password" required>
+                                                <p class="hint" id="acc-delete-status" role="status" aria-live="polite"></p>
+                                                <div class="account-delete-actions">
+                                                    <button class="btn danger" id="acc-delete-submit" type="submit">Eliminar permanentemente</button>
+                                                    <button class="btn secondary" id="acc-delete-cancel" type="button">Cancelar</button>
+                                                </div>
+                                            </form>
                                         </section>
-                                    </details>
+                                    </div>
+                                </section>
+                                <details class="profile-account-subsection">
+                                    <summary>Datos del perfil y competición</summary>
+                                    <div class="profile-account-subsection-content">
+                                        <form class="profile-editor" id="profile-editor">
+                                            <label for="profile-location-input">Localidad habitual</label>
+                                            <input type="text" id="profile-location-input" aria-label="Localidad habitual" maxlength="80" autocomplete="address-level2" placeholder="Ej. Ponte Caldelas, Galicia">
+                                            <p class="profile-editor-note" id="profile-editor-note">Se guarda en tu cuenta si has iniciado sesión; no se publica automáticamente.</p>
+                                            <div class="profile-editor-actions">
+                                                <button class="btn" type="submit">Guardar localidad</button>
+                                            </div>
+                                        </form>
+                                        <form class="profile-editor" id="profile-competition-editor">
+                                            <strong>Categoría competitiva de la liga</strong>
+                                            <label for="profile-bike-category">Tipo de bicicleta</label>
+                                            <select id="profile-bike-category">
+                                                <option value="">Sin categoría</option>
+                                                <option value="mtb">MTB muscular</option>
+                                                <option value="e_mtb">e-MTB</option>
+                                            </select>
+                                            <label for="profile-skill-level">Nivel</label>
+                                            <select id="profile-skill-level">
+                                                <option value="">Sin categoría</option>
+                                                <option value="beginner">Principiante</option>
+                                                <option value="intermediate">Intermedio</option>
+                                                <option value="advanced">Avanzado</option>
+                                            </select>
+                                            <p class="profile-editor-note" id="profile-competition-note">Opcional y autodeclarada; se muestra a los miembros de tu grupo y solo filtra la clasificación, no cambia el ranking general.</p>
+                                            <div class="profile-editor-actions">
+                                                <button class="btn" type="submit">Guardar categorías</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </details>
+                            </div>
+                        </details>
                     </section>
                 </div>
 
@@ -869,7 +872,7 @@
                     <section class="profile-panel" aria-labelledby="profile-achievements-title">
                         <div class="profile-medallero-banner">
                             <span class="profile-medallero-trophy" aria-hidden="true">🏆</span>
-                            <h2 id="profile-achievements-title">-MEDALLERO-</h2>
+                            <h2 id="profile-achievements-title">- MEDALLAS-</h2>
                             <span class="profile-count-badge" id="profile-achievement-count">0</span>
                         </div>
                         <div class="profile-achievements" id="profile-achievements" aria-live="polite"></div>

@@ -1518,38 +1518,22 @@ test('a queued sync for the same account runs once after the current sync', asyn
     assert.equal(inventoryCalls, 2);
 });
 
-test('registration uploads an optional compressed avatar with the account record', async () => {
+test('registration sends only email and password credentials', async () => {
     const calls = [];
-    const sourceFile = { type: 'image/png', size: 1024 };
-    const jpeg = new Blob(['compressed avatar'], { type: 'image/jpeg' });
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
         if (requestPath === '/api/collections/users/request-verification') return {};
         if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider' } };
+            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: '' } };
         }
         throw new Error(`Unexpected request: ${requestPath}`);
     });
-    const avatarInput = { files: [sourceFile], value: 'avatar.png' };
     const fields = new Map([
-        ['acc-nickname', { value: 'Rider' }],
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }],
-        ['acc-weight', { value: '' }],
-        ['acc-height', { value: '' }],
-        ['acc-age', { value: '' }],
-        ['profile-location-input', { value: 'Ribeira' }],
-        ['acc-register-avatar-file', avatarInput],
-        ['acc-register-avatar-public', { checked: false }],
-        ['acc-account-nickname', { value: '' }]
+        ['acc-pass', { value: 'secure-password' }]
     ]);
     context.$ = id => fields.get(id) || null;
-    context.FormData = FormData;
-    context.accountAvatarToJpeg = async file => {
-        assert.equal(file, sourceFile);
-        return jpeg;
-    };
     context.Cloud.clearSession = function () {
         this.sessionActive = false;
         this.authGeneration++;
@@ -1557,7 +1541,8 @@ test('registration uploads an optional compressed avatar with the account record
     context.renderAccountProfile = () => {};
     context.syncPendingAccountAvatar = async () => {};
     context.syncCloudPreferences = async () => {};
-    context.renderAccount = () => {};
+    let nicknameSetupShown = false;
+    context.renderAccount = () => { nicknameSetupShown = !context.Cloud.nickname; };
     context.restoreGroup = async () => {};
     context.syncRoutes = () => {};
     context.syncSharedPois = async () => true;
@@ -1574,47 +1559,32 @@ test('registration uploads an optional compressed avatar with the account record
 
     assert.equal(calls.length, 3);
     assert.equal(calls[0].method, 'POST');
-    assert.ok(calls[0].body instanceof FormData);
-    assert.equal(calls[0].body.get('nickname'), 'Rider');
-    assert.equal(calls[0].body.get('homeLocation'), 'Ribeira');
-    assert.equal(calls[0].body.get('avatarPublic'), 'false');
-    assert.equal(calls[0].body.get('avatar').name, 'avatar.jpg');
-    assert.equal(calls[0].body.get('publicAvatar'), null);
-    assert.equal(await calls[0].body.get('avatar').text(), 'compressed avatar');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
+        email: 'rider@example.com',
+        password: 'secure-password',
+        passwordConfirm: 'secure-password'
+    });
     assert.equal(calls[1].requestPath, '/api/collections/users/request-verification');
     assert.equal(calls[1].body.email, 'rider@example.com');
-    assert.equal(avatarInput.value, '');
+    assert.equal(nicknameSetupShown, true);
 });
 
-test('registration uploads a separate public avatar only after explicit opt-in', async () => {
+test('registration does not require profile or avatar controls', async () => {
     const calls = [];
-    const sourceFile = { type: 'image/png', size: 1024 };
-    const jpeg = new Blob(['consented avatar'], { type: 'image/jpeg' });
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
         if (requestPath === '/api/collections/users/request-verification') return {};
         if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider' } };
+            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: '' } };
         }
         throw new Error(`Unexpected request: ${requestPath}`);
     });
-    const avatarInput = { files: [sourceFile], value: 'avatar.png' };
     const fields = new Map([
-        ['acc-nickname', { value: 'Rider' }],
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }],
-        ['acc-weight', { value: '' }],
-        ['acc-height', { value: '' }],
-        ['acc-age', { value: '' }],
-        ['profile-location-input', { value: '' }],
-        ['acc-register-avatar-file', avatarInput],
-        ['acc-register-avatar-public', { checked: true }],
-        ['acc-account-nickname', { value: '' }]
+        ['acc-pass', { value: 'secure-password' }]
     ]);
     context.$ = id => fields.get(id) || null;
-    context.FormData = FormData;
-    context.accountAvatarToJpeg = async () => jpeg;
     context.Cloud.clearSession = function () {
         this.sessionActive = false;
         this.authGeneration++;
@@ -1637,11 +1607,11 @@ test('registration uploads a separate public avatar only after explicit opt-in',
 
     await context.accAuth(true);
 
-    const registration = calls[0].body;
-    assert.equal(registration.get('avatarPublic'), 'true');
-    assert.equal(registration.get('avatar').name, 'avatar.jpg');
-    assert.equal(registration.get('publicAvatar').name, 'avatar.jpg');
-    assert.equal(await registration.get('publicAvatar').text(), 'consented avatar');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
+        email: 'rider@example.com',
+        password: 'secure-password',
+        passwordConfirm: 'secure-password'
+    });
 });
 
 test('registration remains usable when verification email delivery fails and reports the failure', async () => {
@@ -1659,14 +1629,8 @@ test('registration remains usable when verification email delivery fails and rep
         throw new Error(`Unexpected request: ${requestPath}`);
     });
     const fields = new Map([
-        ['acc-nickname', { value: 'Rider' }],
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }],
-        ['acc-weight', { value: '' }],
-        ['acc-height', { value: '' }],
-        ['acc-age', { value: '' }],
-        ['profile-location-input', { value: '' }],
-        ['acc-register-avatar-file', { files: [], value: '' }]
+        ['acc-pass', { value: 'secure-password' }]
     ]);
     context.$ = id => fields.get(id) || null;
     context.renderAccountProfile = () => {};
@@ -1745,7 +1709,6 @@ test('manual account sync shows progress and returns to the ready state when com
     const classes = new Set();
     const label = { textContent: 'Sincronizar' };
     const attributes = {};
-    const accountSyncButton = { disabled: false };
     const button = {
         disabled: true,
         title: '',
@@ -1761,9 +1724,7 @@ test('manual account sync shows progress and returns to the ready state when com
         },
         setAttribute(name, value) { attributes[name] = value; }
     };
-    context.$ = id => id === 'profile-manual-sync' ? button
-        : id === 'acc-sync' ? accountSyncButton
-            : null;
+    context.$ = id => id === 'profile-manual-sync' ? button : null;
     context.navigator = { onLine: true };
     context.toast = () => {};
     context.pendingSharedPoiCount = () => 0;
@@ -1775,12 +1736,10 @@ test('manual account sync shows progress and returns to the ready state when com
 
     context.renderProfileManualSyncButton();
     assert.equal(button.disabled, true);
-    assert.equal(accountSyncButton.disabled, true);
     assert.equal(button.title, 'Inicia sesión para sincronizar');
     context.Cloud.setSession({ id: 'user-1', nickname: 'Rider' }, 'token');
     context.renderProfileManualSyncButton();
     assert.equal(button.disabled, false);
-    assert.equal(accountSyncButton.disabled, false);
 
     let finishPreferences;
     let signalStarted;
@@ -1798,7 +1757,6 @@ test('manual account sync shows progress and returns to the ready state when com
     const sync = context.syncAccountManually();
     await started;
     assert.equal(button.disabled, true);
-    assert.equal(accountSyncButton.disabled, true);
     assert.equal(button.title, 'Sincronizando…');
     assert.equal(label.textContent, 'Sincronizando…');
     assert.equal(attributes['aria-busy'], 'true');
@@ -1809,7 +1767,6 @@ test('manual account sync shows progress and returns to the ready state when com
 
     assert.deepEqual(calls, ['preferences', 'routes-manual', 'group', 'pois']);
     assert.equal(button.disabled, false);
-    assert.equal(accountSyncButton.disabled, false);
     assert.equal(button.title, 'Sincronizar ahora');
     assert.equal(label.textContent, 'Sincronizar');
     assert.equal(attributes['aria-busy'], 'false');

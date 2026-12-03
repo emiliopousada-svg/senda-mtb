@@ -261,6 +261,8 @@ test('profile achievements only unlock from recorded mileage and elevation', () 
         .map(badge => badge.title), ['Primera ruta', '100 km']);
     assert.deepEqual(profileBuildBadges({ rideCount: 12, distanceKm: 1200, ascentM: 10000, ascentSampleCount: 1 })
         .map(badge => badge.title), ['Primera ruta', '100 km', '1.000 km', '10.000 m+']);
+    assert.deepEqual(profileBuildBadges({ rideCount: 12, distanceKm: 1200, ascentM: 10000, ascentSampleCount: 1 })
+        .map(badge => badge.id), ['first-ride', 'distance-100', 'distance-1000', 'ascent-10000']);
     assert.deepEqual(profileBuildBadges({ rideCount: 3, distanceKm: 20, ascentM: 15000, ascentSampleCount: 0 })
         .map(badge => badge.title), ['Primera ruta']);
 });
@@ -311,7 +313,11 @@ test('profile renders account identity without external social placeholders', ()
         'profile-account-details', 'profile-account-status'
     ]) assert.ok(profilePage.includes(`id="${id}"`), `${id} must be present in Profile`);
     assert.doesNotMatch(profilePage, /Zonas de rendimiento|profile-hr-max|profile-ftp/);
-    assert.match(profilePage, /<h2 id="profile-achievements-title">-MEDALLERO-<\/h2>/);
+    assert.match(profilePage, /<h2 id="profile-achievements-title">- MEDALLAS-<\/h2>/);
+    assert.match(dashboardStyles, /\.profile-stat-grid \{[^}]*width:min\(100%,520px\);/);
+    assert.match(dashboardStyles, /\.profile-stat-card \{[^}]*min-height:98px;[^}]*aspect-ratio:1\.28\/1/);
+    assert.match(dashboardStyles, /\.profile-stat-label,\.profile-stat-card strong \{[^}]*text-align:center/);
+    assert.match(dashboardStyles, /\.profile-badge-icon::after/);
     assert.doesNotMatch(profilePage, /<h2[^>]*>Medallas conseguidas<\/h2>/);
     assert.ok(metricsPosition < medalsPosition && medalsPosition < bikePosition);
     assert.doesNotMatch(profilePage, /profile-social-title|Facebook|Instagram|TikTok/);
@@ -320,17 +326,26 @@ test('profile renders account identity without external social placeholders', ()
     assert.match(profilePage, /Se guarda en tu cuenta si has iniciado sesión/);
     assert.match(profilePage, /<label for="profile-location-input">Localidad habitual<\/label>/);
     assert.doesNotMatch(profilePage, /id="profile-edit-button"|id="acc-home-location"/);
-    assert.match(profilePage, /<div class="profile-server-controls">[\s\S]*id="acc-server-status"[\s\S]*id="profile-manual-sync"[\s\S]*<\/div>/);
+    assert.match(profilePage, /<div class="profile-server-controls">[\s\S]*id="acc-server-status"[\s\S]*<\/div>/);
     assert.match(dashboardStyles, /\.profile-server-controls \{[^}]*flex-direction:column;[^}]*align-items:flex-end;[^}]*margin-left:auto;/);
-    assert.match(dashboardStyles, /\.profile-server-controls > \* \{ min-width:104px; justify-content:center; \}/);
+    assert.match(dashboardStyles, /\.profile-server-controls \.profile-server-status \{ min-width:104px; justify-content:center; \}/);
     assert.match(dashboardStyles, /\.profile-server-controls \.profile-server-status \{ margin:0; \}/);
-    assert.match(dashboardStyles, /\.account-server-status\.profile-manual-sync\.is-syncing/);
-    assert.match(profilePage, /id="acc-register-avatar-file" accept="image\/jpeg,image\/png,image\/webp"/);
-    assert.match(profilePage, /id="acc-register-avatar-public"/);
+    assert.match(dashboardStyles, /\.profile-manual-sync\.is-syncing/);
+    assert.match(dashboardStyles, /\.profile-account-details > summary \{[^}]*border:1px solid rgba\(22,140,255,\.21\);[^}]*border-radius:10px;[^}]*background:rgba\(22,140,255,\.08\)/);
+    assert.match(dashboardStyles, /\.profile-account-details > summary:hover/);
+    assert.match(profilePage, /class="profile-sync-panel"[\s\S]*id="profile-manual-sync"/);
+    assert.equal((profilePage.match(/id="profile-manual-sync"/g) || []).length, 1);
+    assert.doesNotMatch(profilePage, /id="acc-sync"/);
+    const authFormStart = profilePage.indexOf('<form id="acc-form"');
+    const authFormEnd = profilePage.indexOf('</form>', authFormStart) + '</form>'.length;
+    const authForm = profilePage.slice(authFormStart, authFormEnd);
+    assert.match(authForm, /id="acc-email"/);
+    assert.match(authForm, /id="acc-pass"/);
+    assert.doesNotMatch(authForm, /nickname|weight|height|age|avatar|profile-location/);
+    assert.match(profilePage, /id="acc-avatar-file" accept="image\/jpeg,image\/png,image\/webp"/);
     assert.match(profilePage, /id="acc-avatar-public"/);
     assert.match(profilePage, /cualquiera que conozca la URL podrá verla y descargarla/);
-    assert.doesNotMatch(profilePage, /id="acc-register-avatar-public"[^>]*checked/);
-    assert.doesNotMatch(profilePage, /id="acc-avatar-file"/);
+    assert.doesNotMatch(profilePage, /acc-register-avatar/);
     assert.doesNotMatch(profilePage, /profile-account-edit|Editar datos físicos/);
     assert.match(localityEditor, /<label for="profile-location-input">Localidad habitual<\/label>/);
     assert.match(localityEditor, /id="profile-location-input" aria-label="Localidad habitual"/);
@@ -339,8 +354,8 @@ test('profile renders account identity without external social placeholders', ()
     assert.doesNotMatch(source, /profileRefreshSharedRoutes/);
     assert.match(navigation, /profileRender\(\)/);
     assert.ok(profileEditor > accountStart && profileEditor < accountEnd);
-    assert.match(profilePage, /profile-account-details[\s\S]*Cuenta y sincronización[\s\S]*profile-editor[\s\S]*acc-form[\s\S]*acc-profile-editor/);
-    assert.ok(profileEditor > accountStart && profileEditor < profilePage.indexOf('id="acc-form"') && profileEditor < accountEnd);
+    assert.match(profilePage, /profile-account-details[\s\S]*Cuenta y sincronización[\s\S]*profile-sync-panel[\s\S]*acc-form[\s\S]*acc-profile-editor[\s\S]*profile-editor/);
+    assert.ok(profileEditor > accountStart && profileEditor > profilePage.indexOf('id="acc-form"') && profileEditor < accountEnd);
     assert.doesNotMatch(localityEditor, /\shidden(?:=|>)/);
     assert.match(profilePage, /id="profile-account-details" open/);
     assert.doesNotMatch(profilePage, /<details class="account-options"/);

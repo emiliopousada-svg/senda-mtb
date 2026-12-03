@@ -210,10 +210,10 @@ function profileBuildBadges(summary = {}) {
     const ascentM = Number(summary.ascentM) || 0;
     const hasAscent = Number(summary.ascentSampleCount) > 0;
     const badges = [];
-    if (rideCount >= 1) badges.push({ icon: '🚵', title: 'Primera ruta', detail: 'Primera salida registrada' });
-    if (distanceKm >= 100) badges.push({ icon: '📍', title: '100 km', detail: 'Distancia acumulada' });
-    if (distanceKm >= 1000) badges.push({ icon: '🏅', title: '1.000 km', detail: 'Distancia acumulada' });
-    if (hasAscent && ascentM >= 10000) badges.push({ icon: '⛰', title: '10.000 m+', detail: 'Desnivel positivo' });
+    if (rideCount >= 1) badges.push({ id: 'first-ride', icon: '🚵', title: 'Primera ruta', detail: 'Primera salida registrada' });
+    if (distanceKm >= 100) badges.push({ id: 'distance-100', icon: '↗', title: '100 km', detail: 'Distancia acumulada' });
+    if (distanceKm >= 1000) badges.push({ id: 'distance-1000', icon: '✦', title: '1.000 km', detail: 'Distancia acumulada' });
+    if (hasAscent && ascentM >= 10000) badges.push({ id: 'ascent-10000', icon: '▲', title: '10.000 m+', detail: 'Desnivel positivo' });
     return badges;
 }
 
@@ -301,6 +301,7 @@ function profileRender() {
         badgeList.replaceChildren(...badges.map(badge => {
             const item = document.createElement('article');
             item.className = 'profile-badge';
+            item.dataset.badge = badge.id;
             const icon = document.createElement('span');
             icon.className = 'profile-badge-icon';
             icon.setAttribute('aria-hidden', 'true');
