@@ -423,8 +423,6 @@ function renderProfileManualSyncButton() {
     const online = navigator.onLine;
     const canSync = loggedIn && hasNickname && online;
     button.disabled = syncingNow || !canSync;
-    const accountSyncButton = $('acc-sync');
-    if (accountSyncButton) accountSyncButton.disabled = syncingNow || !canSync;
     button.classList.toggle('is-syncing', syncingNow);
     button.setAttribute('aria-busy', syncingNow ? 'true' : 'false');
     button.setAttribute('aria-label', syncingNow ? 'Sincronizando' : 'Sincronizar ahora');
@@ -547,23 +545,13 @@ function ensureAuthServer(server, generation) {
 
 async function accAuth(register) {
     const server = Cloud.server;
-    const nickname = $('acc-nickname').value.trim().slice(0, ROUTE_NICKNAME_LIMIT);
-    const email = $('acc-email').value.trim();
-    const pass = $('acc-pass').value;
+    const email = $('acc-email')?.value.trim() || '';
+    const pass = $('acc-pass')?.value || '';
     if (!email || !pass) { toast('Rellena correo y contraseña'); return; }
-    if (register && !nickname) { toast('Escribe un apodo para crear la cuenta.'); $('acc-nickname').focus(); return; }
     if (register && pass.length < 8) { toast('La contraseña debe tener al menos 8 caracteres'); return; }
-    const weightKg = $('acc-weight').value.trim();
-    const heightCm = $('acc-height')?.value.trim() || '';
-    const age = $('acc-age').value.trim();
     const homeLocation = typeof profileNormalizeLocation === 'function'
         ? profileNormalizeLocation($('profile-location-input')?.value || '')
         : String($('profile-location-input')?.value || '').trim().slice(0, 80);
-    const registrationAvatarFile = register ? $('acc-register-avatar-file')?.files?.[0] : null;
-    const registrationAvatarPublic = register && $('acc-register-avatar-public')?.checked === true;
-    if (weightKg && (!Number.isFinite(Number(weightKg)) || Number(weightKg) < 25 || Number(weightKg) > 250)) { toast('El peso debe estar entre 25 y 250 kg.'); return; }
-    if (heightCm && (!Number.isInteger(Number(heightCm)) || Number(heightCm) < 120 || Number(heightCm) > 230)) { toast('La altura debe estar entre 120 y 230 cm.'); return; }
-    if (age && (!Number.isInteger(Number(age)) || Number(age) < 10 || Number(age) > 100)) { toast('La edad debe estar entre 10 y 100 años.'); return; }
     localStorage.setItem('mtb_pro_server', server);
     let verificationRequestError = null;
     try {
@@ -574,25 +562,9 @@ async function accAuth(register) {
             const profile = {
                 email,
                 password: pass,
-                passwordConfirm: pass,
-                nickname,
-                avatarPublic: registrationAvatarPublic
+                passwordConfirm: pass
             };
-            if (weightKg) profile.weightKg = Number(weightKg);
-            if (heightCm) profile.heightCm = Number(heightCm);
-            if (age) profile.age = Number(age);
-            if (homeLocation) profile.homeLocation = homeLocation;
-            if (registrationAvatarFile) {
-                if (typeof accountAvatarToJpeg !== 'function') throw new Error('No se pudo preparar el avatar.');
-                const avatar = await accountAvatarToJpeg(registrationAvatarFile);
-                const form = new FormData();
-                Object.entries(profile).forEach(([key, value]) => form.append(key, String(value)));
-                form.append('avatar', avatar, 'avatar.jpg');
-                if (registrationAvatarPublic) form.append('publicAvatar', avatar, 'avatar.jpg');
-                await cloudApi('/api/collections/users/records', 'POST', form);
-            } else {
-                await cloudApi('/api/collections/users/records', 'POST', profile);
-            }
+            await cloudApi('/api/collections/users/records', 'POST', profile);
             try {
                 await cloudApi('/api/collections/users/request-verification', 'POST', { email }, { server });
             } catch (error) {
@@ -610,15 +582,10 @@ async function accAuth(register) {
         if (!await Cloud.setSession(auth.record, auth.token, authGeneration)) {
             throw new Error('La sesión cambió durante el inicio de sesión. Vuelve a intentarlo.');
         }
-        if (!register && homeLocation && typeof profileSetPendingAccountLocation === 'function') {
+        if (homeLocation && typeof profileSetPendingAccountLocation === 'function') {
             profileSetPendingAccountLocation(auth.record.id, homeLocation);
         }
         renderAccountProfile(auth.record);
-        if ((weightKg || age || heightCm) && typeof statsApplyAccountProfile === 'function') {
-            statsApplyAccountProfile(auth.record.weightKg ?? (weightKg ? Number(weightKg) : undefined),
-                auth.record.age ?? (age ? Number(age) : undefined),
-                auth.record.heightCm ?? (heightCm ? Number(heightCm) : undefined));
-        }
         try { await syncPendingAccountAvatar(auth.record); }
         catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
         if (typeof syncPendingGaragePhoto === 'function') {
@@ -630,13 +597,7 @@ async function accAuth(register) {
         }
         await syncCloudPreferences();
         $('acc-pass').value = '';
-        $('acc-weight').value = '';
-        if ($('acc-height')) $('acc-height').value = '';
-        $('acc-age').value = '';
-        if ($('acc-register-avatar-file')) $('acc-register-avatar-file').value = '';
-        if ($('acc-register-avatar-public')) $('acc-register-avatar-public').checked = false;
         renderAccount();
-        if (!Cloud.nickname && nickname) $('acc-account-nickname').value = nickname;
         await restoreGroup();
         toast(register
             ? auth.record.verified
@@ -1014,7 +975,6 @@ function initAccount() {
     $('acc-resend-verification').addEventListener('click', resendAccountVerification);
     $('acc-check-verification').addEventListener('click', refreshAccountVerification);
     $('acc-nickname-save').addEventListener('click', saveAccountNickname);
-    $('acc-sync').addEventListener('click', syncAccountManually);
     $('profile-manual-sync').addEventListener('click', syncAccountManually);
     $('acc-logout').addEventListener('click', logoutCloudAccount);
     $('acc-logout-incomplete').addEventListener('click', logoutCloudAccount);
