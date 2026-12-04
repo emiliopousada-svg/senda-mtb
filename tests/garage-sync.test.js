@@ -34,6 +34,8 @@ function device(server, initial = {}) {
     const context = vm.createContext({
         Cloud, navigator: { onLine: true }, console: { warn() {} },
         localStorage: {
+            get length() { return values.size; },
+            key(index) { return [...values.keys()][index] || null; },
             getItem(key) { return values.has(key) ? values.get(key) : null; },
             setItem(key, value) { values.set(key, String(value)); },
             removeItem(key) { values.delete(key); }
@@ -299,4 +301,113 @@ test('a failed secondary account cache does not report a saved change as failed'
         setItem(key, value);
     };
     assert.equal(vm.runInContext("garageState.bikeName = 'Alice'; garagePersist()", context), true);
+});
+
+test('garage snapshots above the local quota budget are rejected without replacing the saved fleet', () => {
+    const { context, values } = device(makeServer());
+    const key = 'mtb_pro_garage_fleet_v1';
+    const previous = values.get(key);
+
+    const saved = vm.runInContext("garageState.bikeName = 'x'.repeat(200000); garagePersist()", context);
+
+    assert.equal(saved, false);
+    assert.equal(values.get(key), previous);
+});
+
+test('account cache retains only the two most recently used account snapshots', () => {
+    const { context, values } = device(makeServer());
+    for (const owner of ['one', 'two', 'three', 'four']) {
+        assert.equal(context.garageWriteAccountCache(owner, JSON.stringify({ owner })), true);
+    }
+
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent('one')), false);
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent('two')), false);
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent('three')), true);
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent('four')), true);
+});
+
+test('garage keeps only one conflict backup globally', () => {
+    const { context, values } = device(makeServer());
+    for (const owner of ['one', 'two', 'three', 'four']) {
+        context.garageStoreConflictBackup(owner, JSON.stringify({ owner }));
+    }
+    const backups = [...values.keys()].filter(key => key.startsWith('mtb_pro_garage_conflict_backup_'));
+
+    assert.equal(backups.length, 1);
+    assert.equal(backups.some(key => key.includes(encodeURIComponent('one'))), false);
+});
+
+test('garage migrates fleet, account cache and sync baseline from localStorage to IndexedDB', async () => {
+    const identity = JSON.stringify(['https://pb.example', 'alice']);
+    const { context, values } = device(makeServer());
+    const syncKey = 'mtb_pro_garage_account_sync_' + encodeURIComponent(identity);
+    const oldSnapshot = values.get('mtb_pro_garage_fleet_v1');
+    const syncMeta = JSON.stringify({ revision: 3, baseline: '{"version":1,"bikes":[]}' });
+    values.set(syncKey, syncMeta);
+    const records = new Map();
+    context.DB = {
+        db: {},
+        async kvGet(key) { return records.get(key); },
+        async kvSet(key, value) { records.set(key, value); },
+        async kvDel(key) { records.delete(key); }
+    };
+
+    assert.equal(await context.garageInitializeStorage(), true);
+    assert.equal(records.get('garage:fleet:primary'), oldSnapshot);
+    assert.equal(records.get('garage:fleet:account:' + encodeURIComponent(identity)), oldSnapshot);
+    assert.equal(records.get('garage:fleet:sync:' + encodeURIComponent(identity)), syncMeta);
+    assert.equal(values.has('mtb_pro_garage_fleet_v1'), false);
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent(identity)), false);
+    assert.equal(values.has(syncKey), false);
+
+    assert.equal(vm.runInContext("garageState.bikeName = 'Updated in IndexedDB'; garagePersist()", context), true);
+    await context.garageStorageWriteQueue;
+    assert.match(records.get('garage:fleet:primary'), /Updated in IndexedDB/);
+    context.garageSwitchAccount('bob', 'https://pb.example');
+    await context.garageStorageWriteQueue;
+    assert.equal(vm.runInContext('garageState.bikeName', context), '');
+    context.garageSwitchAccount('alice', 'https://pb.example');
+    assert.equal(vm.runInContext('garageState.bikeName', context), 'Updated in IndexedDB');
+
+    const reopened = device(makeServer(), Object.fromEntries(values));
+    reopened.context.DB = context.DB;
+    assert.equal(await reopened.context.garageInitializeStorage(), true);
+    assert.equal(vm.runInContext('garageState.bikeName', reopened.context), 'Updated in IndexedDB');
+    reopened.context.garageSwitchAccount('bob', 'https://pb.example');
+    await reopened.context.garageStorageWriteQueue;
+    reopened.context.garageSwitchAccount('alice', 'https://pb.example');
+    assert.equal(vm.runInContext('garageState.bikeName', reopened.context), 'Updated in IndexedDB');
+});
+
+test('interrupted garage migration keeps legacy keys and retries from the newest local snapshot', async () => {
+    const { context, values } = device(makeServer());
+    const identity = JSON.stringify(['https://pb.example', 'alice']);
+    let failAccountCacheWrite = true;
+    const records = new Map();
+    context.DB = {
+        db: {},
+        async kvGet(key) { return records.get(key); },
+        async kvSet(key, value) {
+            if (failAccountCacheWrite && key.startsWith('garage:fleet:account:')) throw new Error('simulated IDB failure');
+            records.set(key, value);
+        },
+        async kvDel(key) { records.delete(key); }
+    };
+
+    assert.equal(await context.garageInitializeStorage(), false);
+    assert.equal(values.has('mtb_pro_garage_fleet_v1'), true);
+    assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent(identity)), true);
+    assert.equal(vm.runInContext('garageState.bikeName', context), '');
+
+    values.set('mtb_pro_garage_fleet_v1', JSON.stringify({
+        ownerIdentity: identity,
+        bikeName: 'Latest legacy state',
+        activeBikeId: 'default',
+        bikes: [{ id: 'default', bikeName: 'Latest legacy state', entries: [] }]
+    }));
+    failAccountCacheWrite = false;
+    assert.equal(await context.garageInitializeStorage(), true);
+    assert.equal(vm.runInContext('garageState.bikeName', context), 'Latest legacy state');
+    assert.match(records.get('garage:fleet:primary'), /Latest legacy state/);
+    assert.equal(values.has('mtb_pro_garage_fleet_v1'), false);
 });

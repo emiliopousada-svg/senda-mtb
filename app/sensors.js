@@ -176,6 +176,11 @@ function setSensorStatus(type, connected, detail) {
     $(`sensor-${type}-enabled`).checked = connected || Boolean(entry && entry.enabled);
     $(`sensor-${type}-status`).textContent = detail || (connected ? 'Conectado' : 'Desconectado');
     if (typeof applyRecordingPanelPreferences === 'function') applyRecordingPanelPreferences();
+    if (typeof appStateUpdate === 'function') {
+        appStateUpdate({ sensorConnections: Object.fromEntries(
+            Object.entries(sensorStates).map(([name, sensor]) => [name, Boolean(sensor.connected)])
+        ) });
+    }
 }
 
 function clearSensorReading(type) {
@@ -299,6 +304,7 @@ function renderSensorUiValue(type) {
                 : 'Desconectado';
         if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
     }
+    if (typeof appStateUpdate === 'function') appStateUpdate({ sensorMetricsUpdatedAt: Date.now() });
 }
 
 function clearSensorTimer(type) {
@@ -634,9 +640,6 @@ function applyCscReading(type, reading) {
             if (receivedTicks !== null) {
                 const wraps = Math.max(0, Math.round((receivedTicks - ticks) / CSC_EVENT_TICKS_PER_WRAP));
                 ticks += wraps * CSC_EVENT_TICKS_PER_WRAP;
-            }
-            if (revolutions === 0 && ticks === 0 && typeof recordingObserveSpeed === 'function') {
-                recordingObserveSpeed('wheel', 0, now);
             }
             const circumference = Number($('sensor-wheel-circumference').value);
             if (ticks > 0 && Number.isFinite(circumference) && circumference >= 500 && circumference <= 3000) {

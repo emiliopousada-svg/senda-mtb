@@ -1,9 +1,18 @@
-﻿# Changelog
+# Changelog
 
 Todas las novedades y cambios relevantes de **senda-mtb** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y este proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
+
+## [0.2.105] - 2026-12-04
+
+### Mejorado
+* **Arquitectura y estado:** introduce el almacén reactivo de estado (`src/app-state.mjs`) y sustituye el `MutationObserver` del cockpit por suscripciones al store.
+* **Sincronización:** añade un outbox único (`src/sync-outbox.mjs` y `app/sync-outbox.js`) con coalescencia por tipo/clave, prioridades, *backoff* exponencial y drenaje unificado en `cloud.js` para preferencias, rutas, garaje, avatar, grupos y POIs compartidos.
+* **Garaje:** migra la flota activa, copias recientes y baselines por cuenta a IndexedDB (`kv`), manteniendo límites de tamaño y copias de conflicto.
+* **Navegación y offline:** mejora el seguimiento de ruta y usa la caché de grafos de routing como respaldo ante respuestas 5xx del servidor.
+* **Android:** habilita R8 (`minifyEnabled true`) en compilaciones `release`.
 
 ## [0.2.104] - 2026-12-04
 

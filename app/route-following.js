@@ -599,19 +599,46 @@ function playRouteSound(frequencies) {
 function playOffRouteSound() { playRouteSound([880, 660]); }
 function playBackOnRouteSound() { playRouteSound([660, 880, 1040]); }
 
+function announceRouteVoiceFallback(message) {
+    if (typeof toast === 'function') toast(message, 7000);
+    const text = String(message || '').toLocaleLowerCase('es-ES');
+    const frequencies = text.includes('izquierda') ? [740, 520]
+        : text.includes('derecha') ? [520, 740]
+            : [880, 880, 660];
+    playRouteSound(frequencies);
+}
+
 function announceRouteVoice(message) {
     if (localStorage.getItem('mtb_pro_route_voice') === '0') return;
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return;
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') {
+        announceRouteVoiceFallback(message);
+        return;
+    }
     try {
+        const voices = typeof window.speechSynthesis.getVoices === 'function'
+            ? window.speechSynthesis.getVoices() : [];
+        const localSpanishVoice = voices.find(voice => voice.localService === true
+            && typeof voice.lang === 'string' && /^es(?:-|$)/i.test(voice.lang));
+        if (!localSpanishVoice) {
+            announceRouteVoiceFallback(message);
+            return;
+        }
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(message);
         utterance.lang = 'es-ES';
+        utterance.voice = localSpanishVoice;
         utterance.rate = 1;
         utterance.pitch = 1;
         utterance.volume = 0.9;
+        utterance.onerror = event => {
+            if (!event || !['canceled', 'interrupted'].includes(event.error)) {
+                announceRouteVoiceFallback(message);
+            }
+        };
         window.speechSynthesis.speak(utterance);
     } catch (error) {
         console.warn('No se pudo emitir el aviso de navegación por voz:', error);
+        announceRouteVoiceFallback(message);
     }
 }
 

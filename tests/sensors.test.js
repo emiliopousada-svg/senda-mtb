@@ -262,16 +262,20 @@ test('BLE wheel readings update speed without changing GPS route distance', asyn
     assert.equal(displayUpdates, 1);
 });
 
-test('fresh unchanged wheel readings confirm a stop and clearing the sensor ends that evidence', () => {
+test('duplicate wheel readings do not confirm a stop and clearing the sensor ends its evidence', () => {
     const ctx = sensorsContext();
     const readings = [];
     ctx.context.recordingObserveSpeed = (source, speed) => readings.push([source, speed]);
     const state = ctx.context.sensorStatesForTest.speed;
     state.previous = { wheelRevolutions: 103, wheelEventTime: 4072 };
     state.previousReceivedAt = Date.now();
+    ctx.context.currentBleSpeed = 3.6;
+    ctx.context.currentBleSpeedAt = Date.now();
     ctx.context.applyCscReading('speed', { wheelRevolutions: 103, wheelEventTime: 4072 });
+    assert.deepEqual(readings, []);
+    assert.equal(ctx.context.currentBleSpeed, 3.6);
     ctx.context.clearSensorReading('speed');
-    assert.deepEqual(readings, [['wheel', 0], ['wheel', null]]);
+    assert.deepEqual(readings, [['wheel', null]]);
 });
 
 test('BLE wheel revolutions are passed to indoor recording distance accumulation', () => {

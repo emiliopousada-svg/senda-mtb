@@ -115,23 +115,9 @@ function cockpitRender() {
 }
 
 cockpitInitOledSaver();
-
-if (typeof MutationObserver !== 'undefined') {
-    const cockpitObserver = new MutationObserver(cockpitRender);
-    [
-        ...cockpitMetricBindings.map(([sourceId]) => $(sourceId)),
-        ...cockpitSensorBindings.map(([, , statusId]) => $(statusId)),
-        $('m-speed'),
-        $('dashboard-gps-status'),
-        $('dashboard-network-status'),
-        $('lbl-start'),
-        $('btn-stop')
-    ].filter(Boolean).forEach(element => cockpitObserver.observe(element, {
-        attributes: true,
-        childList: true,
-        characterData: true,
-        subtree: true
-    }));
+if (typeof appStateSubscribe === 'function') {
+    appStateSubscribe(() => {
+        if (typeof currentPage === 'undefined' || currentPage === 6) cockpitRender();
+    });
 }
-
 document.addEventListener('DOMContentLoaded', cockpitRender, { once: true });

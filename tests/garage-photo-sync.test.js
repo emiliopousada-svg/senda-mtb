@@ -20,6 +20,8 @@ const photoDataUrl = 'data:image/jpeg;base64,AA==';
 function createStorage(entries = {}) {
     const values = new Map(Object.entries(entries));
     return {
+        get length() { return values.size; },
+        key(index) { return [...values.keys()][index] || null; },
         getItem(key) { return values.has(key) ? values.get(key) : null; },
         setItem(key, value) { values.set(key, String(value)); },
         removeItem(key) { values.delete(key); }
@@ -356,4 +358,20 @@ test('garage photo cache is cleared when another account signs in', () => {
     context.garageHandleAccountSession('user-2', 'https://pb.example');
     assert.equal(storage.getItem(PHOTO_KEY), null);
     assert.equal(storage.getItem(OWNER_KEY), null);
+});
+
+test('garage limits offline pending photos to one account without deleting the pending upload', () => {
+    const { context, storage } = createGarageContext({
+        api: async () => { throw new Error('Unexpected API request'); },
+        fetchFile: async () => { throw new Error('Unexpected file request'); }
+    });
+    const secondIdentity = JSON.stringify(['https://pb.example', 'user-2']);
+    context.garageStorePendingPhoto(accountIdentity, { photo: photoDataUrl });
+
+    assert.throws(
+        () => context.garageStorePendingPhoto(secondIdentity, { photo: photoDataUrl }),
+        /pendiente de sincronizar/
+    );
+    assert.equal(storage.getItem(pendingKey), JSON.stringify({ photo: photoDataUrl }));
+    assert.equal(storage.getItem(`${PENDING_PREFIX}${encodeURIComponent(secondIdentity)}`), null);
 });

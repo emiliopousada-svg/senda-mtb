@@ -9,7 +9,7 @@
 La persistencia de **senda-mtb** se reparte entre IndexedDB, `localStorage` y PocketBase. La disponibilidad sin conexión depende de cada función y de los datos guardados localmente; no todas las entidades se almacenan en IndexedDB.
 
 1. **Rutas y grabaciones locales:** Se guardan en IndexedDB, incluyendo puntos GPS y datos de actividad. Las fotos asociadas a POI se almacenan aparte para no cargar todos los blobs al leer rutas. Las rutas que el usuario acepta retirar tras desaparecer del servidor permanecen en `routes` durante 30 días y conservan sus fotos hasta restaurarse o caducar.
-2. **Datos auxiliares y preferencias:** `kv` guarda borradores de grabación, cachés y marcadores pendientes de algunos flujos de sincronización. Otras preferencias y algunos datos de perfil se guardan en `localStorage`.
+2. **Datos auxiliares y preferencias:** `kv` guarda borradores de grabación, cachés, marcadores de sincronización y la flota del garaje con sus copias y baselines por cuenta. Las preferencias pequeñas y algunos datos de perfil se guardan en `localStorage`.
 3. **Sincronización:** La sincronización de rutas coordina los registros locales con PocketBase. No existe un object store `sync_queue` ni una cola genérica de mutaciones con el esquema `CREATE`/`UPDATE`/`DELETE`; los flujos usan campos de ruta y claves auxiliares concretas.
 
 ---
@@ -27,16 +27,16 @@ Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para co
 ### 2.3. ObjectStore: `routePhotos`
 Usa `routeId` como clave primaria. Guarda los blobs de fotos de los POI asociados a una ruta como elementos `{ index, photo }`; los metadatos de los POI permanecen en el registro de `routes`. La migración de la versión 1 a la 2 mueve los blobs existentes desde los registros de ruta a este store. Las fotos se eliminan junto a la ruta cuando se purga la papelera al cumplir 30 días o cuando el usuario la elimina definitivamente.
 
-`activities`, `map_pois`, `bikes`, `components`, `emergency_contacts` y `sync_queue` **no son object stores** de esta base. Las actividades grabadas están representadas en `routes`; los POI personales se gestionan mediante PocketBase; el garaje y los contactos de seguridad se serializan en `localStorage`.
+`activities`, `map_pois`, `bikes`, `components`, `emergency_contacts` y `sync_queue` **no son object stores** de esta base. Las actividades grabadas están representadas en `routes`; los POI personales se gestionan mediante PocketBase; el garaje se serializa bajo claves `garage:fleet:*` de `kv`, sin object store propio.
 
 ## 2.4. Otros datos locales
 
 `localStorage` conserva preferencias y algunos datos de funcionalidad, por ejemplo:
-* Garaje: `mtb_pro_garage` conserva el formato anterior y `mtb_pro_garage_fleet_v1` almacena la flota actual. Se guardan copias y estado de sincronización separados por cuenta, así como copias locales de versiones reemplazadas al resolver conflictos. La imagen `mtb_pro_garage_photo` se sincroniza por separado como archivo privado `users.bikePhoto` y corresponde solo a la bicicleta original.
+* Garaje: `mtb_pro_garage` y `mtb_pro_garage_fleet_v1` son claves legacy de migración; la flota activa, hasta dos copias recientes por cuenta y los baselines de sync pasan a `kv` al abrir IndexedDB. Se conserva la clave ligera de propietario en `localStorage`. Las fotos y operaciones de foto pendientes permanecen allí, limitadas por tamaño y cantidad. Las copias de resolución de conflictos se limitan a una.
 * Contactos de seguridad y estado de sincronización: `mtb_pro_safety_contacts` y `mtb_pro_safety_contacts_unsynced`.
 * Preferencias de navegación y seguimiento, además de marcas temporales y cursores de sincronización.
 
-El acceso a `localStorage` no está centralizado en `app/storage.js`; las claves se leen y escriben desde los módulos que las usan.
+El acceso a `localStorage` no está centralizado en `app/storage.js`; las preferencias y datos auxiliares restantes se leen y escriben desde los módulos que los usan.
 
 ---
 

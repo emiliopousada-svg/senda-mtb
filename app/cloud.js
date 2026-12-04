@@ -445,19 +445,33 @@ async function syncAccountManually() {
     manualAccountSyncInFlight = true;
     renderProfileManualSyncButton();
     try {
-        if (typeof syncPendingGaragePhoto === 'function') {
-            try { await syncPendingGaragePhoto(); }
-            catch (error) {
-                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
-                else console.warn('No se pudo sincronizar la foto de la bici:', error);
+        if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
+            if (typeof syncPendingGaragePhoto === 'function') {
+                syncOutboxEnqueue({ type: 'garage-photo', key: 'manual', priority: 15 });
             }
+            syncOutboxEnqueue({ type: 'preferences', key: 'manual', priority: 20 });
+            syncOutboxEnqueue({ type: 'routes', key: 'manual', priority: 30 });
+            if (typeof syncGarageMaintenance === 'function') {
+                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'manual', priority: 40 });
+            }
+            syncOutboxEnqueue({ type: 'group-restore', key: 'manual', priority: 50 });
+            syncOutboxEnqueue({ type: 'shared-pois', key: 'manual', priority: 60 });
+            await syncOutboxFlush({ manual: true, force: true });
+        } else {
+            if (typeof syncPendingGaragePhoto === 'function') {
+                try { await syncPendingGaragePhoto(); }
+                catch (error) {
+                    if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
+                    else console.warn('No se pudo sincronizar la foto de la bici:', error);
+                }
+            }
+            await syncCloudPreferences();
+            await syncRoutes(true);
+            if (typeof syncGarageMaintenance === 'function') await syncGarageMaintenance();
+            await restoreGroup();
+            await syncSharedPois(true);
         }
-        await syncCloudPreferences();
-        await syncRoutes(true);
-        if (typeof syncGarageMaintenance === 'function') await syncGarageMaintenance();
-        await restoreGroup();
-        const poisSynced = await syncSharedPois(true);
-        if (!poisSynced && pendingSharedPoiCount()) {
+        if (pendingSharedPoiCount()) {
             toast(`${pendingSharedPoiCount()} punto(s) del mapa siguen pendientes: ${poiSyncPendingMessage()}`, 8000);
         }
     } catch (error) {
@@ -588,23 +602,38 @@ async function accAuth(register) {
             profileSetPendingAccountLocation(auth.record.id, homeLocation);
         }
         renderAccountProfile(auth.record);
-        try { await syncPendingAccountAvatar(auth.record); }
-        catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
-        if (typeof syncPendingGaragePhoto === 'function') {
-            try { await syncPendingGaragePhoto(); }
-            catch (photoError) {
-                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
-                else console.warn('No se pudo sincronizar la foto de la bici:', photoError);
+        if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
+            syncOutboxEnqueue({ type: 'account-avatar', key: 'auth', priority: 10 });
+            if (typeof syncPendingGaragePhoto === 'function') {
+                syncOutboxEnqueue({ type: 'garage-photo', key: 'auth', priority: 15 });
             }
+            syncOutboxEnqueue({ type: 'preferences', key: 'auth', priority: 20 });
+            if (typeof syncGarageMaintenance === 'function') {
+                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'auth', priority: 40 });
+            }
+            syncOutboxEnqueue({ type: 'group-restore', key: 'auth', priority: 50 });
+            $('acc-pass').value = '';
+            renderAccount();
+            await syncOutboxFlush({ manual: false, force: true, record: auth.record });
+        } else {
+            try { await syncPendingAccountAvatar(auth.record); }
+            catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
+            if (typeof syncPendingGaragePhoto === 'function') {
+                try { await syncPendingGaragePhoto(); }
+                catch (photoError) {
+                    if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
+                    else console.warn('No se pudo sincronizar la foto de la bici:', photoError);
+                }
+            }
+            await syncCloudPreferences();
+            if (typeof syncGarageMaintenance === 'function') {
+                try { await syncGarageMaintenance(); }
+                catch (garageError) { console.warn('No se pudo sincronizar el garaje:', garageError); }
+            }
+            $('acc-pass').value = '';
+            renderAccount();
+            await restoreGroup();
         }
-        await syncCloudPreferences();
-        if (typeof syncGarageMaintenance === 'function') {
-            try { await syncGarageMaintenance(); }
-            catch (garageError) { console.warn('No se pudo sincronizar el garaje:', garageError); }
-        }
-        $('acc-pass').value = '';
-        renderAccount();
-        await restoreGroup();
         toast(register
             ? auth.record.verified
                 ? '✅ Cuenta creada'
@@ -917,6 +946,22 @@ async function syncWhenOnline() {
             if (error.status !== 401) console.warn('No se pudo restaurar la sesión al recuperar conexión:', error);
         }
     }
+    if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
+        if (Cloud.loggedIn()) {
+            if (restoredSession) syncOutboxEnqueue({ type: 'group-restore', key: 'online', priority: 50 });
+            if (typeof syncPendingGaragePhoto === 'function') {
+                syncOutboxEnqueue({ type: 'garage-photo', key: 'online', priority: 15 });
+            }
+            syncOutboxEnqueue({ type: 'preferences', key: 'online', priority: 20 });
+            syncOutboxEnqueue({ type: 'routes', key: 'online', priority: 30 });
+            if (typeof syncGarageMaintenance === 'function') {
+                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'online', priority: 40 });
+            }
+        }
+        syncOutboxEnqueue({ type: 'shared-pois', key: 'online', priority: 60 });
+        await syncOutboxFlush({ manual: false, record: restoredSession });
+        return;
+    }
     if (Cloud.loggedIn()) {
         if (restoredSession) restoreGroup();
         if (typeof syncPendingGaragePhoto === 'function') {
@@ -1009,18 +1054,33 @@ function initAccount() {
         if (!record) return;
         renderAccountProfile(record);
         renderAccount();
-        if (typeof syncPendingGaragePhoto === 'function') {
-            void syncPendingGaragePhoto(record).catch(error => {
-                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
-                else console.warn('No se pudo sincronizar la foto de la bici:', error);
+        if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
+            if (typeof syncPendingGaragePhoto === 'function') {
+                syncOutboxEnqueue({ type: 'garage-photo', key: 'restore', priority: 15 });
+            }
+            syncOutboxEnqueue({ type: 'preferences', key: 'restore', priority: 20 });
+            syncOutboxEnqueue({ type: 'routes', key: 'restore', priority: 30 });
+            if (typeof syncGarageMaintenance === 'function') {
+                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'restore', priority: 40 });
+            }
+            syncOutboxEnqueue({ type: 'group-restore', key: 'restore', priority: 50 });
+            void syncOutboxFlush({ manual: false, record }).catch(error => {
+                console.warn('No se pudo completar la sincronización tras restaurar sesión:', error);
             });
+        } else {
+            if (typeof syncPendingGaragePhoto === 'function') {
+                void syncPendingGaragePhoto(record).catch(error => {
+                    if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(error);
+                    else console.warn('No se pudo sincronizar la foto de la bici:', error);
+                });
+            }
+            syncCloudPreferences();
+            syncRoutes();
+            if (typeof syncGarageMaintenance === 'function') {
+                void syncGarageMaintenance().catch(error => console.warn('No se pudo sincronizar el garaje:', error));
+            }
+            restoreGroup();
         }
-        syncCloudPreferences();
-        syncRoutes();
-        if (typeof syncGarageMaintenance === 'function') {
-            void syncGarageMaintenance().catch(error => console.warn('No se pudo sincronizar el garaje:', error));
-        }
-        restoreGroup();
     }).catch(error => {
         if (error.status !== 401) console.warn('No se pudo restaurar la sesión de PocketBase:', error);
         renderAccount();
@@ -1039,6 +1099,7 @@ async function init() {
 
     try {
         await DB.open();
+        if (typeof garageInitializeStorage === 'function') await garageInitializeStorage();
         savedRoutes = (await DB.all()).sort((a, b) => b.id - a.id);
         if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
             communityScheduleAutomaticSegmentEffortScan();

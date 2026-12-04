@@ -72,7 +72,7 @@ android {
         }
 
         release {
-            minifyEnabled false
+            minifyEnabled true
             if (useReleaseSigning) {
                 signingConfig signingConfigs.release
             }

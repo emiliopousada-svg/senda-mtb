@@ -426,6 +426,9 @@ async function addPoi(type) {
         savedFountains.pop();
         return;
     }
+    if (typeof syncOutboxEnqueue === 'function') {
+        syncOutboxEnqueue({ type: 'shared-pois', key: 'pending', priority: 60 });
+    }
     poiVisibleCategories.add(poiDisplayCategory(point));
     savePoiCategories();
     updatePoiControls();

@@ -171,3 +171,8 @@ test('la fusión automática permanece desactivada hasta configurar checks oblig
     const workflow = fs.readFileSync(path.join(root, '.github/workflows/auto-merge.yml'), 'utf8');
     assert.match(workflow, /^  enable-auto-merge:\r?\n    if: \$\{\{ false \}\}\s*$/m);
 });
+
+test('Android release mantiene R8 habilitado', () => {
+    const gradle = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
+    assert.match(gradle, /release\s*\{[\s\S]*?minifyEnabled true/);
+});

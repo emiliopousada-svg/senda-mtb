@@ -34,6 +34,11 @@ let offRouteAudioContext = null;
 let statsPeriod = 'weekly';
 let statsChart = null;
 
+const appStateStore = MTBAppState.createAppStateStore();
+const appStateGetSnapshot = () => appStateStore.getSnapshot();
+const appStateUpdate = patch => appStateStore.update(patch);
+const appStateSubscribe = listener => appStateStore.subscribe(listener);
+
 const btnStart = $('btn-start'), btnStop = $('btn-stop');
 const lblStart = $('lbl-start'), icoStart = $('ico-start');
 

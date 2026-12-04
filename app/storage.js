@@ -151,7 +151,18 @@ const DB = {
                     }
                 };
                 request.onerror = () => { try { tx.abort(); } catch (error) {} };
-                tx.oncomplete = () => resolve(moved);
+                tx.oncomplete = () => {
+                    if (moved && options.queueRemoteDelete && deletion.remoteId
+                        && typeof syncOutboxEnqueue === 'function') {
+                        syncOutboxEnqueue({ type: 'routes', key: 'pending-deletes', priority: 30 });
+                    }
+                    if (moved && rankingDelete && rankingDelete.ownerId && rankingDelete.server
+                        && Number.isSafeInteger(rankingDelete.clientId) && rankingDelete.clientId > 0
+                        && typeof syncOutboxEnqueue === 'function') {
+                        syncOutboxEnqueue({ type: 'group-ranking-deletes', key: 'pending', priority: 35 });
+                    }
+                    resolve(moved);
+                };
                 tx.onerror = () => reject(tx.error || new Error('trash-failed'));
                 tx.onabort = () => reject(tx.error || new Error('trash-aborted'));
             } catch (error) { reject(error); }

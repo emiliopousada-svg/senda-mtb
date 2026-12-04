@@ -311,6 +311,9 @@ function queueCloudPreferencesSync() {
     }
     clearCloudPreferencesTimer();
     setCloudPreferencesSyncState('pending');
+    if (typeof syncOutboxEnqueue === 'function') {
+        syncOutboxEnqueue({ type: 'preferences', key: `${server}_${uid}`, priority: 20 });
+    }
     cloudPreferencesTimer = setTimeout(() => {
         cloudPreferencesTimer = null;
         syncCloudPreferences();

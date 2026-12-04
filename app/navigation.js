@@ -227,6 +227,7 @@ function renderPage(index) {
         accountAvatarDisposePreview();
     }
     currentPage = index;
+    if (typeof appStateUpdate === 'function') appStateUpdate({ currentPage: index });
     setSwiperPosition(index);
     const navPage = index === 6 ? 0 : index;
     navBtns.forEach(btn => btn.classList.toggle('active', Number(btn.dataset.page) === navPage));

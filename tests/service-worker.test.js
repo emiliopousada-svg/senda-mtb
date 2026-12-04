@@ -136,6 +136,40 @@ test('service worker returns a network graph when caching the response fails', a
     assert.equal(await response.text(), 'graph data');
 });
 
+test('routing graph requests use a cached response when the server returns 5xx', async () => {
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json');
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('temporarily unavailable', { status: 503 }),
+        caches: {
+            async open() {
+                return {
+                    async match(request) {
+                        assert.equal(request.url, graphUrl.href);
+                        return new Response('cached graph');
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const response = await policy.routingGraphNetworkFirst(new Request(graphUrl), graphUrl);
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'cached graph');
+});
+
+test('routing graph requests preserve a server 5xx when no cache is available', async () => {
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json');
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('temporarily unavailable', { status: 503 }),
+        caches: { async open() { return { async match() { return undefined; }, async put() {} }; } }
+    });
+    const response = await policy.routingGraphNetworkFirst(new Request(graphUrl), graphUrl);
+
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'temporarily unavailable');
+});
+
 test('failed service worker install deletes only its new cache and keeps the active shell', async () => {
     const handlers = new Map();
     const cacheNames = new Set(['mtbpro-shell-v0.2.25-v15']);

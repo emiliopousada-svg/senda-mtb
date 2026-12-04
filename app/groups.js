@@ -1230,6 +1230,9 @@ async function leaveGroupLocally() {
         && Cloud.uid === uid && Cloud.authGeneration === generation;
     const stopSharing = disableGroupLocationSharing();
     localStorage.setItem(key, JSON.stringify({ groupId, uid: Cloud.uid, queuedAt: Date.now() }));
+    if (typeof syncOutboxEnqueue === 'function') {
+        syncOutboxEnqueue({ type: 'group-leave', key: uid, priority: 45 });
+    }
     groupJoined = false;
     groupSyncAvailable = false;
     if (typeof clearCommunityLeagueForGroupChange === 'function') clearCommunityLeagueForGroupChange();

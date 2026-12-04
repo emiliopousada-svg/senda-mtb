@@ -410,6 +410,9 @@ function initAccountAvatar() {
                 age,
                 clearedFields
             }));
+            if (typeof syncOutboxEnqueue === 'function') {
+                syncOutboxEnqueue({ type: 'account-avatar', key: uid, priority: 10 });
+            }
             if (typeof statsApplyAccountProfile === 'function') {
                 statsApplyAccountProfile(
                     clearedFields.includes('weightKg') ? 0 : weight,
