@@ -85,7 +85,11 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
             return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
         },
         localStorage: { getItem: () => null },
-        window: { speechSynthesis: { cancel() {}, speak: utterance => announcements.push(utterance.text) } },
+        window: { speechSynthesis: {
+            cancel() {},
+            getVoices: () => [{ lang: 'es-ES', localService: true }],
+            speak: utterance => announcements.push(utterance.text)
+        } },
         SpeechSynthesisUtterance: class {
             constructor(text) { this.text = text; }
         },
@@ -110,7 +114,7 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
         navigationWakes,
         backgroundStops,
         elements,
-        api: vm.runInContext('({ buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, calculateRouteRecalculation, requestRouteRecalculation })', context)
+        api: vm.runInContext('({ announceRouteVoice, buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, calculateRouteRecalculation, requestRouteRecalculation })', context)
     };
 }
 
@@ -118,6 +122,35 @@ function meterPoint(north, east) {
     const latitude = 42;
     return [latitude + north / 110540, -8 + east / (111320 * Math.cos(latitude * Math.PI / 180))];
 }
+
+test('route voice falls back to a visible and local turn cue when speech is unavailable', () => {
+    const { api, context, messages } = routeContext();
+    delete context.window.speechSynthesis;
+    context.SpeechSynthesisUtterance = undefined;
+
+    api.announceRouteVoice('Gira a la izquierda en 50 metros.');
+
+    assert.deepEqual(messages, ['Gira a la izquierda en 50 metros.']);
+});
+
+test('route voice falls back when the platform speech engine reports an error', () => {
+    const { api, context, messages } = routeContext();
+    context.window.speechSynthesis.speak = utterance => utterance.onerror({ error: 'network' });
+
+    api.announceRouteVoice('Gira a la derecha en 50 metros.');
+
+    assert.deepEqual(messages, ['Gira a la derecha en 50 metros.']);
+});
+
+test('route voice does not select a network-dependent voice', () => {
+    const { api, context, messages, announcements } = routeContext();
+    context.window.speechSynthesis.getVoices = () => [{ lang: 'es-ES', localService: false }];
+
+    api.announceRouteVoice('Sigue recto.');
+
+    assert.deepEqual(messages, ['Sigue recto.']);
+    assert.deepEqual(announcements, []);
+});
 
 function routePoints(direction = 'right') {
     const points = [];

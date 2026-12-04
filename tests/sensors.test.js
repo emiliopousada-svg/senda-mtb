@@ -26,6 +26,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
     const timers = [];
     const toasts = [];
     const connects = [];
+    const stateUpdates = [];
     const connectTimeouts = [];
     const disconnects = [];
     let disconnectHandlers = {};
@@ -63,6 +64,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         window: { Capacitor: { isNativePlatform: () => true }, MtbBle: ble },
         $: id => { if (!elements.has(id)) elements.set(id, element(id)); return elements.get(id); },
         toast: message => toasts.push(message),
+        appStateUpdate: patch => stateUpdates.push(patch),
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
         clearTimeout: () => {},
         currentHr: null, currentCadence: null, currentPower: null, currentBleSpeed: null, currentBleSpeedAt: 0,
@@ -76,8 +78,25 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         for (const timer of pending) await timer.fn();
         await new Promise(resolve => setImmediate(resolve));
     };
-    return { context, values, elements, timers, toasts, connects, connectTimeouts, disconnects, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
+    return { context, values, elements, timers, toasts, connects, connectTimeouts, disconnects, stateUpdates, runTimers, document, ble, setAvailable: v => { available = v; }, disconnectHandlers: () => disconnectHandlers };
 }
+
+test('heart-rate readings publish valid and invalid web sensor changes to the reactive store', () => {
+    const ctx = sensorsContext();
+    const validValue = new DataView(Uint8Array.from([0, 72]).buffer);
+    ctx.context.onHrChange({ target: { value: validValue } });
+
+    assert.equal(ctx.context.currentHr, 72);
+    assert.equal(ctx.elements.get('m-hr').textContent, 72);
+    assert.equal(ctx.stateUpdates.at(-1).sensorMetricsUpdatedAt > 0, true);
+
+    const invalidValue = new DataView(Uint8Array.from([0]).buffer);
+    ctx.context.onHrChange({ target: { value: invalidValue } });
+
+    assert.equal(ctx.context.currentHr, null);
+    assert.equal(ctx.elements.get('m-hr').textContent, '--');
+    assert.equal(ctx.stateUpdates.length, 2);
+});
 
 test('sensor registry keeps valid entries and migrates the legacy heart-rate device', () => {
     const { context } = sensorsContext();
@@ -262,16 +281,20 @@ test('BLE wheel readings update speed without changing GPS route distance', asyn
     assert.equal(displayUpdates, 1);
 });
 
-test('fresh unchanged wheel readings confirm a stop and clearing the sensor ends that evidence', () => {
+test('duplicate wheel readings do not confirm a stop and clearing the sensor ends its evidence', () => {
     const ctx = sensorsContext();
     const readings = [];
     ctx.context.recordingObserveSpeed = (source, speed) => readings.push([source, speed]);
     const state = ctx.context.sensorStatesForTest.speed;
     state.previous = { wheelRevolutions: 103, wheelEventTime: 4072 };
     state.previousReceivedAt = Date.now();
+    ctx.context.currentBleSpeed = 3.6;
+    ctx.context.currentBleSpeedAt = Date.now();
     ctx.context.applyCscReading('speed', { wheelRevolutions: 103, wheelEventTime: 4072 });
+    assert.deepEqual(readings, []);
+    assert.equal(ctx.context.currentBleSpeed, 3.6);
     ctx.context.clearSensorReading('speed');
-    assert.deepEqual(readings, [['wheel', 0], ['wheel', null]]);
+    assert.deepEqual(readings, [['wheel', null]]);
 });
 
 test('BLE wheel revolutions are passed to indoor recording distance accumulation', () => {

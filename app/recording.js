@@ -479,6 +479,7 @@ function updateTimerDisplay() {
     if (unknown) unknown.textContent = fmtClock(times ? Math.floor(times.unknownMs / 1000) : 0);
     const movingHours = movingSec / 3600;
     $('m-avg-speed').textContent = movingHours > 0 ? (totalDistance / movingHours).toFixed(1) : '0.0';
+    if (typeof appStateUpdate === 'function') appStateUpdate({ recordingMetricsUpdatedAt: Date.now() });
 }
 
 function recordingAddWheelRevolutions(revolutions, circumferenceMm) {
@@ -524,6 +525,7 @@ function stopTimers() {
 function setBtnState(s) {
     btnStart.classList.toggle('recording', s !== 'idle');
     lblStart.textContent = { idle: 'Iniciar actividad', recording: 'Pausar actividad', paused: 'Reanudar actividad', 'auto-paused': 'Pausa automática' }[s];
+    if (typeof appStateUpdate === 'function') appStateUpdate({ recordingState: s });
     if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
     icoStart.textContent = s === 'recording' ? 'Ⅱ' : '▶';
     $('map-live-title').textContent = ({ idle: 'Lista para grabar', recording: 'Grabación en directo', paused: 'Actividad en pausa', 'auto-paused': 'Pausa automática' })[s];

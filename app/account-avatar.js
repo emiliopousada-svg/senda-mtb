@@ -16,7 +16,9 @@ let accountAvatarSyncQueue = Promise.resolve();
 const accountAvatarUploadGenerations = new Map();
 
 function accountAvatarKey(uid) { return `${ACCOUNT_AVATAR_CACHE_PREFIX}${uid}`; }
-function accountAvatarPendingKey(uid) { return `${ACCOUNT_AVATAR_PENDING_PREFIX}${uid}`; }
+function accountAvatarPendingKey(uid, server = typeof Cloud !== 'undefined' ? Cloud.server : '') {
+    return `${ACCOUNT_AVATAR_PENDING_PREFIX}${JSON.stringify([server, uid])}`;
+}
 function accountAvatarDefaultUrl() { return ACCOUNT_AVATAR_DEFAULT_URL; }
 function resetAccountProfileCache() {
     accountProfileSnapshot = {
@@ -28,7 +30,7 @@ function clearDeletedAccountAvatar(uid) {
     if (!uid) return;
     [
         accountAvatarKey(uid),
-        accountAvatarPendingKey(uid),
+        accountAvatarPendingKey(uid, typeof Cloud !== 'undefined' ? Cloud.server : ''),
         `${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`
     ].forEach(key => localStorage.removeItem(key));
     if (localStorage.getItem('mtb_pro_avatar_last_uid') === uid) {
@@ -45,6 +47,19 @@ function hasPendingLocalAccountAvatar(uid) {
         const pending = JSON.parse(pendingValue);
         return !!(pending && typeof pending === 'object' && pending.avatar);
     } catch (_) { return true; }
+}
+
+function enqueueActiveAccountAvatarIfPending() {
+    if (typeof syncOutboxEnqueue !== 'function'
+        || typeof Cloud === 'undefined'
+        || !Cloud.loggedIn()
+        || !hasPendingLocalAccountAvatar(Cloud.uid)) return false;
+    syncOutboxEnqueue({
+        type: 'account-avatar',
+        key: JSON.stringify([Cloud.server, Cloud.uid]),
+        priority: 10
+    });
+    return true;
 }
 
 function getAccountAvatarUrl() {
@@ -109,35 +124,44 @@ function accountAvatarDataUrl(blob) {
 
 function syncPendingAccountAvatar(record = null) {
     const uid = Cloud.uid;
+    const server = Cloud.server;
     const uploadGeneration = uid ? (accountAvatarUploadGenerations.get(uid) || 0) : 0;
     const sync = accountAvatarSyncQueue.then(() => {
-        if (!uid || Cloud.uid !== uid) return;
-        return syncPendingAccountAvatarNow(record, uid, uploadGeneration);
+        if (!uid || Cloud.uid !== uid || Cloud.server !== server) return false;
+        return syncPendingAccountAvatarNow(record, uid, uploadGeneration, server);
     });
     accountAvatarSyncQueue = sync.catch(() => {});
     return sync;
 }
 
-async function syncPendingAccountAvatarNow(record = null, uid = Cloud.uid, queuedUploadGeneration = 0) {
-    if (!uid || Cloud.uid !== uid || !navigator.onLine) return;
+async function syncPendingAccountAvatarNow(
+    record = null,
+    uid = Cloud.uid,
+    queuedUploadGeneration = 0,
+    server = Cloud.server
+) {
+    const isCurrent = () => Cloud.uid === uid && Cloud.server === server;
+    if (!uid || !isCurrent() || !navigator.onLine) return false;
     const key = accountAvatarPendingKey(uid);
     const pendingValue = localStorage.getItem(key);
     if (!pendingValue) {
-        if (record && (accountAvatarUploadGenerations.get(uid) || 0) === queuedUploadGeneration) {
+        if (record && isCurrent()
+            && (accountAvatarUploadGenerations.get(uid) || 0) === queuedUploadGeneration) {
             await cacheRemoteAccountAvatar(record);
         }
-        return;
+        return true;
     }
     let pending;
     try { pending = JSON.parse(pendingValue); }
     catch (error) { pending = { avatar: pendingValue }; }
+    if (pending.server !== server) return false;
     const form = new FormData();
     if (pending.avatar) {
         const blob = await (await fetch(pending.avatar)).blob();
         form.append('avatar', blob, 'avatar.jpg');
         if (pending.avatarPublic === true) form.append('publicAvatar', blob, 'avatar.jpg');
     }
-    if (Cloud.uid !== uid) return;
+    if (!isCurrent()) return false;
     if (typeof pending.avatarPublic === 'boolean') {
         form.append('avatarPublic', String(pending.avatarPublic));
         if (!pending.avatarPublic) form.append('publicAvatar-', '');
@@ -149,12 +173,13 @@ async function syncPendingAccountAvatarNow(record = null, uid = Cloud.uid, queue
     const updated = await cloudApi(`/api/collections/users/records/${encodeURIComponent(uid)}`, 'PATCH', form, { timeoutMs: 60000 });
     // No consumas ni apliques una respuesta antigua si se guardó otro snapshot
     // mientras la petición estaba en curso; el nuevo queda pendiente para reintento.
-    if (Cloud.uid !== uid) return;
+    if (!isCurrent()) return false;
     accountAvatarUploadGenerations.set(uid, (accountAvatarUploadGenerations.get(uid) || 0) + 1);
-    if (localStorage.getItem(key) !== pendingValue) return;
+    if (localStorage.getItem(key) !== pendingValue || pending.server !== Cloud.server) return false;
     localStorage.removeItem(key);
     if (updated && updated.avatar) localStorage.setItem(`${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`, updated.avatar);
     if (updated) renderAccountProfile(updated, true, pending);
+    return true;
 }
 
 function renderAccountProfile(record = {}, force = false, submittedSnapshot = null) {
@@ -380,15 +405,21 @@ function initAccountAvatar() {
         try {
             const uid = Cloud.uid;
             if (!uid) throw new Error('Inicia sesión para guardar el avatar.');
+            const server = Cloud.server;
+            const authGeneration = Cloud.authGeneration;
             const avatarPublic = avatarPublicInput?.checked === true;
             let dataUrl = file ? await accountAvatarDataUrl(await accountAvatarToJpeg(file)) : '';
+            if (Cloud.uid !== uid || Cloud.server !== server
+                || Cloud.authGeneration !== authGeneration) {
+                throw new Error('La cuenta cambió mientras se preparaba el avatar. Vuelve a guardar.');
+            }
             if (!dataUrl && avatarPublic) {
                 const cachedAvatar = localStorage.getItem(accountAvatarKey(uid)) || '';
                 if (cachedAvatar.startsWith('data:image/jpeg')) dataUrl = cachedAvatar;
             }
             if (dataUrl) localStorage.setItem(accountAvatarKey(uid), dataUrl);
             localStorage.setItem('mtb_pro_avatar_last_uid', uid);
-            const pendingKey = accountAvatarPendingKey(uid);
+            const pendingKey = accountAvatarPendingKey(uid, server);
             let previousPending = {};
             try { previousPending = JSON.parse(localStorage.getItem(pendingKey) || '{}') || {}; }
             catch (_) {}
@@ -403,6 +434,7 @@ function initAccountAvatar() {
             if (height === '' && (hadValue(previousProfileValue('heightCm')) || hadValue(previousPending.heightCm) || wasPendingClear('heightCm'))) clearedFields.push('heightCm');
             if (age === '' && (hadValue(previousProfileValue('age')) || hadValue(previousPending.age) || wasPendingClear('age'))) clearedFields.push('age');
             localStorage.setItem(pendingKey, JSON.stringify({
+                server,
                 avatar: dataUrl,
                 avatarPublic,
                 weightKg: weight,
@@ -410,6 +442,13 @@ function initAccountAvatar() {
                 age,
                 clearedFields
             }));
+            if (typeof syncOutboxEnqueue === 'function') {
+                syncOutboxEnqueue({
+                    type: 'account-avatar',
+                    key: JSON.stringify([server, uid]),
+                    priority: 10
+                });
+            }
             if (typeof statsApplyAccountProfile === 'function') {
                 statsApplyAccountProfile(
                     clearedFields.includes('weightKg') ? 0 : weight,

@@ -550,14 +550,14 @@ async function selectGroup(groupId) {
 }
 
 async function restoreGroup() {
-    if (!Cloud.loggedIn() || Cloud.logoutInProgress) return;
+    if (!Cloud.loggedIn() || Cloud.logoutInProgress) return false;
     if (restoreGroupPending) {
         restoreGroupQueuedContext = {
             server: Cloud.server,
             uid: Cloud.uid,
             generation: Cloud.authGeneration
         };
-        return;
+        return false;
     }
     restoreGroupPending = true;
     const server = Cloud.server;
@@ -572,7 +572,7 @@ async function restoreGroup() {
             if (typeof clearCommunityLeagueForGroupChange === 'function') clearCommunityLeagueForGroupChange();
             try { await clearPendingLiveLocation(); }
             catch (error) { reportPendingLiveLocationStorageError(error); }
-            if (!isCurrent()) return;
+            if (!isCurrent()) return false;
             localStorage.removeItem('mtb_pro_group_joined');
             localStorage.removeItem('mtb_pro_group_code');
             if (friendsTimer) { clearInterval(friendsTimer); friendsTimer = null; }
@@ -581,24 +581,26 @@ async function restoreGroup() {
             if (navigator.onLine) {
                 try {
                     const leaveCompleted = await syncPendingGroupLeave();
-                    if (!isCurrent()) return;
+                    if (!isCurrent()) return false;
                     if (!leaveCompleted) {
                         $('group-status').textContent = 'Has salido en este dispositivo; se completará la salida del servidor al recuperar conexión.';
-                        return;
+                        return false;
                     }
-                    await syncPendingGroupRankingDeletes();
-                    if (!isCurrent()) return;
+                    if (!await syncPendingGroupRankingDeletes()) return false;
+                    if (!isCurrent()) return false;
                 }
                 catch (e) {
-                    if (!isCurrent()) return;
+                    if (!isCurrent()) return false;
                     localStorage.removeItem('mtb_pro_group_code');
                     $('group-status').textContent = 'Has salido en este dispositivo; se completará la salida del servidor al recuperar conexión.';
                     console.warn('Salida del grupo pendiente:', e);
+                    return false;
                 }
             } else {
                 $('group-status').textContent = 'Has salido en este dispositivo; la salida del servidor está pendiente de conexión.';
+                return false;
             }
-            return;
+            return true;
         }
         const savedGroupId = localStorage.getItem('mtb_pro_group_joined');
         if (!groupJoined && savedGroupId && savedGroupId === groupName()) {
@@ -611,22 +613,23 @@ async function restoreGroup() {
         }
         try {
             const auth = await Cloud.refreshSession();
-            if (!auth || !isCurrent()) return;
-            await syncPendingGroupRankingDeletes();
-            if (!isCurrent()) return;
+            if (!auth || !isCurrent()) return false;
+            const rankingDeletesSynced = await syncPendingGroupRankingDeletes();
+            if (!isCurrent()) return false;
             await loadMyGroup();
-            if (!isCurrent()) return;
+            if (!isCurrent()) return false;
             if (!groupJoined) {
                 if (friendsTimer) { clearInterval(friendsTimer); friendsTimer = null; }
                 renderFriends();
-                return;
+                return rankingDeletesSynced === true;
             }
             await refreshFriends();
-            if (!isCurrent()) return;
+            if (!isCurrent()) return false;
             startFriendsTimer();
             if (isRecording && !isPaused) publishMyLocation(true);
+            return rankingDeletesSynced === true;
         } catch (e) {
-            if (!isCurrent()) return;
+            if (!isCurrent()) return false;
             groupSyncAvailable = false;
             if (groupJoined) renderGroupState(true);
             console.warn('No se pudo restaurar el grupo:', e);
@@ -635,6 +638,7 @@ async function restoreGroup() {
                 : e.status !== undefined
                     ? `No se pudo restaurar el grupo desde PocketBase: ${e.message}`
                     : 'Sin conexión con PocketBase; se reintentará restaurar tus grupos al recuperar la red.';
+            return false;
         }
     } finally {
         restoreGroupPending = false;
@@ -1230,6 +1234,9 @@ async function leaveGroupLocally() {
         && Cloud.uid === uid && Cloud.authGeneration === generation;
     const stopSharing = disableGroupLocationSharing();
     localStorage.setItem(key, JSON.stringify({ groupId, uid: Cloud.uid, queuedAt: Date.now() }));
+    if (typeof syncOutboxEnqueue === 'function') {
+        syncOutboxEnqueue({ type: 'group-leave', key: uid, priority: 45 });
+    }
     groupJoined = false;
     groupSyncAvailable = false;
     if (typeof clearCommunityLeagueForGroupChange === 'function') clearCommunityLeagueForGroupChange();

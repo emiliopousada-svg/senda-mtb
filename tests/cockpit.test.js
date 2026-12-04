@@ -11,7 +11,7 @@ const uiSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'ui.js'), 'ut
 
 function cockpitContext() {
     const elements = new Map();
-    const observers = [];
+    const appStateListeners = new Set();
     const documentListeners = new Map();
     const makeElement = (textContent = '') => {
         const attributes = {};
@@ -76,18 +76,16 @@ function cockpitContext() {
             cadence: { connected: false },
             power: { connected: true }
         },
-        MutationObserver: class {
-            constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
-            observe(element) { this.targets.push(element); }
-        }
+        appStateSubscribe(listener) { appStateListeners.add(listener); return () => appStateListeners.delete(listener); },
+        appStateUpdate(patch) { appStateListeners.forEach(listener => listener(patch)); }
     });
     vm.runInContext(cockpitSource, context);
     for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
-    return { context, elements, observers, body, savedPreferences };
+    return { context, elements, appStateListeners, body, savedPreferences };
 }
 
 test('cockpit mirrors ride metrics, live status and route into its own view', () => {
-    const { context, elements, observers } = cockpitContext();
+    const { context, elements, appStateListeners } = cockpitContext();
     assert.equal(elements.get('cockpit-speed').textContent, '21.4');
     assert.equal(elements.get('cockpit-speed-panel').dataset.speedBand, 'yellow');
     assert.equal(elements.get('cockpit-distance').textContent, '4.25');
@@ -95,9 +93,9 @@ test('cockpit mirrors ride metrics, live status and route into its own view', ()
     assert.equal(elements.get('cockpit-sensor-hr').classList.contains('connected'), true);
     assert.equal(elements.get('cockpit-sensor-cadence').classList.contains('connected'), false);
     assert.equal(elements.get('cockpit-sensor-power').classList.contains('connected'), true);
-    assert.ok(observers[0].targets.includes(elements.get('sensor-cadence-status')));
+    assert.equal(appStateListeners.size, 1);
     context.sensorStates.cadence.connected = true;
-    observers[0].callback();
+    context.appStateUpdate({ sensorConnections: { cadence: true } });
     assert.equal(elements.get('cockpit-sensor-cadence').classList.contains('connected'), true);
     assert.equal(elements.get('cockpit-recording-state').textContent, 'Grabando ruta');
     assert.equal(elements.get('cockpit-gps-label').textContent, 'GPS · Buena');
@@ -108,7 +106,7 @@ test('cockpit mirrors ride metrics, live status and route into its own view', ()
     elements.get('dashboard-gps-status').textContent = 'GPS · Débil';
     elements.get('dashboard-gps-status').setAttribute('data-gps-quality', '1');
     elements.get('dashboard-gps-status').setAttribute('aria-label', 'Calidad GPS: Débil, 1 de 4 barras');
-    observers[0].callback();
+    context.appStateUpdate({ gps: { quality: 1 } });
     assert.equal(elements.get('cockpit-gps-label').textContent, 'GPS · Débil');
     assert.equal(elements.get('cockpit-gps-status').dataset.gpsQuality, '1');
     context.isRecording = false;
@@ -116,6 +114,11 @@ test('cockpit mirrors ride metrics, live status and route into its own view', ()
     context.cockpitRender();
     assert.equal(elements.get('cockpit-recording-state').textContent, 'Sin grabar');
     assert.equal(elements.get('cockpit-sensor-hr').classList.contains('connected'), false);
+});
+
+test('cockpit no longer observes source DOM mutations', () => {
+    assert.doesNotMatch(cockpitSource, /new MutationObserver/);
+    assert.match(cockpitSource, /appStateSubscribe\(/);
 });
 
 test('cockpit omits the elevation and route preview block entirely', () => {

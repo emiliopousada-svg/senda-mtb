@@ -306,7 +306,7 @@ async function flushPendingDeletes({
 let syncing = false, syncQueued = false, syncQueuedManual = false;
 let syncQueuedUid = '', syncQueuedServer = '', syncQueuedAuthGeneration = -1;
 async function syncRoutes(manual = false) {
-    if (!Cloud.loggedIn()) return;
+    if (!Cloud.loggedIn()) return false;
     if (syncing) {
         const sameQueuedContext = syncQueued && syncQueuedUid === Cloud.uid
             && syncQueuedServer === Cloud.server
@@ -317,13 +317,13 @@ async function syncRoutes(manual = false) {
         syncQueuedUid = Cloud.uid;
         syncQueuedServer = Cloud.server;
         syncQueuedAuthGeneration = Cloud.authGeneration;
-        return;
+        return false;
     }
     if (!Cloud.nickname) {
         if (manual) toast('Completa el apodo de tu cuenta antes de sincronizar rutas.');
-        return;
+        return false;
     }
-    if (!navigator.onLine) { if (manual) toast('Sin conexión: se sincronizará cuando vuelva internet'); return; }
+    if (!navigator.onLine) { if (manual) toast('Sin conexión: se sincronizará cuando vuelva internet'); return false; }
     clearCloudSyncRetryTimer();
     if (manual) cloudSyncRetryDelayMs = CLOUD_SYNC_RETRY_INITIAL_MS;
     const retryUid = Cloud.uid;
@@ -1052,13 +1052,15 @@ async function syncRoutes(manual = false) {
                 : '';
             toast(resultMessage + warningMessage, syncFailures || syncWarningDetails.length ? 10000 : 3500);
         }
+        return syncFailures === 0;
     } catch (e) {
-        if (!isCurrentSync()) return;
+        if (!isCurrentSync()) return false;
         markSyncError(e);
         console.warn('Sync:', e);
         if (manual || e.status !== undefined) {
             toast(e.status === undefined ? 'No se pudo conectar con el servidor' : 'Error al sincronizar: ' + e.message, 6000);
         }
+        return false;
     } finally {
         if (garageUsageChanged && typeof garageRoutesChanged === 'function') {
             try {

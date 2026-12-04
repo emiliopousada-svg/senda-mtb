@@ -228,7 +228,7 @@ function gpsSpeedFromFix(position, timestamp, accuracy) {
 
     const distance = geoDist(previous.position, position);
     const elapsedSeconds = (timestamp - previous.timestamp) / 1000;
-    if (distance < GPS_MIN_STEP_M) return 0; // conserva el origen para acumular desplazamiento sin ruido
+    if (distance < GPS_MIN_STEP_M) return null; // aún no hay desplazamiento suficiente para estimar velocidad
 
     lastGpsSpeedFix = { position, timestamp };
     const speedMs = distance / elapsedSeconds;
@@ -384,6 +384,7 @@ function renderGpsVisualUpdate(state) {
         $('m-dist').textContent = totalDistance.toFixed(2);
         $('m-elevation').textContent = Math.round(elev.gain);
     }
+    if (typeof appStateUpdate === 'function') appStateUpdate({ gpsVisualUpdatedAt: Date.now() });
 }
 
 function clearGpsWatch() {

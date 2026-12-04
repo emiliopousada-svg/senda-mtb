@@ -135,6 +135,24 @@ require('esbuild').buildSync({
   outfile: path.join(www, 'lib/native-app.js')
 });
 
+require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'app-state.mjs')],
+  bundle: true,
+  format: 'iife',
+  globalName: 'MTBAppState',
+  target: 'es2019',
+  outfile: path.join(www, 'lib/app-state.js')
+});
+
+require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'sync-outbox.mjs')],
+  bundle: true,
+  format: 'iife',
+  globalName: 'MTBSyncOutbox',
+  target: 'es2019',
+  outfile: path.join(www, 'lib/sync-outbox.js')
+});
+
 function writeScriptBundle(name, scripts) {
   const contents = `'use strict';\n${scripts.map(script => {
     const sourcePath = path.join(www, script);
@@ -152,7 +170,10 @@ writeScriptBundle('core.bundle.js', [
   'app/community-route-geometry.js',
   'app/storage.js',
   'app/navigation.js',
+  'lib/app-state.js',
   'app/state.js',
+  'lib/sync-outbox.js',
+  'app/sync-outbox.js',
   'app/offline-maps.js',
   'app/offline-pois.js',
   'app/offline-route-graphs.js',

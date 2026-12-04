@@ -207,6 +207,14 @@ async function routingGraphNetworkFirst(req, url) {
   });
   try {
     const response = await fetch(upstreamRequest);
+    if (response.status >= 500 && response.status < 600 && cache && !req.headers.has('range')) {
+      try {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+      } catch (cacheError) {
+        console.warn('No se pudo leer la caché de grafos de routing:', cacheError);
+      }
+    }
     if (cache && response.status === 200 && !req.headers.has('range') && isCacheableResponse(response)) {
       try {
         await cache.put(req, response.clone());

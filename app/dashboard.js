@@ -97,6 +97,7 @@ function dashboardUpdateGpsStatus() {
         ? 'GPS desactivado'
         : locationUnavailable ? 'GPS sin señal' : `Calidad GPS: ${labels[quality]}${quality ? `, ${quality} de 4 barras` : ''}`);
     status.innerHTML = `<span class="gps-signal-bars" aria-hidden="true">${bars}</span><span>GPS<span class="gps-status-detail"> · ${statusLabel}</span></span>`;
+    if (typeof appStateUpdate === 'function') appStateUpdate({ gpsStatusUpdatedAt: Date.now() });
 }
 
 function dashboardUpdateNetworkStatus() {
@@ -132,6 +133,7 @@ function dashboardSetServerStatus(state, server) {
         const label = indicator.querySelector('span');
         if (label) label.textContent = status[0];
     }
+    if (typeof appStateUpdate === 'function') appStateUpdate({ serverStatus: state });
 }
 
 let dashboardServerHealthCheckId = 0;
