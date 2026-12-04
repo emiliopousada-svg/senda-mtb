@@ -58,6 +58,7 @@ function memoryDatabase(seed = {}) {
                 return {
                     get(key) { return schedule({}, () => records.get(key)); },
                     getAll() { return schedule({}, () => Array.from(records.values())); },
+                    getAllKeys() { return schedule({}, () => Array.from(records.keys())); },
                     put(value, key) {
                         records.set(key ?? value.routeId ?? value.id, value);
                         return {};
@@ -86,6 +87,7 @@ function memoryDatabase(seed = {}) {
                     }
                 };
             };
+            queueMicrotask(() => finishTransaction(tx));
             return tx;
         },
         records: stores
@@ -161,6 +163,36 @@ test('key-value updates transform the latest value in one read-write transaction
         { remoteId: 'new-route', server: 'https://server.example', ownerId: 'user-1' }
     ]);
     assert.deepEqual(db.records.get('kv').get('pendingDeletes'), updated);
+});
+
+test('draft storage writes and reads photo and sensor chunks independently', async () => {
+    const { context } = storageContext();
+    const db = memoryDatabase({ kv: [] });
+    context.testDB.db = db;
+    const draft = { format: 3, pointCount: 0, pointChunkCount: 0, poiCount: 1, sensorSampleCount: 1 };
+    const poi = { lat: 42, lng: -8, photo: `data:image/jpeg;base64,${'a'.repeat(1000)}` };
+    const samples = [{ elapsedSec: 5, heartRateBpm: 140 }];
+
+    await context.testDB.kvSaveDraft(draft, [], [{ index: 0, poi }], [{ index: 0, samples }]);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.testDB.kvGetDraftPoiChunks())), [{ index: 0, poi }]);
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.testDB.kvGetDraftSensorSampleChunks())), [{ index: 0, samples }]);
+    assert.deepEqual(db.records.get('kv').get('draft'), draft);
+});
+
+test('clearing a draft deletes point, photo, and sensor chunks', async () => {
+    const { context } = storageContext();
+    const db = memoryDatabase({ kv: [] });
+    context.testDB.db = db;
+    const store = db.records.get('kv');
+    store.set('draft', { format: 3 });
+    store.set('draft:points:0', []);
+    store.set('draft:pois:0', {});
+    store.set('draft:sensor-samples:0', []);
+
+    await context.testDB.kvClearDraft();
+
+    assert.deepEqual(Array.from(store.keys()), []);
 });
 
 test('remote-deleted routes remain recoverable with photos until restored or retention expires', async () => {

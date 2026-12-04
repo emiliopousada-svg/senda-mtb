@@ -117,6 +117,22 @@ function recordingFinishContext({
         download: async () => {},
         routeToGpx: () => ''
     });
+    context.pauseRecording = () => {
+        if (!context.isRecording || context.isPaused) return;
+        if (context.segStart !== null) {
+            context.movingMs += Math.max(0, Date.now() - context.segStart);
+            context.segStart = null;
+        }
+        if (context.recordingTimeTracker) context.recordingTimeTracker.pause(true);
+        context.isPaused = true;
+        calls.push(['pauseRecording']);
+    };
+    context.resumeRecording = () => {
+        context.isPaused = false;
+        if (context.recordingTimeTracker) context.recordingTimeTracker.pause(false);
+        context.segStart = Date.now();
+        calls.push(['resumeRecording']);
+    };
     const start = recordingSource.indexOf('async function finishRecording() {');
     const end = recordingSource.indexOf('\n// --- Borrador:', start);
     const breakStart = recordingSource.indexOf('function appendRecordingBreak() {');
@@ -188,24 +204,52 @@ function appExitPreparationContext({
     return { context, calls };
 }
 
-test('a short activity that grows while its dialog is open needs confirmation before discard', async () => {
+test('a short activity stays paused while its discard decision is open', async () => {
     const { context, calls } = recordingFinishContext();
     context.movingMs = 119000;
     context.totalDistance = 0.49;
     let dialogs = 0;
     context.modal = async () => {
         dialogs++;
-        if (dialogs === 1) {
-            context.movingMs = 140000;
-            context.totalDistance = 0.6;
-            return 'extra';
-        }
-        return false;
+        assert.equal(context.isPaused, true);
+        assert.equal(context.segStart, null);
+        return 'extra';
     };
     await context.finishRecording();
-    assert.equal(dialogs, 2);
-    assert.equal(calls.some(call => call[0] === 'clearDraft'), false);
-    assert.equal(context.isRecording, true);
+    assert.equal(dialogs, 1);
+    assert.equal(calls.some(call => call[0] === 'clearDraft'), true);
+    assert.equal(context.isRecording, false);
+});
+
+test('cancelling finish resumes an active recording but leaves a previously paused recording paused', async () => {
+    const active = recordingFinishContext();
+    active.context.modal = async () => {
+        assert.equal(active.context.isPaused, true);
+        return false;
+    };
+    await active.context.finishRecording();
+    assert.equal(active.context.isPaused, false);
+    assert.equal(active.calls.some(call => call[0] === 'resumeRecording'), true);
+
+    const paused = recordingFinishContext();
+    paused.context.isPaused = true;
+    paused.context.modal = async () => false;
+    await paused.context.finishRecording();
+    assert.equal(paused.context.isPaused, true);
+    assert.equal(paused.calls.some(call => call[0] === 'resumeRecording'), false);
+});
+
+test('cancelling the route name prompt resumes the active recording', async () => {
+    const { context, calls } = recordingFinishContext();
+    context.promptRequiredRouteName = async () => {
+        assert.equal(context.isPaused, true);
+        return null;
+    };
+
+    await context.finishRecording();
+
+    assert.equal(context.isPaused, false);
+    assert.ok(calls.some(call => call[0] === 'resumeRecording'));
 });
 
 test('preparing app exit pauses and saves a recording before stopping both GPS watchers', async () => {
@@ -521,18 +565,21 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
     assert.equal(context.gpsAppExitPrepared, true);
 });
 
-function draftRestoreContext(draft, chunks = [], modalResult = true) {
+function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks = [], sensorSampleChunks = []) {
     const calls = [];
     const context = vm.createContext({
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         clearBgWatcherRecovery() {},
         DB: {
             async kvGet(key) {
                 calls.push(['get', key]);
                 return draft;
             },
-            async kvGetDraftPointChunks() { return chunks; }
+            async kvGetDraftPointChunks() { return chunks; },
+            async kvGetDraftPoiChunks() { return poiChunks; },
+            async kvGetDraftSensorSampleChunks() { return sensorSampleChunks; }
         },
         async clearDraft() { calls.push(['delete', 'draft']); },
         async modal() {
@@ -555,11 +602,12 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
     const writes = [];
     const context = vm.createContext({
         DRAFT_POINTS_CHUNK_SIZE: 500,
+        DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         clearBgWatcherRecovery() {},
         DB: {
-            kvSaveDraft(draft, chunks) {
-                writes.push({ draft, chunks });
-                if (saveDraftWrite) return saveDraftWrite(draft, chunks, writes.length);
+            kvSaveDraft(draft, pointChunks, poiChunks, sensorSampleChunks) {
+                writes.push({ draft, pointChunks, poiChunks, sensorSampleChunks });
+                if (saveDraftWrite) return saveDraftWrite(draft, pointChunks, writes.length);
             }
         },
         Date,
@@ -586,6 +634,8 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         draftRevision: 0,
         draftSavedRevision: 0,
         draftSavedPointCount: 0,
+        draftSavedPoiCount: 0,
+        draftSavedSensorSampleCount: 0,
         resetAutoPauseState() {},
         resetSensorRecordingBaselines() {},
         makeElevTracker() { return {}; },
@@ -837,7 +887,7 @@ test('indoor minimum uses moving time without requiring distance or GPS', async 
     }
 });
 
-test('recording minimum counts the current active segment but not paused time', async () => {
+test('cancelling finish keeps the active segment time for the next finish attempt', async () => {
     const { context, calls } = recordingFinishContext();
     context.movingMs = 60000;
     context.segStart = Date.now() - 60000;
@@ -846,7 +896,7 @@ test('recording minimum counts the current active segment but not paused time', 
     assert.equal(calls.find(([name]) => name === 'modal')[1].variant, undefined);
     context.segStart = null;
     await context.finishRecording();
-    assert.equal(calls.filter(([name]) => name === 'modal')[1][1].variant, 'short-recording');
+    assert.equal(calls.filter(([name]) => name === 'modal')[1][1].variant, undefined);
 });
 
 test('recordings on the same day suggest their start time and preserve custom names', async () => {
@@ -1065,10 +1115,14 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         routePolylines: [],
         following: false,
         draftSavedPointCount: 0,
+        draftSavedPoiCount: 0,
+        draftSavedSensorSampleCount: 0,
         recordingPois: [],
+        recordingSensorSamples: [],
         followedRoute: null,
         resetRecordingState() {},
         routePoiCoordinatesValid: () => true,
+        isValidRecordingSensorSample: () => true,
         showRoutePoisOnMap() {},
         activityTypeFromName: () => null,
         elev: { reset() {}, add() {}, gain: 0 },
@@ -1098,7 +1152,10 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
     );
 
     context.testRestoreDraft({
+        format: 3,
         activityType: 'mtb',
+        pois: [{ lat: 42, lng: -8 }],
+        sensorSamples: [{ elapsedSec: 5 }],
         points: [
             [42.1, -8.6, 100, 1000],
             null,
@@ -1110,6 +1167,8 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         [[42.1, -8.6]],
         [[42.2, -8.7]]
     ]);
+    assert.equal(context.draftSavedPoiCount, 1);
+    assert.equal(context.draftSavedSensorSampleCount, 1);
 });
 
 test('draft autosaves persist only new point chunks and small metadata', async () => {
@@ -1117,22 +1176,22 @@ test('draft autosaves persist only new point chunks and small metadata', async (
     const { context, writes } = draftSaveContext(points);
 
     await context.saveDraft();
-    assert.equal(writes[0].draft.format, 2);
+    assert.equal(writes[0].draft.format, 3);
     assert.equal(writes[0].draft.garageBikeId, 'bike-2');
     assert.equal('points' in writes[0].draft, false);
-    assert.deepEqual(Array.from(writes[0].chunks, chunk => chunk.points.length), [500, 100]);
+    assert.deepEqual(Array.from(writes[0].pointChunks, chunk => chunk.points.length), [500, 100]);
 
     context.points.push([42, -8, null, 600, null], [42, -8, null, 601, null]);
     context.draftStateVersion++;
     await context.saveDraft();
     assert.deepEqual(
-        Array.from(writes[1].chunks, chunk => [chunk.index, chunk.points.length]),
+        Array.from(writes[1].pointChunks, chunk => [chunk.index, chunk.points.length]),
         [[1, 102]]
     );
 
     context.movingMs += 1000;
     await context.saveDraft();
-    assert.equal(writes[2].chunks.length, 0);
+    assert.equal(writes[2].pointChunks.length, 0);
 });
 
 test('a draft write completing after reset cannot advance the new session chunk pointer', async () => {
@@ -1159,7 +1218,7 @@ test('a draft write completing after reset cannot advance the new session chunk 
     assert.equal(writes.length, 2);
     assert.equal(writes[1].draft.pointCount, 2);
     assert.deepEqual(
-        Array.from(writes[1].chunks, chunk => [chunk.index, chunk.points.length]),
+        Array.from(writes[1].pointChunks, chunk => [chunk.index, chunk.points.length]),
         [[0, 2]]
     );
     assert.equal(context.draftSavedPointCount, 2);
@@ -1173,8 +1232,39 @@ test('draft snapshots preserve and isolate virtual sensor samples', async () => 
     await context.saveDraft();
     samples[0].powerWatts = 300;
 
-    assert.deepEqual(JSON.parse(JSON.stringify(writes[0].draft.sensorSamples)), [
+    assert.equal('sensorSamples' in writes[0].draft, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(writes[0].sensorSampleChunks[0].samples)), [
         { elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }
+    ]);
+});
+
+test('draft autosaves append new POIs and sensor samples without copying prior photo data', async () => {
+    const firstPoi = { lat: 42, lng: -8, photo: `data:image/jpeg;base64,${'a'.repeat(1000)}` };
+    const secondPoi = { lat: 43, lng: -9, photo: `data:image/jpeg;base64,${'b'.repeat(1000)}` };
+    const samples = Array.from({ length: 510 }, (_, index) => ({
+        elapsedSec: index * 5,
+        heartRateBpm: 140
+    }));
+    const { context, writes } = draftSaveContext([], samples);
+    context.recordingPois.push(firstPoi);
+
+    await context.saveDraft();
+    assert.equal(writes[0].draft.format, 3);
+    assert.equal('pois' in writes[0].draft, false);
+    assert.equal('sensorSamples' in writes[0].draft, false);
+    assert.deepEqual(Array.from(writes[0].poiChunks, chunk => chunk.index), [0]);
+    assert.deepEqual(Array.from(writes[0].sensorSampleChunks, chunk => [chunk.index, chunk.samples.length]), [
+        [0, 500], [1, 10]
+    ]);
+
+    context.recordingPois.push(secondPoi);
+    context.recordingSensorSamples.push({ elapsedSec: 2550, heartRateBpm: 141 });
+    context.draftStateVersion++;
+    await context.saveDraft();
+
+    assert.deepEqual(Array.from(writes[1].poiChunks, chunk => chunk.index), [1]);
+    assert.deepEqual(Array.from(writes[1].sensorSampleChunks, chunk => [chunk.index, chunk.samples.length]), [
+        [1, 11]
     ]);
 });
 
@@ -1214,6 +1304,32 @@ test('chunked draft hydration validates and combines contiguous point chunks', a
         totalDistance: 0.1
     });
     assert.equal(corrupt, null);
+});
+
+test('format-three drafts hydrate POIs and sensor sample chunks and reject missing chunks', async () => {
+    const poi = { lat: 42, lng: -8, photo: 'data:image/jpeg;base64,photo' };
+    const samples = [{ elapsedSec: 5, heartRateBpm: 142 }];
+    const draft = {
+        format: 3,
+        pointCount: 1,
+        pointChunkCount: 1,
+        poiCount: 1,
+        sensorSampleCount: 1,
+        sensorSampleChunkCount: 1,
+        indoor: false
+    };
+    const { context } = draftRestoreContext(
+        draft,
+        [{ index: 0, points: [[42, -8, null, 1000, null]] }],
+        true,
+        [{ index: 0, poi }],
+        [{ index: 0, samples }]
+    );
+
+    const hydrated = await context.hydrateDraft(draft);
+    assert.deepEqual(JSON.parse(JSON.stringify(hydrated.pois)), [poi]);
+    assert.deepEqual(JSON.parse(JSON.stringify(hydrated.sensorSamples)), samples);
+    assert.equal(await context.hydrateDraft({ ...draft, poiCount: 2 }), null);
 });
 
 test('recording acquires native screen-on state and releases it on pause or finish', async () => {
@@ -1865,7 +1981,10 @@ test('GPS route rendering catches up in bounded foreground batches without bridg
             polyline(latlngs) {
                 return {
                     latlngs: latlngs.slice(),
-                    setLatLngs(next) { this.latlngs = next.slice(); },
+                    setLatLngsCalls: 0,
+                    addLatLngCalls: 0,
+                    setLatLngs(next) { this.setLatLngsCalls++; this.latlngs = next.slice(); },
+                    addLatLng(ll) { this.addLatLngCalls++; this.latlngs.push(ll); },
                     addTo(target) { target.layers.push(this); return this; }
                 };
             }
@@ -1896,6 +2015,76 @@ test('GPS route rendering catches up in bounded foreground batches without bridg
         layer.latlngs.some(point => point[0] === beforeBreak[0] && point[1] === beforeBreak[1])
         && layer.latlngs.some(point => point[0] === afterBreak[0] && point[1] === afterBreak[1])
     ), false);
+    const updatedLayer = context.routePolyline;
+    points.push([42.01, -8, null, 1002, null, null]);
+    context.renderPendingRoutePoints();
+    assert.equal(updatedLayer.addLatLngCalls, 1, 'a single incremental point should use addLatLng');
+
+    points.push([42.02, -8, null, 1003, null, null], [42.03, -8, null, 1004, null, null]);
+    context.renderPendingRoutePoints();
+    assert.equal(updatedLayer.setLatLngsCalls, 1, 'batched points should redraw the layer only once');
+});
+
+test('recording timer interval pauses while hidden and resumes when visible', () => {
+    const listeners = new Map();
+    const intervals = new Map();
+    const cleared = [];
+    let nextTimerId = 0;
+    let updates = 0;
+    const context = vm.createContext({
+        document: {
+            visibilityState: 'hidden',
+            addEventListener(name, callback) { listeners.set(name, callback); }
+        },
+        window: { addEventListener() {} },
+        isRecording: true,
+        isPaused: false,
+        timerInterval: null,
+        draftInterval: null,
+        draftSaveTimer: null,
+        draftSaveMaxWaitTimer: null,
+        setInterval(callback, delay) {
+            const id = ++nextTimerId;
+            intervals.set(id, { callback, delay });
+            return id;
+        },
+        clearInterval(id) { cleared.push(id); intervals.delete(id); },
+        clearTimeout() {},
+        updateTimerDisplay() { updates++; },
+        saveDraft() {},
+        startTimerDisplay: undefined,
+        acquireWake() {}
+    });
+    const timerStart = recordingSource.indexOf('function startTimerDisplay() {');
+    const timerEnd = recordingSource.indexOf('\nfunction setBtnState(', timerStart);
+    const visibilityListener = recordingSource.indexOf(
+        "document.addEventListener('visibilitychange', async () => {",
+        timerEnd
+    );
+    const visibilityStart = recordingSource.lastIndexOf("if (typeof document !== 'undefined') {", visibilityListener);
+    const visibilityEnd = recordingSource.indexOf("\nif (typeof window !== 'undefined') {", visibilityStart);
+    assert.notEqual(timerStart, -1);
+    assert.notEqual(timerEnd, -1);
+    assert.notEqual(visibilityStart, -1);
+    assert.notEqual(visibilityEnd, -1);
+    vm.runInContext(
+        `${recordingSource.slice(timerStart, timerEnd)}\n${recordingSource.slice(visibilityStart, visibilityEnd)}`,
+        context
+    );
+    context.startTimerDisplay();
+    assert.equal(intervals.size, 0);
+    assert.equal(updates, 0);
+
+    context.document.visibilityState = 'visible';
+    listeners.get('visibilitychange')();
+    assert.equal(intervals.size, 1);
+    assert.equal(Array.from(intervals.values())[0].delay, 1000);
+    assert.equal(updates, 1);
+
+    context.document.visibilityState = 'hidden';
+    listeners.get('visibilitychange')();
+    assert.equal(intervals.size, 0);
+    assert.ok(cleared.length > 0);
 });
 
 test('gpsSpeedFromFix calculates realistic speeds and discards poor fixes', () => {

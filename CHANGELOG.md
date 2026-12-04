@@ -5,6 +5,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.106] - 2026-12-04
+
+### Mejorado
+* **Grabación:** guarda de forma incremental los puntos, los POIs con fotos y las muestras de sensores de los borradores; evita volver a escribir los datos ya recuperados.
+* **GPS:** añade puntos nuevos al trazado en curso y limita los redibujados al procesar tandas recuperadas. El temporizador deja de actualizar la interfaz mientras la app está oculta.
+
+### Corregido
+* **Grabación y sensores:** pausa la actividad mientras se confirma el final o se escribe el nombre de la ruta, y solo registra el pulso si la lectura tiene menos de cinco segundos.
+* **Cockpit y perfil:** muestra correctamente el estado de conexión y abre el espacio de trabajo del garaje desde el perfil.
+* **Comunidad:** limita los intentos fallidos de unión por código y rechaza JPEG con metadatos en los iconos de grupo; la validación compartida también protege las fotos de rutas comunitarias.
+* **Navegación:** limita el trabajo total enviado a Valhalla además de las solicitudes por IP.
+
+### Despliegue
+* **PocketBase:** actualiza juntos los hooks indicados en [POCKETBASE.md](POCKETBASE.md), incluido `jpeg_metadata_utils.js`, y reinicia el servicio. No se añade ninguna migración; se requiere la tabla de cuotas de la migración `1794836015`. Mantén la configuración de proxy de confianza y los límites de tráfico externos.
+
 ## [0.2.105] - 2026-12-04
 
 ### Mejorado

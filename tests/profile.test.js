@@ -28,6 +28,37 @@ test('profile accepts the app icon as a safe default avatar', () => {
     assert.equal(context.profileSafeImageSource('javascript:alert(1)'), '');
 });
 
+test('opening the garage from profile waits for its lazy-loaded tools domain', async () => {
+    let openGarageCalls = 0;
+    let resolveTools;
+    const toolsLoaded = new Promise(resolve => { resolveTools = resolve; });
+    const button = { addEventListener(_type, handler) { this.click = handler; } };
+    const context = vm.createContext({
+        document: {
+            getElementById(id) { return id === 'profile-open-garage' ? button : null; }
+        },
+        currentPage: 4,
+        loadAppDomain(domain) {
+            assert.equal(domain, 'tools');
+            return toolsLoaded;
+        },
+        console: { error() {} },
+        toast() {}
+    });
+    context.goToPage = page => { context.currentPage = page; };
+    vm.runInContext(fs.readFileSync(path.join(root, 'app', 'profile.js'), 'utf8'), context);
+
+    button.click();
+    assert.equal(context.currentPage, 7);
+    assert.equal(openGarageCalls, 0);
+    context.garageOpenWorkspace = () => { openGarageCalls++; };
+    resolveTools();
+    await toolsLoaded;
+    await Promise.resolve();
+
+    assert.equal(openGarageCalls, 1);
+});
+
 function profileLocationContext({ initialStorage = {}, response = null } = {}) {
     const storage = new Map(Object.entries(initialStorage));
     const listeners = new Map();

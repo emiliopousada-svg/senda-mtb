@@ -12,6 +12,7 @@ const uiSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'ui.js'), 'ut
 function cockpitContext() {
     const elements = new Map();
     const appStateListeners = new Set();
+    const appState = { serverStatus: 'connected' };
     const documentListeners = new Map();
     const makeElement = (textContent = '') => {
         const attributes = {};
@@ -38,7 +39,7 @@ function cockpitContext() {
         ['m-time', '10:32'], ['m-dist', '4.25'], ['m-elevation', '120'],
         ['m-avg-speed', '13.2'], ['m-moving', '09:04'], ['m-hr', '152'],
         ['m-cadence', '82'], ['m-power', '210'], ['m-speed', '21.4'],
-        ['dashboard-gps-status', 'GPS · Buena'], ['dashboard-network-status', 'En línea'],
+        ['dashboard-gps-status', 'GPS · Buena'],
         ['cockpit-time'], ['cockpit-distance'], ['cockpit-elevation'], ['cockpit-avg-speed'], ['cockpit-moving'],
         ['cockpit-heart-rate'], ['cockpit-cadence'], ['cockpit-power'], ['cockpit-speed'],
         ['page-cockpit'], ['cockpit-oled-toggle'], ['cockpit-oled-status'],
@@ -50,7 +51,6 @@ function cockpitContext() {
     elements.get('dashboard-gps-status').classList.toggle('ready', true);
     elements.get('dashboard-gps-status').setAttribute('data-gps-quality', '3');
     elements.get('dashboard-gps-status').setAttribute('aria-label', 'Calidad GPS: Buena, 3 de 4 barras');
-    elements.get('dashboard-network-status').classList.toggle('connected', true);
     const body = makeElement();
     const savedPreferences = new Map();
     const context = vm.createContext({
@@ -62,6 +62,8 @@ function cockpitContext() {
                 documentListeners.get(name).push(callback);
             }
         },
+        navigator: { onLine: true },
+        appStateGetSnapshot() { return appState; },
         currentPage: 6,
         localStorage: {
             getItem(key) { return savedPreferences.get(key) || null; },
@@ -77,7 +79,10 @@ function cockpitContext() {
             power: { connected: true }
         },
         appStateSubscribe(listener) { appStateListeners.add(listener); return () => appStateListeners.delete(listener); },
-        appStateUpdate(patch) { appStateListeners.forEach(listener => listener(patch)); }
+        appStateUpdate(patch) {
+            Object.assign(appState, patch);
+            appStateListeners.forEach(listener => listener(patch));
+        }
     });
     vm.runInContext(cockpitSource, context);
     for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
@@ -171,12 +176,24 @@ test('cockpit OLED saver button persists its state and updates its accessible st
 
 test('cockpit switches the connection indicator to offline styling when disconnected', () => {
     const { context, elements } = cockpitContext();
-    const network = elements.get('dashboard-network-status');
-    network.textContent = 'Sin conexión';
-    network.classList.toggle('connected', false);
-    network.classList.toggle('offline', true);
+    context.appStateUpdate({ serverStatus: 'offline' });
 
+    assert.equal(elements.get('cockpit-network-label').textContent, 'Sin conexión');
+    assert.equal(elements.get('cockpit-network-status').classList.contains('connected'), false);
+    assert.equal(elements.get('cockpit-network-status').classList.contains('offline'), true);
+
+    context.navigator.onLine = true;
+    context.appStateUpdate({ serverStatus: 'connected' });
+    assert.equal(elements.get('cockpit-network-label').textContent, 'En línea');
+    assert.equal(elements.get('cockpit-network-status').classList.contains('connected'), true);
+    assert.equal(elements.get('cockpit-network-status').classList.contains('offline'), false);
+});
+
+test('cockpit indicates offline when the device network is unavailable', () => {
+    const { context, elements } = cockpitContext();
+    context.navigator.onLine = false;
     context.cockpitRender();
+
     assert.equal(elements.get('cockpit-network-label').textContent, 'Sin conexión');
     assert.equal(elements.get('cockpit-network-status').classList.contains('connected'), false);
     assert.equal(elements.get('cockpit-network-status').classList.contains('offline'), true);

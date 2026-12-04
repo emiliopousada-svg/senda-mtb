@@ -319,12 +319,18 @@ function renderPendingRoutePoints() {
         } else {
             routePolylinePoints.push(ll);
             routePolylinePointCount++;
-            changedLayers.set(routePolyline, routePolylinePoints);
+            if (!changedLayers.has(routePolyline)) {
+                changedLayers.set(routePolyline, { latlngs: routePolylinePoints, added: [] });
+            }
+            changedLayers.get(routePolyline).added.push(ll);
         }
         routePolylineLastPoint = ll;
     }
     routeRenderedPointCount = end;
-    changedLayers.forEach((latlngs, layer) => layer.setLatLngs(latlngs));
+    changedLayers.forEach((update, layer) => {
+        if (update.added.length === 1) layer.addLatLng(update.added[0]);
+        else layer.setLatLngs(update.latlngs);
+    });
     newLayers.forEach(layer => layer.addTo(map));
     if (routeRenderedPointCount < points.length) scheduleRouteRenderFrame();
 }
@@ -767,7 +773,8 @@ function onPos(pos) {
     const pt = [
         +lat.toFixed(6), +lon.toFixed(6),
         recordedAltitude !== null ? Math.round(recordedAltitude * 10) / 10 : null,
-        t, currentHr, brk ? 1 : null, kmh,
+        t, currentHr !== null && now - sensorStates.hr.lastReadingAt <= 5000 ? currentHr : null,
+        brk ? 1 : null, kmh,
         currentCadence !== null && now - sensorStates.cadence.lastCadenceAt <= 5000 ? currentCadence : null,
         currentPower !== null && now - sensorStates.power.lastReadingAt <= 5000 ? currentPower : null
     ];
@@ -778,7 +785,6 @@ function onPos(pos) {
     }
 
     lastAccepted = { ll, t };
-    scheduleGpsVisualUpdate(visualState);
     scheduleDraftSave();
 
 }

@@ -3,6 +3,7 @@
 routerAdd("POST", "/api/mtb/groups/create", (e) => {
     const { requireSafeValue, requireNickname, requireVerifiedCommunityUser } = require(`${__hooks}/groups_utils.js`);
     const { enforceCommunityWriteQuota } = require(`${__hooks}/community_quota_utils.js`);
+    const { validateJpegWithoutMetadata } = require(`${__hooks}/jpeg_metadata_utils.js`);
     try {
         const body = new DynamicModel({ name: "" });
         e.bindBody(body);
@@ -11,6 +12,7 @@ routerAdd("POST", "/api/mtb/groups/create", (e) => {
         // Sin icono la app envía JSON; findUploadedFiles falla si la petición no es multipart.
         let iconFiles = [];
         try { iconFiles = e.findUploadedFiles("icon") || []; } catch (_) { iconFiles = []; }
+        iconFiles.forEach(file => validateJpegWithoutMetadata(file, 256 * 1024, "El icono"));
 
         let response;
         $app.runInTransaction((txApp) => {
@@ -51,6 +53,9 @@ routerAdd("POST", "/api/mtb/groups/create", (e) => {
 
 routerAdd("POST", "/api/mtb/groups/join", (e) => {
     const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership } = require(`${__hooks}/groups_utils.js`);
+    const failedAttemptQuota = "group_join_invite";
+    const failedAttemptLimit = 5;
+    const failedAttemptWindowSeconds = 15 * 60;
     try {
         const body = new DynamicModel({ code: "" });
         e.bindBody(body);
@@ -61,7 +66,46 @@ routerAdd("POST", "/api/mtb/groups/join", (e) => {
             const user = txApp.findRecordById("users", e.auth.id);
             requireVerifiedCommunityUser(user);
             const nickname = requireNickname(user.getString("nickname"));
-            const group = txApp.findFirstRecordByFilter("mtb_groups", "inviteCode = {:code}", { code });
+            const failedAttempts = new DynamicModel({ total: 0 });
+            txApp.db()
+                .newQuery(`
+                    SELECT COUNT(*) AS total
+                    FROM mtb_community_write_quota_events
+                    WHERE owner = {:owner}
+                        AND quota = {:quota}
+                        AND created_at >= CAST(strftime('%s', 'now') AS INTEGER) - {:windowSeconds}
+                `)
+                .bind({
+                    owner: user.id,
+                    quota: failedAttemptQuota,
+                    windowSeconds: failedAttemptWindowSeconds
+                })
+                .one(failedAttempts);
+            if (Number(failedAttempts.total) >= failedAttemptLimit) {
+                response = {
+                    status: 429,
+                    body: { message: "Has superado el límite de intentos. Vuelve a probar más tarde." }
+                };
+                return;
+            }
+
+            const groups = txApp.findRecordsByFilter("mtb_groups", "inviteCode = {:code}", "", 1, 0, { code });
+            if (!groups.length) {
+                txApp.db()
+                    .newQuery(`
+                        INSERT INTO mtb_community_write_quota_events (owner, quota, created_at)
+                        VALUES ({:owner}, {:quota}, CAST(strftime('%s', 'now') AS INTEGER))
+                    `)
+                    .bind({ owner: user.id, quota: failedAttemptQuota })
+                    .execute();
+                response = {
+                    status: 400,
+                    body: { message: "No se pudo encontrar el grupo." }
+                };
+                return;
+            }
+
+            const group = groups[0];
             const memberships = safeMembership(group.id, user.id, txApp);
             const membership = memberships[0] || new Record(txApp.findCollectionByNameOrId("mtb_group_members"));
             membership.set("group", requireSafeValue(group.id, "groupId"));
@@ -70,11 +114,19 @@ routerAdd("POST", "/api/mtb/groups/join", (e) => {
             txApp.save(membership);
             user.set("groupCode", group.id);
             txApp.save(user);
+            txApp.db()
+                .newQuery(`
+                    DELETE FROM mtb_community_write_quota_events
+                    WHERE owner = {:owner} AND quota = {:quota}
+                `)
+                .bind({ owner: user.id, quota: failedAttemptQuota })
+                .execute();
             const isAdmin = group.getString("owner") === user.id;
-            response = { id: group.id, name: group.getString("name"), icon: group.getString("icon"), isAdmin };
-            if (isAdmin) response.inviteCode = group.getString("inviteCode");
+            const joinedGroup = { id: group.id, name: group.getString("name"), icon: group.getString("icon"), isAdmin };
+            if (isAdmin) joinedGroup.inviteCode = group.getString("inviteCode");
+            response = { status: 200, body: { group: joinedGroup } };
         });
-        return e.json(200, { group: response });
+        return e.json(response.status, response.body);
     } catch (err) {
         return e.json(err.status || 400, { message: err.clientMessage || "No se pudo encontrar el grupo." });
     }
@@ -643,6 +695,7 @@ routerAdd("POST", "/api/mtb/groups/rotate-invite", (e) => {
 
 routerAdd("POST", "/api/mtb/groups/icon", (e) => {
     const { requireSafeValue, requireVerifiedCommunityUser } = require(`${__hooks}/groups_utils.js`);
+    const { validateJpegWithoutMetadata } = require(`${__hooks}/jpeg_metadata_utils.js`);
     try {
         const user = $app.findRecordById("users", e.auth.id);
         requireVerifiedCommunityUser(user);
@@ -654,6 +707,7 @@ routerAdd("POST", "/api/mtb/groups/icon", (e) => {
         let iconFiles = [];
         try { iconFiles = e.findUploadedFiles("icon") || []; } catch (_) { iconFiles = []; }
         if (!iconFiles.length) return e.json(400, { message: "Selecciona un logo para el grupo." });
+        iconFiles.forEach(file => validateJpegWithoutMetadata(file, 256 * 1024, "El icono"));
         group.set("icon", iconFiles);
         $app.save(group);
         return e.json(200, {

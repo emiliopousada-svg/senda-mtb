@@ -10,6 +10,7 @@ let routePhotoProcessing = null;
 const DRAFT_SAVE_DEBOUNCE_MS = 1500;
 const DRAFT_SAVE_MAX_WAIT_MS = 5000;
 const DRAFT_POINTS_CHUNK_SIZE = 500;
+const DRAFT_SENSOR_SAMPLES_CHUNK_SIZE = 500;
 let draftSaveTimer = null;
 let draftSaveMaxWaitTimer = null;
 let draftSavePromise = null;
@@ -18,6 +19,8 @@ let draftStateVersion = 0;
 let draftRevision = 0;
 let draftSavedRevision = 0;
 let draftSavedPointCount = 0;
+let draftSavedPoiCount = 0;
+let draftSavedSensorSampleCount = 0;
 let draftSessionId = 0;
 
 function clearRoutePolylines() {
@@ -503,11 +506,17 @@ function recordingRegisterIndoorWheelMovement(at = Date.now()) {
     return true;
 }
 
-function startTimers() {
+function startTimerDisplay() {
     clearInterval(timerInterval);
-    clearInterval(draftInterval);
+    timerInterval = null;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     updateTimerDisplay();
     timerInterval = setInterval(updateTimerDisplay, 1000);
+}
+
+function startTimers() {
+    clearInterval(draftInterval);
+    startTimerDisplay();
     draftInterval = setInterval(saveDraft, 30000);
 }
 // En pausa el tiempo total sigue corriendo; solo se detiene el borrador.
@@ -621,6 +630,8 @@ function resetRecordingState() {
     recordingSensorSamples = [];
     points = [];
     draftSavedPointCount = 0;
+    draftSavedPoiCount = 0;
+    draftSavedSensorSampleCount = 0;
     totalDistance = 0;
     elev = makeElevTracker();
     lastAccepted = null;
@@ -1069,52 +1080,69 @@ if (typeof btnStop !== 'undefined' && btnStop) {
 }
 
 async function finishRecording() {
+    const wasPaused = isPaused;
+    if (!wasPaused) pauseRecording();
+    const resumeAfterCancelledFinish = () => {
+        if (!wasPaused && isRecording && isPaused) resumeRecording();
+    };
     const minDistance = ({ mtb: 0.5, road: 0.5, hiking: 0.1, running: 0.1, horse: 0.2 })[recordingActivityType] ?? 0.5;
     const currentMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
         ? recordingTimeTracker.snapshot().movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
     const isShort = currentMovingMs < 120000 || (!recordingIndoor && totalDistance < minDistance);
-    const choice = isShort
-        ? await modal({
-            title: 'Actividad corta',
-            message: recordingIndoor
-                ? 'La actividad no alcanza los 2 minutos de movimiento.'
-                : `La actividad no alcanza los 2 minutos de movimiento o ${(minDistance * 1000).toFixed(0)} m.`,
-            ok: 'Guardar igualmente',
-            cancel: 'Seguir grabando',
-            extra: 'Descartar',
-            variant: 'short-recording'
-        })
-        : await modal({ message: '¿Finalizar y guardar esta ruta?', ok: 'Guardar', cancel: 'Seguir grabando' });
-    if (choice === false || choice === null) return;
-    if (choice === 'extra') {
-        const latestMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
-            ? recordingTimeTracker.snapshot().movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
-        if (latestMovingMs >= 120000 && (recordingIndoor || totalDistance >= minDistance)) {
-            const confirmed = await modal({
-                message: 'La actividad ya no es corta. ¿Quieres descartarla sin guardarla?',
-                ok: 'Descartar', cancel: 'Seguir grabando'
-            });
-            if (!confirmed) return;
-        }
-    }
-    const hasRoute = choice !== 'extra';
+    let choice;
     let routeName = null;
-    if (hasRoute) {
-        const startTime = new Date(startedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-        const baseName = `${fmtDate(startedAt)} · ${startTime}`;
-        const prefix = routeActivityPrefix(recordingActivityType, recordingIndoor);
-        const existingNames = new Set(savedRoutes.map(route => route.name));
-        let suggestedName = baseName;
-        let number = 2;
-        while (existingNames.has(`${prefix}${suggestedName}`)) suggestedName = `${baseName} (${number++})`;
-        routeName = await promptRequiredRouteName(suggestedName);
-        if (routeName === null) {
-            toast('La ruta no se ha guardado; puedes finalizarla cuando quieras.');
+    try {
+        choice = isShort
+            ? await modal({
+                title: 'Actividad corta',
+                message: recordingIndoor
+                    ? 'La actividad no alcanza los 2 minutos de movimiento.'
+                    : `La actividad no alcanza los 2 minutos de movimiento o ${(minDistance * 1000).toFixed(0)} m.`,
+                ok: 'Guardar igualmente',
+                cancel: 'Seguir grabando',
+                extra: 'Descartar',
+                variant: 'short-recording'
+            })
+            : await modal({ message: '¿Finalizar y guardar esta ruta?', ok: 'Guardar', cancel: 'Seguir grabando' });
+        if (choice === false || choice === null) {
+            resumeAfterCancelledFinish();
             return;
         }
-        if (routePhotoProcessing) await routePhotoProcessing;
+
+        if (choice === 'extra') {
+            const latestMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+                ? recordingTimeTracker.snapshot().movingMs : movingMs;
+            if (latestMovingMs >= 120000 && (recordingIndoor || totalDistance >= minDistance)) {
+                const confirmed = await modal({
+                    message: 'La actividad ya no es corta. ¿Quieres descartarla sin guardarla?',
+                    ok: 'Descartar', cancel: 'Seguir grabando'
+                });
+                if (!confirmed) {
+                    resumeAfterCancelledFinish();
+                    return;
+                }
+            }
+        } else {
+            const startTime = new Date(startedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+            const baseName = `${fmtDate(startedAt)} · ${startTime}`;
+            const prefix = routeActivityPrefix(recordingActivityType, recordingIndoor);
+            const existingNames = new Set(savedRoutes.map(route => route.name));
+            let suggestedName = baseName;
+            let number = 2;
+            while (existingNames.has(`${prefix}${suggestedName}`)) suggestedName = `${baseName} (${number++})`;
+            routeName = await promptRequiredRouteName(suggestedName);
+            if (routeName === null) {
+                toast('La ruta no se ha guardado; puedes finalizarla cuando quieras.');
+                resumeAfterCancelledFinish();
+                return;
+            }
+            if (routePhotoProcessing) await routePhotoProcessing;
+        }
+    } catch (error) {
+        resumeAfterCancelledFinish();
+        throw error;
     }
-    if (segStart) { movingMs += Date.now() - segStart; segStart = null; }
+    const hasRoute = choice !== 'extra';
     const finishedAt = Date.now();
     const timeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
         ? recordingTimeTracker.snapshot(finishedAt) : null;
@@ -1123,9 +1151,6 @@ async function finishRecording() {
     let routeSaved = !hasRoute;
     try {
         if (hasRoute) {
-            isPaused = true;
-            resetCadenceDisplay();
-            if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
             resetAutoPauseState();
             stopTimers();
             stopRideAdvisories();
@@ -1330,9 +1355,12 @@ function saveDraft() {
             revision: ++draftRevision,
             stateVersion: draftStateVersion,
             value: {
-                format: 2,
+                format: 3,
                 pointCount: points.length,
                 pointChunkCount: Math.ceil(points.length / DRAFT_POINTS_CHUNK_SIZE),
+                poiCount: recordingPois.length,
+                sensorSampleCount: recordingSensorSamples.length,
+                sensorSampleChunkCount: Math.ceil(recordingSensorSamples.length / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE),
                 startedAt,
                 activityType: recordingActivityType,
                 garageBikeId: recordingGarageBikeId,
@@ -1341,8 +1369,6 @@ function saveDraft() {
                 movingMs: movingMsSnapshot,
                 timeStats,
                 totalDistance,
-                pois: recordingPois.slice(),
-                sensorSamples: recordingSensorSamples.map(sample => ({ ...sample })),
                 savedAt: Date.now()
             }
         };
@@ -1361,16 +1387,33 @@ function persistPendingDraft() {
             && pendingDraft.revision > draftSavedRevision) {
             const snapshot = pendingDraft;
             try {
-                const chunks = [];
+                const pointChunks = [];
                 if (snapshot.value.pointCount > draftSavedPointCount) {
                     const firstChunk = Math.floor(draftSavedPointCount / DRAFT_POINTS_CHUNK_SIZE);
                     for (let index = firstChunk; index < snapshot.value.pointChunkCount; index++) {
                         const start = index * DRAFT_POINTS_CHUNK_SIZE;
                         const end = Math.min(start + DRAFT_POINTS_CHUNK_SIZE, snapshot.value.pointCount);
-                        chunks.push({ index, points: points.slice(start, end) });
+                        pointChunks.push({ index, points: points.slice(start, end) });
                     }
                 }
-                await DB.kvSaveDraft(snapshot.value, chunks);
+                const poiChunks = [];
+                for (let index = draftSavedPoiCount; index < snapshot.value.poiCount; index++) {
+                    poiChunks.push({ index, poi: { ...recordingPois[index] } });
+                }
+                const sensorSampleChunks = [];
+                if (snapshot.value.sensorSampleCount > 0) {
+                    const firstChunk = Math.max(0,
+                        Math.floor(Math.max(0, draftSavedSensorSampleCount - 1) / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE));
+                    for (let index = firstChunk; index < snapshot.value.sensorSampleChunkCount; index++) {
+                        const start = index * DRAFT_SENSOR_SAMPLES_CHUNK_SIZE;
+                        const end = Math.min(start + DRAFT_SENSOR_SAMPLES_CHUNK_SIZE, snapshot.value.sensorSampleCount);
+                        sensorSampleChunks.push({
+                            index,
+                            samples: recordingSensorSamples.slice(start, end).map(sample => ({ ...sample }))
+                        });
+                    }
+                }
+                await DB.kvSaveDraft(snapshot.value, pointChunks, poiChunks, sensorSampleChunks);
             } catch (error) {
                 if (snapshot.sessionId !== draftSessionId) continue;
                 console.warn('No se pudo guardar el borrador de la ruta:', error);
@@ -1378,6 +1421,8 @@ function persistPendingDraft() {
             }
             if (snapshot.sessionId !== draftSessionId) continue;
             draftSavedPointCount = snapshot.value.pointCount;
+            draftSavedPoiCount = snapshot.value.poiCount;
+            draftSavedSensorSampleCount = snapshot.value.sensorSampleCount;
             draftSavedRevision = snapshot.revision;
         }
         return true;
@@ -1396,9 +1441,11 @@ async function clearDraft() {
     try {
         await DB.kvClearDraft();
         draftSavedPointCount = 0;
+        draftSavedPoiCount = 0;
         draftSavedRevision = 0;
         draftRevision = 0;
         draftStateVersion = 0;
+        draftSavedSensorSampleCount = 0;
     } catch (error) {
         console.warn('No se pudo borrar el borrador de la ruta:', error);
     }
@@ -1424,8 +1471,9 @@ function buildSegments(pts) {
 function restoreDraft(d) {
     resetRecordingState();
     points = d.points;
-    draftSavedPointCount = d.format === 2 ? points.length : 0;
+    draftSavedPointCount = d.format === 2 || d.format === 3 ? points.length : 0;
     recordingPois = Array.isArray(d.pois) ? d.pois.filter(routePoiCoordinatesValid) : [];
+    draftSavedPoiCount = d.format === 3 ? recordingPois.length : 0;
     startedAt = d.startedAt || new Date().toISOString();
     const restoreAt = Date.now();
     const oldStartAt = Date.parse(startedAt);
@@ -1444,6 +1492,7 @@ function restoreDraft(d) {
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
         : [];
+    draftSavedSensorSampleCount = d.format === 3 ? recordingSensorSamples.length : 0;
     showRoutePoisOnMap([...(followedRoute ? followedRoute.pois : []), ...recordingPois]);
     movingMs = d.movingMs || 0;
     totalDistance = d.totalDistance || 0;
@@ -1505,16 +1554,16 @@ function isValidRecordingSensorSample(sample) {
 }
 
 async function hydrateDraft(d) {
-    if (!d || d.format !== 2) return d;
+    if (!d || (d.format !== 2 && d.format !== 3)) return d;
     if (!Number.isSafeInteger(d.pointCount) || d.pointCount < 0
         || !Number.isSafeInteger(d.pointChunkCount)
         || d.pointChunkCount !== Math.ceil(d.pointCount / DRAFT_POINTS_CHUNK_SIZE)) return null;
 
-    const chunks = await DB.kvGetDraftPointChunks();
-    if (chunks.length !== d.pointChunkCount) return null;
+    const pointChunks = await DB.kvGetDraftPointChunks();
+    if (pointChunks.length !== d.pointChunkCount) return null;
     const points = [];
-    for (let index = 0; index < chunks.length; index++) {
-        const chunk = chunks[index];
+    for (let index = 0; index < pointChunks.length; index++) {
+        const chunk = pointChunks[index];
         const expectedLength = Math.min(
             DRAFT_POINTS_CHUNK_SIZE,
             d.pointCount - index * DRAFT_POINTS_CHUNK_SIZE
@@ -1523,7 +1572,37 @@ async function hydrateDraft(d) {
             || chunk.points.length !== expectedLength) return null;
         chunk.points.forEach(point => points.push(point));
     }
-    return { ...d, points };
+    if (d.format === 2) return { ...d, points };
+
+    if (!Number.isSafeInteger(d.poiCount) || d.poiCount < 0
+        || !Number.isSafeInteger(d.sensorSampleCount) || d.sensorSampleCount < 0
+        || !Number.isSafeInteger(d.sensorSampleChunkCount)
+        || d.sensorSampleChunkCount !== Math.ceil(d.sensorSampleCount / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE)) return null;
+    const [poiChunks, sensorSampleChunks] = await Promise.all([
+        DB.kvGetDraftPoiChunks(),
+        DB.kvGetDraftSensorSampleChunks()
+    ]);
+    if (poiChunks.length !== d.poiCount || sensorSampleChunks.length !== d.sensorSampleChunkCount) return null;
+
+    const pois = [];
+    for (let index = 0; index < poiChunks.length; index++) {
+        const chunk = poiChunks[index];
+        if (chunk.index !== index || !chunk.poi || typeof chunk.poi !== 'object') return null;
+        pois.push(chunk.poi);
+    }
+
+    const sensorSamples = [];
+    for (let index = 0; index < sensorSampleChunks.length; index++) {
+        const chunk = sensorSampleChunks[index];
+        const expectedLength = Math.min(
+            DRAFT_SENSOR_SAMPLES_CHUNK_SIZE,
+            d.sensorSampleCount - index * DRAFT_SENSOR_SAMPLES_CHUNK_SIZE
+        );
+        if (chunk.index !== index || !Array.isArray(chunk.samples)
+            || chunk.samples.length !== expectedLength) return null;
+        chunk.samples.forEach(sample => sensorSamples.push(sample));
+    }
+    return { ...d, points, pois, sensorSamples };
 }
 
 async function maybeRestoreDraft() {
@@ -1569,10 +1648,12 @@ async function maybeRestoreDraft() {
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'hidden') {
+            clearInterval(timerInterval);
+            timerInterval = null;
             if (isRecording) await saveDraft();
-        } else if (isRecording && !isPaused) {
-            updateTimerDisplay();
-            acquireWake(); // el wake lock se pierde al ocultar la página
+        } else if (isRecording) {
+            startTimerDisplay();
+            if (!isPaused) acquireWake(); // el wake lock se pierde al ocultar la página
         }
     });
 }

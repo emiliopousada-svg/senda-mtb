@@ -102,14 +102,20 @@ function cockpitRender() {
         gpsTarget.classList.toggle('ready', normalizedQuality > 0);
         gpsTarget.setAttribute('aria-label', gpsSource.getAttribute('aria-label') || gpsLabel.textContent);
     }
-    const networkSource = $('dashboard-network-status');
     const networkTarget = $('cockpit-network-status');
     const networkLabel = $('cockpit-network-label');
-    if (networkSource && networkTarget && networkLabel) {
-        networkLabel.textContent = networkSource.textContent.replace(/\s+/g, ' ').trim();
-        networkTarget.classList.toggle('connected', networkSource.classList.contains('connected'));
-        networkTarget.classList.toggle('offline', networkSource.classList.contains('offline'));
-        networkTarget.setAttribute('aria-label', networkSource.getAttribute('aria-label') || networkLabel.textContent);
+    if (networkTarget && networkLabel) {
+        const appState = typeof appStateGetSnapshot === 'function' ? appStateGetSnapshot() : {};
+        const serverStatus = appState.serverStatus;
+        const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const connected = online && serverStatus === 'connected';
+        const offline = !online || serverStatus === 'offline';
+        networkLabel.textContent = connected ? 'En línea'
+            : offline ? 'Sin conexión'
+                : serverStatus === 'checking' ? 'Comprobando…' : 'Con conexión';
+        networkTarget.classList.toggle('connected', connected);
+        networkTarget.classList.toggle('offline', offline);
+        networkTarget.setAttribute('aria-label', `Estado de conexión: ${networkLabel.textContent}`);
     }
 
 }
