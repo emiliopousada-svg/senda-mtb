@@ -42,6 +42,7 @@ test('garage snapshots are isolated per account and reject stale updates', () =>
     const snapshot = JSON.stringify({ version: 1, activeBikeId: 'bike-1', bikes: [{ id: 'bike-1', bikeName: '', intervalKm: 1000, entries: [] }] });
     assert.equal(routes.get('GET').middleware, 'auth');
     assert.equal(routes.get('POST').middleware, 'auth');
+    assert.equal(request('POST', 'alice', { snapshot }).status, 400);
     assert.equal(request('POST', 'alice', { revision: 0, snapshot }).value.revision, 1);
     assert.equal(request('GET', 'bob').value.snapshot, null);
     assert.equal(request('GET', 'alice').value.snapshot, snapshot);
@@ -57,4 +58,13 @@ test('garage snapshots reject malformed data', () => {
     const duplicate = JSON.stringify({ version: 1, activeBikeId: 'bike-1', bikes: [{ id: 'bike-1', entries: [{ id: 'entry' }, { id: 'entry' }] }] });
     assert.equal(request('POST', 'alice', { revision: 0, snapshot: duplicate }).status, 400);
     assert.equal(request('GET', 'alice').value.revision, 0);
+});
+
+test('garage snapshots reject years the client cannot restore', () => {
+    const { request } = loadHook();
+    const snapshot = JSON.stringify({ version: 1, activeBikeId: 'bike-1', bikes: [{
+        id: 'bike-1', bikeName: '', intervalKm: 1000,
+        entries: [{ id: 'entry', type: 'chain', date: '0099-12-31', at: 1, cost: 0, notes: '' }]
+    }] });
+    assert.equal(request('POST', 'alice', { revision: 0, snapshot }).status, 400);
 });

@@ -109,6 +109,21 @@ test('independent maintenance entries from two devices are merged', async () => 
     assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(garageState.entries.map(entry => entry.id).sort())', second.context)), ['brakes', 'chain']);
 });
 
+test('independent bicycle additions merge even when both devices change selection', async () => {
+    const server = makeServer();
+    const first = device(server);
+    await first.context.syncGarageMaintenance();
+    const second = device(server);
+    await second.context.syncGarageMaintenance();
+    vm.runInContext("garageFleet.bikes.push({ id: 'first', ...garageNormalizeState({ bikeName: 'First' }) }); garageFleet.activeBikeId = 'first'; garagePersist()", first.context);
+    vm.runInContext("garageFleet.bikes.push({ id: 'second', ...garageNormalizeState({ bikeName: 'Second' }) }); garageFleet.activeBikeId = 'second'; garagePersist()", second.context);
+    assert.equal(await first.context.syncGarageMaintenance(), true);
+    assert.equal(await second.context.syncGarageMaintenance(), true);
+    const snapshot = JSON.parse(server.records.get('alice').snapshot);
+    assert.deepEqual(snapshot.bikes.map(bike => bike.id).sort(), ['default', 'first', 'second']);
+    assert.equal(snapshot.activeBikeId, 'second');
+});
+
 for (const choice of ['local', 'remote']) {
     test(`garage conflict can keep the ${choice} version with a backup`, async () => {
         const server = makeServer();
@@ -213,6 +228,23 @@ test('a stale tab cannot save its fleet after another tab switches accounts', ()
     assert.equal(values.get('mtb_pro_garage_fleet_v1'), original);
 });
 
+test('a stale tab cannot overwrite account caches after another tab switches accounts', () => {
+    const { context, Cloud, values } = device(makeServer());
+    vm.runInContext("garageState.bikeName = 'Old Alice'; garagePersist()", context);
+    const alice = JSON.stringify([Cloud.server, 'alice']);
+    const bob = JSON.stringify([Cloud.server, 'bob']);
+    const cacheKey = 'mtb_pro_garage_account_cache_' + encodeURIComponent(alice);
+    const latestAlice = JSON.stringify({ ownerIdentity: alice, activeBikeId: 'default', bikes: [{ id: 'default', bikeName: 'Latest Alice', entries: [] }] });
+    const latestBob = JSON.stringify({ ownerIdentity: bob, activeBikeId: 'default', bikes: [{ id: 'default', bikeName: 'Latest Bob', entries: [] }] });
+    values.set(cacheKey, latestAlice);
+    values.set('mtb_pro_garage_account_owner', bob);
+    values.set('mtb_pro_garage_fleet_v1', latestBob);
+    Cloud.uid = 'bob';
+    context.garageSwitchAccount('bob', Cloud.server);
+    assert.equal(values.get(cacheKey), latestAlice);
+    assert.equal(vm.runInContext('garageState.bikeName', context), 'Latest Bob');
+});
+
 test('an interrupted account switch preserves the original account fleet', () => {
     const server = makeServer();
     const first = device(server);
@@ -225,6 +257,38 @@ test('an interrupted account switch preserves the original account fleet', () =>
     assert.throws(() => first.context.garageSwitchAccount('bob', first.Cloud.server), /storage full/);
     const reopened = device(server, Object.fromEntries(first.values));
     assert.equal(vm.runInContext('garageState.bikeName', reopened.context), 'Alice');
+});
+
+test('a failed account cache write does not leave the previous account visible', () => {
+    const { context, Cloud, values } = device(makeServer());
+    vm.runInContext("garageState.bikeName = 'Alice'; garagePersist()", context);
+    const stored = values.get('mtb_pro_garage_fleet_v1');
+    const setItem = context.localStorage.setItem;
+    context.localStorage.setItem = (key, value) => {
+        if (key.startsWith('mtb_pro_garage_account_cache_')) throw new Error('storage full');
+        setItem(key, value);
+    };
+    Cloud.uid = 'bob';
+    assert.throws(() => context.garageHandleAccountSession('bob', Cloud.server), /storage full/);
+    assert.equal(vm.runInContext('garageState.bikeName', context), '');
+    assert.equal(values.get('mtb_pro_garage_fleet_v1'), stored);
+});
+
+test('a failed switch restores the current primary fleet before an older account cache', () => {
+    const { context, Cloud, values } = device(makeServer());
+    const bob = JSON.stringify([Cloud.server, 'bob']);
+    const fleet = name => JSON.stringify({ ownerIdentity: bob, activeBikeId: 'default', bikes: [{ id: 'default', bikeName: name, entries: [] }] });
+    values.set('mtb_pro_garage_account_owner', bob);
+    values.set('mtb_pro_garage_fleet_v1', fleet('Latest Bob'));
+    values.set('mtb_pro_garage_account_cache_' + encodeURIComponent(bob), fleet('Old Bob'));
+    const setItem = context.localStorage.setItem;
+    context.localStorage.setItem = (key, value) => {
+        if (key === 'mtb_pro_garage_fleet_v1') throw new Error('storage full');
+        setItem(key, value);
+    };
+    Cloud.uid = 'bob';
+    assert.throws(() => context.garageHandleAccountSession('bob', Cloud.server), /storage full/);
+    assert.equal(vm.runInContext('garageState.bikeName', context), 'Latest Bob');
 });
 
 test('a failed secondary account cache does not report a saved change as failed', () => {

@@ -11,7 +11,7 @@ routerAdd("GET", "/api/mtb/garage", (e) => {
 
 routerAdd("POST", "/api/mtb/garage", (e) => {
     try {
-        const body = new DynamicModel({ revision: 0, snapshot: "" })
+        const body = new DynamicModel({ revision: -1, snapshot: "" })
         e.bindBody(body)
         const revision = Number(body.revision)
         if (!Number.isSafeInteger(revision) || revision < 0 || typeof body.snapshot !== "string"
@@ -31,7 +31,7 @@ routerAdd("POST", "/api/mtb/garage", (e) => {
                 || typeof entry.cost !== "number" || !Number.isFinite(entry.cost) || entry.cost < 0 || Math.round(entry.cost * 100) / 100 !== entry.cost
                 || typeof entry.notes !== "string" || entry.notes !== entry.notes.trim() || entry.notes.length > 200) return false
             const date = new Date(entry.date + "T12:00:00Z")
-            return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === entry.date
+            return Number(entry.date.slice(0, 4)) >= 100 && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === entry.date
         }
         if (!snapshot || typeof snapshot !== "object" || snapshot.version !== 1 || !Array.isArray(snapshot.bikes)
             || !keysMatch(snapshot, ["version", "activeBikeId", "bikes"])

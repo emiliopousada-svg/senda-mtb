@@ -515,8 +515,8 @@ function garageMergeSnapshots(baseText, localText, remoteText) {
         }
         if (!bikes.length || bikes.length > 100) return null;
         const selected = mergeValue(base.activeBikeId, local.activeBikeId, remote.activeBikeId);
-        if (selected.conflict) return null;
-        const activeBikeId = bikes.some(bike => bike.id === selected.value) ? selected.value : bikes[0].id;
+        const preferred = selected.conflict ? local.activeBikeId : selected.value;
+        const activeBikeId = bikes.some(bike => bike.id === preferred) ? preferred : bikes[0].id;
         const merged = garageSyncSnapshot({ bikes, activeBikeId });
         return merged.length <= 250000 ? merged : null;
     } catch (error) { return null; }
@@ -564,6 +564,10 @@ function garageSwitchAccount(uid, server) {
         localStorage.setItem(GARAGE_LEGACY_OWNER_KEY, previous || identity);
     }
     if (previous && previous !== identity) {
+        const storedFleetText = localStorage.getItem(GARAGE_FLEET_STORAGE_KEY);
+        let storedFleetOwner = '';
+        try { storedFleetOwner = JSON.parse(storedFleetText || '{}').ownerIdentity || ''; }
+        catch (error) { console.warn('No se pudo leer el propietario del garaje:', error); }
         const oldBikes = garageFleet.bikes.map(bike => bike.id);
         garageNotificationQueue = garageNotificationQueue.then(async () => {
             const plugin = garageNotificationPlugin();
@@ -573,8 +577,10 @@ function garageSwitchAccount(uid, server) {
                 ]) });
             }
         }).catch(error => console.warn('No se pudieron cancelar los avisos de la cuenta anterior:', error));
-        localStorage.setItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(previous), garageSerializeFleet(garageFleet, previous));
-        const cached = localStorage.getItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(identity));
+        if (storedFleetOwner ? storedFleetOwner === previous : !storedOwner || storedOwner === previous) {
+            localStorage.setItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(previous), garageSerializeFleet(garageFleet, previous));
+        }
+        const cached = storedFleetOwner === identity ? storedFleetText : localStorage.getItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(identity));
         const nextFleet = garageNormalizeFleet(cached ? JSON.parse(cached) : {});
         nextFleet.bikes.forEach(bike => { bike.usage = null; });
         localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(nextFleet, identity));
@@ -911,30 +917,41 @@ async function garageEnableNotifications() {
         garageShowStatus('Los avisos del sistema están disponibles en la aplicación móvil compatible.', 'error');
         return;
     }
+    const identity = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '';
+    let fleet = null;
     try {
         const permission = await plugin.requestPermissions();
         if (!permission || permission.display !== 'granted') {
             garageShowStatus('No se ha concedido permiso para los avisos.', 'error');
             return;
         }
+        if ((localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '') !== identity) return;
         const pending = JSON.parse(localStorage.getItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY) || '[]');
         if (pending.length) {
             await plugin.cancel({ notifications: pending.map(id => ({ id })) });
             localStorage.removeItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY);
         }
         localStorage.setItem(GARAGE_NOTIFICATIONS_KEY, '1');
-        if (!await garageScheduleNotifications(garageNotificationFleet(localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || ''))) {
+        fleet = garageNotificationFleet(identity);
+        const scheduled = garageNotificationQueue.then(() => {
+            if ((localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '') !== identity) return false;
+            return garageScheduleNotifications(fleet, identity);
+        });
+        garageNotificationQueue = scheduled.catch(error => console.warn('No se pudieron programar los avisos del garaje:', error));
+        if (!await scheduled) {
+            if ((localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '') !== identity) return;
             localStorage.removeItem(GARAGE_NOTIFICATIONS_KEY);
             throw new Error('No se pudieron programar los avisos.');
         }
         garageRenderNotificationControl();
         garageShowStatus('Avisos de mantenimiento activados.', 'success');
     } catch (error) {
+        if ((localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '') !== identity) return;
         console.warn('No se pudieron activar los avisos de mantenimiento:', error);
         localStorage.removeItem(GARAGE_NOTIFICATIONS_KEY);
         try {
             const previous = JSON.parse(localStorage.getItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY) || '[]');
-            const ids = [...new Set([...previous, ...garageFleet.bikes.flatMap(bike => [
+            const ids = [...new Set([...previous, ...(fleet || garageFleet).bikes.flatMap(bike => [
                 garageNotificationId(bike.id, 0), garageNotificationId(bike.id, 1)
             ])])];
             localStorage.setItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY, JSON.stringify(ids));
@@ -1158,7 +1175,23 @@ function garageHandleAccountSession(uid, server) {
         localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
         garageRefreshPhotoViews();
     }
-    garageSwitchAccount(uid, server);
+    try {
+        garageSwitchAccount(uid, server);
+    } catch (error) {
+        let cached = null;
+        try {
+            const primary = JSON.parse(localStorage.getItem(GARAGE_FLEET_STORAGE_KEY) || 'null');
+            cached = primary && primary.ownerIdentity === identity ? primary
+                : JSON.parse(localStorage.getItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(identity)) || 'null');
+        }
+        catch (cacheError) { console.warn('No se pudo leer la copia del garaje:', cacheError); }
+        garageFleet = garageNormalizeFleet(cached || {});
+        garageFleet.bikes.forEach(bike => { bike.usage = null; });
+        garageFleetOwner = identity;
+        garageState = garageFleet.bikes.find(bike => bike.id === garageFleet.activeBikeId);
+        if (typeof document !== 'undefined') garageRender();
+        throw error;
+    }
 }
 
 function garagePhotoSyncIsCurrent(uid, server, generation) {

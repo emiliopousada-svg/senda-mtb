@@ -152,6 +152,67 @@ test('failed notification cleanup is retried before enabling notifications again
     assert.ok(cancels >= 2);
 });
 
+test('switching accounts waits to cancel notifications being enabled for the previous account', async () => {
+    const { context, Cloud } = createGarageContext();
+    const calls = [];
+    let releasePermission;
+    let enteredPermission;
+    const entered = new Promise(resolve => { enteredPermission = resolve; });
+    const pending = new Promise(resolve => { releasePermission = resolve; });
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async requestPermissions() { return { display: 'granted' }; },
+            async checkPermissions() { enteredPermission(); await pending; return { display: 'granted' }; },
+            async cancel(value) { calls.push(['cancel', value.notifications.map(item => item.id)]); },
+            async schedule(value) { calls.push(['schedule', value.notifications.map(item => item.id)]); }
+        } }
+    } };
+    context.garageShowStatus = () => {};
+    context.garageRenderNotificationControl = () => {};
+    context.garageLoadState();
+    context.garageSwitchAccount(Cloud.uid, Cloud.server);
+    vm.runInContext("garageState.entries.push(garageNormalizeEntry({ id: 'tube', type: 'tubeless', date: garageTodayIso(), at: Date.now() })); garagePersist()", context);
+    const oldId = context.garageNotificationId('default', 0);
+    const enabling = context.garageEnableNotifications();
+    await entered;
+    Cloud.uid = 'other';
+    context.garageSwitchAccount(Cloud.uid, Cloud.server);
+    releasePermission();
+    await enabling;
+    await vm.runInContext('garageNotificationQueue', context);
+    const scheduled = calls.findIndex(([type, ids]) => type === 'schedule' && ids.includes(oldId));
+    assert.ok(scheduled >= 0);
+    assert.ok(calls.slice(scheduled + 1).some(([type, ids]) => type === 'cancel' && ids.includes(oldId)));
+});
+
+test('an obsolete notification activation does not disable the current account preference', async () => {
+    const { context, storage } = createGarageContext();
+    let releaseQueue;
+    context.pendingQueue = new Promise(resolve => { releaseQueue = resolve; });
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async requestPermissions() { return { display: 'granted' }; },
+            async checkPermissions() { return { display: 'granted' }; },
+            async cancel() {},
+            async schedule() {}
+        } }
+    } };
+    context.garageShowStatus = () => {};
+    context.garageRenderNotificationControl = () => {};
+    context.garageLoadState();
+    context.garageSwitchAccount('user-1', 'https://pb.example');
+    vm.runInContext('garageNotificationQueue = pendingQueue', context);
+    const enabling = context.garageEnableNotifications();
+    await Promise.resolve();
+    storage.setItem('mtb_pro_garage_account_owner', JSON.stringify(['https://pb.example', 'other']));
+    storage.setItem('mtb_pro_garage_notifications', '1');
+    releaseQueue();
+    await enabling;
+    assert.equal(storage.getItem('mtb_pro_garage_notifications'), '1');
+});
+
 test('garage photo sync converts the pending JPEG without fetching data URLs', async () => {
     let uploadedFile;
     const calls = [];
