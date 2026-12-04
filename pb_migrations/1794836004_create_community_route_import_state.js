@@ -10,8 +10,8 @@ migrate((app) => {
         updateRule: null,
         deleteRule: null,
         fields: [
-            new TextField({ name: "sourcePath", required: true, max: 255 }),
-            new TextField({ name: "signature", required: true, max: 128 }),
+            { name: "sourcePath", type: "text", required: true, max: 255 },
+            { name: "signature", type: "text", required: true, max: 128 },
         ],
         indexes: [
             "CREATE UNIQUE INDEX idx_community_route_import_state_path ON community_route_import_state (sourcePath)",

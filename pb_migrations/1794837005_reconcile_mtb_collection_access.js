@@ -171,7 +171,7 @@ migrate((app) => {
     }
 
     for (const [name, rules] of Object.entries(ACCESS_RULES)) {
-        const collection = app.findCollectionByNameOrId(name)
+        const collection = name === "routes" ? routeCollection : app.findCollectionByNameOrId(name)
         let changed = name === "routes" && trackNeedsProtection
         for (const [rule, value] of Object.entries(rules)) {
             if (collection[rule] !== value) {

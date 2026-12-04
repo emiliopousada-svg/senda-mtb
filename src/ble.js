@@ -27,7 +27,7 @@ function notifyDisconnected(deviceId, session) {
     }
     channel.subscriptions.clear();
   }
-  deviceSessions.delete(deviceId);
+  if (deviceSessions.get(deviceId) === session) deviceSessions.delete(deviceId);
 }
 
 // Formato estándar "Heart Rate Measurement": el bit 0 de las flags indica si el valor es de 8 o 16 bits
@@ -97,11 +97,16 @@ window.MtbBle = {
     const key = channelKey(service, characteristic);
     let channel = session.channels.get(key);
     if (!channel) {
-      channel = { service, characteristic, started: false, starting: null, subscriptions: new Set() };
+      channel = { service, characteristic, started: false, starting: null, stopping: null, subscriptions: new Set() };
       session.channels.set(key, channel);
     }
     const subscription = { active: true, onValue, onDisconnect };
     channel.subscriptions.add(subscription);
+    const ensureConnected = () => {
+      if (!subscription.active || !session.connected || deviceSessions.get(deviceId) !== session) {
+        throw new Error('El sensor se desconectó durante la conexión.');
+      }
+    };
     try {
       if (!session.connected) {
         if (!session.connecting) {
@@ -115,6 +120,9 @@ window.MtbBle = {
         }
         await session.connecting;
       }
+      ensureConnected();
+      if (channel.stopping) await channel.stopping;
+      ensureConnected();
       if (!channel.started) {
         if (!channel.starting) {
           channel.starting = BleClient.startNotifications(deviceId, service, characteristic, value => {
@@ -126,12 +134,13 @@ window.MtbBle = {
         }
         await channel.starting;
       }
+      ensureConnected();
       return subscription;
     } catch (e) {
       subscription.active = false;
       channel.subscriptions.delete(subscription);
       if (!channel.subscriptions.size) session.channels.delete(key);
-      if (!session.channels.size) {
+      if (!session.channels.size && deviceSessions.get(deviceId) === session) {
         deviceSessions.delete(deviceId);
         try { await BleClient.disconnect(deviceId); } catch (e2) {}
       }
@@ -173,11 +182,22 @@ window.MtbBle = {
     }
     if (channel.subscriptions.size) return;
 
+    if (channel.starting) {
+      try { await channel.starting; } catch (e) {}
+      if (channel.subscriptions.size) return;
+    }
     if (channel.started) {
-      try { await BleClient.stopNotifications(deviceId, service, characteristic); } catch (e) {}
+      if (!channel.stopping) {
+        channel.stopping = BleClient.stopNotifications(deviceId, service, characteristic)
+          .catch(() => {})
+          .then(() => { channel.started = false; })
+          .finally(() => { channel.stopping = null; });
+      }
+      await channel.stopping;
+      if (channel.subscriptions.size) return;
     }
     session.channels.delete(key);
-    if (!session.channels.size) {
+    if (!session.channels.size && deviceSessions.get(deviceId) === session) {
       deviceSessions.delete(deviceId);
       try { await BleClient.disconnect(deviceId); } catch (e) {}
     }

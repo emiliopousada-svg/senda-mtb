@@ -19,7 +19,7 @@ function validateStagingServer(value) {
     }
 
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
-        || url.pathname !== '/' || url.hostname.toLowerCase() === PRODUCTION_HOST) {
+        || url.pathname !== '/' || url.hostname.toLowerCase().replace(/\.+$/, '') === PRODUCTION_HOST) {
         throw new Error('MTB_STAGING_SERVER debe apuntar por HTTPS al staging, no a producción.');
     }
 
@@ -35,7 +35,8 @@ async function request(fetchImpl, baseUrl, route, options = {}) {
             ...options
         });
     } catch (error) {
-        throw new Error(`No se pudo completar la comprobación PocketBase (${route}): ${error.message}`);
+        const pathname = new URL(route, baseUrl).pathname;
+        throw new Error(`No se pudo completar la comprobación PocketBase (${pathname}): ${error.name || 'Error de red'}`);
     }
 }
 
@@ -550,8 +551,8 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
             { token: member.token }
         );
         const memberLiveList = await expectSuccess(memberLiveListResponse, 'La lista de ubicaciones del grupo');
-        if (!memberLiveList.items.some(item => item.id === location.id)) {
-            throw new Error('La regla de colección no permitió al miembro ver la ubicación del grupo.');
+        if (!Array.isArray(memberLiveList.items) || memberLiveList.items.some(item => item.id === location.id)) {
+            throw new Error('Un miembro pudo leer directamente la ubicación de otra cuenta.');
         }
 
         const forgedLocation = await api(fetchImpl, baseUrl, '/api/collections/live_locations/records', {

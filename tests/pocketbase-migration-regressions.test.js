@@ -87,6 +87,16 @@ test('sourcePath index migration permits multiple existing empty paths', () => {
     assert.equal(collection.indexes.length, 0);
 });
 
+test('import state creation declares typed fields before its index', () => {
+    const migration = loadMigration('1794836004_create_community_route_import_state.js');
+    let saved;
+    migration.up({ findAllCollections: () => [], save(collection) { saved = collection; } });
+    assert.deepEqual(Array.from(saved.fields, field => [field.name, field.type]), [
+        ['sourcePath', 'text'], ['signature', 'text']
+    ]);
+    assert.match(saved.indexes[0], /\(sourcePath\)/);
+});
+
 test('challenge migration rollback preserves a collection that existed before migration', () => {
     const migration = loadMigration('1794836000_create_group_challenges.js');
     const fields = [];
@@ -360,7 +370,7 @@ test('community route access migration requires an account and restores prior ru
     }
 });
 
-test('community route deletion migration locks deletion to superusers and restores the owner rule on rollback', () => {
+test('community route deletion migration keeps deletion restricted on rollback', () => {
     const migration = loadMigration('1794837003_restrict_community_route_deletion.js');
     const collection = {
         deleteRule: '(@request.auth.verified = true) && (@request.auth.id != "" && owner = @request.auth.id)'
@@ -379,11 +389,8 @@ test('community route deletion migration locks deletion to superusers and restor
     assert.equal(saves, 1);
 
     migration.down(app);
-    assert.equal(
-        collection.deleteRule,
-        '(@request.auth.verified = true) && (@request.auth.id != "" && owner = @request.auth.id)'
-    );
-    assert.equal(saves, 2);
+    assert.equal(collection.deleteRule, null);
+    assert.equal(saves, 1);
 });
 
 test('published community route track migration creates a hidden persistent lock', () => {

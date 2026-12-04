@@ -178,8 +178,8 @@ function mockStagingServer({ memberInitiallyJoined = false } = {}) {
             return response(location);
         }
         if (path === '/api/collections/live_locations/records') {
-            const visible = user === USERS.owner || memberJoined;
-            return response({ items: visible ? projectFields(Array.from(locations.values()), url) : [] });
+            const visible = user ? Array.from(locations.values()).filter(location => location.owner === user.record.id) : [];
+            return response({ items: projectFields(visible, url) });
         }
         if (path.startsWith('/api/collections/live_locations/records/')) {
             const id = path.split('/').pop();
@@ -210,6 +210,7 @@ test('staging smoke accepts HTTPS staging and rejects production or unsafe URLs'
     assert.equal(validateStagingServer('https://pb-staging.example.test/'), 'https://pb-staging.example.test');
     assert.throws(() => validateStagingServer('http://pb-staging.example.test'), /HTTPS/);
     assert.throws(() => validateStagingServer('https://mtbpro.ddns.net'), /no a producción/);
+    assert.throws(() => validateStagingServer('https://MTBPRO.ddns.net.'), /no a producción/);
     assert.throws(() => validateStagingServer('https://user:pass@pb-staging.example.test'), /no a producción/);
 });
 
@@ -275,6 +276,25 @@ test('staging smoke exercises cross-account CRUD, membership, live locations and
         .map(call => new URLSearchParams(call.search).get('fields'));
     assert.ok(liveLocationFields.includes('id,lat'));
     assert.ok(liveLocationFields.includes('id,owner,groupCode,lat'));
+});
+
+test('staging smoke does not expose file tokens when a download fails', async () => {
+    const mock = mockStagingServer();
+    const fetchImpl = async (url, options) => {
+        if (url.pathname.startsWith('/api/files/routes/') && url.searchParams.has('token')) {
+            throw new Error(`Network error at ${url}`);
+        }
+        return mock.fetchImpl(url, options);
+    };
+    await assert.rejects(runStagingSmoke({
+        server: 'https://pb-staging.example.test',
+        email: 'owner@example.test', password: 'owner-password',
+        memberEmail: 'member@example.test', memberPassword: 'member-password', fetchImpl
+    }), error => {
+        assert.match(error.message, /\/api\/files\/routes\//);
+        assert.doesNotMatch(error.message, /owner-file-token|member-file-token|token=/);
+        return true;
+    });
 });
 
 test('staging smoke recovers an interrupted run with the member still in its dedicated group', async () => {
