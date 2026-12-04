@@ -14,6 +14,102 @@ test('statistics evolution omits the route comparison block', () => {
     assert.doesNotMatch(statsSource, /statsRouteComparisonChart|statsRenderRouteComparison/);
 });
 
+test('power-zone bars and totals keep measured and estimated power separate', () => {
+    const start = statsSource.indexOf('function statsRenderPerformance(summary, analyses) {');
+    const end = statsSource.indexOf('\nfunction statsRenderMtb(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const makeElement = () => ({
+        children: [],
+        attributes: {},
+        className: '',
+        textContent: '',
+        append(...children) { this.children.push(...children); },
+        appendChild(child) { this.children.push(child); },
+        replaceChildren(...children) { this.children = children; },
+        setAttribute(name, value) { this.attributes[name] = value; }
+    });
+    const elements = new Map([
+        ['stats-hr-zones', makeElement()],
+        ['stats-power-zones', makeElement()]
+    ]);
+    const text = new Map();
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        document: { createElement: makeElement },
+        statsSetText(id, value) { text.set(id, value); },
+        statsEffectiveFtpWatts: () => 200,
+        statsPowerFtp: true,
+        statsHeartRateMax: null,
+        statsWeightKg: 70,
+        activityTypeForRoute: () => 'mtb',
+        STATS_MET_VALUES: { mtb: 6.8 },
+        STATS_MEASURED_POWER_CALORIE_MIN_COVERAGE: 0.8,
+        STATS_MECHANICAL_KJ_TO_KCAL: 1,
+        STATS_HR_ZONES: [],
+        STATS_POWER_ZONES: [
+            { label: 'Z1', min: 0, max: 0.55 },
+            { label: 'Z2', min: 0.55, max: 0.75 }
+        ],
+        fmtDur: seconds => `${seconds}s`
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+    context.statsRenderPerformance({
+        powerZoneMeasuredSeconds: 60,
+        estimatedPowerZoneMeasuredSeconds: 30,
+        powerZoneSeconds: [40, 20],
+        estimatedPowerZoneSeconds: [10, 20],
+        unreliablePowerEstimateCount: 0
+    }, [
+        {
+            route: { id: 'measured', activityType: 'mtb' },
+            movingTimeSec: 3600,
+            powerZoneMeasuredSeconds: 2880,
+            measuredPowerWorkKj: 120
+        },
+        {
+            route: { id: 'partial', activityType: 'mtb' },
+            movingTimeSec: 3600,
+            powerZoneMeasuredSeconds: 2879,
+            measuredPowerWorkKj: 90
+        },
+        {
+            route: { id: 'no-power', activityType: 'mtb' },
+            movingTimeSec: 3600,
+            powerZoneMeasuredSeconds: 0,
+            measuredPowerWorkKj: 0
+        }
+    ]);
+
+    const rows = elements.get('stats-power-zones').children;
+    assert.equal(rows.length, 2);
+    for (const [index, row] of rows.entries()) {
+        const sourceRows = row.children[1].children;
+        assert.deepEqual(sourceRows.map(source => source.children[0].textContent), ['Sensor', 'Estimada']);
+        assert.deepEqual(
+            sourceRows.map(source => source.children[1].attributes['aria-label']),
+            index === 0
+                ? ['Z1, Sensor: 40s', 'Z1, Estimada: 10s']
+                : ['Z2, Sensor: 20s', 'Z2, Estimada: 20s']
+        );
+    }
+    assert.deepEqual(
+        rows.map(row => row.children[1].children.map(source => [
+            source.children[1].value,
+            source.children[1].max,
+            source.children[2].textContent
+        ])),
+        [
+            [[40, 60, '40s'], [10, 30, '10s']],
+            [[20, 60, '20s'], [20, 30, '20s']]
+        ]
+    );
+    assert.match(text.get('stats-power-zone-time'), /sensor: 60s; estimado: 30s/);
+    assert.doesNotMatch(text.get('stats-power-zone-time'), /90s/);
+    assert.equal(text.get('st-calories'), '≈1072 kcal');
+});
+
 test('route analysis cache can be invalidated after activity metadata changes', () => {
     const start = statsSource.indexOf('let statsAnalysisCache = new WeakMap();');
     const end = statsSource.indexOf('\nfunction statsAggregate(', start);

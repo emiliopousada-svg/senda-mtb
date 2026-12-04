@@ -50,6 +50,26 @@ function device(server, initial = {}) {
     return { context, Cloud, values };
 }
 
+function largeGarageSnapshot() {
+    return JSON.stringify({
+        version: 1,
+        activeBikeId: 'bike-0',
+        bikes: Array.from({ length: 100 }, (_, bikeIndex) => ({
+            id: `bike-${bikeIndex}`,
+            bikeName: '',
+            intervalKm: 1000,
+            entries: Array.from({ length: 10 }, (_, entryIndex) => ({
+                id: `entry-${bikeIndex}-${entryIndex}`,
+                type: 'other',
+                date: '2026-10-01',
+                at: 1790812800000 - entryIndex,
+                cost: 0,
+                notes: 'n'.repeat(200)
+            }))
+        }))
+    });
+}
+
 test('garage keeps account histories isolated on the same device', async () => {
     const server = makeServer();
     const { context, Cloud } = device(server);
@@ -109,6 +129,45 @@ test('independent maintenance entries from two devices are merged', async () => 
     assert.equal(await second.context.syncGarageMaintenance(), true);
     assert.deepEqual(JSON.parse(server.records.get('alice').snapshot).bikes[0].entries.map(entry => entry.id).sort(), ['brakes', 'chain']);
     assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(garageState.entries.map(entry => entry.id).sort())', second.context)), ['brakes', 'chain']);
+});
+
+test('garage merges snapshots above the former 250 KB limit', () => {
+    const { context } = device(makeServer());
+    const base = largeGarageSnapshot();
+    const local = JSON.parse(base);
+    const remote = JSON.parse(base);
+    local.bikes[0].entries.push({
+        id: 'local-entry', type: 'other', date: '2026-10-02', at: 1790899200000,
+        cost: 0, notes: 'local'
+    });
+    remote.bikes[0].entries.push({
+        id: 'remote-entry', type: 'other', date: '2026-10-03', at: 1790985600000,
+        cost: 0, notes: 'remote'
+    });
+
+    assert.ok(base.length > 250000);
+    const merged = context.garageMergeSnapshots(base, JSON.stringify(local), JSON.stringify(remote));
+    assert.ok(merged);
+    assert.ok(merged.length > 250000);
+    assert.deepEqual(
+        JSON.parse(merged).bikes[0].entries.map(entry => entry.id).filter(id => id.endsWith('-entry')).sort(),
+        ['local-entry', 'remote-entry']
+    );
+});
+
+test('garage sync uploads snapshots above the former 250 KB limit', async () => {
+    const server = makeServer();
+    const { context } = device(server);
+    context.largeFleet = JSON.parse(largeGarageSnapshot());
+    vm.runInContext(`
+        garageFleet = garageNormalizeFleet(largeFleet);
+        garageState = garageFleet.bikes.find(bike => bike.id === garageFleet.activeBikeId);
+        garagePersist();
+    `, context);
+
+    assert.equal(await context.syncGarageMaintenance(), true);
+    assert.ok(server.records.get('alice').snapshot.length > 250000);
+    assert.equal(JSON.parse(server.records.get('alice').snapshot).bikes.length, 100);
 });
 
 test('independent bicycle additions merge even when both devices change selection', async () => {
@@ -308,7 +367,7 @@ test('garage snapshots above the local quota budget are rejected without replaci
     const key = 'mtb_pro_garage_fleet_v1';
     const previous = values.get(key);
 
-    const saved = vm.runInContext("garageState.bikeName = 'x'.repeat(200000); garagePersist()", context);
+    const saved = vm.runInContext("garageState.bikeName = 'x'.repeat(10000001); garagePersist()", context);
 
     assert.equal(saved, false);
     assert.equal(values.get(key), previous);
@@ -326,15 +385,30 @@ test('account cache retains only the two most recently used account snapshots', 
     assert.equal(values.has('mtb_pro_garage_account_cache_' + encodeURIComponent('four')), true);
 });
 
-test('garage keeps only one conflict backup globally', () => {
+test('garage keeps only one conflict backup globally', async () => {
     const { context, values } = device(makeServer());
     for (const owner of ['one', 'two', 'three', 'four']) {
-        context.garageStoreConflictBackup(owner, JSON.stringify({ owner }));
+        await context.garageStoreConflictBackup(owner, JSON.stringify({ owner }));
     }
     const backups = [...values.keys()].filter(key => key.startsWith('mtb_pro_garage_conflict_backup_'));
 
     assert.equal(backups.length, 1);
     assert.equal(backups.some(key => key.includes(encodeURIComponent('one'))), false);
+});
+
+test('large garage conflict backups use IndexedDB instead of localStorage', async () => {
+    const { context, values } = device(makeServer());
+    const saved = [];
+    context.DB = { async kvSet(key, value) { saved.push({ key, value }); } };
+    vm.runInContext('garageStorageReady = true;', context);
+
+    await context.garageStoreConflictBackup('owner', 'x'.repeat(300000));
+
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].key, 'garage:fleet:conflict-backup');
+    assert.equal(saved[0].value.identity, 'owner');
+    assert.equal(saved[0].value.snapshot.length, 300000);
+    assert.equal([...values.keys()].some(key => key.startsWith('mtb_pro_garage_conflict_backup_')), false);
 });
 
 test('garage migrates fleet, account cache and sync baseline from localStorage to IndexedDB', async () => {

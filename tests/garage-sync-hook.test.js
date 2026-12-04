@@ -68,3 +68,55 @@ test('garage snapshots reject years the client cannot restore', () => {
     }] });
     assert.equal(request('POST', 'alice', { revision: 0, snapshot }).status, 400);
 });
+
+test('garage hook accepts valid snapshots above the former 250 KB limit', () => {
+    const { request } = loadHook();
+    const snapshot = JSON.stringify({
+        version: 1,
+        activeBikeId: 'bike-0',
+        bikes: Array.from({ length: 100 }, (_, bikeIndex) => ({
+            id: `bike-${bikeIndex}`,
+            bikeName: '',
+            intervalKm: 1000,
+            entries: Array.from({ length: 10 }, (_, entryIndex) => ({
+                id: `entry-${bikeIndex}-${entryIndex}`,
+                type: 'other',
+                date: '2026-10-01',
+                at: 1790812800000 - entryIndex,
+                cost: 0,
+                notes: 'n'.repeat(200)
+            }))
+        }))
+    });
+
+    assert.ok(snapshot.length > 250000);
+    assert.equal(request('POST', 'alice', { revision: 0, snapshot }).status, 200);
+});
+
+test('garage hook still rejects snapshots above the increased size limit', () => {
+    const { request } = loadHook();
+
+    assert.equal(request('POST', 'alice', {
+        revision: 0, snapshot: 'x'.repeat(10000001)
+    }).status, 400);
+});
+
+test('garage snapshot limit migration expands the existing PocketBase field', () => {
+    let up;
+    let saveCount = 0;
+    const snapshot = { max: 250000, type() { return 'text'; } };
+    const collection = { fields: { getByName: name => name === 'snapshot' ? snapshot : null } };
+    const app = {
+        findCollectionByNameOrId: name => name === 'mtb_garages' ? collection : null,
+        save(value) { assert.equal(value, collection); saveCount++; }
+    };
+    vm.runInContext(fs.readFileSync(
+        path.join(__dirname, '..', 'pb_migrations', '1796400002_increase_mtb_garage_snapshot_limit.js'),
+        'utf8'
+    ), vm.createContext({ migrate(callback) { up = callback; } }));
+
+    up(app);
+    up(app);
+    assert.equal(snapshot.max, 10000000);
+    assert.equal(saveCount, 1);
+});

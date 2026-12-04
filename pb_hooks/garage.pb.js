@@ -1,3 +1,5 @@
+const GARAGE_MAX_SNAPSHOT_CHARS = 10000000
+
 routerAdd("GET", "/api/mtb/garage", (e) => {
     try {
         const records = $app.findRecordsByFilter("mtb_garages", "owner = {:owner}", "", 1, 0, { owner: e.auth.id }) || []
@@ -15,7 +17,7 @@ routerAdd("POST", "/api/mtb/garage", (e) => {
         e.bindBody(body)
         const revision = Number(body.revision)
         if (!Number.isSafeInteger(revision) || revision < 0 || typeof body.snapshot !== "string"
-            || !body.snapshot || body.snapshot.length > 250000) {
+            || !body.snapshot || body.snapshot.length > GARAGE_MAX_SNAPSHOT_CHARS) {
             return e.json(400, { message: "Los datos del garaje no son válidos." })
         }
         let snapshot
