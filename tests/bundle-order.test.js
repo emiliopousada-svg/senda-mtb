@@ -1,0 +1,50 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const prepareWeb = fs.readFileSync(
+    path.join(__dirname, '..', 'scripts', 'prepare-web.js'),
+    'utf8'
+);
+
+test('core bundle preserves critical script dependencies', () => {
+    const bundleDefinition = prepareWeb.match(
+        /writeScriptBundle\('core\.bundle\.js',\s*\[([\s\S]*?)\]\);/
+    );
+    assert.ok(bundleDefinition, 'core bundle definition should exist');
+
+    const scripts = Array.from(
+        bundleDefinition[1].matchAll(/'([^']+)'/g),
+        match => match[1]
+    );
+    const positions = new Map(scripts.map((script, index) => [script, index]));
+    const assertBefore = (prerequisite, dependent) => {
+        assert.ok(positions.has(prerequisite), `core bundle should include ${prerequisite}`);
+        assert.ok(positions.has(dependent), `core bundle should include ${dependent}`);
+        assert.ok(
+            positions.get(prerequisite) < positions.get(dependent),
+            `${prerequisite} must load before ${dependent}`
+        );
+    };
+
+    [
+        ['app/config.js', 'app/global-error-handler.js'],
+        ['app/global-error-handler.js', 'app/statistics-engine.js'],
+        ['app/community-route-geometry.js', 'app/map.js'],
+        ['app/community-route-geometry.js', 'app/community-routes.js'],
+        ['lib/app-state.js', 'app/state.js'],
+        ['lib/sync-outbox.js', 'app/sync-outbox.js'],
+        ['app/storage.js', 'app/gps.js'],
+        ['app/gps.js', 'app/gps-background.js'],
+        ['app/gps-background.js', 'app/recording.js'],
+        ['app/statistics-engine.js', 'app/stats.js'],
+        ['app/groups.js', 'app/cloud.js'],
+        ['app/cloud-api.js', 'app/cloud.js'],
+        ['app/cloud-routes-sync.js', 'app/cloud.js'],
+        ['app/cloud-preferences.js', 'app/cloud.js'],
+        ['app/garage.js', 'app/ui.js']
+    ].forEach(([prerequisite, dependent]) => assertBefore(prerequisite, dependent));
+});

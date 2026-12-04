@@ -5,6 +5,24 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.107] - 2026-12-04
+
+### Añadido
+* **Cuenta:** permite solicitar y completar la recuperación de contraseña mediante PocketBase.
+* **Inicio y pruebas:** registra errores globales no capturados y añade una prueba headless que verifica el arranque offline sin errores del navegador.
+
+### Mejorado
+* **Sesiones web:** guarda token e identidad por pestaña en `sessionStorage` y migra los datos heredados de `localStorage`; las sesiones nativas siguen usando SecureStorage.
+* **Documentación y CI:** documenta los módulos fuente y protege el orden crítico del bundle con pruebas automatizadas.
+
+### Corregido
+* **Cuenta:** usa el modal de la app para confirmar el borrado y conserva la sesión si no puede confirmar la revocación remota.
+* **Privacidad:** aísla los metadatos de cuenta y el estado de sincronización por sesión, y limpia los valores anteriores al cerrar sesión.
+* **Navegación:** elimina la actualización duplicada de posición del carrusel durante el arranque.
+
+### Validación y despliegue
+* **Web/PWA:** instala Chromium en CI para ejecutar el smoke offline. PocketBase necesita SMTP y una plantilla de recuperación dirigida al URL público de la app; consulta [POCKETBASE.md](POCKETBASE.md).
+
 ## [0.2.106] - 2026-12-04
 
 ### Mejorado

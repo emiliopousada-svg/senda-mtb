@@ -376,6 +376,11 @@ test('profile renders account identity without external social placeholders', ()
     const authForm = profilePage.slice(authFormStart, authFormEnd);
     assert.match(authForm, /id="acc-email"/);
     assert.match(authForm, /id="acc-pass"/);
+    assert.match(authForm, /id="acc-password-reset-request"/);
+    assert.match(authForm, /id="acc-password-reset-request-status"[^>]*role="status"/);
+    assert.match(profilePage, /id="acc-password-reset-confirm"[^>]*hidden/);
+    assert.match(profilePage, /id="acc-password-reset-new"/);
+    assert.match(profilePage, /id="acc-password-reset-confirmation"/);
     assert.doesNotMatch(authForm, /nickname|weight|height|age|avatar|profile-location/);
     assert.match(profilePage, /id="acc-avatar-file" accept="image\/jpeg,image\/png,image\/webp"/);
     assert.match(profilePage, /id="acc-avatar-public"/);

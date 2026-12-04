@@ -768,6 +768,21 @@
                                             <button class="btn" id="acc-login" type="submit">Entrar</button>
                                             <button class="btn secondary" id="acc-register" type="button">Crear cuenta</button>
                                         </div>
+                                        <button class="profile-auth-reset-link" id="acc-password-reset-request" type="button">¿Olvidaste la contraseña?</button>
+                                        <p class="hint" id="acc-password-reset-request-status" role="status" aria-live="polite"></p>
+                                    </form>
+                                    <form id="acc-password-reset-confirm" class="profile-auth-form" hidden>
+                                        <h3>Restablecer contraseña</h3>
+                                        <p class="hint">Elige una contraseña nueva para tu cuenta.</p>
+                                        <div class="profile-auth-fields">
+                                            <label for="acc-password-reset-new">Nueva contraseña</label>
+                                            <input type="password" id="acc-password-reset-new" autocomplete="new-password" minlength="8" required>
+                                            <label for="acc-password-reset-confirmation">Repite la nueva contraseña</label>
+                                            <input type="password" id="acc-password-reset-confirmation" autocomplete="new-password" minlength="8" required>
+                                        </div>
+                                        <p class="hint" id="acc-password-reset-confirm-status" role="status" aria-live="polite"></p>
+                                        <button class="btn" id="acc-password-reset-submit" type="submit">Guardar contraseña</button>
+                                        <button class="btn secondary" id="acc-password-reset-back" type="button">Volver al acceso</button>
                                     </form>
                                     <div id="acc-logged" style="display:none;">
                                         <section id="acc-verification-status" class="account-verification" hidden>

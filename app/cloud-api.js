@@ -6,22 +6,27 @@ function isRetryableCloudStatus(status) {
 
 async function cloudApi(path, method = 'GET', body = null, options = {}) {
     const timeoutMs = typeof options === 'number' ? options : (options?.timeoutMs || CLOUD_TIMEOUT_MS);
+    const server = typeof options === 'object' && options?.server ? options.server : Cloud.server;
+    const isPasswordRecoveryEndpoint = path === '/api/collections/users/request-password-reset'
+        || path === '/api/collections/users/confirm-password-reset';
     if (path !== '/api/collections/users/auth-refresh'
         && path !== '/api/collections/users/auth-with-password'
+        && !isPasswordRecoveryEndpoint
         && typeof Cloud.ensureFreshSession === 'function') {
         await Cloud.ensureFreshSession();
     }
     const headers = {};
-    if (typeof options === 'object' && options?.authorization) {
-        headers.Authorization = options.authorization;
-    } else {
-        const token = await Cloud.getSessionToken();
-        if (token) headers.Authorization = token;
+    if (!isPasswordRecoveryEndpoint) {
+        if (typeof options === 'object' && options?.authorization) {
+            headers.Authorization = options.authorization;
+        } else {
+            const token = await Cloud.getSessionToken();
+            if (token) headers.Authorization = token;
+        }
     }
     let payload;
     if (body instanceof FormData) payload = body;
     else if (body) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
-    const server = typeof options === 'object' && options?.server ? options.server : Cloud.server;
     if (!server) {
         throw new Error('No hay ningún servidor configurado.');
     }
@@ -36,6 +41,10 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
         && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
     if ((url.protocol !== 'https:' && !isLocalHttp) || url.username || url.password) {
         throw new Error('El servidor debe usar una dirección HTTPS válida.');
+    }
+    if (headers.Authorization
+        && (!Cloud.server || normalizeServer(server) !== normalizeServer(Cloud.server))) {
+        throw new Error('La sesión no corresponde al servidor solicitado.');
     }
 
     const controller = new AbortController();

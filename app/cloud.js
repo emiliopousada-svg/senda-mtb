@@ -35,6 +35,7 @@ const Cloud = {
     sessionActive: false,
     sessionState: 'unknown',
     secureTokenKey: 'pocketbase-session-token',
+    sessionServerKey: 'mtb_pro_session_server',
     secureTokenCache: null,
     secureTokenLoaded: false,
     secureTokenQueue: Promise.resolve(),
@@ -64,7 +65,33 @@ const Cloud = {
         return result;
     },
     getSessionToken() {
-        if (!this.usesSecureTokenStorage()) return localStorage.getItem('mtb_pro_token');
+        if (!this.usesSecureTokenStorage()) {
+            const token = sessionStorage.getItem('mtb_pro_token');
+            if (token) {
+                if (!sessionStorage.getItem(this.sessionServerKey)) {
+                    sessionStorage.setItem(this.sessionServerKey, this.server);
+                }
+                localStorage.removeItem('mtb_pro_token');
+                return token;
+            }
+            const legacyToken = localStorage.getItem('mtb_pro_token');
+            if (!legacyToken) return null;
+            [
+                'mtb_pro_token',
+                'mtb_pro_uid',
+                'mtb_pro_email',
+                'mtb_pro_nickname',
+                'mtb_pro_group_code',
+                'mtb_pro_lastsync',
+                'mtb_pro_sync_failures'
+            ].forEach(key => {
+                const value = localStorage.getItem(key);
+                if (value !== null) sessionStorage.setItem(key, value);
+                localStorage.removeItem(key);
+            });
+            sessionStorage.setItem(this.sessionServerKey, this.server);
+            return legacyToken;
+        }
         if (this.secureTokenLoaded) return Promise.resolve(this.secureTokenCache);
         return this.enqueueSecureTokenOperation(async () => {
             if (this.secureTokenLoaded) return this.secureTokenCache;
@@ -89,7 +116,10 @@ const Cloud = {
         });
     },
     get server() {
-        const stored = localStorage.getItem('mtb_pro_server');
+        const sessionServer = !this.usesSecureTokenStorage()
+            ? sessionStorage.getItem(this.sessionServerKey)
+            : '';
+        const stored = sessionServer || localStorage.getItem('mtb_pro_server');
         return normalizeServer(stored || DEFAULT_CLOUD_SERVER);
     },
     setServer(nextServer) {
@@ -146,10 +176,27 @@ const Cloud = {
             this.serverSwitchInFlight = false;
         }
     },
-    get uid()    { return localStorage.getItem('mtb_pro_uid') || ''; },
-    get email()  { return localStorage.getItem('mtb_pro_email') || ''; },
-    get nickname() { return localStorage.getItem('mtb_pro_nickname') || ''; },
-    get groupCode() { return localStorage.getItem('mtb_pro_group_code') || ''; },
+    get uid()    {
+        return this.getSessionValue('mtb_pro_uid');
+    },
+    get email()  { return this.getSessionValue('mtb_pro_email'); },
+    get nickname() { return this.getSessionValue('mtb_pro_nickname'); },
+    get groupCode() { return this.getSessionValue('mtb_pro_group_code'); },
+    set groupCode(value) { this.setSessionValue('mtb_pro_group_code', value || ''); },
+    getSessionValue(key) {
+        const storage = this.usesSecureTokenStorage() ? localStorage : sessionStorage;
+        return storage.getItem(key) || '';
+    },
+    setSessionValue(key, value) {
+        const storage = this.usesSecureTokenStorage() ? localStorage : sessionStorage;
+        storage.setItem(key, String(value));
+        if (storage !== localStorage) localStorage.removeItem(key);
+    },
+    removeSessionValue(key) {
+        const storage = this.usesSecureTokenStorage() ? localStorage : sessionStorage;
+        storage.removeItem(key);
+        if (storage !== localStorage) localStorage.removeItem(key);
+    },
     invalidateProfileReads() {
         this.profileGeneration++;
     },
@@ -237,17 +284,20 @@ const Cloud = {
             else if (isNewSession) this.emailVerified = false;
             this.sessionActive = true;
             this.sessionState = 'active';
-            localStorage.setItem('mtb_pro_uid', rec.id);
+            if (!this.usesSecureTokenStorage()) {
+                sessionStorage.setItem(this.sessionServerKey, this.server);
+            }
+            this.setSessionValue('mtb_pro_uid', rec.id);
             if (typeof token === 'string' && token) this.scheduleSessionRefresh(token);
             localStorage.setItem('mtb_pro_avatar_last_uid', rec.id);
             if (typeof garageHandleAccountSession === 'function') {
                 try { garageHandleAccountSession(rec.id, this.server); }
                 catch (error) { console.warn('No se pudo actualizar la caché de la foto de la bici:', error); }
             }
-            localStorage.setItem('mtb_pro_email', rec.email || '');
-            if (rec.nickname) localStorage.setItem('mtb_pro_nickname', String(rec.nickname).trim().slice(0, ROUTE_NICKNAME_LIMIT));
-            else localStorage.removeItem('mtb_pro_nickname');
-            localStorage.setItem('mtb_pro_group_code', rec.groupCode || '');
+            this.setSessionValue('mtb_pro_email', rec.email || '');
+            if (rec.nickname) this.setSessionValue('mtb_pro_nickname', String(rec.nickname).trim().slice(0, ROUTE_NICKNAME_LIMIT));
+            else this.removeSessionValue('mtb_pro_nickname');
+            this.setSessionValue('mtb_pro_group_code', rec.groupCode || '');
             if (typeof renderAccountAvatar === 'function') renderAccountAvatar();
             if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
             if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
@@ -266,7 +316,8 @@ const Cloud = {
                     return applySession();
                 });
             }
-            localStorage.setItem('mtb_pro_token', token);
+            sessionStorage.setItem('mtb_pro_token', token);
+            localStorage.removeItem('mtb_pro_token');
         }
         return applySession();
     },
@@ -348,6 +399,8 @@ const Cloud = {
         }
     },
     clearSession() {
+        const usesSecureStorage = this.usesSecureTokenStorage();
+        const hasLegacyWebToken = !usesSecureStorage && Boolean(localStorage.getItem('mtb_pro_token'));
         this.authGeneration++;
         this.sessionActive = false;
         this.sessionState = 'none';
@@ -361,12 +414,34 @@ const Cloud = {
         cancelCloudSyncRetry();
         if (typeof cancelCloudPreferencesSync === 'function') cancelCloudPreferencesSync();
         if (typeof garageCancelSync === 'function') garageCancelSync();
-        ['mtb_pro_token', 'mtb_pro_uid', 'mtb_pro_email', 'mtb_pro_nickname', 'mtb_pro_group_code'].forEach(k => localStorage.removeItem(k));
+        localStorage.removeItem('mtb_pro_token');
+        if (usesSecureStorage || hasLegacyWebToken) {
+            [
+                'mtb_pro_uid',
+                'mtb_pro_email',
+                'mtb_pro_nickname',
+                'mtb_pro_group_code',
+                'mtb_pro_lastsync',
+                'mtb_pro_sync_failures'
+            ].forEach(k => localStorage.removeItem(k));
+        }
+        if (!usesSecureStorage) {
+            sessionStorage.removeItem('mtb_pro_token');
+            [
+                'mtb_pro_uid',
+                'mtb_pro_email',
+                'mtb_pro_nickname',
+                'mtb_pro_group_code',
+                'mtb_pro_lastsync',
+                'mtb_pro_sync_failures'
+            ].forEach(key => sessionStorage.removeItem(key));
+            sessionStorage.removeItem(this.sessionServerKey);
+        }
         if (typeof resetAccountProfileCache === 'function') resetAccountProfileCache();
         if (typeof renderAccountAvatar === 'function') renderAccountAvatar();
         if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
         if (typeof refreshRestrictedFeatureAccess === 'function') refreshRestrictedFeatureAccess();
-        if (this.usesSecureTokenStorage()) {
+        if (usesSecureStorage) {
             return this.enqueueSecureTokenOperation(async () => {
                 await MTBNativeApp.removeSecureItem(this.secureTokenKey);
                 this.secureTokenCache = null;
@@ -493,8 +568,9 @@ function renderAccount() {
         profileAccountDetails.open = !on;
         profileAccountDetailsSessionState = on;
     }
-    $('acc-form').style.display = on ? 'none' : 'block';
-    $('acc-logged').style.display = on ? 'block' : 'none';
+    const passwordResetMode = accountPasswordResetMode;
+    $('acc-form').style.display = on && !passwordResetMode ? 'none' : 'block';
+    $('acc-logged').style.display = on && !passwordResetMode ? 'block' : 'none';
     const hasNickname = Boolean(Cloud.nickname);
     $('acc-nickname-setup').hidden = !on || hasNickname;
     $('acc-ready').hidden = !on || !hasNickname;
@@ -504,8 +580,8 @@ function renderAccount() {
         $('acc-account-nickname').value = Cloud.nickname;
         $('acc-nickname-summary').textContent = `Apodo: ${Cloud.nickname}`;
     }
-    const last = localStorage.getItem('mtb_pro_lastsync');
-    const syncFailures = Number(localStorage.getItem('mtb_pro_sync_failures') || 0);
+    const last = Cloud.getSessionValue('mtb_pro_lastsync');
+    const syncFailures = Number(Cloud.getSessionValue('mtb_pro_sync_failures') || 0);
     const accountStatus = $('acc-status');
     accountStatus.hidden = !on;
     accountStatus.textContent = on
@@ -530,6 +606,10 @@ function renderAccountServer() {
 // Evita peticiones duplicadas si se pulsa varias veces mientras se autentica.
 let accAuthInFlight = false;
 let logoutInFlight = false;
+let accountPasswordResetInFlight = false;
+let accountPasswordResetToken = '';
+let accountPasswordResetMode = false;
+let accountPasswordResetGeneration = 0;
 async function accAuthOnce(register) {
     if (accAuthInFlight) return;
     if (Cloud.serverSwitchInFlight) {
@@ -607,6 +687,7 @@ async function accAuth(register) {
         if (!await Cloud.setSession(auth.record, auth.token, authGeneration)) {
             throw new Error('La sesión cambió durante el inicio de sesión. Vuelve a intentarlo.');
         }
+        accountPasswordResetMode = false;
         const sessionGeneration = Cloud.authGeneration;
         if (homeLocation && typeof profileSetPendingAccountLocation === 'function') {
             profileSetPendingAccountLocation(auth.record.id, homeLocation);
@@ -733,6 +814,119 @@ async function refreshAccountVerification() {
     }
 }
 
+async function requestAccountPasswordReset() {
+    if (accountPasswordResetInFlight) return;
+    const emailInput = $('acc-email');
+    const status = $('acc-password-reset-request-status');
+    const button = $('acc-password-reset-request');
+    const email = emailInput?.value.trim() || '';
+    if (!email || (emailInput && typeof emailInput.checkValidity === 'function' && !emailInput.checkValidity())) {
+        status.textContent = 'Escribe un correo válido para recibir el enlace de recuperación.';
+        emailInput?.focus();
+        return;
+    }
+    if (!navigator.onLine) {
+        status.textContent = 'Conéctate a internet para solicitar la recuperación.';
+        return;
+    }
+
+    accountPasswordResetInFlight = true;
+    button.disabled = true;
+    status.textContent = 'Enviando la solicitud…';
+    try {
+        await cloudApi('/api/collections/users/request-password-reset', 'POST', { email }, { server: Cloud.server });
+        status.textContent = 'Si el correo está asociado a una cuenta, recibirás instrucciones para restablecer la contraseña. Revisa también la carpeta de spam.';
+    } catch (error) {
+        console.warn('No se pudo solicitar la recuperación de contraseña:', error);
+        status.textContent = 'No se pudo enviar la solicitud. Comprueba tu conexión e inténtalo de nuevo más tarde.';
+    } finally {
+        accountPasswordResetInFlight = false;
+        button.disabled = false;
+    }
+}
+
+async function confirmAccountPasswordReset(event) {
+    event.preventDefault();
+    const status = $('acc-password-reset-confirm-status');
+    const button = $('acc-password-reset-submit');
+    const password = $('acc-password-reset-new').value;
+    const passwordConfirm = $('acc-password-reset-confirmation').value;
+    if (!accountPasswordResetToken) {
+        status.textContent = 'El enlace no es válido o ha caducado. Solicita uno nuevo.';
+        return;
+    }
+    if (password.length < 8) {
+        status.textContent = 'La contraseña debe tener al menos 8 caracteres.';
+        $('acc-password-reset-new').focus();
+        return;
+    }
+    if (password !== passwordConfirm) {
+        status.textContent = 'Las contraseñas no coinciden.';
+        $('acc-password-reset-confirmation').focus();
+        return;
+    }
+    if (accountPasswordResetInFlight) return;
+
+    const generation = accountPasswordResetGeneration;
+    accountPasswordResetInFlight = true;
+    button.disabled = true;
+    status.textContent = 'Actualizando la contraseña…';
+    try {
+        await cloudApi('/api/collections/users/confirm-password-reset', 'POST', {
+            token: accountPasswordResetToken,
+            password,
+            passwordConfirm
+        }, { server: Cloud.server });
+        if (generation !== accountPasswordResetGeneration) return;
+        accountPasswordResetToken = '';
+        $('acc-password-reset-new').value = '';
+        $('acc-password-reset-confirmation').value = '';
+        $('acc-password-reset-confirm').hidden = true;
+        $('acc-form').hidden = false;
+        accountPasswordResetMode = true;
+        renderAccount();
+        $('acc-password-reset-request-status').textContent = 'Contraseña actualizada. Ya puedes iniciar sesión.';
+    } catch (error) {
+        if (generation !== accountPasswordResetGeneration) return;
+        console.warn('No se pudo confirmar la recuperación de contraseña:', error);
+        status.textContent = 'No se pudo restablecer la contraseña. El enlace puede haber caducado; solicita uno nuevo.';
+    } finally {
+        if (generation === accountPasswordResetGeneration) {
+            accountPasswordResetInFlight = false;
+            button.disabled = false;
+        }
+    }
+}
+
+function leaveAccountPasswordResetMode() {
+    accountPasswordResetGeneration++;
+    accountPasswordResetInFlight = false;
+    accountPasswordResetToken = '';
+    accountPasswordResetMode = false;
+    $('acc-password-reset-new').value = '';
+    $('acc-password-reset-confirmation').value = '';
+    $('acc-password-reset-confirm').hidden = true;
+    $('acc-password-reset-submit').disabled = false;
+    $('acc-form').hidden = false;
+    renderAccount();
+    $('acc-email').focus();
+}
+
+function initializeAccountPasswordReset() {
+    const url = new URL(window.location.href);
+    const token = new URLSearchParams(url.hash.slice(1)).get('password-reset');
+    if (!token) return;
+
+    accountPasswordResetToken = token;
+    accountPasswordResetGeneration++;
+    accountPasswordResetMode = true;
+    history.replaceState(history.state, '', `${url.pathname}${url.search}`);
+    $('acc-form').hidden = true;
+    $('acc-password-reset-confirm').hidden = false;
+    goToPage(4);
+    $('acc-password-reset-new').focus();
+}
+
 async function saveAccountNickname() {
     const nickname = $('acc-account-nickname').value.trim().slice(0, ROUTE_NICKNAME_LIMIT);
     if (!nickname) { toast('Escribe un apodo para completar tu cuenta.'); $('acc-account-nickname').focus(); return; }
@@ -747,7 +941,7 @@ async function saveAccountNickname() {
         const updated = await cloudApi(`/api/collections/users/records/${encodeURIComponent(uid)}`, 'PATCH', { nickname });
         if (!isCurrent() || updated.id !== uid) return;
         Cloud.invalidateProfileReads();
-        localStorage.setItem('mtb_pro_nickname', String(updated.nickname || nickname).trim().slice(0, ROUTE_NICKNAME_LIMIT));
+        Cloud.setSessionValue('mtb_pro_nickname', String(updated.nickname || nickname).trim().slice(0, ROUTE_NICKNAME_LIMIT));
         renderAccount();
         toast('Apodo guardado en tu cuenta.');
         syncRoutes();
@@ -780,7 +974,7 @@ async function logoutCloudAccount() {
     const generation = Cloud.authGeneration;
     const sameAuthContext = () => Cloud.server === server && Cloud.uid === uid
         && Cloud.authGeneration === generation;
-    let revokedRemotely = true;
+    let remoteRevocationConfirmed = true;
     try {
         await stopGroup();
         if (!sameAuthContext()) return;
@@ -788,15 +982,26 @@ async function logoutCloudAccount() {
             await cloudApi('/api/mtb/account/logout', 'POST', null, { server });
         } catch (error) {
             if (error.status !== 401) {
+                if (!sameAuthContext()) return;
                 console.error('No se pudo revocar la sesión en PocketBase:', error);
-                const closeLocally = await modal({
-                    message: 'No se pudo cerrar la sesión en el servidor. ¿Cerrar solo en este dispositivo? Las sesiones y los tokens existentes seguirán activos hasta que caduquen o se revoquen.',
-                    ok: 'Cerrar solo aquí',
-                    cancel: 'Seguir conectado'
-                });
-                if (!closeLocally) return;
-                revokedRemotely = false;
+                Cloud.logoutInProgress = false;
+                if (typeof restoreGroup === 'function') {
+                    try { await restoreGroup(); }
+                    catch (restoreError) {
+                        console.error('No se pudo restablecer el estado del grupo tras el cierre de sesión fallido:', restoreError);
+                    }
+                }
+                if (!sameAuthContext()) {
+                    if (!Cloud.loggedIn()) {
+                        renderAccount();
+                        toast('La sesión ha caducado. Vuelve a iniciar sesión.', 5000);
+                    }
+                    return;
+                }
+                toast('No se pudo revocar la sesión. Sigues conectado; se ha intentado restablecer el estado del grupo. Inténtalo de nuevo cuando haya conexión.', 6000);
+                return;
             }
+            remoteRevocationConfirmed = false;
         }
         if (!sameAuthContext()) return;
         try { await Cloud.clearSession(); }
@@ -807,9 +1012,10 @@ async function logoutCloudAccount() {
         }
         renderFriends();
         renderAccount();
-        toast(revokedRemotely
+        toast(remoteRevocationConfirmed
             ? 'Sesión cerrada en todos tus dispositivos. Vuelve a iniciar sesión en los demás.'
-            : 'Sesión cerrada solo en este dispositivo. El servidor no pudo revocar las demás sesiones.', 6000);
+            : 'La sesión actual ya no era válida en el servidor. Se cerró en este dispositivo; no se pudo confirmar el cierre en otros dispositivos.',
+        6000);
     } finally {
         logoutInFlight = false;
         Cloud.logoutInProgress = false;
@@ -852,9 +1058,13 @@ async function deleteCloudAccount(event) {
         status.textContent = 'Escribe tu contraseña actual.';
         return;
     }
-    if (!confirm('¿Eliminar permanentemente la cuenta y sus datos sincronizados? Los datos guardados solo en este dispositivo, incluidas rutas y estadísticas, se conservarán.')) {
-        return;
-    }
+    const confirmed = await modal({
+        title: 'Eliminar cuenta',
+        message: '¿Eliminar permanentemente la cuenta y sus datos sincronizados? Los datos guardados solo en este dispositivo, incluidas rutas y estadísticas, se conservarán.',
+        ok: 'Eliminar cuenta',
+        cancel: 'Cancelar'
+    });
+    if (!confirmed) return;
 
     accountDeleteInFlight = true;
     logoutInFlight = true;
@@ -1065,6 +1275,10 @@ function initAccount() {
         event.preventDefault();
         accAuthOnce(false);
     });
+    $('acc-password-reset-request').addEventListener('click', requestAccountPasswordReset);
+    $('acc-password-reset-confirm').addEventListener('submit', confirmAccountPasswordReset);
+    $('acc-password-reset-back').addEventListener('click', leaveAccountPasswordResetMode);
+    initializeAccountPasswordReset();
     $('acc-register').addEventListener('click', () => accAuthOnce(true));
     $('acc-resend-verification').addEventListener('click', resendAccountVerification);
     $('acc-check-verification').addEventListener('click', refreshAccountVerification);
@@ -1161,7 +1375,10 @@ async function init() {
     initSettings();
 
     // 1) Arrancar GPS y recuperar borrador de inmediato (offline-first, no depende de la red)
-    void gpsInitializeAtStartup();
+    void gpsInitializeAtStartup().catch(error => {
+        console.error('No se pudo iniciar el GPS:', error);
+        toast('No se pudo iniciar el GPS. Comprueba los permisos y ajustes de ubicación.', 7000);
+    });
     await maybeRestoreDraft();
 
     // Render the home statistics after the core modules, local routes and any
@@ -1175,6 +1392,7 @@ async function init() {
     syncRoutes();
     syncSharedPois();
     restoreGroup();
+    document.dispatchEvent(new Event('senda:app-ready'));
 }
 
 document.addEventListener('DOMContentLoaded', () => {

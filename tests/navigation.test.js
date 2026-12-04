@@ -21,6 +21,8 @@ function navigationContext(offsets, widths) {
     const domainScripts = [];
     const routeResourceEvents = [];
     const dashboardMapEvents = [];
+    const documentListeners = new Map();
+    let positionReads = 0;
     const mapPage = {
         addEventListener(type, callback) { mapPageListeners.set(type, callback); }
     };
@@ -36,15 +38,21 @@ function navigationContext(offsets, widths) {
         classList: { toggle() {} }
     }));
     const swiper = {
-        getBoundingClientRect: () => ({ left: wrapperLeft }),
+        getBoundingClientRect: () => {
+            positionReads++;
+            return { left: wrapperLeft };
+        },
         children: offsets.map((offsetLeft, index) => ({
             offsetLeft: offsetLeft + wrapperLeft,
-            getBoundingClientRect: () => ({ left: wrapperLeft + offsetLeft, width: widths[index] })
+            getBoundingClientRect: () => {
+                positionReads++;
+                return { left: wrapperLeft + offsetLeft, width: widths[index] };
+            }
         })),
         style: {}
     };
     const fakeDocument = {
-        addEventListener() {},
+        addEventListener(type, callback) { documentListeners.set(type, callback); },
         querySelectorAll(selector) {
             return selector === '.nav-btn' ? navButtons : (queryResults.get(selector) || []);
         },
@@ -77,6 +85,7 @@ function navigationContext(offsets, widths) {
         },
         clearTimeout(timer) { if (timer) timer.cleared = true; },
         requestAnimationFrame(callback) { callback(); },
+        dashboardUpdateNav() {},
         toast() {},
         ResizeObserver: undefined,
         routesDisposePageResources() { routeResourceEvents.push('dispose'); },
@@ -105,7 +114,8 @@ function navigationContext(offsets, widths) {
     vm.runInContext(navigationSource, context);
     return {
         context, swiper, elements, queryResults, queryOneResults, bodyClasses, mapPageListeners, timers, domainScripts,
-        routeResourceEvents, dashboardMapEvents
+        routeResourceEvents, dashboardMapEvents, documentListeners,
+        get positionReads() { return positionReads; }
     };
 }
 
@@ -216,6 +226,19 @@ test('page navigation translates to each page actual offset', () => {
         context.setSwiperPosition(index);
         assert.equal(swiper.style.transform, `translate3d(-${offset}px,0,0)`);
     });
+});
+
+test('initial carousel positioning runs once after the DOM is ready', () => {
+    const fixture = navigationContext(
+        [0, 390, 780, 1170, 1560, 1950, 2340, 2730],
+        [390, 390, 390, 390, 390, 390, 390, 390]
+    );
+
+    assert.equal(fixture.positionReads, 0, 'bundle evaluation should not position the carousel');
+    fixture.documentListeners.get('DOMContentLoaded')();
+
+    assert.equal(fixture.positionReads, 4, 'the DOM-ready position and one layout correction should run once each');
+    assert.equal(fixture.swiper.style.transform, 'translate3d(-1950px,0,0)');
 });
 
 test('bottom navigation resets each destination even when already selected', () => {
