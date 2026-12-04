@@ -5,6 +5,20 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.108] - 2026-12-04
+
+### Mejorado
+* **Estadísticas:** calcula el trabajo mecánico a partir de intervalos válidos de potencia medida y lo usa para estimar calorías cuando cubre al menos el 80 % del tiempo en movimiento; conserva MET cuando faltan datos suficientes y mantiene el resultado aproximado.
+* **Zonas de potencia:** muestra por separado las zonas medidas y estimadas, sin sumar ambas fuentes.
+
+### Corregido
+* **Estadísticas indoor:** analiza las muestras de sensores para métricas, zonas y trabajo mecánico.
+* **Garaje:** amplía el límite de snapshots a 10 MB y migra las colecciones ya existentes.
+* **Identificadores:** usa aleatoriedad criptográfica en IDs de cliente y reservas de sincronización.
+
+### Validación y despliegue
+* **PocketBase:** aplica la migración `1796400002_increase_mtb_garage_snapshot_limit.js` junto con los hooks actualizados.
+
 ## [0.2.107] - 2026-12-04
 
 ### Añadido

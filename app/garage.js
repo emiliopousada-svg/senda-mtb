@@ -17,6 +17,7 @@ const GARAGE_DB_PRIMARY_KEY = 'garage:fleet:primary';
 const GARAGE_DB_ACCOUNT_CACHE_PREFIX = 'garage:fleet:account:';
 const GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY = 'garage:fleet:account-cache-index';
 const GARAGE_DB_SYNC_PREFIX = 'garage:fleet:sync:';
+const GARAGE_DB_CONFLICT_BACKUP_KEY = 'garage:fleet:conflict-backup';
 const GARAGE_PHOTO_KEY = 'mtb_pro_garage_photo';
 const GARAGE_PHOTO_OWNER_KEY = 'mtb_pro_garage_photo_owner';
 const GARAGE_PHOTO_PENDING_PREFIX = 'mtb_pro_garage_photo_pending_';
@@ -25,7 +26,8 @@ const GARAGE_NOTIFICATIONS_KEY = 'mtb_pro_garage_notifications';
 const GARAGE_NOTIFICATIONS_CLEANUP_KEY = 'mtb_pro_garage_notifications_cleanup';
 const GARAGE_DEFAULT_INTERVAL_KM = 1000;
 const GARAGE_MAX_ENTRIES = 500;
-const GARAGE_MAX_LOCAL_SNAPSHOT_CHARS = 120000;
+const GARAGE_MAX_LOCAL_SNAPSHOT_CHARS = 10000000;
+const GARAGE_MAX_SYNC_SNAPSHOT_CHARS = 10000000;
 const GARAGE_MAX_ACCOUNT_CACHES = 2;
 const GARAGE_MAX_CONFLICT_BACKUPS = 1;
 const GARAGE_MAX_PENDING_PHOTO_ACCOUNTS = 1;
@@ -712,7 +714,7 @@ function garageMergeSnapshots(baseText, localText, remoteText) {
         const preferred = selected.conflict ? local.activeBikeId : selected.value;
         const activeBikeId = bikes.some(bike => bike.id === preferred) ? preferred : bikes[0].id;
         const merged = garageSyncSnapshot({ bikes, activeBikeId });
-        return merged.length <= 250000 ? merged : null;
+        return merged.length <= GARAGE_MAX_SYNC_SNAPSHOT_CHARS ? merged : null;
     } catch (error) { return null; }
 }
 
@@ -855,7 +857,7 @@ async function syncGarageMaintenance() {
     const task = (async () => {
         try {
             const localSnapshot = garageSyncSnapshot(garageFleet);
-            if (garageFleet.bikes.length > 100 || localSnapshot.length > 250000) {
+            if (garageFleet.bikes.length > 100 || localSnapshot.length > GARAGE_MAX_SYNC_SNAPSHOT_CHARS) {
                 garageSetSyncStatus('El garaje supera el límite de sincronización. Elimina registros de mantenimiento para reducir su tamaño; tus datos siguen en este dispositivo.');
                 return false;
             }
@@ -998,7 +1000,7 @@ async function garageResolveSyncConflict(choice) {
             garageQueueSync();
             return false;
         }
-        garageStoreConflictBackup(conflict.identity, choice === 'local' ? remote.snapshot : conflict.localSnapshot);
+        await garageStoreConflictBackup(conflict.identity, choice === 'local' ? remote.snapshot : conflict.localSnapshot);
         if (choice === 'local') {
             const saved = await cloudApi('/api/mtb/garage', 'POST', {
                 revision: remote.revision, snapshot: conflict.localSnapshot
@@ -1374,9 +1376,14 @@ function garageStorePendingPhoto(identity, pending) {
     return true;
 }
 
-function garageStoreConflictBackup(identity, snapshot) {
-    if (typeof snapshot !== 'string' || snapshot.length > 250000) {
+async function garageStoreConflictBackup(identity, snapshot) {
+    if (typeof snapshot !== 'string' || snapshot.length > GARAGE_MAX_SYNC_SNAPSHOT_CHARS) {
         throw new Error('La copia de conflicto del garaje supera el límite local permitido.');
+    }
+    if (garageStorageReady) {
+        await garageStorageWriteQueue;
+        await DB.kvSet(GARAGE_DB_CONFLICT_BACKUP_KEY, { identity, snapshot, savedAt: Date.now() });
+        return;
     }
     const key = `${GARAGE_CONFLICT_BACKUP_PREFIX}${Date.now()}-${garageConflictBackupSequence++}_${encodeURIComponent(identity)}`;
     localStorage.setItem(key, snapshot);

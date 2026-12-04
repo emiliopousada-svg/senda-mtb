@@ -11,7 +11,7 @@ migrate((app) => {
         deleteRule: null,
         fields: [
             { name: "owner", type: "relation", required: true, maxSelect: 1, collectionId: users.id, cascadeDelete: true },
-            { name: "snapshot", type: "text", required: true, max: 250000 },
+            { name: "snapshot", type: "text", required: true, max: 10000000 },
             { name: "revision", type: "number", required: true, onlyInt: true, min: 1 },
         ],
         indexes: ["CREATE UNIQUE INDEX idx_mtb_garages_owner ON mtb_garages (owner)"],
