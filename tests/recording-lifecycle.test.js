@@ -51,9 +51,10 @@ function recordingFinishContext({
         totalDistance: 1,
         routeNameWithoutActivity: route => route.name,
         fmtDate: () => '2026-11-24',
+        modal: async options => { calls.push(['modal', options]); return true; },
         promptRequiredRouteName: async () => 'Test route',
         routePhotoProcessing: null,
-        movingMs: 1000,
+        movingMs: 120000,
         segStart: null,
         draftStateVersion: 0,
         startedAt: '2026-11-24T10:00:00Z',
@@ -61,6 +62,8 @@ function recordingFinishContext({
         isPaused: false,
         recordingIndoor: false,
         recordingActivityType: activityType,
+        recordingGarageBikeId: 'default',
+        recordingGarageOwnerIdentity: '',
         recordingSensorSamples: [],
         elev: { gain: 10 },
         getRouteNickname: () => 'Rider',
@@ -183,6 +186,26 @@ function appExitPreparationContext({
     context.cancelAppExitPreparation = () => { context.appExitInProgress = false; };
     return { context, calls };
 }
+
+test('a short activity that grows while its dialog is open needs confirmation before discard', async () => {
+    const { context, calls } = recordingFinishContext();
+    context.movingMs = 119000;
+    context.totalDistance = 0.49;
+    let dialogs = 0;
+    context.modal = async () => {
+        dialogs++;
+        if (dialogs === 1) {
+            context.movingMs = 140000;
+            context.totalDistance = 0.6;
+            return 'extra';
+        }
+        return false;
+    };
+    await context.finishRecording();
+    assert.equal(dialogs, 2);
+    assert.equal(calls.some(call => call[0] === 'clearDraft'), false);
+    assert.equal(context.isRecording, true);
+});
 
 test('preparing app exit pauses and saves a recording before stopping both GPS watchers', async () => {
     const { context, calls } = appExitPreparationContext();
@@ -548,6 +571,8 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         segStart: null,
         startedAt: '2026-11-24T10:00:00Z',
         recordingActivityType: 'mtb',
+        recordingGarageBikeId: 'bike-2',
+        recordingGarageOwnerIdentity: '',
         recordingIndoor: false,
         recordingPois: [],
         recordingSensorSamples: sensorSamples,
@@ -758,6 +783,70 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true) {
     ].join('\n'), context);
     return { context, elements, calls, storageCalls };
 }
+
+test('recording minimums depend on activity and include the exact boundary', async () => {
+    for (const [activityType, distance] of [['mtb', 0.5], ['road', 0.5], ['hiking', 0.1], ['running', 0.1], ['horse', 0.2]]) {
+        for (const [actualDistance, movingMs, isShort] of [
+            [distance - 0.001, 120000, true],
+            [distance, 119999, true],
+            [distance, 120000, false]
+        ]) {
+            const { context, calls } = recordingFinishContext({ activityType });
+            context.totalDistance = actualDistance;
+            context.movingMs = movingMs;
+            context.modal = async options => { calls.push(['modal', options]); return false; };
+            await context.finishRecording();
+            assert.equal(calls.find(([name]) => name === 'modal')[1].variant === 'short-recording', isShort);
+            assert.equal(context.isRecording, true);
+        }
+    }
+});
+
+test('short activity decisions preserve, discard or save the recording', async () => {
+    for (const choice of [false, 'extra', true]) {
+        const { context, calls, savedRoutes } = recordingFinishContext();
+        context.totalDistance = 0.01;
+        context.movingMs = 1000;
+        context.recordingPois = [{ photo: 'existing' }];
+        context.modal = async options => { calls.push(['modal', options]); return choice; };
+        await context.finishRecording();
+        const options = calls.find(([name]) => name === 'modal')[1];
+        assert.equal(options.ok, 'Guardar igualmente');
+        assert.equal(options.cancel, 'Seguir grabando');
+        assert.equal(options.extra, 'Descartar');
+        assert.equal(context.isRecording, choice === false);
+        assert.equal(calls.some(([name]) => name === 'clearDraft'), choice !== false);
+        assert.equal(savedRoutes.length, choice === true ? 1 : 0);
+        assert.equal(context.recordingPois[0].photo, 'existing');
+        if (choice === true) assert.equal(savedRoutes[0].pois[0].photo, 'existing');
+    }
+});
+
+test('indoor minimum uses moving time without requiring distance or GPS', async () => {
+    for (const [movingMs, short] of [[119999, true], [120000, false]]) {
+        const { context, calls, savedRoutes } = recordingFinishContext();
+        context.recordingIndoor = true;
+        context.points = [];
+        context.totalDistance = 0;
+        context.movingMs = movingMs;
+        await context.finishRecording();
+        assert.equal(calls.find(([name]) => name === 'modal')[1].variant === 'short-recording', short);
+        assert.equal(savedRoutes[0].indoor, true);
+        assert.equal(savedRoutes[0].distanceKm, 0);
+    }
+});
+
+test('recording minimum counts the current active segment but not paused time', async () => {
+    const { context, calls } = recordingFinishContext();
+    context.movingMs = 60000;
+    context.segStart = Date.now() - 60000;
+    context.modal = async options => { calls.push(['modal', options]); return false; };
+    await context.finishRecording();
+    assert.equal(calls.find(([name]) => name === 'modal')[1].variant, undefined);
+    context.segStart = null;
+    await context.finishRecording();
+    assert.equal(calls.filter(([name]) => name === 'modal')[1][1].variant, 'short-recording');
+});
 
 test('recordings on the same day suggest their start time and preserve custom names', async () => {
     const names = [];
@@ -1023,6 +1112,7 @@ test('draft autosaves persist only new point chunks and small metadata', async (
 
     await context.saveDraft();
     assert.equal(writes[0].draft.format, 2);
+    assert.equal(writes[0].draft.garageBikeId, 'bike-2');
     assert.equal('points' in writes[0].draft, false);
     assert.deepEqual(Array.from(writes[0].chunks, chunk => chunk.points.length), [500, 100]);
 

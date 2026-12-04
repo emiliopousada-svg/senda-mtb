@@ -31,6 +31,18 @@ function routeFormContext(maxBytes = 26214400) {
     });
 }
 
+test('recorded routes remain local until their originating account is active', () => {
+    const context = vm.createContext({});
+    vm.runInContext(`${functionSource('function routeBelongsToGarageAccount(', '\nfunction cloudSyncStorageKey')}\nglobalThis.belongs = routeBelongsToGarageAccount;`, context);
+    const route = { garageOwnerIdentity: JSON.stringify(['https://pb.example', 'alice']) };
+    assert.equal(context.belongs(route, 'https://pb.example', 'alice'), true);
+    assert.equal(context.belongs(route, 'https://pb.example', 'bob'), false);
+    assert.equal(context.belongs(route, 'https://other.example', 'alice'), false);
+    assert.equal(context.belongs({ remoteOwnerId: 'alice', remoteServer: 'https://pb.example' }, 'https://pb.example', 'bob'), false);
+    assert.equal(context.belongs({ remoteOwnerId: 'alice', remoteServer: 'https://pb.example' }, 'https://pb.example', 'alice'), true);
+    assert.equal(context.belongs({}, 'https://pb.example', 'bob'), true);
+});
+
 test('private route sync carries description, photo POIs, activity type, and points', async () => {
     const context = routeFormContext();
     vm.runInContext(
@@ -43,6 +55,8 @@ test('private route sync carries description, photo POIs, activity type, and poi
         name: 'MTB loop',
         kind: 'recorded',
         activityType: 'mtb',
+        garageBikeId: 'bike-2',
+        garageOwnerIdentity: '["https://pb.example","user-a"]',
         description: 'Sunrise ride',
         points: [[1, 2, 100]],
         pois: [{ lat: 1, lng: 2, caption: 'Photo', photoData: 'encoded-photo' }]
@@ -52,6 +66,8 @@ test('private route sync carries description, photo POIs, activity type, and poi
     assert.equal(form.get('activityType'), 'mtb');
     assert.equal(track.format, 2);
     assert.equal(track.activityType, 'mtb');
+    assert.equal(track.garageBikeId, 'bike-2');
+    assert.equal(track.garageOwnerIdentity, '["https://pb.example","user-a"]');
     assert.equal(track.description, 'Sunrise ride');
     assert.equal(track.pois[0].caption, 'Photo');
     assert.deepEqual(Array.from(track.points[0]), [1, 2, 100]);
@@ -127,10 +143,14 @@ test('remote indoor track normalization accepts an empty GPS track', () => {
         format: 2,
         activityType: 'mtb',
         indoor: true,
+        garageBikeId: 'bike-2',
+        garageOwnerIdentity: '["https://pb.example","user-a"]',
         points: []
     });
 
     assert.equal(result.indoor, true);
+    assert.equal(result.garageBikeId, 'bike-2');
+    assert.equal(result.garageOwnerIdentity, '["https://pb.example","user-a"]');
     assert.deepEqual(Array.from(result.points), []);
 });
 

@@ -3,14 +3,21 @@
 // ============================================================
 //  GARAJE: FOTO DE LA BICI, REVISIONES Y MANTENIMIENTO
 // ============================================================
-// El mantenimiento es local; la foto puede sincronizarse con la cuenta.
 // Los kilómetros salen de salidas grabadas, no de rutas importadas.
 
 const GARAGE_STORAGE_KEY = 'mtb_pro_garage';
+const GARAGE_FLEET_STORAGE_KEY = 'mtb_pro_garage_fleet_v1';
+const GARAGE_ACCOUNT_OWNER_KEY = 'mtb_pro_garage_account_owner';
+const GARAGE_LEGACY_OWNER_KEY = 'mtb_pro_garage_legacy_owner';
+const GARAGE_ACCOUNT_CACHE_PREFIX = 'mtb_pro_garage_account_cache_';
+const GARAGE_ACCOUNT_SYNC_PREFIX = 'mtb_pro_garage_account_sync_';
+const GARAGE_CONFLICT_BACKUP_PREFIX = 'mtb_pro_garage_conflict_backup_';
 const GARAGE_PHOTO_KEY = 'mtb_pro_garage_photo';
 const GARAGE_PHOTO_OWNER_KEY = 'mtb_pro_garage_photo_owner';
 const GARAGE_PHOTO_PENDING_PREFIX = 'mtb_pro_garage_photo_pending_';
 const GARAGE_PHOTO_REMOTE_PREFIX = 'mtb_pro_garage_photo_remote_';
+const GARAGE_NOTIFICATIONS_KEY = 'mtb_pro_garage_notifications';
+const GARAGE_NOTIFICATIONS_CLEANUP_KEY = 'mtb_pro_garage_notifications_cleanup';
 const GARAGE_DEFAULT_INTERVAL_KM = 1000;
 const GARAGE_MAX_ENTRIES = 500;
 const GARAGE_USAGE_VERSION = 1;
@@ -36,7 +43,16 @@ const GARAGE_TYPES = {
 };
 
 let garageState = { bikeName: '', intervalKm: GARAGE_DEFAULT_INTERVAL_KM, entries: [], usage: null };
+let garageFleet = null;
+let garageFleetOwner = null;
 let garagePhotoSyncQueue = Promise.resolve();
+let garageNotificationQueue = Promise.resolve();
+let garageNotificationTransition = false;
+let garageSyncTimer = null;
+let garageSyncPromise = null;
+let garageSyncQueued = false;
+let garageSyncConflict = null;
+let garageSyncRetryDelay = 5000;
 
 function garageEmptyUsage() {
     const componentKm = {};
@@ -124,6 +140,27 @@ function garageNormalizeState(value) {
         intervalKm: Number.isFinite(interval) && interval >= 50 && interval <= 20000 ? interval : GARAGE_DEFAULT_INTERVAL_KM,
         entries,
         usage: garageNormalizeUsage(source.usage)
+    };
+}
+
+function garageNormalizeFleet(value) {
+    const source = value && typeof value === 'object' ? value : {};
+    const bikes = [];
+    const ids = new Set();
+    if (Array.isArray(source.bikes)) {
+        source.bikes.forEach(bike => {
+            if (!bike || typeof bike !== 'object') return;
+            const id = String(bike.id || '').trim().slice(0, 80);
+            if (!id || ids.has(id)) return;
+            ids.add(id);
+            bikes.push({ id, ...garageNormalizeState(bike) });
+        });
+    }
+    if (!bikes.length) bikes.push({ id: 'default', ...garageNormalizeState(source) });
+    return {
+        version: 1,
+        activeBikeId: bikes.some(bike => bike.id === source.activeBikeId) ? source.activeBikeId : bikes[0].id,
+        bikes
     };
 }
 
@@ -351,9 +388,9 @@ function garageFormatCost(cost) {
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-        GARAGE_TYPES, garageIsoDate, garageEntryTime, garageNormalizeEntry, garageNormalizeState,
+        GARAGE_TYPES, garageIsoDate, garageEntryTime, garageNormalizeEntry, garageNormalizeState, garageNormalizeFleet,
         garageRides, garageKmSince, garageSummary, garageFormatKm, garageBuildUsage,
-        garagePreventiveAlerts, garageAddMonths, syncPendingGaragePhoto
+        garagePreventiveAlerts, garageAddMonths, garageRoutesForBike, syncPendingGaragePhoto
     };
 }
 
@@ -365,13 +402,32 @@ function garageElement(id) {
 }
 
 function garageLoadState() {
-    try { garageState = garageNormalizeState(JSON.parse(localStorage.getItem(GARAGE_STORAGE_KEY) || '{}')); }
-    catch (error) { garageState = garageNormalizeState({}); }
+    try {
+        const stored = JSON.parse(localStorage.getItem(GARAGE_FLEET_STORAGE_KEY) || localStorage.getItem(GARAGE_STORAGE_KEY) || '{}');
+        garageFleet = garageNormalizeFleet(stored);
+        garageFleetOwner = typeof stored.ownerIdentity === 'string' ? stored.ownerIdentity : (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '');
+    } catch (error) { garageFleet = garageNormalizeFleet({}); garageFleetOwner = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || ''; }
+    garageState = garageFleet.bikes.find(bike => bike.id === garageFleet.activeBikeId);
+}
+
+function garageSerializeFleet(fleet, owner) {
+    return JSON.stringify({ ...fleet, ownerIdentity: owner || '' });
+}
+
+function garageWriteAccountCache(owner, serialized) {
+    try { localStorage.setItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(owner), serialized); }
+    catch (error) { console.warn('No se pudo actualizar la copia del garaje:', error); }
 }
 
 function garagePersist() {
     try {
-        localStorage.setItem(GARAGE_STORAGE_KEY, JSON.stringify(garageState));
+        const owner = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '';
+        if (owner !== garageFleetOwner) return false;
+        const serialized = garageSerializeFleet(garageFleet, owner);
+        localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, serialized);
+        if (owner) garageWriteAccountCache(owner, serialized);
+        garageQueueSync();
+        garageQueueNotifications();
         return true;
     } catch (error) {
         console.warn('No se pudo guardar el garaje:', error);
@@ -379,8 +435,577 @@ function garagePersist() {
     }
 }
 
+function garageSyncSnapshot(value) {
+    const fleet = garageNormalizeFleet(value);
+    return JSON.stringify({
+        version: 1,
+        activeBikeId: fleet.activeBikeId,
+        bikes: fleet.bikes.map(bike => ({
+            id: bike.id, bikeName: bike.bikeName, intervalKm: bike.intervalKm, entries: bike.entries
+        }))
+    });
+}
+
+function garageStableJson(value) {
+    if (Array.isArray(value)) return `[${value.map(garageStableJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${garageStableJson(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+function garageSnapshotHasData(value) {
+    const fleet = garageNormalizeFleet(value);
+    return fleet.bikes.length > 1 || fleet.bikes.some(bike => bike.bikeName || bike.entries.length
+        || bike.intervalKm !== GARAGE_DEFAULT_INTERVAL_KM);
+}
+
+function garageMergeSnapshots(baseText, localText, remoteText) {
+    try {
+        const base = JSON.parse(baseText);
+        const local = JSON.parse(localText);
+        const remote = JSON.parse(remoteText);
+        const equal = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+        const mergeValue = (previous, current, other) => {
+            if (equal(current, other)) return { value: current };
+            if (equal(current, previous)) return { value: other };
+            if (equal(other, previous)) return { value: current };
+            return { conflict: true };
+        };
+        const indexById = values => {
+            if (!Array.isArray(values)) return null;
+            const result = new Map();
+            for (const value of values) {
+                if (!value || typeof value.id !== 'string' || !value.id || result.has(value.id)) return null;
+                result.set(value.id, value);
+            }
+            return result;
+        };
+        const baseBikes = indexById(base.bikes);
+        const localBikes = indexById(local.bikes);
+        const remoteBikes = indexById(remote.bikes);
+        if (!baseBikes || !localBikes || !remoteBikes) return null;
+        const ids = new Set([...baseBikes.keys(), ...localBikes.keys(), ...remoteBikes.keys()]);
+        const bikes = [];
+        for (const id of ids) {
+            const previous = baseBikes.get(id) || null;
+            const current = localBikes.get(id) || null;
+            const other = remoteBikes.get(id) || null;
+            if (!previous || !current || !other) {
+                const result = mergeValue(previous, current, other);
+                if (result.conflict) return null;
+                if (result.value) bikes.push(result.value);
+                continue;
+            }
+            const bikeName = mergeValue(previous.bikeName, current.bikeName, other.bikeName);
+            const intervalKm = mergeValue(previous.intervalKm, current.intervalKm, other.intervalKm);
+            if (bikeName.conflict || intervalKm.conflict) return null;
+            const baseEntries = indexById(previous.entries);
+            const localEntries = indexById(current.entries);
+            const remoteEntries = indexById(other.entries);
+            if (!baseEntries || !localEntries || !remoteEntries) return null;
+            const entries = [];
+            for (const entryId of new Set([...baseEntries.keys(), ...localEntries.keys(), ...remoteEntries.keys()])) {
+                const entry = mergeValue(baseEntries.get(entryId) || null, localEntries.get(entryId) || null, remoteEntries.get(entryId) || null);
+                if (entry.conflict) return null;
+                if (entry.value) entries.push(entry.value);
+            }
+            if (entries.length > 500) return null;
+            bikes.push({ id, bikeName: bikeName.value, intervalKm: intervalKm.value, entries });
+        }
+        if (!bikes.length || bikes.length > 100) return null;
+        const selected = mergeValue(base.activeBikeId, local.activeBikeId, remote.activeBikeId);
+        if (selected.conflict) return null;
+        const activeBikeId = bikes.some(bike => bike.id === selected.value) ? selected.value : bikes[0].id;
+        const merged = garageSyncSnapshot({ bikes, activeBikeId });
+        return merged.length <= 250000 ? merged : null;
+    } catch (error) { return null; }
+}
+
+function garageSyncIdentity(uid, server) {
+    return JSON.stringify([server, uid]);
+}
+
+function garageSyncMetaKey(identity) {
+    return GARAGE_ACCOUNT_SYNC_PREFIX + encodeURIComponent(identity);
+}
+
+function garageReadSyncMeta(identity) {
+    try {
+        const value = JSON.parse(localStorage.getItem(garageSyncMetaKey(identity)) || '{}');
+        return { revision: Number.isSafeInteger(value.revision) && value.revision >= 0 ? value.revision : 0,
+            baseline: typeof value.baseline === 'string' ? value.baseline : null };
+    } catch (error) { return { revision: 0, baseline: null }; }
+}
+
+function garageSetSyncStatus(message, conflict = null) {
+    garageSyncConflict = conflict;
+    if (typeof document === 'undefined') return;
+    const status = garageElement('garage-sync-status');
+    if (status) status.textContent = message;
+    const actions = garageElement('garage-sync-actions');
+    if (actions) actions.hidden = !conflict;
+}
+
+function garageSwitchAccount(uid, server) {
+    if (!garageFleet) garageLoadState();
+    const identity = garageSyncIdentity(uid, server);
+    const storedOwner = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY);
+    if (storedOwner === identity && garageFleetOwner === identity) return;
+    let previous = garageFleetOwner || storedOwner;
+    if (!previous) {
+        const previousPreferencesOwner = localStorage.getItem('mtb_pro_preferences_owner');
+        const separator = previousPreferencesOwner ? previousPreferencesOwner.lastIndexOf('\n') : -1;
+        if (separator > 0) {
+            previous = garageSyncIdentity(previousPreferencesOwner.slice(separator + 1), previousPreferencesOwner.slice(0, separator));
+        }
+    }
+    if (!localStorage.getItem(GARAGE_LEGACY_OWNER_KEY)) {
+        localStorage.setItem(GARAGE_LEGACY_OWNER_KEY, previous || identity);
+    }
+    if (previous && previous !== identity) {
+        const oldBikes = garageFleet.bikes.map(bike => bike.id);
+        garageNotificationQueue = garageNotificationQueue.then(async () => {
+            const plugin = garageNotificationPlugin();
+            if (plugin && typeof plugin.cancel === 'function') {
+                await plugin.cancel({ notifications: oldBikes.flatMap(id => [
+                    { id: garageNotificationId(id, 0) }, { id: garageNotificationId(id, 1) }
+                ]) });
+            }
+        }).catch(error => console.warn('No se pudieron cancelar los avisos de la cuenta anterior:', error));
+        localStorage.setItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(previous), garageSerializeFleet(garageFleet, previous));
+        const cached = localStorage.getItem(GARAGE_ACCOUNT_CACHE_PREFIX + encodeURIComponent(identity));
+        const nextFleet = garageNormalizeFleet(cached ? JSON.parse(cached) : {});
+        nextFleet.bikes.forEach(bike => { bike.usage = null; });
+        localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(nextFleet, identity));
+        localStorage.setItem(GARAGE_ACCOUNT_OWNER_KEY, identity);
+        garageFleet = nextFleet;
+        garageFleetOwner = identity;
+        garageState = garageFleet.bikes.find(bike => bike.id === garageFleet.activeBikeId);
+        garageSyncPromise = null;
+        if (typeof document !== 'undefined') garageRender();
+        garageQueueNotifications();
+    } else {
+        garageFleet.bikes.forEach(bike => { bike.usage = null; });
+        localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(garageFleet, identity));
+    }
+    localStorage.setItem(GARAGE_ACCOUNT_OWNER_KEY, identity);
+    garageFleetOwner = identity;
+    garageWriteAccountCache(identity, garageSerializeFleet(garageFleet, identity));
+    garageSetSyncStatus('Sincronización del garaje pendiente.');
+}
+
+function garageQueueSync(delay = 700) {
+    if (!garageFleet || typeof Cloud === 'undefined' || !Cloud.loggedIn() || !navigator.onLine) return;
+    const identity = garageSyncIdentity(Cloud.uid, Cloud.server);
+    if (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) !== identity) return;
+    if (garageSyncTimer !== null) clearTimeout(garageSyncTimer);
+    garageSyncTimer = setTimeout(() => {
+        garageSyncTimer = null;
+        void syncGarageMaintenance();
+    }, delay);
+}
+
+function garageCancelSync() {
+    if (garageSyncTimer !== null) clearTimeout(garageSyncTimer);
+    garageSyncTimer = null;
+    garageSyncPromise = null;
+    garageSyncQueued = false;
+    garageSyncRetryDelay = 5000;
+    garageSetSyncStatus('El garaje se guarda en este móvil; inicia sesión para sincronizarlo.');
+}
+
+async function syncGarageMaintenance() {
+    if (typeof Cloud === 'undefined' || !Cloud.loggedIn()) {
+        garageSetSyncStatus('El garaje se guarda en este móvil; inicia sesión para sincronizarlo.');
+        return false;
+    }
+    if (!navigator.onLine) {
+        garageSetSyncStatus('Sin conexión: el garaje sigue guardado en este móvil.');
+        return false;
+    }
+    if (garageSyncPromise) {
+        garageSyncQueued = true;
+        return garageSyncPromise;
+    }
+    const uid = Cloud.uid;
+    const server = Cloud.server;
+    const generation = Cloud.authGeneration;
+    const identity = garageSyncIdentity(uid, server);
+    if (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) !== identity) return false;
+    const isCurrent = () => Cloud.loggedIn() && Cloud.uid === uid && Cloud.server === server
+        && Cloud.authGeneration === generation && localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) === identity;
+    const task = (async () => {
+        try {
+            const localSnapshot = garageSyncSnapshot(garageFleet);
+            if (garageFleet.bikes.length > 100 || localSnapshot.length > 250000) {
+                garageSetSyncStatus('El garaje supera el límite de sincronización. Elimina registros de mantenimiento para reducir su tamaño; tus datos siguen en este dispositivo.');
+                return false;
+            }
+            const meta = garageReadSyncMeta(identity);
+            const authorization = await Cloud.getSessionToken();
+            if (!isCurrent()) return false;
+            if (!authorization) throw new Error('No hay una sesión disponible.');
+            const remote = await cloudApi('/api/mtb/garage', 'GET', null, { server, authorization });
+            if (!isCurrent()) return false;
+            if (garageSyncSnapshot(garageFleet) !== localSnapshot) { garageQueueSync(); return false; }
+            if (!remote || !Number.isSafeInteger(remote.revision) || remote.revision < 0
+                || (remote.snapshot !== null && typeof remote.snapshot !== 'string')) throw new Error('Respuesta de garaje no válida.');
+            let remoteFleet = null;
+            let remoteSnapshot = null;
+            if (remote.snapshot !== null) {
+                const parsed = JSON.parse(remote.snapshot);
+                if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.bikes) || !parsed.bikes.length) throw new Error('El garaje de la cuenta no es válido.');
+                remoteFleet = garageNormalizeFleet(parsed);
+                if (remoteFleet.bikes.length !== parsed.bikes.length
+                    || remoteFleet.bikes.some((bike, index) => !Array.isArray(parsed.bikes[index].entries)
+                        || bike.entries.length !== parsed.bikes[index].entries.length
+                        || new Set(bike.entries.map(entry => entry.id)).size !== bike.entries.length)
+                    || garageStableJson(JSON.parse(garageSyncSnapshot(parsed))) !== garageStableJson(parsed)) {
+                    throw new Error('El garaje de la cuenta contiene datos no válidos.');
+                }
+                remoteSnapshot = garageSyncSnapshot(remoteFleet);
+            }
+            const localChanged = meta.baseline !== null && localSnapshot !== meta.baseline;
+            const remoteChanged = meta.baseline !== null && remoteSnapshot !== meta.baseline;
+            const conflict = remoteSnapshot !== null && localSnapshot !== remoteSnapshot
+                && (meta.baseline !== null ? localChanged && remoteChanged : garageSnapshotHasData(garageFleet));
+            let uploadSnapshot = localSnapshot;
+            let mergedSnapshot = null;
+            if (conflict) {
+                mergedSnapshot = meta.baseline === null ? null : garageMergeSnapshots(meta.baseline, localSnapshot, remoteSnapshot);
+                if (!mergedSnapshot) {
+                    garageSetSyncStatus('Hay versiones diferentes de tu garaje. Elige cuál conservar; se guardará una copia de la otra.',
+                        { identity, localSnapshot, remoteSnapshot, revision: remote.revision });
+                    return false;
+                }
+                uploadSnapshot = mergedSnapshot;
+            }
+            if (remoteSnapshot === null && meta.revision > 0) {
+                garageSetSyncStatus('El garaje ya no aparece en la cuenta. Tus datos siguen en este dispositivo.');
+                return false;
+            }
+            if (remoteSnapshot !== null && localSnapshot !== remoteSnapshot && !localChanged) {
+                const restored = garageNormalizeFleet(remoteFleet);
+                garageQueueRemovedBikeNotifications(garageFleet, restored);
+                localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(restored, identity));
+                garageWriteAccountCache(identity, garageSerializeFleet(restored, identity));
+                garageFleet = restored;
+                garageState = restored.bikes.find(bike => bike.id === restored.activeBikeId);
+                localStorage.setItem(garageSyncMetaKey(identity), JSON.stringify({ revision: remote.revision, baseline: remoteSnapshot }));
+                if (typeof document !== 'undefined') garageRender();
+                garageQueueNotifications();
+                garageSyncRetryDelay = 5000;
+                garageSetSyncStatus('Garaje sincronizado con tu cuenta.');
+                return true;
+            }
+            if (remoteSnapshot === localSnapshot) {
+                localStorage.setItem(garageSyncMetaKey(identity), JSON.stringify({ revision: remote.revision, baseline: remoteSnapshot }));
+                garageSyncRetryDelay = 5000;
+                garageSetSyncStatus('Garaje sincronizado con tu cuenta.');
+                return true;
+            }
+            const saved = await cloudApi('/api/mtb/garage', 'POST', { revision: remote.revision, snapshot: uploadSnapshot }, { server, authorization });
+            if (!isCurrent()) return false;
+            if (!saved || !Number.isSafeInteger(saved.revision) || saved.revision !== remote.revision + 1) throw new Error('Respuesta de garaje no válida.');
+            const changedDuringUpload = garageSyncSnapshot(garageFleet) !== localSnapshot;
+            if (mergedSnapshot && !changedDuringUpload) {
+                const restored = garageNormalizeFleet(JSON.parse(mergedSnapshot));
+                garageQueueRemovedBikeNotifications(garageFleet, restored);
+                localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(restored, identity));
+                garageWriteAccountCache(identity, garageSerializeFleet(restored, identity));
+                garageFleet = restored;
+                garageState = restored.bikes.find(bike => bike.id === restored.activeBikeId);
+            }
+            localStorage.setItem(garageSyncMetaKey(identity), JSON.stringify({
+                revision: saved.revision, baseline: mergedSnapshot && changedDuringUpload ? localSnapshot : uploadSnapshot
+            }));
+            if (mergedSnapshot && !changedDuringUpload && typeof document !== 'undefined') garageRender();
+            if (mergedSnapshot && !changedDuringUpload) garageQueueNotifications();
+            garageSyncRetryDelay = 5000;
+            if (changedDuringUpload) garageQueueSync();
+            else garageSetSyncStatus('Garaje sincronizado con tu cuenta.');
+            return true;
+        } catch (error) {
+            if (!isCurrent()) return false;
+            console.warn('No se pudo sincronizar el garaje:', error);
+            garageSetSyncStatus(error.status === 409
+                ? 'El garaje cambió en otro dispositivo. Se conservan las dos versiones.'
+                : error.status === 404
+                    ? 'El servidor necesita la actualización del garaje. Tus datos siguen en este dispositivo.'
+                : 'No se pudo sincronizar el garaje; tus datos siguen en este dispositivo.');
+            if (error.status === 409 || error.retryable) {
+                const delay = error.status === 409 ? 700 : garageSyncRetryDelay;
+                if (error.status !== 409) garageSyncRetryDelay = Math.min(60000, garageSyncRetryDelay * 2);
+                garageQueueSync(delay);
+            }
+            return false;
+        }
+    })();
+    garageSyncPromise = task;
+    try { return await task; }
+    finally {
+        if (garageSyncPromise === task) {
+            garageSyncPromise = null;
+            if (garageSyncQueued && isCurrent()) garageQueueSync();
+            garageSyncQueued = false;
+        }
+    }
+}
+
+async function garageResolveSyncConflict(choice) {
+    const conflict = garageSyncConflict;
+    if (!conflict || (choice !== 'local' && choice !== 'remote') || typeof Cloud === 'undefined' || !Cloud.loggedIn()) return false;
+    const uid = Cloud.uid;
+    const server = Cloud.server;
+    const generation = Cloud.authGeneration;
+    const isCurrent = () => Cloud.loggedIn() && Cloud.uid === uid && Cloud.server === server
+        && Cloud.authGeneration === generation && localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) === conflict.identity;
+    if (!isCurrent()) return false;
+    const message = choice === 'local'
+        ? 'Se reemplazará el garaje de la cuenta por el de este móvil. Se guardará una copia de la versión de la cuenta en este móvil. ¿Continuar?'
+        : 'Se reemplazará el garaje de este móvil por el de la cuenta. Se guardará una copia de la versión local en este móvil. ¿Continuar?';
+    const confirmed = typeof modal === 'function'
+        ? await modal({ title: 'Resolver diferencias del garaje', message, ok: 'Continuar', cancel: 'Cancelar' })
+        : false;
+    if (!confirmed || !isCurrent()) return false;
+    try {
+        const authorization = await Cloud.getSessionToken();
+        if (!isCurrent() || !authorization) return false;
+        const remote = await cloudApi('/api/mtb/garage', 'GET', null, { server, authorization });
+        if (!isCurrent()) return false;
+        if (!remote || remote.revision !== conflict.revision || typeof remote.snapshot !== 'string'
+            || garageSyncSnapshot(JSON.parse(remote.snapshot)) !== conflict.remoteSnapshot
+            || garageSyncSnapshot(garageFleet) !== conflict.localSnapshot) {
+            garageSetSyncStatus('El garaje volvió a cambiar. Sincroniza de nuevo antes de elegir.');
+            garageQueueSync();
+            return false;
+        }
+        const backupKey = `${GARAGE_CONFLICT_BACKUP_PREFIX}${encodeURIComponent(conflict.identity)}_${Date.now()}`;
+        localStorage.setItem(backupKey, choice === 'local' ? remote.snapshot : conflict.localSnapshot);
+        if (choice === 'local') {
+            const saved = await cloudApi('/api/mtb/garage', 'POST', {
+                revision: remote.revision, snapshot: conflict.localSnapshot
+            }, { server, authorization });
+            if (!isCurrent()) return false;
+            if (!saved || saved.revision !== remote.revision + 1) throw new Error('Respuesta de garaje no válida.');
+            localStorage.setItem(garageSyncMetaKey(conflict.identity), JSON.stringify({
+                revision: saved.revision, baseline: conflict.localSnapshot
+            }));
+            if (garageSyncSnapshot(garageFleet) !== conflict.localSnapshot) {
+                garageSetSyncStatus('Hay cambios locales pendientes de sincronizar.');
+                garageQueueSync();
+                return true;
+            }
+        } else {
+            const restored = garageNormalizeFleet(JSON.parse(remote.snapshot));
+            garageQueueRemovedBikeNotifications(garageFleet, restored);
+            localStorage.setItem(GARAGE_FLEET_STORAGE_KEY, garageSerializeFleet(restored, conflict.identity));
+            garageWriteAccountCache(conflict.identity, garageSerializeFleet(restored, conflict.identity));
+            garageFleet = restored;
+            garageState = restored.bikes.find(bike => bike.id === restored.activeBikeId);
+            localStorage.setItem(garageSyncMetaKey(conflict.identity), JSON.stringify({
+                revision: remote.revision, baseline: conflict.remoteSnapshot
+            }));
+            if (typeof document !== 'undefined') garageRender();
+            garageQueueNotifications();
+        }
+        garageSetSyncStatus('Garaje sincronizado con tu cuenta.');
+        return true;
+    } catch (error) {
+        if (!isCurrent()) return false;
+        console.warn('No se pudo resolver el conflicto del garaje:', error);
+        garageSetSyncStatus('No se pudo resolver el conflicto. Se conservan las dos versiones.', conflict);
+        return false;
+    }
+}
+
+function garageNotificationId(bikeId, slot) {
+    let hash = 0;
+    for (const character of String(bikeId)) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
+    return 1000000000 + (hash % 400000000) * 2 + slot;
+}
+
+function garageNotificationPlugin() {
+    const capacitor = typeof window !== 'undefined' ? window.Capacitor : null;
+    if (!capacitor || typeof capacitor.isNativePlatform !== 'function' || !capacitor.isNativePlatform()) return null;
+    return capacitor.Plugins && capacitor.Plugins.LocalNotifications || null;
+}
+
+function garageQueueRemovedBikeNotifications(previous, next) {
+    const retained = new Set(next.bikes.map(bike => bike.id));
+    const removed = previous.bikes.filter(bike => !retained.has(bike.id));
+    if (!removed.length) return;
+    garageNotificationQueue = garageNotificationQueue.then(async () => {
+        const plugin = garageNotificationPlugin();
+        if (plugin && typeof plugin.cancel === 'function') {
+            await plugin.cancel({ notifications: removed.flatMap(bike => [
+                { id: garageNotificationId(bike.id, 0) }, { id: garageNotificationId(bike.id, 1) }
+            ]) });
+        }
+    }).catch(error => console.warn('No se pudieron cancelar los avisos de bicicletas retiradas:', error));
+}
+
+function garageQueueNotifications() {
+    if (localStorage.getItem(GARAGE_NOTIFICATIONS_KEY) !== '1' || !garageFleet) return;
+    const identity = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '';
+    const snapshot = garageNotificationFleet(identity);
+    garageNotificationQueue = garageNotificationQueue.then(() => garageScheduleNotifications(snapshot, identity))
+        .catch(error => console.warn('No se pudieron programar los avisos del garaje:', error));
+}
+
+function garageNotificationFleet(identity) {
+    const snapshot = garageNormalizeFleet(garageFleet);
+    if (typeof savedRoutes !== 'undefined' && Array.isArray(savedRoutes)) {
+        const legacyOwner = localStorage.getItem(GARAGE_LEGACY_OWNER_KEY);
+        snapshot.bikes.forEach(bike => {
+            if (!bike.usage) bike.usage = garageBuildUsage(garageRoutesForBike(savedRoutes, bike.id, identity, legacyOwner), bike.entries);
+        });
+    }
+    return snapshot;
+}
+
+async function garageScheduleNotifications(fleet, identity = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '') {
+    const plugin = garageNotificationPlugin();
+    if (!plugin || typeof plugin.schedule !== 'function' || typeof plugin.cancel !== 'function') return false;
+    const permission = await plugin.checkPermissions();
+    if (!permission || permission.display !== 'granted') return false;
+    for (const bike of fleet.bikes) {
+        const label = bike.bikeName || 'Tu bicicleta';
+        const tubelessId = garageNotificationId(bike.id, 0);
+        const dueId = garageNotificationId(bike.id, 1);
+        const tubeless = garageLatestEntry(bike.entries, 'tubeless');
+        const dueAt = tubeless ? garageAddMonths(tubeless.at, GARAGE_TUBELESS_INTERVAL_MONTHS) : 0;
+        await plugin.cancel({ notifications: [{ id: tubelessId }] });
+        if (dueAt > Date.now()) {
+            await plugin.schedule({ notifications: [{
+                id: tubelessId,
+                title: 'Mantenimiento de la bicicleta',
+                body: `${label}: toca renovar el líquido tubeless.`,
+                schedule: { at: new Date(dueAt) }
+            }] });
+        }
+        const due = garagePreventiveAlerts(bike).filter(alert => alert.state === 'due');
+        const markerKey = `${GARAGE_NOTIFICATIONS_KEY}_sent_${encodeURIComponent(identity)}_${bike.id}`;
+        const marker = due.map(alert => `${alert.type}:${garageLatestEntry(bike.entries, alert.type)?.id || ''}`).join('|');
+        if (!marker) {
+            await plugin.cancel({ notifications: [{ id: dueId }] });
+            localStorage.removeItem(markerKey);
+        }
+        else if (localStorage.getItem(markerKey) !== marker) {
+            await plugin.schedule({ notifications: [{
+                id: dueId,
+                title: 'Mantenimiento de la bicicleta',
+                body: `${label}: revisa ${due.map(alert => alert.label.toLowerCase()).join(', ')}.`,
+                schedule: { at: new Date(Date.now() + 1000) }
+            }] });
+            localStorage.setItem(markerKey, marker);
+        }
+    }
+    return true;
+}
+
+async function garageEnableNotifications() {
+    const plugin = garageNotificationPlugin();
+    if (!plugin || typeof plugin.requestPermissions !== 'function') {
+        garageShowStatus('Los avisos del sistema están disponibles en la aplicación móvil compatible.', 'error');
+        return;
+    }
+    try {
+        const permission = await plugin.requestPermissions();
+        if (!permission || permission.display !== 'granted') {
+            garageShowStatus('No se ha concedido permiso para los avisos.', 'error');
+            return;
+        }
+        const pending = JSON.parse(localStorage.getItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY) || '[]');
+        if (pending.length) {
+            await plugin.cancel({ notifications: pending.map(id => ({ id })) });
+            localStorage.removeItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY);
+        }
+        localStorage.setItem(GARAGE_NOTIFICATIONS_KEY, '1');
+        if (!await garageScheduleNotifications(garageNotificationFleet(localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || ''))) {
+            localStorage.removeItem(GARAGE_NOTIFICATIONS_KEY);
+            throw new Error('No se pudieron programar los avisos.');
+        }
+        garageRenderNotificationControl();
+        garageShowStatus('Avisos de mantenimiento activados.', 'success');
+    } catch (error) {
+        console.warn('No se pudieron activar los avisos de mantenimiento:', error);
+        localStorage.removeItem(GARAGE_NOTIFICATIONS_KEY);
+        try {
+            const previous = JSON.parse(localStorage.getItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY) || '[]');
+            const ids = [...new Set([...previous, ...garageFleet.bikes.flatMap(bike => [
+                garageNotificationId(bike.id, 0), garageNotificationId(bike.id, 1)
+            ])])];
+            localStorage.setItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY, JSON.stringify(ids));
+            await plugin.cancel({ notifications: ids.map(id => ({ id })) });
+            localStorage.removeItem(GARAGE_NOTIFICATIONS_CLEANUP_KEY);
+        } catch (cancelError) {
+            console.warn('No se pudieron cancelar los avisos parcialmente programados:', cancelError);
+        }
+        garageRenderNotificationControl();
+        garageShowStatus('No se pudieron activar los avisos de mantenimiento.', 'error');
+    }
+}
+
+function garageRenderNotificationControl() {
+    const button = garageElement('garage-notifications-enable');
+    if (!button) return;
+    const enabled = localStorage.getItem(GARAGE_NOTIFICATIONS_KEY) === '1';
+    button.textContent = enabled ? 'Desactivar notificaciones' : 'Activar notificaciones';
+    button.setAttribute('aria-pressed', String(enabled));
+}
+
+async function garageToggleNotifications() {
+    if (garageNotificationTransition) return;
+    garageNotificationTransition = true;
+    try { await garageToggleNotificationsOnce(); }
+    finally { garageNotificationTransition = false; }
+}
+
+async function garageToggleNotificationsOnce() {
+    if (localStorage.getItem(GARAGE_NOTIFICATIONS_KEY) !== '1') return garageEnableNotifications();
+    const plugin = garageNotificationPlugin();
+    if (!plugin || typeof plugin.cancel !== 'function') {
+        garageShowStatus('No se pudieron cancelar los avisos de mantenimiento.', 'error');
+        return;
+    }
+    try {
+        localStorage.removeItem(GARAGE_NOTIFICATIONS_KEY);
+        await garageNotificationQueue;
+        await plugin.cancel({ notifications: garageFleet.bikes.flatMap(bike => [
+            { id: garageNotificationId(bike.id, 0) },
+            { id: garageNotificationId(bike.id, 1) }
+        ]) });
+        const identity = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '';
+        garageFleet.bikes.forEach(bike => localStorage.removeItem(`${GARAGE_NOTIFICATIONS_KEY}_sent_${encodeURIComponent(identity)}_${bike.id}`));
+        garageRenderNotificationControl();
+        garageShowStatus('Avisos de mantenimiento desactivados.', 'success');
+    } catch (error) {
+        localStorage.setItem(GARAGE_NOTIFICATIONS_KEY, '1');
+        console.warn('No se pudieron cancelar los avisos de mantenimiento:', error);
+        garageShowStatus('No se pudieron cancelar los avisos de mantenimiento.', 'error');
+    }
+}
+
 function garageCurrentRoutes() {
-    return typeof savedRoutes !== 'undefined' && Array.isArray(savedRoutes) ? savedRoutes : [];
+    return garageRoutesForCurrentBike(typeof savedRoutes !== 'undefined' && Array.isArray(savedRoutes) ? savedRoutes : []);
+}
+
+function garageRoutesForBike(routes, bikeId, identity, legacyOwner) {
+    return (Array.isArray(routes) ? routes : []).filter(route => {
+        if (!route || (route.garageBikeId || 'default') !== bikeId) return false;
+        if (identity === undefined) return true;
+        let owner = route.garageOwnerIdentity || '';
+        if (!owner && route.remoteOwnerId && route.remoteServer) owner = garageSyncIdentity(route.remoteOwnerId, route.remoteServer);
+        if (!owner) owner = legacyOwner || '';
+        return owner === (identity || '');
+    });
+}
+
+function garageRoutesForCurrentBike(routes) {
+    return garageRoutesForBike(routes, garageState.id, localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY),
+        localStorage.getItem(GARAGE_LEGACY_OWNER_KEY));
 }
 
 function garageStoreUsage(usage) {
@@ -408,9 +1033,10 @@ function garageEnsureUsageCache(routes = garageCurrentRoutes()) {
 }
 
 function garageRoutesChanged(routes = garageCurrentRoutes()) {
-    if (!garageState.usage) return true;
+    garageFleet.bikes.forEach(bike => { if (bike !== garageState) bike.usage = null; });
+    if (!garageState.usage) return garagePersist();
     try {
-        return garageRebuildUsageCache(routes);
+        return garageRebuildUsageCache(garageRoutesForCurrentBike(routes));
     } catch (error) {
         console.warn('No se pudo actualizar el uso de mantenimiento tras cambiar las rutas:', error);
         return false;
@@ -419,6 +1045,15 @@ function garageRoutesChanged(routes = garageCurrentRoutes()) {
 
 function garageRouteSaved(route) {
     if (!route || route.kind === 'imported') return true;
+    const owner = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY);
+    if (!garageRoutesForBike([route], route.garageBikeId || 'default', owner,
+        localStorage.getItem(GARAGE_LEGACY_OWNER_KEY)).length) return true;
+    if ((route.garageBikeId || 'default') !== garageState.id) {
+        const bike = garageFleet.bikes.find(item => item.id === (route.garageBikeId || 'default'));
+        if (!bike) return true;
+        bike.usage = null;
+        return garagePersist();
+    }
     const routes = garageCurrentRoutes();
     if (!garageState.usage) return garageEnsureUsageCache(routes);
     const routeId = Number(route.id);
@@ -523,6 +1158,7 @@ function garageHandleAccountSession(uid, server) {
         localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
         garageRefreshPhotoViews();
     }
+    garageSwitchAccount(uid, server);
 }
 
 function garagePhotoSyncIsCurrent(uid, server, generation) {
@@ -710,7 +1346,7 @@ async function garageSyncPendingPhotoNow(uid, server, generation, identity) {
 }
 
 function garageRenderSummary() {
-    const routes = typeof savedRoutes !== 'undefined' ? savedRoutes : [];
+    const routes = garageCurrentRoutes();
     garageEnsureUsageCache(routes);
     const summary = garageSummary(garageState, routes);
     const text = garageElement('garage-summary-text');
@@ -771,7 +1407,7 @@ function garageRenderHistory() {
     const list = garageElement('garage-history');
     const empty = garageElement('garage-history-empty');
     if (!list) return;
-    const routes = typeof savedRoutes !== 'undefined' ? savedRoutes : [];
+    const routes = garageCurrentRoutes();
     const rides = garageRides(routes);
     list.replaceChildren(...garageState.entries.map(entry => {
         const item = document.createElement('li');
@@ -801,8 +1437,21 @@ function garageRenderHistory() {
 }
 
 function garageRender() {
+    const selector = garageElement('garage-bike-select');
+    if (selector) {
+        selector.replaceChildren(...garageFleet.bikes.map((bike, index) => {
+            const option = document.createElement('option');
+            option.value = bike.id;
+            option.textContent = bike.bikeName || `Bicicleta ${index + 1}`;
+            return option;
+        }));
+        selector.value = garageFleet.activeBikeId;
+    }
     const name = garageElement('garage-bike-name');
     if (name && document.activeElement !== name) name.value = garageState.bikeName;
+    const photoSection = garageElement('garage-bike-photo-section');
+    if (photoSection) photoSection.hidden = garageState.id !== 'default';
+    garageRenderNotificationControl();
     garageRenderPhoto();
     garageRenderSummary();
     garageRenderHistory();
@@ -847,6 +1496,50 @@ function garagePhotoToDataUrl(file) {
 
 function garageBindUI() {
     garageElement('garage-back')?.addEventListener('click', garageCloseWorkspace);
+    garageElement('garage-notifications-enable')?.addEventListener('click', garageToggleNotifications);
+    garageElement('garage-sync-retry')?.addEventListener('click', () => { void syncGarageMaintenance(); });
+    garageElement('garage-sync-use-local')?.addEventListener('click', () => { void garageResolveSyncConflict('local'); });
+    garageElement('garage-sync-use-account')?.addEventListener('click', () => { void garageResolveSyncConflict('remote'); });
+
+    garageElement('garage-bike-select')?.addEventListener('change', event => {
+        const bike = garageFleet.bikes.find(item => item.id === event.target.value);
+        if (!bike) return;
+        const previous = garageState;
+        garageFleet.activeBikeId = bike.id;
+        garageState = bike;
+        if (!garagePersist()) {
+            garageFleet.activeBikeId = previous.id;
+            garageState = previous;
+            garageShowStatus('No se pudo seleccionar la bicicleta.', 'error');
+        }
+        garageRender();
+    });
+
+    garageElement('garage-bike-add')?.addEventListener('click', () => {
+        if (garageFleet.bikes.length >= 100) {
+            garageShowStatus('Se admiten como máximo 100 bicicletas.', 'error');
+            return;
+        }
+        if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+            garageShowStatus('No se puede crear una bicicleta en este dispositivo.', 'error');
+            return;
+        }
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        const previous = garageState;
+        const bike = { id, ...garageNormalizeState({}) };
+        garageFleet.bikes.push(bike);
+        garageFleet.activeBikeId = id;
+        garageState = bike;
+        if (!garagePersist()) {
+            garageFleet.bikes.pop();
+            garageFleet.activeBikeId = previous.id;
+            garageState = previous;
+            garageShowStatus('No se pudo guardar la bicicleta.', 'error');
+            return;
+        }
+        garageRender();
+        garageElement('garage-bike-name')?.focus();
+    });
 
     const type = garageElement('garage-type');
     if (type) {
@@ -862,6 +1555,7 @@ function garageBindUI() {
         garageState.bikeName = String(event.target.value || '').trim().slice(0, 60);
         event.target.value = garageState.bikeName;
         garagePersist();
+        garageRender();
     });
 
     garageElement('garage-interval')?.addEventListener('change', event => {
@@ -876,6 +1570,10 @@ function garageBindUI() {
 
     garageElement('garage-form')?.addEventListener('submit', event => {
         event.preventDefault();
+        if (garageState.entries.length >= GARAGE_MAX_ENTRIES) {
+            garageShowStatus('Esta bicicleta ya tiene 500 mantenimientos. Elimina alguno antes de añadir otro.', 'error');
+            return;
+        }
         const dateInput = garageElement('garage-date');
         const costInput = garageElement('garage-cost');
         const notesInput = garageElement('garage-notes');
@@ -891,9 +1589,7 @@ function garageBindUI() {
         });
         let saved;
         try {
-            saved = garageSaveEntries([entry, ...garageState.entries]
-                .sort((a, b) => b.at - a.at)
-                .slice(0, GARAGE_MAX_ENTRIES));
+            saved = garageSaveEntries([entry, ...garageState.entries].sort((a, b) => b.at - a.at));
         } catch (error) {
             console.warn('No se pudieron actualizar los contadores de mantenimiento:', error);
             garageShowStatus('No se pudo actualizar el uso de mantenimiento.', 'error');

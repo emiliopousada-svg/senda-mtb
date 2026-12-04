@@ -35,6 +35,41 @@ test('garage state is normalized and sorted newest first', () => {
     assert.equal(state.entries[1].cost, 35.5);
 });
 
+test('garage fleet migrates the existing bicycle and keeps separate histories', () => {
+    const legacy = { bikeName: 'Mi bici', intervalKm: 500, entries: [{ id: 'service', type: 'chain', date: '2026-10-01' }] };
+    const fleet = garage.garageNormalizeFleet(legacy);
+    assert.equal(fleet.activeBikeId, 'default');
+    assert.equal(fleet.bikes[0].bikeName, 'Mi bici');
+    assert.equal(fleet.bikes[0].intervalKm, 500);
+    assert.equal(fleet.bikes[0].entries[0].id, 'service');
+    fleet.bikes.push({ id: 'second', bikeName: 'Segunda', entries: [] });
+    fleet.activeBikeId = 'second';
+    const restored = garage.garageNormalizeFleet(fleet);
+    assert.equal(restored.activeBikeId, 'second');
+    assert.equal(restored.bikes[0].entries.length, 1);
+    assert.equal(restored.bikes[1].entries.length, 0);
+});
+
+test('garage assigns legacy rides only to the original bicycle', () => {
+    const routes = [{ id: 1 }, { id: 2, garageBikeId: 'second' }];
+    assert.deepEqual(garage.garageRoutesForBike(routes, 'default').map(route => route.id), [1]);
+    assert.deepEqual(garage.garageRoutesForBike(routes, 'second').map(route => route.id), [2]);
+});
+
+test('garage keeps ride usage separate by account, including legacy and synced rides', () => {
+    const alice = JSON.stringify(['https://pb.example', 'alice']);
+    const bob = JSON.stringify(['https://pb.example', 'bob']);
+    const routes = [
+        { id: 1 },
+        { id: 2, garageOwnerIdentity: bob },
+        { id: 3, remoteOwnerId: 'alice', remoteServer: 'https://pb.example' },
+        { id: 4, garageOwnerIdentity: bob, garageBikeId: 'bike-2' }
+    ];
+    assert.deepEqual(garage.garageRoutesForBike(routes, 'default', alice, alice).map(route => route.id), [1, 3]);
+    assert.deepEqual(garage.garageRoutesForBike(routes, 'default', bob, alice).map(route => route.id), [2]);
+    assert.deepEqual(garage.garageRoutesForBike(routes, 'bike-2', bob, alice).map(route => route.id), [4]);
+});
+
 test('maintenance done on a past day counts rides from the next day', () => {
     const now = new Date(2026, 10, 17, 12).getTime();
     const at = garage.garageEntryTime('2026-11-10', now);

@@ -1025,6 +1025,9 @@ nav {
 .modal-box p { font-size: 0.95rem; line-height: 1.4; }
 .modal-actions { display: flex; gap: 10px; margin-top: 10px; }
 .modal-actions .btn { margin-top: 8px; }
+#modal-extra[hidden] { display: none; }
+#modal[data-variant="short-recording"] .modal-actions { flex-direction: column; }
+#modal[data-variant="short-recording"] .modal-actions .btn { width: 100%; }
 .modal-eyebrow[hidden], .modal-title[hidden] { display: none; }
 .modal-eyebrow {
     margin-bottom: 9px;

@@ -643,6 +643,9 @@ if (typeof $ === 'function') {
     });
 }
 
+let recordingGarageBikeId = 'default';
+let recordingGarageOwnerIdentity = '';
+
 function startRecording(activityType, indoor = false) {
     if (appExitInProgress) return false;
     unlockOffRouteSound();
@@ -652,6 +655,8 @@ function startRecording(activityType, indoor = false) {
     batteryPollAt = 0;
     $('ride-battery').textContent = '🔋 --';
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, activityType) ? activityType : 'mtb';
+    recordingGarageBikeId = typeof garageFleet !== 'undefined' && garageFleet ? garageFleet.activeBikeId : 'default';
+    recordingGarageOwnerIdentity = localStorage.getItem('mtb_pro_garage_account_owner') || '';
     recordingIndoor = indoor === true;
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
@@ -991,8 +996,7 @@ if (typeof btnStop !== 'undefined' && btnStop) {
         if (recordingActionPending) return;
         recordingActionPending = true;
         try {
-            const ok = await modal({ message: '¿Finalizar y guardar esta ruta?', ok: 'Guardar', cancel: 'Seguir grabando' });
-            if (ok) await finishRecording();
+            await finishRecording();
         } finally {
             recordingActionPending = false;
         }
@@ -1000,9 +1004,33 @@ if (typeof btnStop !== 'undefined' && btnStop) {
 }
 
 async function finishRecording() {
-    const hasGpsTrack = points.length > 1 && totalDistance >= 0.05 && !recordingIndoor;
-    const hasIndoorActivity = recordingIndoor && totalDistance >= 0.05;
-    const hasRoute = hasGpsTrack || hasIndoorActivity;
+    const minDistance = ({ mtb: 0.5, road: 0.5, hiking: 0.1, running: 0.1, horse: 0.2 })[recordingActivityType] ?? 0.5;
+    const currentMovingMs = movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
+    const isShort = currentMovingMs < 120000 || (!recordingIndoor && totalDistance < minDistance);
+    const choice = isShort
+        ? await modal({
+            title: 'Actividad corta',
+            message: recordingIndoor
+                ? 'La actividad no alcanza los 2 minutos de movimiento.'
+                : `La actividad no alcanza los 2 minutos de movimiento o ${(minDistance * 1000).toFixed(0)} m.`,
+            ok: 'Guardar igualmente',
+            cancel: 'Seguir grabando',
+            extra: 'Descartar',
+            variant: 'short-recording'
+        })
+        : await modal({ message: '¿Finalizar y guardar esta ruta?', ok: 'Guardar', cancel: 'Seguir grabando' });
+    if (choice === false || choice === null) return;
+    if (choice === 'extra') {
+        const latestMovingMs = movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
+        if (latestMovingMs >= 120000 && (recordingIndoor || totalDistance >= minDistance)) {
+            const confirmed = await modal({
+                message: 'La actividad ya no es corta. ¿Quieres descartarla sin guardarla?',
+                ok: 'Descartar', cancel: 'Seguir grabando'
+            });
+            if (!confirmed) return;
+        }
+    }
+    const hasRoute = choice !== 'extra';
     let routeName = null;
     if (hasRoute) {
         const startTime = new Date(startedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -1047,6 +1075,8 @@ async function finishRecording() {
             const route = {
                 id: Date.now(),
                 kind: 'recorded',
+                garageBikeId: recordingGarageBikeId,
+                garageOwnerIdentity: recordingGarageOwnerIdentity,
                 activityType: recordingActivityType,
                 indoor: recordingIndoor,
                 name: `${routeActivityPrefix(recordingActivityType, recordingIndoor)}${routeName}`,
@@ -1078,9 +1108,7 @@ async function finishRecording() {
                 ? `✅ Actividad indoor guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)}`
                 : `✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m`, 5000);
         } else {
-            toast(recordingIndoor
-                ? 'No se guardó la actividad indoor: no hay distancia suficiente del sensor de rueda.'
-                : 'La ruta es muy corta y no se ha guardado.');
+            toast('Actividad descartada.');
         }
     } finally {
         if (routeSaved) {
@@ -1126,7 +1154,7 @@ async function finishRecording() {
             await runCleanup('borrar el borrador', clearDraft);
             if (cleanupFailures.length) {
                 try {
-                    toast(`La ruta se guardó, pero hubo errores al finalizar: ${cleanupFailures.join(', ')}.`, 6000);
+                    toast(`La actividad se ${hasRoute ? 'guardó' : 'descartó'}, pero hubo errores al finalizar: ${cleanupFailures.join(', ')}.`, 6000);
                 } catch (error) {
                     console.warn('No se pudo mostrar el aviso de errores al finalizar la ruta:', error);
                 }
@@ -1232,6 +1260,8 @@ function saveDraft() {
                 pointChunkCount: Math.ceil(points.length / DRAFT_POINTS_CHUNK_SIZE),
                 startedAt,
                 activityType: recordingActivityType,
+                garageBikeId: recordingGarageBikeId,
+                garageOwnerIdentity: recordingGarageOwnerIdentity,
                 indoor: recordingIndoor,
                 movingMs: movingMsSnapshot,
                 totalDistance,
@@ -1324,6 +1354,8 @@ function restoreDraft(d) {
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, d.activityType)
         ? d.activityType
         : activityTypeFromName(d.name) || 'mtb';
+    recordingGarageBikeId = typeof d.garageBikeId === 'string' && d.garageBikeId ? d.garageBikeId.slice(0, 80) : 'default';
+    recordingGarageOwnerIdentity = typeof d.garageOwnerIdentity === 'string' ? d.garageOwnerIdentity.slice(0, 1000) : '';
     recordingIndoor = d.indoor === true;
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))

@@ -1,6 +1,12 @@
 const ROUTE_FULL_AUDIT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const ROUTE_SYNC_CURSOR_OVERLAP_MS = 5000;
 const ROUTE_TRACK_MAX_BYTES = 26214400;
+function routeBelongsToGarageAccount(route, server, uid) {
+    const owner = route.garageOwnerIdentity || (route.remoteOwnerId && route.remoteServer
+        ? JSON.stringify([route.remoteServer, route.remoteOwnerId]) : '');
+    return !owner || owner === JSON.stringify([server, uid]);
+}
+
 function cloudSyncStorageKey(name, server = Cloud.server, uid = Cloud.uid) {
     return `mtb_pro_${name}_${encodeURIComponent(server)}_${uid}`;
 }
@@ -151,6 +157,10 @@ function routeDataFromSync(trackData) {
             ? trackData.activityType
             : null,
         indoor: hasPrivateMetadata && trackData.indoor === true,
+        garageBikeId: hasPrivateMetadata && typeof trackData.garageBikeId === 'string'
+            ? trackData.garageBikeId.slice(0, 80) : null,
+        garageOwnerIdentity: hasPrivateMetadata && typeof trackData.garageOwnerIdentity === 'string'
+            ? trackData.garageOwnerIdentity.slice(0, 1000) : null,
         description: hasPrivateMetadata ? String(trackData.description || '').slice(0, 500) : null,
         pois: hasPrivateMetadata ? routePoisFromSync(trackData.pois) : null
     };
@@ -172,6 +182,8 @@ async function routeForm(r) {
         format: 2,
         activityType,
         indoor: route.indoor === true,
+        garageBikeId: String(route.garageBikeId || 'default').slice(0, 80),
+        garageOwnerIdentity: String(route.garageOwnerIdentity || '').slice(0, 1000),
         points,
         description: String(route.description || '').slice(0, 500),
         pois
@@ -627,6 +639,7 @@ async function syncRoutes(manual = false) {
         for (const r of [...savedRoutes]) {
             if (!isCurrentSync()) return;
             if (blockedIds.has(r.id)) continue;
+            if (!routeBelongsToGarageAccount(r, retryServer, retryUid)) continue;
             const previousCreator = r.createdBy || '';
             const previousRemoteServer = r.remoteServer || '';
             let pendingDeletionCleared = false;
@@ -728,6 +741,12 @@ async function syncRoutes(manual = false) {
                         }
                         if (routeData.hasPrivateMetadata) {
                             remoteIndoor = routeData.indoor === true;
+                            if ((routeData.garageBikeId !== null && routeData.garageBikeId !== undefined && (r.garageBikeId || 'default') !== routeData.garageBikeId)
+                                || (routeData.garageOwnerIdentity !== null && routeData.garageOwnerIdentity !== undefined && (r.garageOwnerIdentity || '') !== routeData.garageOwnerIdentity)) {
+                                if (routeData.garageBikeId != null) r.garageBikeId = routeData.garageBikeId;
+                                if (routeData.garageOwnerIdentity != null) r.garageOwnerIdentity = routeData.garageOwnerIdentity;
+                                garageUsageChanged = true;
+                            }
                             r.description = routeData.description;
                             r.pois = routeData.pois;
                             replacePhotos = true;
@@ -966,6 +985,8 @@ async function syncRoutes(manual = false) {
                             ? rec.activityType
                             : routeData.activityType || activityTypeFromName(rec.name) || 'mtb',
                         indoor: routeData.indoor === true,
+                        garageBikeId: routeData.garageBikeId || 'default',
+                        garageOwnerIdentity: routeData.garageOwnerIdentity || '',
                         movingTimeSec: rec.movingTimeSec || 0, distanceKm: rec.distanceKm || 0,
                         elevationGain: rec.elevationGain || 0, hrAvg: rec.hrAvg || null,
                         description: routeData.description || '',
