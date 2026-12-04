@@ -166,6 +166,7 @@ function writeScriptBundle(name, scripts) {
 
 writeScriptBundle('core.bundle.js', [
   'app/config.js',
+  'app/global-error-handler.js',
   'app/statistics-engine.js',
   'app/community-route-geometry.js',
   'app/storage.js',

@@ -1028,8 +1028,8 @@ async function syncRoutes(manual = false) {
         }
         if (!isCurrentSync()) return;
         try {
-            localStorage.setItem('mtb_pro_lastsync', String(Date.now()));
-            localStorage.setItem('mtb_pro_sync_failures', String(syncFailures));
+            Cloud.setSessionValue('mtb_pro_lastsync', String(Date.now()));
+            Cloud.setSessionValue('mtb_pro_sync_failures', String(syncFailures));
         } catch (e) {
             console.warn('No se pudo guardar el estado de sincronización de rutas:', e);
         }

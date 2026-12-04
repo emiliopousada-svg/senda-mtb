@@ -210,8 +210,6 @@ document.addEventListener('DOMContentLoaded', () => {
     requestAnimationFrame(() => setSwiperPosition(currentPage, true));
     dashboardUpdateNav?.(currentPage);
 });
-setSwiperPosition(currentPage, true);
-requestAnimationFrame(() => setSwiperPosition(currentPage, true));
 
 function renderPage(index) {
     const previousPage = currentPage;

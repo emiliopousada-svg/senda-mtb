@@ -10,8 +10,8 @@ La arquitectura actual de **senda-mtb** es modular por funcionalidad y se ejecut
 
 1. **Local-First & Offline-First:** La captura GPS, las rutas locales, los mapas descargados y varias consultas siguen funcionando sin conexión. Las funciones que dependen de PocketBase requieren conectividad y, en muchos casos, una sesión.
 2. **Módulos por funcionalidad:** Archivos como `recording.js`, `stats.js`, `profile.js` y módulos de comunidad coordinan eventos de UI, estado y llamadas a servicios. Algunos también leen o escriben `localStorage`; por tanto, la separación UI/dominio/datos no es estricta.
-3. **Estado compartido:** `state.js` declara variables globales mutables consumidas por varios scripts. El flujo es principalmente imperativo, con listeners de UI y plataforma; no existe un bus de eventos de aplicación ni un almacén reactivo al que la UI solo se suscriba.
-4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. `gps-background.js` encapsula el ciclo de vida del watcher nativo y recibe sus efectos mediante callbacks; `recording.js` coordina ese servicio. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
+3. **Estado compartido:** `state.js` todavía declara variables globales mutables consumidas por varios scripts. Además, `src/app-state.mjs` implementa un almacén reactivo de snapshots inmutables, expuesto como `MTBAppState` en el bundle clásico y utilizado en áreas concretas, como estado de conexión, navegación, GPS, grabación, sensores y sincronización. No sustituye el estado global ni centraliza todas las actualizaciones: el flujo de la aplicación sigue siendo principalmente imperativo y no hay un bus de eventos general.
+4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. `global-error-handler.js` registra errores de ejecución y rechazos de promesas no capturados, con un aviso genérico limitado para evitar ráfagas; los errores recuperables siguen requiriendo manejo específico en cada función. `gps-background.js` encapsula el ciclo de vida del watcher nativo y recibe sus efectos mediante callbacks; `recording.js` coordina ese servicio. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
 
 ```mermaid
 flowchart TD
@@ -25,7 +25,9 @@ flowchart TD
     end
 
     subgraph Shared ["Estado y servicios compartidos"]
-        State["state.js: variables globales"]
+        State["state.js: variables globales mutables"]
+        AppState["MTBAppState: store reactivo parcial"]
+        ErrorHandler["global-error-handler.js"]
         Pure["Cálculos y parsing reutilizables"]
         StorageRepo["storage.js: API de IndexedDB"]
         GpsBackground["gps-background.js: servicio de watcher nativo"]
@@ -45,6 +47,8 @@ flowchart TD
     end
 
     Features <--> State
+    Features -.->|"áreas concretas"| AppState
+    ErrorHandler -.->|"errores no capturados"| Features
     Features -.->|"cuando aplica"| Pure
     Recording -->|"callbacks y estado requerido"| GpsBackground --> Capacitor
     Features -.->|"normalmente mediante DB"| StorageRepo --> IndexedDB
@@ -84,8 +88,9 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
   * `kv`: Valores auxiliares de la app.
   * `routePhotos`: Fotografías asociadas a rutas, almacenadas como blobs.
   * `activities`, `map_pois` y `sync_queue` no son object stores de esta base IndexedDB.
-* **LocalStorage:** Usa el prefijo `mtb_pro_*` para preferencias, perfil, sesión y datos auxiliares de sincronización. No todo el acceso pasa por un repositorio: varios módulos lo leen o escriben directamente.
-* **Credenciales nativas:** En plataformas nativas, el token puede pasar por el almacenamiento seguro de Capacitor; la implementación también conserva compatibilidad con el token heredado en `localStorage`.
+* **LocalStorage:** Usa el prefijo `mtb_pro_*` para preferencias y datos auxiliares de sincronización. No todo el acceso pasa por un repositorio: varios módulos lo leen o escriben directamente.
+* **Sesión web:** El token bearer, la identidad, los metadatos de perfil/grupo y el servidor asociado se guardan en `sessionStorage` por pestaña y se eliminan al cerrar la sesión de la pestaña; al actualizar desde versiones anteriores, migran desde `localStorage`. Las solicitudes autenticadas se rechazan si intentan usar el token con otro servidor.
+* **Credenciales nativas:** En plataformas nativas, el token pasa por el almacenamiento seguro de Capacitor; la implementación también conserva compatibilidad con el token heredado en `localStorage`.
 
 ### 2.4. Capa de Servicios Nativos (Capacitor 8)
 * `@capacitor-community/background-geolocation`: Adquisición continua de coordenadas en segundo plano mediante servicios Foreground de Android con notificación persistente.
@@ -112,6 +117,7 @@ senda-mtb/
 ├── android/                 # Proyecto nativo Android (Capacitor)
 ├── app/                     # Lógica de la aplicación
 │   ├── config.js            # Configuración global, constantes y límites
+│   ├── global-error-handler.js # Registro global de errores no capturados
 │   ├── state.js             # Variables de estado global compartidas
 │   ├── storage.js           # Repositorio IndexedDB y migraciones
 │   ├── gps.js               # Adquisición GPS y permisos
@@ -138,9 +144,12 @@ senda-mtb/
 ├── scripts/
 │   └── prepare-web.js       # Script de build y empaquetado para Capacitor
 ├── src/
+│   ├── app-state.mjs        # Store reactivo de estado compartido (uso parcial)
 │   ├── ble.js               # Módulo Bluetooth LE compilado con esbuild
 │   ├── fit-parser.mjs       # Parser binario FIT compilado con esbuild
-│   └── native-app.mjs       # Adaptador nativo Capacitor
+│   ├── native-app.mjs       # Adaptador nativo Capacitor
+│   ├── route-engine.mjs     # Motor de rutas offline compilado como módulo ESM
+│   └── sync-outbox.mjs      # Núcleo de la cola de sincronización compilado con esbuild
 ├── tests/                   # Suite de pruebas con node --test
 ├── www/                     # Carpeta de salida compilada para Capacitor
 ├── capacitor.config.json    # Configuración de appId com.emiliopousada.sendamtb
@@ -160,7 +169,7 @@ senda-mtb/
 
 1. **`prepare-web.js`:**
    * Sustituye en `index.html` los enlaces de CDNs por los scripts y estilos locales presentes en `node_modules/` o `vendor/` (Leaflet, Leaflet-Rotate, Chart.js).
-   * Compila `src/ble.js`, `src/fit-parser.mjs` y `src/native-app.mjs` a formato IIFE autónomo mediante **esbuild**.
+   * Compila `src/route-engine.mjs` como módulo ESM y `src/ble.js`, `src/fit-parser.mjs`, `src/native-app.mjs`, `src/app-state.mjs` y `src/sync-outbox.mjs` como bundles IIFE mediante **esbuild**.
    * Inyecta la versión semántica de `package.json` y el número de build de CI en `app/config.js` y `sw.js`.
    * Verifica la existencia de todos los recursos locales antes de generar `www/`.
 2. **Capacitor CLI:**

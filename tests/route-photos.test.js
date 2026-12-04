@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-photos.js'), 'utf8');
 const start = source.indexOf('async function saveRoutePhotoToPhone(');
@@ -23,6 +24,7 @@ test('Android route photo capture can resolve the camera and share its temporary
 
 function createPhotoSaver(platform, filesystem) {
     const context = vm.createContext({
+        crypto: webcrypto,
         window: {
             Capacitor: {
                 isNativePlatform: () => true,

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 
 function setupPois(savedValue, warnings = []) {
     const pendingPoi = {
@@ -19,6 +20,7 @@ function setupPois(savedValue, warnings = []) {
     };
     const storage = new Map([['mtb_pro_saved_fountains', savedValue ?? JSON.stringify([pendingPoi])]]);
     const context = vm.createContext({
+        crypto: webcrypto,
         Cloud: {
             server: 'https://mtbpro.ddns.net',
             uid: 'user-1',

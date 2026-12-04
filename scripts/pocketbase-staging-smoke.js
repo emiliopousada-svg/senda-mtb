@@ -236,7 +236,7 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
     }
 
     const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-    const routeClientId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    const routeClientId = Date.now() * 1000 + crypto.randomInt(1000);
     const routeName = `staging-smoke-${suffix}`;
     const poiClientId = `staging-smoke-${suffix}`;
     const trackContents = JSON.stringify({ points: [[40, -3], [40.001, -3.001]] });

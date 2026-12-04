@@ -438,8 +438,7 @@ async function loadMyGroup() {
     groupJoined = Boolean(groupInfo);
     if (groupJoined) localStorage.setItem('mtb_pro_group_joined', activeId);
     groupSyncAvailable = true;
-    if (activeId) localStorage.setItem('mtb_pro_group_code', activeId);
-    else localStorage.removeItem('mtb_pro_group_code');
+    Cloud.groupCode = activeId;
     if (!groupJoined) localStorage.removeItem('mtb_pro_group_joined');
     if (friendMarkersContext !== liveLocationContextKey()) renderFriends();
     if ((previousGroupId !== activeId || previousGroupJoined !== groupJoined)
@@ -574,7 +573,7 @@ async function restoreGroup() {
             catch (error) { reportPendingLiveLocationStorageError(error); }
             if (!isCurrent()) return false;
             localStorage.removeItem('mtb_pro_group_joined');
-            localStorage.removeItem('mtb_pro_group_code');
+            Cloud.groupCode = '';
             if (friendsTimer) { clearInterval(friendsTimer); friendsTimer = null; }
             renderGroupState(false);
             renderFriends();
@@ -591,7 +590,7 @@ async function restoreGroup() {
                 }
                 catch (e) {
                     if (!isCurrent()) return false;
-                    localStorage.removeItem('mtb_pro_group_code');
+                    Cloud.groupCode = '';
                     $('group-status').textContent = 'Has salido en este dispositivo; se completará la salida del servidor al recuperar conexión.';
                     console.warn('Salida del grupo pendiente:', e);
                     return false;
@@ -1247,7 +1246,7 @@ async function leaveGroupLocally() {
     if (groupInfo && !groupChoices.some(group => group.id === groupId)) groupChoices.push(groupInfo);
     groupInfo = null;
     localStorage.removeItem('mtb_pro_group_joined');
-    localStorage.removeItem('mtb_pro_group_code');
+    Cloud.groupCode = '';
     if (friendsTimer) { clearInterval(friendsTimer); friendsTimer = null; }
     renderGroupState(false);
     renderFriends();
@@ -1269,7 +1268,7 @@ async function leaveGroupLocally() {
         }
     } catch (e) {
         if (!isCurrent()) return;
-        localStorage.removeItem('mtb_pro_group_code');
+        Cloud.groupCode = '';
         renderAccount();
         $('group-status').textContent = 'Has salido en este dispositivo; se completará la salida del servidor al recuperar conexión.';
         console.warn('No se pudo confirmar la salida del grupo:', e);

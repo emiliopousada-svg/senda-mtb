@@ -120,6 +120,7 @@ test('la inicialización recupera un servidor de PocketBase guardado no válido'
         ['mtb_pro_token', 'old-token'],
         ['mtb_pro_uid', 'old-user']
     ]);
+    const sessionValues = new Map();
     const context = vm.createContext({
         URL,
         console: { warn() {} },
@@ -127,6 +128,11 @@ test('la inicialización recupera un servidor de PocketBase guardado no válido'
             getItem: key => values.has(key) ? values.get(key) : null,
             setItem: (key, value) => values.set(key, String(value)),
             removeItem: key => values.delete(key)
+        },
+        sessionStorage: {
+            getItem: key => sessionValues.has(key) ? sessionValues.get(key) : null,
+            setItem: (key, value) => sessionValues.set(key, String(value)),
+            removeItem: key => sessionValues.delete(key)
         }
     });
 

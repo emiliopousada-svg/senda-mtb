@@ -249,7 +249,7 @@ function profileSafeImageSource(value) {
 function profileRender() {
     if (typeof document === 'undefined') return null;
 
-    const nickname = typeof Cloud !== 'undefined' && Cloud.nickname
+    const nickname = typeof Cloud !== 'undefined'
         ? Cloud.nickname
         : localStorage.getItem('mtb_pro_nickname');
     profileSetText('profile-name', String(nickname || '').trim() || 'Biker');
@@ -328,7 +328,7 @@ function profileUpdateAccountStatus() {
     const status = document.getElementById('profile-account-status');
     if (!status) return;
     if (typeof Cloud !== 'undefined' && typeof Cloud.loggedIn === 'function' && Cloud.loggedIn()) {
-        const failures = Number(localStorage.getItem('mtb_pro_sync_failures') || 0);
+        const failures = Number(Cloud.getSessionValue('mtb_pro_sync_failures') || 0);
         status.textContent = failures ? 'Conectada · sincronización pendiente' : 'Conectada · datos sincronizables';
     } else {
         status.textContent = 'Sin sesión';

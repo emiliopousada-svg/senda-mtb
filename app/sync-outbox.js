@@ -5,7 +5,16 @@ const SYNC_OUTBOX_CLAIM_LEASE_MS = 5 * 60 * 1000;
 const SYNC_OUTBOX_CLAIM_RENEW_MS = 30 * 1000;
 const SYNC_OUTBOX_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SYNC_OUTBOX_MAX_TOMBSTONES = 1000;
-const syncOutboxInstanceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+function syncOutboxSecureRandomId() {
+    const cryptoApi = globalThis.crypto;
+    if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+        throw new Error('El generador criptográfico seguro no está disponible.');
+    }
+    const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const syncOutboxInstanceId = syncOutboxSecureRandomId();
 let syncOutboxOperationSequence = 0;
 let syncOutboxKnownEntries = new Map();
 
@@ -145,7 +154,7 @@ async function syncOutboxUpdateClaim(entry, token, expiresAt, renewing = false) 
 }
 
 async function syncOutboxClaim(entry, context = {}) {
-    const token = `${syncOutboxInstanceId}:claim:${Math.random().toString(36).slice(2)}`;
+    const token = `${syncOutboxInstanceId}:claim:${syncOutboxSecureRandomId()}`;
     let claimed = false;
     let retryAt = 0;
     await DB.kvUpdate(SYNC_OUTBOX_KV_KEY, saved => {

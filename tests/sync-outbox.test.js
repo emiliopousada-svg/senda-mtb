@@ -5,6 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+function createVmContext(bindings) {
+    return vm.createContext({ crypto: webcrypto, ...bindings });
+}
 
 test('sync outbox coalesces by type and key and flushes in priority order', async () => {
     const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
@@ -716,6 +721,39 @@ test('ready retries an initial persistence failure without reloading', async () 
     assert.equal(outbox.list().length, 1);
 });
 
+test('outbox claim IDs use cryptographic randomness instead of Math.random', async () => {
+    const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
+    const adapterSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'sync-outbox.js'), 'utf8');
+    let randomCalls = 0;
+    let saved = [{ type: 'routes', key: 'r1', operationId: 'operation-1' }];
+    const context = createVmContext({
+        Math: { random() { throw new Error('Math.random must not be used'); } },
+        crypto: {
+            getRandomValues(bytes) {
+                randomCalls++;
+                bytes.fill(randomCalls);
+                return bytes;
+            }
+        },
+        MTBSyncOutbox: { createSyncOutbox },
+        DB: {
+            async kvUpdate(_key, update) {
+                saved = update(saved);
+                return saved;
+            }
+        }
+    });
+
+    vm.runInContext(adapterSource, context);
+    const claim = await context.syncOutboxClaim({
+        id: JSON.stringify(['routes', 'r1']),
+        operationId: 'operation-1'
+    }, { force: true });
+
+    assert.match(claim.token, /:claim:[a-f0-9]{32}$/);
+    assert.equal(randomCalls, 2);
+});
+
 test('app/sync-outbox.js adapter wires persistence, appStateUpdate and domain handlers', async () => {
     const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
     const adapterSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'sync-outbox.js'), 'utf8');
@@ -723,7 +761,7 @@ test('app/sync-outbox.js adapter wires persistence, appStateUpdate and domain ha
     const stateUpdates = [];
     const called = [];
 
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB: {
             async kvGet(key) { return kv.get(key); },
@@ -758,7 +796,7 @@ test('app/sync-outbox.js adapter wires persistence, appStateUpdate and domain ha
 test('app outbox handlers defer routes and ranking deletes unless sync explicitly succeeds', async () => {
     const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
     const kv = new Map();
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB: {
             async kvGet(key) { return kv.get(key); },
@@ -795,7 +833,7 @@ test('avatar and bike-photo jobs require matching server and UID', async () => {
     let avatarCalls = 0;
     let photoCalls = 0;
     const kv = new Map();
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB: {
             async kvGet(key) { return kv.get(key); },
@@ -845,7 +883,7 @@ test('separate app instances merge outbox writes atomically in shared IndexedDB 
         }
     };
     const createContext = calls => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             async syncRoutes() { calls.push('routes'); return true; },
@@ -893,7 +931,7 @@ test('separate app instances claim a pending operation before running its handle
         }
     };
     const createContext = (syncRoutes, timers = null) => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             syncRoutes,
@@ -972,7 +1010,7 @@ test('outbox completion does not erase a newer same-key entry from another app i
         }
     };
     const createContext = (syncRoutes, clock) => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: {
                 createSyncOutbox(options) {
                     return createSyncOutbox({ ...options, now: clock });
@@ -1034,7 +1072,7 @@ test('an instance does not rerun an entry another instance has already completed
         }
     };
     const createContext = calls => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             async syncRoutes() { calls.push('routes'); return true; },
@@ -1080,7 +1118,7 @@ test('outbox instances share retry state before deciding whether work is ready',
         }
     };
     const createContext = syncRoutes => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             now: () => 1000,
@@ -1165,7 +1203,7 @@ test('the current flush processes work returned by shared persistence reconcilia
         }
     };
     const calls = [];
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB,
         async syncRoutes() { calls.push('routes'); return true; },
@@ -1212,7 +1250,7 @@ test('a pass skips work completed by another instance while awaiting a handler',
         }
     };
     const createContext = handlers => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             ...handlers,
@@ -1271,7 +1309,7 @@ test('legacy generic garage-photo jobs are discarded and new jobs are account-sc
         }
     ]]]);
     let photoCalls = 0;
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB: {
             async kvGet(key) { return kv.get(key); },
@@ -1324,7 +1362,7 @@ test('a later cross-tab operation wins despite a lower stale revision', async ()
             return next;
         }
     };
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: { createSyncOutbox },
         DB,
         async syncRoutes() { return true; },
@@ -1366,7 +1404,7 @@ test('a same-timestamp replacement wins when its observed operation is still sto
         attempts: 0,
         nextRetryAt: 0
     }]]]);
-    const context = vm.createContext({
+    const context = createVmContext({
         MTBSyncOutbox: {
             createSyncOutbox(options) {
                 return createSyncOutbox({ ...options, now: () => 1000 });
@@ -1420,7 +1458,7 @@ test('legacy outbox IDs and operation identities migrate atomically across insta
     let firstCalls = 0;
     let secondCalls = 0;
     const createContext = onSync => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: { createSyncOutbox },
             DB,
             async syncRoutes() { onSync(); return true; },
@@ -1512,7 +1550,7 @@ test('revalidation honors retry deadlines written by another instance', async ()
         }
     };
     const createContext = handlers => {
-        const context = vm.createContext({
+        const context = createVmContext({
             MTBSyncOutbox: {
                 createSyncOutbox(options) {
                     return createSyncOutbox({ ...options, now: () => 1000 });
