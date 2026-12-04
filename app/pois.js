@@ -47,7 +47,9 @@ function poiSyncPendingMessage() {
 }
 
 function newPoiClientId(id) {
-    return `${id}-${Math.random().toString(36).slice(2, 10)}`;
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+    const suffix = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${id}-${suffix}`;
 }
 
 function poiSyncStorageKey(name) {

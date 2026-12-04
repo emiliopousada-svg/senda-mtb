@@ -106,7 +106,8 @@ async function saveRoutePhotoToPhone(file, routeStartedAt, capturedAt = new Date
     };
     const fileExtension = String(file.name || '').split('.').pop().toLowerCase();
     const extension = knownExtensions[file.type] || (/^[a-z0-9]{2,5}$/.test(fileExtension) ? fileExtension : 'img');
-    const suffix = Math.random().toString(36).slice(2, 7);
+    const suffixBytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+    const suffix = Array.from(suffixBytes, byte => byte.toString(16).padStart(2, '0')).join('');
     const path = `MTB Camboya PRO/Rutas/${folder}/foto-${timestamp}-${suffix}.${extension}`;
     await filesystem.writeFile({ path, data: base64, directory: 'DOCUMENTS', recursive: true });
     return path;

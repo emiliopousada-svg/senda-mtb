@@ -126,6 +126,11 @@ function garageEntryTime(isoDate, now = Date.now()) {
     return new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
 }
 
+function garageRandomSuffix() {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function garageNormalizeEntry(entry) {
     if (!entry || typeof entry !== 'object') return null;
     const date = garageIsoDate(entry.date);
@@ -134,7 +139,7 @@ function garageNormalizeEntry(entry) {
     const at = Number(entry.at);
     const cost = Number(entry.cost);
     return {
-        id: String(entry.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`).slice(0, 40),
+        id: String(entry.id || `${Date.now()}-${garageRandomSuffix()}`).slice(0, 40),
         type,
         date,
         at: Number.isFinite(at) ? at : garageEntryTime(date),
