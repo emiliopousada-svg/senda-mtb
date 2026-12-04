@@ -1,6 +1,15 @@
 const DEFAULT_BASE_RETRY_MS = 2000;
 const DEFAULT_MAX_RETRY_MS = 300000;
 
+function secureRandomId() {
+    const cryptoApi = globalThis.crypto;
+    if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+        throw new Error('Secure random number generation is unavailable.');
+    }
+    const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function normalizeKey(value) {
     if (typeof value === 'string' && value.trim()) return value.trim();
     return 'default';
@@ -53,7 +62,7 @@ export function createSyncOutbox(options = {}) {
     const pendingRemovals = new Map();
     const pendingReplacements = new Map();
     const localMutationVersions = new Map();
-    const instanceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const instanceId = secureRandomId();
     let operationSequence = 0;
     let localMutationSequence = 0;
     let loaded = false;
