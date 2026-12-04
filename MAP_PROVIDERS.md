@@ -72,6 +72,14 @@ Para habilitarlos:
 
 Las regiones usan rectángulos aproximados y pueden incluir zonas vecinas. Las consultas grandes pueden fallar por límites del servidor o tiempo de espera; una descarga no equivale a límites administrativos exactos ni garantiza que los datos OSM estén completos o actualizados.
 
+#### Pendiente: instancia de Galicia en NAS
+
+El 3 de diciembre de 2026 se inició una prueba con el extracto de Galicia de Geofabrik y la imagen `wiktorn/overpass-api:v0.7.60.6` en un NAS con 4 GB de RAM. El contenedor tenía un límite de 2 GB y su puerto se vinculó solo a `127.0.0.1:12345`. El núcleo del NAS rechazó el límite de CPU de Docker, por lo que se retiró esa opción.
+
+La descarga y conversión comenzaron, pero la importación terminó dos veces con `Killed`, `Broken pipe` y `Failed to process planet file`. La falta de memoria es una posible causa, no está confirmada. El contenedor quedó detenido; conservar el volumen `overpass-galicia_overpass-galicia-db`, que puede contener datos de una importación incompleta, y no reiniciar repetidamente ni borrarlo sin revisar antes su contenido.
+
+Antes de reanudar, comprobar la memoria disponible en el NAS y, si es posible, el estado OOM del contenedor. Evaluar si hay capacidad para ajustar el límite sin afectar a PocketBase u otros servicios, o si conviene usar un servidor con más RAM. Después completar la importación y verificar consultas locales, actualizaciones regionales, HTTPS, CORS y límites de acceso antes de configurar la app. La instancia no está operativa ni configurada en la versión publicada.
+
 ## 5. Fuentes y revisión de condiciones
 
 Fuentes oficiales consultadas el **25 de noviembre de 2026**; las condiciones pueden cambiar y deben revisarse antes de ampliar las descargas offline:

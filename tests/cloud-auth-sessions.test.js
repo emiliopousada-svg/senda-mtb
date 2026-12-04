@@ -192,6 +192,7 @@ function routeSyncContext({
         let cloudSyncRetryGeneration = 0;
         globalThis.setSavedRoutes = routes => { savedRoutes = routes; };
         globalThis.getSavedRoutes = () => savedRoutes.slice();
+        ${sourceBetween('function routeBelongsToGarageAccount(', '\nfunction cloudSyncStorageKey', routeSyncSource)}
         ${sourceBetween('async function flushPendingDeletes(', '\nlet syncing =', routeSyncSource)}
         ${sourceFrom('async function syncRoutes(', routeSyncSource)}
         globalThis.syncRoutes = syncRoutes;`,
@@ -873,6 +874,21 @@ test('a 404 while updating a remote route defers re-upload until deletion is rev
     assert.equal(route.remoteDeletionPending.remoteId, 'remote-24');
     assert.deepEqual(requests.map(request => request.method), ['PATCH']);
     assert.equal(persisted.length, 1);
+});
+
+test('a route recorded under another account is not uploaded by the active account', async () => {
+    const requests = [];
+    const { context } = routeSyncContext({
+        routes: [{ id: 76, kind: 'recorded', name: 'Private ride', dirty: true,
+            garageOwnerIdentity: JSON.stringify(['https://server.example', 'user-b']) }],
+        cloudApi: async (path, method) => {
+            requests.push({ path, method });
+            return { id: 'remote-76', updated: '2026-12-01T10:00:00Z' };
+        }
+    });
+    await context.syncRoutes();
+    assert.equal(requests.some(request => request.method === 'POST' || request.method === 'PATCH'), false);
+    assert.equal(context.getSavedRoutes()[0].remoteId, undefined);
 });
 
 test('a remote route changed on another device is kept alongside local edits instead of overwritten', async () => {

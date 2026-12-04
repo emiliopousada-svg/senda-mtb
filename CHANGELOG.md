@@ -5,6 +5,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.102] - 2026-12-03
+
+### Añadido
+* **Garaje:** varias bicicletas y mantenimiento sincronizado por cuenta, con detección de conflictos y avisos locales en Android.
+
+### Mejorado
+* **Grabación:** avisa al finalizar actividades por debajo de dos minutos en movimiento o de la distancia mínima de su modalidad (500 m para MTB y carretera, 200 m para caballo y 100 m para senderismo y carrera). Indoor solo requiere tiempo. Permite guardar igualmente, descartar o continuar la grabación.
+* **Privacidad y seguridad:** separa los kilómetros y rutas por cuenta y detecta cambios concurrentes en el garaje. Una actividad que deja de ser corta requiere confirmación adicional antes de descartarla.
+
+### Despliegue
+* **PocketBase:** instalar la migración `1796400000_create_mtb_garages.js` y el hook `garage.pb.js` antes de publicar el cliente; si se instalaron versiones previas durante las pruebas, sustituir ambos archivos por los definitivos y reiniciar el contenedor. Hacer copia de seguridad y comprobar dos cuentas. Las notificaciones requieren permiso y validación en un dispositivo Android.
+
 ## [0.2.101] - 2026-12-03
 
 ### Añadido

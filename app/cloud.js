@@ -360,6 +360,7 @@ const Cloud = {
         this.secureTokenLoaded = true;
         cancelCloudSyncRetry();
         if (typeof cancelCloudPreferencesSync === 'function') cancelCloudPreferencesSync();
+        if (typeof garageCancelSync === 'function') garageCancelSync();
         ['mtb_pro_token', 'mtb_pro_uid', 'mtb_pro_email', 'mtb_pro_nickname', 'mtb_pro_group_code'].forEach(k => localStorage.removeItem(k));
         if (typeof resetAccountProfileCache === 'function') resetAccountProfileCache();
         if (typeof renderAccountAvatar === 'function') renderAccountAvatar();
@@ -453,6 +454,7 @@ async function syncAccountManually() {
         }
         await syncCloudPreferences();
         await syncRoutes(true);
+        if (typeof syncGarageMaintenance === 'function') await syncGarageMaintenance();
         await restoreGroup();
         const poisSynced = await syncSharedPois(true);
         if (!poisSynced && pendingSharedPoiCount()) {
@@ -596,6 +598,10 @@ async function accAuth(register) {
             }
         }
         await syncCloudPreferences();
+        if (typeof syncGarageMaintenance === 'function') {
+            try { await syncGarageMaintenance(); }
+            catch (garageError) { console.warn('No se pudo sincronizar el garaje:', garageError); }
+        }
         $('acc-pass').value = '';
         renderAccount();
         await restoreGroup();
@@ -922,6 +928,7 @@ async function syncWhenOnline() {
         syncCloudPreferences();
         if (syncing) syncRoutes();
         else await syncRoutes();
+        if (typeof syncGarageMaintenance === 'function') await syncGarageMaintenance();
     }
     syncSharedPois();
 }
@@ -1010,6 +1017,9 @@ function initAccount() {
         }
         syncCloudPreferences();
         syncRoutes();
+        if (typeof syncGarageMaintenance === 'function') {
+            void syncGarageMaintenance().catch(error => console.warn('No se pudo sincronizar el garaje:', error));
+        }
         restoreGroup();
     }).catch(error => {
         if (error.status !== 401) console.warn('No se pudo restaurar la sesión de PocketBase:', error);

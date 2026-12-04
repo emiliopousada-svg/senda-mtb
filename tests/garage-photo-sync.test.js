@@ -89,6 +89,130 @@ function createGarageContext({
     return { garage: module.exports, storage, Cloud, context };
 }
 
+test('garage keeps the legacy history intact when saving the new fleet format', () => {
+    const original = JSON.stringify({ bikeName: 'Original', entries: [{ id: 'service', type: 'chain', date: '2026-10-01' }] });
+    const { storage, context } = createGarageContext({ storageEntries: { mtb_pro_garage: original } });
+    vm.runInContext('garageLoadState(); garagePersist();', context);
+    assert.equal(storage.getItem('mtb_pro_garage'), original);
+    const fleet = JSON.parse(storage.getItem('mtb_pro_garage_fleet_v1'));
+    assert.equal(fleet.bikes[0].bikeName, 'Original');
+    assert.equal(fleet.bikes[0].entries[0].id, 'service');
+});
+
+test('garage schedules a tubeless reminder and deduplicates due maintenance alerts', async () => {
+    const calls = [];
+    const { garage, context } = createGarageContext();
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async checkPermissions() { return { display: 'granted' }; },
+            async cancel(value) { calls.push(['cancel', value]); },
+            async schedule(value) { calls.push(['schedule', value]); }
+        } }
+    } };
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const usage = { version: 1, componentKm: { chain: 1500 } };
+    const fleet = garage.garageNormalizeFleet({ bikes: [{
+        id: 'bike-1', bikeName: 'MTB', usage,
+        entries: [
+            { id: 'tube', type: 'tubeless', date: iso, at: Date.now() },
+            { id: 'chain', type: 'chain', date: iso, at: Date.now() }
+        ]
+    }] });
+    assert.equal(await context.garageScheduleNotifications(fleet), true);
+    assert.equal(calls.filter(call => call[0] === 'schedule').length, 2);
+    assert.equal(await context.garageScheduleNotifications(fleet), true);
+    assert.equal(calls.filter(call => call[0] === 'schedule').length, 3);
+});
+
+test('failed notification cleanup is retried before enabling notifications again', async () => {
+    const { context, storage } = createGarageContext();
+    let fail = true;
+    let cancels = 0;
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async requestPermissions() { return { display: 'granted' }; },
+            async checkPermissions() { if (fail) throw new Error('schedule unavailable'); return { display: 'granted' }; },
+            async cancel() { cancels++; if (fail) throw new Error('cancel unavailable'); },
+            async schedule() {}
+        } }
+    } };
+    context.garageShowStatus = () => {};
+    context.garageRenderNotificationControl = () => {};
+    context.garageLoadState();
+    await context.garageEnableNotifications();
+    assert.equal(storage.getItem('mtb_pro_garage_notifications'), null);
+    assert.ok(JSON.parse(storage.getItem('mtb_pro_garage_notifications_cleanup')).length);
+    fail = false;
+    await context.garageEnableNotifications();
+    assert.equal(storage.getItem('mtb_pro_garage_notifications_cleanup'), null);
+    assert.equal(storage.getItem('mtb_pro_garage_notifications'), '1');
+    assert.ok(cancels >= 2);
+});
+
+test('switching accounts waits to cancel notifications being enabled for the previous account', async () => {
+    const { context, Cloud } = createGarageContext();
+    const calls = [];
+    let releasePermission;
+    let enteredPermission;
+    const entered = new Promise(resolve => { enteredPermission = resolve; });
+    const pending = new Promise(resolve => { releasePermission = resolve; });
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async requestPermissions() { return { display: 'granted' }; },
+            async checkPermissions() { enteredPermission(); await pending; return { display: 'granted' }; },
+            async cancel(value) { calls.push(['cancel', value.notifications.map(item => item.id)]); },
+            async schedule(value) { calls.push(['schedule', value.notifications.map(item => item.id)]); }
+        } }
+    } };
+    context.garageShowStatus = () => {};
+    context.garageRenderNotificationControl = () => {};
+    context.garageLoadState();
+    context.garageSwitchAccount(Cloud.uid, Cloud.server);
+    vm.runInContext("garageState.entries.push(garageNormalizeEntry({ id: 'tube', type: 'tubeless', date: garageTodayIso(), at: Date.now() })); garagePersist()", context);
+    const oldId = context.garageNotificationId('default', 0);
+    const enabling = context.garageEnableNotifications();
+    await entered;
+    Cloud.uid = 'other';
+    context.garageSwitchAccount(Cloud.uid, Cloud.server);
+    releasePermission();
+    await enabling;
+    await vm.runInContext('garageNotificationQueue', context);
+    const scheduled = calls.findIndex(([type, ids]) => type === 'schedule' && ids.includes(oldId));
+    assert.ok(scheduled >= 0);
+    assert.ok(calls.slice(scheduled + 1).some(([type, ids]) => type === 'cancel' && ids.includes(oldId)));
+});
+
+test('an obsolete notification activation does not disable the current account preference', async () => {
+    const { context, storage } = createGarageContext();
+    let releaseQueue;
+    context.pendingQueue = new Promise(resolve => { releaseQueue = resolve; });
+    context.window = { Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+            async requestPermissions() { return { display: 'granted' }; },
+            async checkPermissions() { return { display: 'granted' }; },
+            async cancel() {},
+            async schedule() {}
+        } }
+    } };
+    context.garageShowStatus = () => {};
+    context.garageRenderNotificationControl = () => {};
+    context.garageLoadState();
+    context.garageSwitchAccount('user-1', 'https://pb.example');
+    vm.runInContext('garageNotificationQueue = pendingQueue', context);
+    const enabling = context.garageEnableNotifications();
+    await Promise.resolve();
+    storage.setItem('mtb_pro_garage_account_owner', JSON.stringify(['https://pb.example', 'other']));
+    storage.setItem('mtb_pro_garage_notifications', '1');
+    releaseQueue();
+    await enabling;
+    assert.equal(storage.getItem('mtb_pro_garage_notifications'), '1');
+});
+
 test('garage photo sync converts the pending JPEG without fetching data URLs', async () => {
     let uploadedFile;
     const calls = [];

@@ -1265,7 +1265,11 @@
                         <h2 id="garage-title">Garaje</h2>
                         <p>Apunta las revisiones y el mantenimiento. Los kilómetros se cuentan solos con las salidas que grabas.</p>
                     </header>
-                    <section class="garage-bike" aria-label="Foto de la bici">
+                    <label class="safety-field-row" for="garage-bike-select">Bicicleta activa
+                        <select id="garage-bike-select"></select>
+                    </label>
+                    <button id="garage-bike-add" class="safety-secondary-button" type="button">Añadir bicicleta</button>
+                    <section id="garage-bike-photo-section" class="garage-bike" aria-label="Foto de la bici">
                         <div class="garage-photo" id="garage-photo-frame">
                             <img id="garage-photo" alt="Foto de tu bici" hidden>
                             <label id="garage-photo-placeholder" class="garage-photo-placeholder" for="garage-photo-input">
@@ -1277,10 +1281,10 @@
                             <button id="garage-photo-remove" class="safety-secondary-button" type="button" hidden>Quitar foto</button>
                             <input id="garage-photo-input" class="garage-file-input" type="file" accept="image/jpeg,image/png,image/webp">
                         </div>
-                        <label class="safety-field-row garage-bike-name" for="garage-bike-name">Nombre de la bici
-                            <input id="garage-bike-name" type="text" maxlength="60" placeholder="Ej.: Orbea Oiz" autocomplete="off">
-                        </label>
                     </section>
+                    <label class="safety-field-row garage-bike-name" for="garage-bike-name">Nombre de la bici
+                        <input id="garage-bike-name" type="text" maxlength="60" placeholder="Ej.: Orbea Oiz" autocomplete="off">
+                    </label>
                     <div class="safety-grid garage-grid">
                         <section class="safety-card garage-summary-card" aria-labelledby="garage-summary-title">
                             <h3 id="garage-summary-title">Próxima revisión</h3>
@@ -1297,6 +1301,7 @@
                             <ul id="garage-components" class="garage-components" aria-label="Kilómetros desde el último cambio de cada pieza"></ul>
                             <h4 class="garage-alerts-title">Avisos preventivos</h4>
                             <ul id="garage-preventive-alerts" class="garage-preventive-alerts" aria-label="Avisos preventivos de mantenimiento"></ul>
+                            <button id="garage-notifications-enable" class="safety-secondary-button" type="button">Activar notificaciones</button>
                         </section>
                         <section class="safety-card" aria-labelledby="garage-form-title">
                             <h3 id="garage-form-title">Añadir mantenimiento</h3>
@@ -1319,7 +1324,12 @@
                             <ul id="garage-history" class="garage-history"></ul>
                         </section>
                     </div>
-                    <p class="safety-note">Los datos del garaje se guardan en este móvil.</p>
+                    <p id="garage-sync-status" class="safety-note" role="status" aria-live="polite">El garaje se guarda en este móvil; inicia sesión para sincronizarlo.</p>
+                    <button id="garage-sync-retry" class="safety-secondary-button" type="button">Sincronizar garaje</button>
+                    <div id="garage-sync-actions" hidden>
+                        <button id="garage-sync-use-local" class="safety-secondary-button" type="button">Conservar este móvil</button>
+                        <button id="garage-sync-use-account" class="safety-secondary-button" type="button">Conservar la cuenta</button>
+                    </div>
                 </section>
                 <section id="safety-workspace" class="safety-workspace" aria-labelledby="safety-title" hidden>
                     <button id="safety-back" class="safety-back" type="button">← Más herramientas</button>
@@ -1425,6 +1435,7 @@
             <input type="text" id="modal-input">
             <div class="modal-actions">
                 <button class="btn secondary" id="modal-cancel" type="button">Cancelar</button>
+                <button class="btn secondary" id="modal-extra" type="button" hidden></button>
                 <button class="btn" id="modal-ok" type="button">Aceptar</button>
             </div>
         </div>

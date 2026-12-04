@@ -29,7 +29,7 @@ function loadConfigContext() {
         elements.set(id, el);
         return el;
     };
-    ['modal', 'modal-input', 'modal-ok', 'modal-cancel', 'modal-eyebrow', 'modal-title', 'modal-msg']
+    ['modal', 'modal-input', 'modal-ok', 'modal-cancel', 'modal-extra', 'modal-eyebrow', 'modal-title', 'modal-msg']
         .forEach(makeEl);
     const context = vm.createContext({
         document: { getElementById: id => elements.get(id) || null },
@@ -63,6 +63,21 @@ test('modal queues concurrent calls instead of hanging the first promise', async
     assert.equal(elements.get('modal-msg').textContent, 'Second?');
     elements.get('modal-cancel').click();
     assert.equal(await p2, false);
+});
+
+test('modal offers an optional third action without affecting the next dialog', async () => {
+    const { context, elements } = loadConfigContext();
+    const first = context.modal({ message: 'Short?', extra: 'Discard' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements.get('modal-extra').hidden, false);
+    assert.equal(elements.get('modal-extra').textContent, 'Discard');
+    elements.get('modal-extra').click();
+    assert.equal(await first, 'extra');
+    const second = context.modal({ message: 'Normal?' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements.get('modal-extra').hidden, true);
+    elements.get('modal-cancel').click();
+    assert.equal(await second, false);
 });
 
 test('pauseRecording ignores duplicate calls and negative elapsed deltas', () => {

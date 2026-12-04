@@ -32,7 +32,7 @@ Usa `routeId` como clave primaria. Guarda los blobs de fotos de los POI asociado
 ## 2.4. Otros datos locales
 
 `localStorage` conserva preferencias y algunos datos de funcionalidad, por ejemplo:
-* Garaje: `mtb_pro_garage` y la caché local `mtb_pro_garage_photo`. La imagen se sincroniza como archivo privado `users.bikePhoto`; las claves locales de propietario, archivo remoto y operación pendiente permiten recuperar y reintentar la sincronización por cuenta.
+* Garaje: `mtb_pro_garage` conserva el formato anterior y `mtb_pro_garage_fleet_v1` almacena la flota actual. Se guardan copias y estado de sincronización separados por cuenta, así como copias locales de versiones reemplazadas al resolver conflictos. La imagen `mtb_pro_garage_photo` se sincroniza por separado como archivo privado `users.bikePhoto` y corresponde solo a la bicicleta original.
 * Contactos de seguridad y estado de sincronización: `mtb_pro_safety_contacts` y `mtb_pro_safety_contacts_unsynced`.
 * Preferencias de navegación y seguimiento, además de marcas temporales y cursores de sincronización.
 
@@ -48,6 +48,7 @@ Las colecciones de PocketBase gestionan usuarios, sincronización y vida social 
 | :--- | :--- | :--- | :--- |
 | `users` | Auth | Registro privado (`id = @request.auth.id`; el cliente no puede cambiar `groupCode`) | Datos de perfil del titular; avatar personal y foto de bici son campos separados. `bikePhoto` es JPEG, máximo 450 KiB, y está protegido para el propietario. |
 | `mtb_user_preferences` | Base | Propietario autenticado (`owner = @request.auth.id`) | Preferencias JSON de la cuenta; un registro por propietario. |
+| `mtb_garages` | Base | Sin acceso directo; hooks autenticados `/api/mtb/garage` | Bicicletas y mantenimientos privados, con revisión por cuenta para detectar conflictos. |
 | `routes` | Base | Propietario (`owner = @request.auth.id`) | Copia de seguridad en la nube de rutas privadas. |
 | `map_pois` | Base | Propietario (`owner = @request.auth.id`) | Sincronización de puntos de interés personales. |
 | `live_locations` | Base | Miembros autorizados del mismo grupo | Ubicación efímera para seguimiento grupal; lecturas y escrituras requieren membresía vigente, y se purga automáticamente por `live_cleanup.pb.js`. |

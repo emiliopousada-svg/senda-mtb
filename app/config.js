@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.101'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.102'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -176,10 +176,11 @@ function modal(options) {
             input = null,
             ok = 'Aceptar',
             cancel = 'Cancelar',
+            extra = null,
             variant = null,
             state = null
         } = options || {};
-        const m = $('modal'), inp = $('modal-input'), bOk = $('modal-ok'), bCancel = $('modal-cancel');
+        const m = $('modal'), inp = $('modal-input'), bOk = $('modal-ok'), bCancel = $('modal-cancel'), bExtra = $('modal-extra');
         const eyebrowElement = $('modal-eyebrow');
         const titleElement = $('modal-title');
         eyebrowElement.textContent = eyebrow || '';
@@ -194,6 +195,8 @@ function modal(options) {
         if (input !== null) inp.value = input;
         bOk.textContent = ok;
         bCancel.textContent = cancel;
+        bExtra.hidden = !extra;
+        bExtra.textContent = extra || '';
         m.classList.add('show');
         if (input !== null) setTimeout(() => { inp.focus(); inp.select(); }, 50);
         else if (variant === 'exit') setTimeout(() => bCancel.focus(), 50);
@@ -202,11 +205,12 @@ function modal(options) {
             m.classList.remove('show');
             m.dataset.variant = '';
             m.dataset.state = '';
-            bOk.onclick = bCancel.onclick = inp.onkeydown = null;
+            bOk.onclick = bCancel.onclick = bExtra.onclick = inp.onkeydown = null;
             resolve(v);
         };
         bOk.onclick = () => done(input !== null ? inp.value : true);
         bCancel.onclick = () => done(input !== null ? null : false);
+        bExtra.onclick = () => done('extra');
         inp.onkeydown = e => { if (e.key === 'Enter') bOk.click(); };
     });
     const next = modalQueue.then(run, run);
