@@ -39,3 +39,35 @@ test('a failing subscriber does not block the others', async () => {
     assert.doesNotThrow(() => store.update({ currentPage: 6 }));
     assert.deepEqual(seen, [6]);
 });
+
+test('state updates distinguish missing properties and enumerable symbols', async () => {
+    const { createAppStateStore } = await import('../src/app-state.mjs');
+    const store = createAppStateStore();
+    const marker = Symbol('marker');
+    let notifications = 0;
+    store.subscribe(() => { notifications++; });
+
+    const withUndefined = store.update({ recording: undefined });
+    const withSymbol = store.update({ [marker]: 'active' });
+
+    assert.equal(Object.hasOwn(withUndefined, 'recording'), true);
+    assert.equal(withSymbol[marker], 'active');
+    assert.equal(notifications, 2);
+});
+
+test('nested state updates notify every subscriber in snapshot order', async () => {
+    const { createAppStateStore } = await import('../src/app-state.mjs');
+    const store = createAppStateStore({ currentPage: 0 });
+    const firstSubscriber = [];
+    const secondSubscriber = [];
+    store.subscribe(snapshot => {
+        firstSubscriber.push(snapshot.currentPage);
+        if (snapshot.currentPage === 1) store.update({ currentPage: 2 });
+    });
+    store.subscribe(snapshot => secondSubscriber.push(snapshot.currentPage));
+
+    store.update({ currentPage: 1 });
+
+    assert.deepEqual(firstSubscriber, [1, 2]);
+    assert.deepEqual(secondSubscriber, [1, 2]);
+});

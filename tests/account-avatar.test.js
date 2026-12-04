@@ -6,6 +6,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+function pendingAvatarKey(server, uid = 'user-1') {
+    return `mtb_pro_avatar_pending_${JSON.stringify([server, uid])}`;
+}
+
 function accountProfileContext({ pendingValue = null, warnings = [] } = {}) {
     const inputs = {
         'acc-profile-weight': { value: '' },
@@ -13,7 +17,7 @@ function accountProfileContext({ pendingValue = null, warnings = [] } = {}) {
     };
     const appliedLocations = [];
     const context = vm.createContext({
-        Cloud: { uid: 'user-1' },
+        Cloud: { uid: 'user-1', server: 'server-1' },
         document: { activeElement: null },
         $: id => inputs[id] || null,
         localStorage: { getItem: () => pendingValue },
@@ -101,6 +105,20 @@ test('account avatar uses the app icon when no uploaded avatar exists', () => {
     assert.equal(context.getAccountAvatarUrl(), 'icon-512.png');
 });
 
+test('pending account avatar remains pending while the device is offline', async () => {
+    const context = vm.createContext({
+        Cloud: { uid: 'user-1' },
+        navigator: { onLine: false },
+        localStorage: { getItem() { return null; } }
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    assert.equal(await context.syncPendingAccountAvatar(), false);
+});
+
 test('avatar image processing caps the encoded image at 256 pixels', async () => {
     let canvasSize;
     const context = vm.createContext({
@@ -150,7 +168,7 @@ test('account avatar preview URLs are recreated and revoked with the account pag
         ['mtb_pro_avatar_user-1', 'cached-avatar']
     ]);
     const context = vm.createContext({
-        Cloud: { uid: 'user-1' },
+        Cloud: { uid: 'user-1', server: 'server-1' },
         URL: {
             createObjectURL() {
                 const url = `blob:avatar-${++urlId}`;
@@ -188,13 +206,14 @@ test('deleting an account clears its local avatar cache without touching other a
         ['mtb_pro_avatar_last_uid', 'user-1'],
         ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,deleted'],
         ['mtb_pro_avatar_remote_user-1', 'avatar.jpg'],
-        ['mtb_pro_avatar_pending_user-1', '{"avatar":"pending"}'],
+        [pendingAvatarKey('server-1'), '{"avatar":"pending"}'],
+        [pendingAvatarKey('server-2'), '{"avatar":"other-server"}'],
         ['mtb_pro_avatar_user-2', 'data:image/jpeg;base64,other']
     ]);
     const image = { src: '', hidden: false };
     const placeholder = { hidden: true };
     const context = vm.createContext({
-        Cloud: { uid: 'user-1' },
+        Cloud: { uid: 'user-1', server: 'server-1' },
         document: { activeElement: null },
         $: id => id === 'acc-avatar-image' ? image : id === 'acc-avatar-placeholder' ? placeholder : null,
         localStorage: {
@@ -213,7 +232,8 @@ test('deleting an account clears its local avatar cache without touching other a
     assert.equal(storage.has('mtb_pro_avatar_last_uid'), false);
     assert.equal(storage.has('mtb_pro_avatar_user-1'), false);
     assert.equal(storage.has('mtb_pro_avatar_remote_user-1'), false);
-    assert.equal(storage.has('mtb_pro_avatar_pending_user-1'), false);
+    assert.equal(storage.has(pendingAvatarKey('server-1')), false);
+    assert.equal(storage.has(pendingAvatarKey('server-2')), true);
     assert.equal(storage.has('mtb_pro_avatar_user-2'), true);
     assert.equal(context.getAccountAvatarUrl(), 'icon-512.png');
 });
@@ -233,7 +253,7 @@ test('physical profile can still be saved when the avatar editor is absent', asy
         'acc-profile-age': { value: '34' }
     };
     const context = vm.createContext({
-        Cloud: { uid: 'user-1' },
+        Cloud: { uid: 'user-1', server: 'server-1' },
         $: id => inputs[id] || null,
         document: { activeElement: null },
         localStorage: {
@@ -255,17 +275,19 @@ test('physical profile can still be saved when the avatar editor is absent', asy
 
     await save.onClick();
 
-    const pending = JSON.parse(storage.get('mtb_pro_avatar_pending_user-1'));
+    const pending = JSON.parse(storage.get(pendingAvatarKey('server-1')));
     assert.equal(pending.avatar, '');
     assert.equal(pending.weightKg, '72');
     assert.equal(pending.heightCm, '178');
     assert.equal(pending.age, '34');
+    assert.equal(pending.server, 'server-1');
     assert.equal(save.disabled, false);
 });
 
 test('profile save records explicit public-avatar consent and reuses the local image', async () => {
     const storage = new Map([
-        ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,private-avatar']
+        ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,private-avatar'],
+        [pendingAvatarKey('server-a'), JSON.stringify({ server: 'server-a', avatar: 'other-server-avatar' })]
     ]);
     const save = {
         disabled: false,
@@ -281,7 +303,7 @@ test('profile save records explicit public-avatar consent and reuses the local i
         'acc-avatar-public': { checked: true }
     };
     const context = vm.createContext({
-        Cloud: { uid: 'user-1' },
+        Cloud: { uid: 'user-1', server: 'server-1' },
         $: id => inputs[id] || null,
         document: { activeElement: null },
         localStorage: {
@@ -303,21 +325,29 @@ test('profile save records explicit public-avatar consent and reuses the local i
 
     await save.onClick();
 
-    const pending = JSON.parse(storage.get('mtb_pro_avatar_pending_user-1'));
+    const pending = JSON.parse(storage.get(pendingAvatarKey('server-1')));
     assert.equal(pending.avatar, 'data:image/jpeg;base64,private-avatar');
     assert.equal(pending.avatarPublic, true);
+    assert.equal(pending.server, 'server-1');
+    assert.equal(storage.has(pendingAvatarKey('server-a')), true);
 });
 
 test('avatar sync uploads public copies only with consent and removes them after opt-out', async () => {
     for (const avatarPublic of [true, false]) {
-        const storage = new Map([[
-            'mtb_pro_avatar_pending_user-1',
-            JSON.stringify({ avatar: 'data:image/jpeg;base64,avatar', avatarPublic })
-        ]]);
+        const storage = new Map([
+            [
+                pendingAvatarKey('server-1'),
+                JSON.stringify({ server: 'server-1', avatar: 'data:image/jpeg;base64,avatar', avatarPublic })
+            ],
+            [
+                pendingAvatarKey('server-a'),
+                JSON.stringify({ server: 'server-a', avatar: 'data:image/jpeg;base64,other' })
+            ]
+        ]);
         let upload;
         const context = vm.createContext({
             Blob,
-            Cloud: { uid: 'user-1' },
+            Cloud: { uid: 'user-1', server: 'server-1' },
             FormData,
             localStorage: {
                 getItem(key) { return storage.get(key) || null; },
@@ -348,8 +378,67 @@ test('avatar sync uploads public copies only with consent and removes them after
             assert.equal(upload.get('publicAvatar'), null);
             assert.equal(upload.get('publicAvatar-'), '');
         }
-        assert.equal(storage.has('mtb_pro_avatar_pending_user-1'), false);
+        assert.equal(storage.has(pendingAvatarKey('server-1')), false);
+        assert.equal(storage.has(pendingAvatarKey('server-a')), true);
     }
+});
+
+test('an unowned legacy avatar does not block remote avatars or cross server boundaries', async () => {
+    const storage = new Map([[
+        pendingAvatarKey('server-a'),
+        JSON.stringify({ server: 'server-a', avatar: 'data:image/jpeg;base64,private-avatar' })
+    ], [
+        'mtb_pro_avatar_pending_user-1',
+        JSON.stringify({ avatar: 'data:image/jpeg;base64,unowned-legacy-avatar' })
+    ], [
+        'mtb_pro_avatar_user-1',
+        'cached-remote-avatar'
+    ], [
+        'mtb_pro_avatar_remote_user-1',
+        'avatar.jpg:version-1'
+    ]]);
+    let apiCalls = 0;
+    const context = vm.createContext({
+        Cloud: { uid: 'user-1', server: 'server-b', authGeneration: 1 },
+        localStorage: {
+            getItem(key) { return storage.get(key) || null; },
+            setItem(key, value) { storage.set(key, String(value)); },
+            removeItem(key) { storage.delete(key); }
+        },
+        navigator: { onLine: true },
+        async cloudApi() { apiCalls++; return {}; }
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    assert.equal(await context.syncPendingAccountAvatarNow({ avatar: 'avatar.jpg', updated: 'version-1' }), true);
+    assert.equal(apiCalls, 0);
+    assert.equal(storage.has(pendingAvatarKey('server-a')), true);
+    assert.equal(storage.has('mtb_pro_avatar_pending_user-1'), true);
+});
+
+test('pending avatar signal is regenerated only for its active server and account', () => {
+    const storage = new Map([[
+        pendingAvatarKey('server-a'),
+        JSON.stringify({ server: 'server-a', avatar: 'data:image/jpeg;base64,avatar' })
+    ]]);
+    const enqueued = [];
+    const context = vm.createContext({
+        Cloud: { uid: 'user-1', server: 'server-a', loggedIn: () => true },
+        localStorage: { getItem(key) { return storage.get(key) || null; } },
+        syncOutboxEnqueue: item => enqueued.push(item)
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8'),
+        context
+    );
+
+    assert.equal(context.enqueueActiveAccountAvatarIfPending(), true);
+    context.Cloud.server = 'server-b';
+    assert.equal(context.enqueueActiveAccountAvatarIfPending(), false);
+    assert.deepEqual(enqueued.map(item => item.key), [JSON.stringify(['server-a', 'user-1'])]);
 });
 
 test('private legacy avatar downloads authenticate with the owner token', async () => {

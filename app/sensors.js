@@ -14,12 +14,14 @@ function onHrChange(e) {
         $('m-hr').textContent = '--';
         if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
         setHrConnectionState(true, true, 'Conectado · sin lectura válida, revisa el sensor');
+        if (typeof appStateUpdate === 'function') appStateUpdate({ sensorMetricsUpdatedAt: Date.now() });
         return;
     }
     currentHr = bpm;
     sensorStates.hr.lastReadingAt = Date.now();
     $('m-hr').textContent = bpm;
     if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    if (typeof appStateUpdate === 'function') appStateUpdate({ sensorMetricsUpdatedAt: Date.now() });
     const hrStatus = $('sensor-hr-status');
     if (hrStatus && hrStatus.textContent.includes('sin lectura válida')) {
         setHrConnectionState(true, true, `Conectado: ${(bleDevice && bleDevice.name) || 'Pulsómetro'}`);

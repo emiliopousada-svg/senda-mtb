@@ -1177,8 +1177,9 @@ test('unresolved legacy deletes skip remote downloads without blocking sync prog
         }]
     });
 
-    await context.syncRoutes(true);
+    const syncSucceeded = await context.syncRoutes(true);
 
+    assert.equal(syncSucceeded, true);
     assert.equal(getDownloadedTrackCount(), 0);
     assert.ok(localStorageValues.has('sync-state-routes_sync_cursor'),
         `stored keys: ${Array.from(localStorageValues.keys()).join(', ')}; toasts: ${toasts.join(' | ')}`);
@@ -1689,6 +1690,48 @@ test('registration remains usable when verification email delivery fails and rep
     assert.equal(context.Cloud.loggedIn(), true);
     assert.equal(context.Cloud.emailVerified, false);
     assert.match(toasts[0], /no se pudo enviar el correo de verificación/i);
+});
+
+test('login does not report success when the session changes during outbox flush', async () => {
+    let signalFlush;
+    let finishFlush;
+    const flushStarted = new Promise(resolve => { signalFlush = resolve; });
+    const flushGate = new Promise(resolve => { finishFlush = resolve; });
+    const toasts = [];
+    const { context } = cloudContext(async requestPath => {
+        assert.equal(requestPath, '/api/collections/users/auth-with-password');
+        return {
+            token: 'bearer-token',
+            record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider' }
+        };
+    });
+    const fields = new Map([
+        ['acc-email', { value: 'rider@example.com' }],
+        ['acc-pass', { value: 'secure-password' }]
+    ]);
+    context.$ = id => fields.get(id) || null;
+    context.syncOutboxEnqueue = () => {};
+    context.syncOutboxFlush = async () => {
+        signalFlush();
+        await flushGate;
+    };
+    context.renderAccountProfile = () => {};
+    context.renderAccount = () => {};
+    context.toast = message => toasts.push(message);
+    context.console = { warn() {} };
+    vm.runInContext(
+        sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
+        context
+    );
+
+    const login = context.accAuth(false);
+    await flushStarted;
+    await context.Cloud.clearSession();
+    finishFlush();
+    await login;
+
+    assert.equal(toasts.some(message => /Sesión iniciada/.test(message)), false);
+    assert.match(toasts[0], /cambió durante el inicio de sesión/i);
 });
 
 test('session refresh picks up a completed email verification', async () => {
