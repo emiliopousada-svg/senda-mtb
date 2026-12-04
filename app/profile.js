@@ -335,6 +335,27 @@ function profileUpdateAccountStatus() {
     }
 }
 
+function profileOpenGarage() {
+    if (typeof goToPage === 'function') goToPage(7);
+    if (typeof garageOpenWorkspace === 'function') {
+        garageOpenWorkspace();
+        return;
+    }
+    if (typeof loadAppDomain !== 'function') {
+        console.error('No se pudo abrir el garaje: el dominio de herramientas no está disponible.');
+        return;
+    }
+    void loadAppDomain('tools').then(() => {
+        if (typeof currentPage === 'undefined' || currentPage === 7) {
+            if (typeof garageOpenWorkspace === 'function') garageOpenWorkspace();
+            else console.error('No se pudo abrir el garaje: falta su espacio de trabajo.');
+        }
+    }).catch(error => {
+        console.error('No se pudo cargar el garaje:', error);
+        toast('No se pudo abrir el garaje. Comprueba la conexión e inténtalo de nuevo.');
+    });
+}
+
 function profileBindUI() {
     const editor = document.getElementById('profile-editor');
     const locationInput = document.getElementById('profile-location-input');
@@ -438,10 +459,7 @@ function profileBindUI() {
         }
     });
 
-    document.getElementById('profile-open-garage')?.addEventListener('click', () => {
-        if (typeof goToPage === 'function') goToPage(7);
-        if (typeof garageOpenWorkspace === 'function') garageOpenWorkspace();
-    });
+    document.getElementById('profile-open-garage')?.addEventListener('click', profileOpenGarage);
 }
 
 if (typeof document !== 'undefined') profileBindUI();

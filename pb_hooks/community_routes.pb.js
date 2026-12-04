@@ -7,6 +7,7 @@ function indexCommunityRouteBounds(e) {
         communityRouteElevationGain,
         communityRouteTrimEnds
     } = require(`${__hooks}/community_routes_utils.js`);
+    const { validateJpegWithoutMetadata } = require(`${__hooks}/jpeg_metadata_utils.js`);
     const isSuperuser = e.hasSuperuserAuth();
     if (!isSuperuser && !e.auth) {
         throw new BadRequestError("Inicia sesión para publicar rutas.");
@@ -42,93 +43,12 @@ function indexCommunityRouteBounds(e) {
     }
     e.record.set("trackLocked", trackLocked || e.record.getBool("published"));
     const communityRouteTrimMeters = 150;
-    const communityRouteMaxPhotoBytes = 614400;
-
-    function communityRoutePhotoBytes(file) {
-        const size = Number(file.size);
-        if (!Number.isSafeInteger(size) || size < 4 || size > communityRouteMaxPhotoBytes) {
-            throw new BadRequestError("La foto debe ser un JPEG válido de hasta 600 KB.");
-        }
-
-        const reader = file.reader.open();
-        const bytes = new Uint8Array(size);
-        let offset = 0;
-        try {
-            while (offset < size) {
-                const chunk = new Uint8Array(Math.min(8192, size - offset));
-                const count = reader.read(chunk);
-                if (!Number.isInteger(count) || count <= 0 || count > chunk.length) {
-                    throw new BadRequestError("No se pudo verificar la foto.");
-                }
-                bytes.set(chunk.subarray(0, count), offset);
-                offset += count;
-            }
-        } finally {
-            reader.close();
-        }
-        return bytes;
-    }
-
     function communityRouteValidatePhotoMetadata(file) {
-        const bytes = communityRoutePhotoBytes(file);
-        if (bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-            throw new BadRequestError("La foto debe ser un JPEG válido.");
+        try {
+            return validateJpegWithoutMetadata(file, 614400, "La foto");
+        } catch (error) {
+            throw new BadRequestError(error.clientMessage || error.message);
         }
-
-        let offset = 2;
-        while (offset < bytes.length) {
-            if (bytes[offset] !== 0xff) throw new BadRequestError("La foto debe ser un JPEG válido.");
-            while (offset < bytes.length && bytes[offset] === 0xff) offset++;
-            if (offset >= bytes.length) throw new BadRequestError("La foto debe ser un JPEG válido.");
-
-            const marker = bytes[offset++];
-            if (marker === 0xd9) {
-                if (offset !== bytes.length) throw new BadRequestError("La foto debe ser un JPEG válido.");
-                return;
-            }
-            if (marker === 0xda) {
-                if (offset + 2 > bytes.length) throw new BadRequestError("La foto debe ser un JPEG válido.");
-                const scanLength = bytes[offset] * 256 + bytes[offset + 1];
-                if (scanLength < 2 || offset + scanLength > bytes.length) {
-                    throw new BadRequestError("La foto debe ser un JPEG válido.");
-                }
-                offset += scanLength;
-                let nextMarkerFound = false;
-                while (offset < bytes.length) {
-                    if (bytes[offset] !== 0xff) { offset++; continue; }
-                    const markerStart = offset;
-                    offset++;
-                    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
-                    if (offset >= bytes.length) throw new BadRequestError("La foto debe ser un JPEG válido.");
-                    const scanMarker = bytes[offset];
-                    if (scanMarker === 0x00 || (scanMarker >= 0xd0 && scanMarker <= 0xd7)) {
-                        offset++;
-                        continue;
-                    }
-                    offset = markerStart;
-                    nextMarkerFound = true;
-                    break;
-                }
-                if (!nextMarkerFound) throw new BadRequestError("La foto debe ser un JPEG válido.");
-                continue;
-            }
-            if (marker === 0x01) continue;
-            if (marker === 0x00 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) {
-                throw new BadRequestError("La foto debe ser un JPEG válido.");
-            }
-            if (offset + 2 > bytes.length) throw new BadRequestError("La foto debe ser un JPEG válido.");
-
-            const segmentLength = bytes[offset] * 256 + bytes[offset + 1];
-            if (segmentLength < 2 || offset + segmentLength > bytes.length) {
-                throw new BadRequestError("La foto debe ser un JPEG válido.");
-            }
-            if (marker === 0xe1 || marker === 0xed || marker === 0xfe) {
-                throw new BadRequestError("La foto contiene metadatos; vuelve a exportarla sin EXIF.");
-            }
-            offset += segmentLength;
-        }
-
-        throw new BadRequestError("La foto debe ser un JPEG válido.");
     }
 
     let lines;

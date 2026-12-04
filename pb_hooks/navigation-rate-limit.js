@@ -1,12 +1,16 @@
 const NAVIGATION_RATE_LIMIT_WINDOW_MS = 60 * 1000
 const NAVIGATION_RATE_LIMIT_MAX_REQUESTS = 20
+const NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK = 120
 const NAVIGATION_RATE_LIMIT_MAX_CLIENTS = 10000
 const navigationRequestBuckets = new Map()
+const navigationGlobalWork = []
 let nextCapacitySweepAt = 0
 
-function isNavigationRequestAllowed(ip, nowMs = Date.now()) {
+function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1) {
     const clientIp = String(ip || "").trim()
-    if (!clientIp || clientIp.length > 64 || !Number.isFinite(nowMs)) return false
+    if (!clientIp || clientIp.length > 64 || !Number.isFinite(nowMs)
+        || !Number.isInteger(workUnits) || workUnits < 1
+        || workUnits > NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK) return false
 
     const cutoff = nowMs - NAVIGATION_RATE_LIMIT_WINDOW_MS
     let timestamps = navigationRequestBuckets.get(clientIp) || []
@@ -15,6 +19,17 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now()) {
         navigationRequestBuckets.set(clientIp, timestamps)
         return false
     }
+
+    let activeGlobalWork = 0
+    for (let index = navigationGlobalWork.length - 1; index >= 0; index--) {
+        const request = navigationGlobalWork[index]
+        if (request.timestamp <= cutoff || request.timestamp > nowMs) {
+            navigationGlobalWork.splice(index, 1)
+            continue
+        }
+        activeGlobalWork += request.workUnits
+    }
+    if (activeGlobalWork + workUnits > NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK) return false
 
     if (!navigationRequestBuckets.has(clientIp) && navigationRequestBuckets.size >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
         if (nowMs < nextCapacitySweepAt) return false
@@ -40,6 +55,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now()) {
 
     timestamps.push(nowMs)
     navigationRequestBuckets.set(clientIp, timestamps)
+    navigationGlobalWork.push({ timestamp: nowMs, workUnits })
     return true
 }
 

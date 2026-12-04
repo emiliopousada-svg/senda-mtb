@@ -21,6 +21,34 @@ function queuePendingRouteDelete(pending, deletion, origin = {}) {
     if (!exists) pending.push(entry);
 }
 
+function readDraftChunks(db, prefix, keyPattern, valueField) {
+    return new Promise((resolve, reject) => {
+        if (!db) return reject(new Error('no-db'));
+        try {
+            const tx = db.transaction('kv', 'readonly');
+            const store = tx.objectStore('kv');
+            let entries = [];
+            const keysRequest = store.getAllKeys();
+            keysRequest.onsuccess = () => {
+                entries = keysRequest.result
+                    .filter(key => typeof key === 'string' && keyPattern.test(key))
+                    .map(key => ({ key, index: Number(key.slice(prefix.length)) }))
+                    .sort((a, b) => a.index - b.index)
+                    .map(entry => ({
+                        index: entry.index,
+                        request: store.get(entry.key)
+                    }));
+            };
+            tx.oncomplete = () => resolve(entries.map(entry => ({
+                index: entry.index,
+                [valueField]: entry.request.result
+            })));
+            tx.onerror = () => reject(tx.error || new Error('draft-load-failed'));
+            tx.onabort = () => reject(tx.error || new Error('draft-load-aborted'));
+        } catch (error) { reject(error); }
+    });
+}
+
 const DB = {
     db: null,
     open() {
@@ -374,13 +402,15 @@ const DB = {
         });
     },
     kvKeys()    { return this.run('kv', 'readonly',  s => s.getAllKeys()); },
-    kvSaveDraft(draft, chunks) {
+    kvSaveDraft(draft, pointChunks, poiChunks = [], sensorSampleChunks = []) {
         return new Promise((resolve, reject) => {
             if (!this.db) return reject(new Error('no-db'));
             try {
                 const tx = this.db.transaction('kv', 'readwrite');
                 const store = tx.objectStore('kv');
-                chunks.forEach(chunk => store.put(chunk.points, `draft:points:${chunk.index}`));
+                pointChunks.forEach(chunk => store.put(chunk.points, `draft:points:${chunk.index}`));
+                poiChunks.forEach(chunk => store.put(chunk.poi, `draft:pois:${chunk.index}`));
+                sensorSampleChunks.forEach(chunk => store.put(chunk.samples, `draft:sensor-samples:${chunk.index}`));
                 store.put(draft, 'draft');
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => reject(tx.error || new Error('draft-save-failed'));
@@ -389,32 +419,18 @@ const DB = {
         });
     },
     kvGetDraftPointChunks() {
-        return new Promise((resolve, reject) => {
-            if (!this.db) return reject(new Error('no-db'));
-            try {
-                const tx = this.db.transaction('kv', 'readonly');
-                const store = tx.objectStore('kv');
-                let requests = [];
-                const keysRequest = store.getAllKeys();
-                keysRequest.onsuccess = () => {
-                    const prefix = 'draft:points:';
-                    const entries = keysRequest.result
-                        .filter(key => typeof key === 'string' && /^draft:points:\d+$/.test(key))
-                        .map(key => ({ key, index: Number(key.slice(prefix.length)) }))
-                        .sort((a, b) => a.index - b.index);
-                    requests = entries.map(entry => ({
-                        index: entry.index,
-                        request: store.get(entry.key)
-                    }));
-                };
-                tx.oncomplete = () => resolve(requests.map(entry => ({
-                    index: entry.index,
-                    points: entry.request.result
-                })));
-                tx.onerror = () => reject(tx.error || new Error('draft-load-failed'));
-                tx.onabort = () => reject(tx.error || new Error('draft-load-aborted'));
-            } catch (error) { reject(error); }
-        });
+        return readDraftChunks(this.db, 'draft:points:', /^draft:points:\d+$/, 'points');
+    },
+    kvGetDraftPoiChunks() {
+        return readDraftChunks(this.db, 'draft:pois:', /^draft:pois:\d+$/, 'poi');
+    },
+    kvGetDraftSensorSampleChunks() {
+        return readDraftChunks(
+            this.db,
+            'draft:sensor-samples:',
+            /^draft:sensor-samples:\d+$/,
+            'samples'
+        );
     },
     kvClearDraft() {
         return new Promise((resolve, reject) => {
@@ -427,6 +443,10 @@ const DB = {
                 keysRequest.onsuccess = () => {
                     keysRequest.result.forEach(key => {
                         if (typeof key === 'string' && key.startsWith('draft:points:')) {
+                            store.delete(key);
+                        } else if (typeof key === 'string' && key.startsWith('draft:pois:')) {
+                            store.delete(key);
+                        } else if (typeof key === 'string' && key.startsWith('draft:sensor-samples:')) {
                             store.delete(key);
                         }
                     });

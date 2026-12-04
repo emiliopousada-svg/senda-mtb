@@ -268,3 +268,79 @@ test('poor-accuracy GPS fixes do not update route progress or trigger deviation 
     context.onPos({ coords: { latitude: 42, longitude: -8, accuracy: 10 }, timestamp: 2000 });
     assert.deepEqual(calls, ['match', 'turn']);
 });
+
+test('recorded GPS points include heart rate only while the sensor reading is fresh', () => {
+    const onPosStart = source.indexOf('function onPos(pos) {');
+    const onPosEnd = source.indexOf('\n// ============================================================', onPosStart);
+    assert.notEqual(onPosStart, -1);
+    assert.notEqual(onPosEnd, -1);
+    const onPosSource = source.slice(onPosStart, onPosEnd);
+
+    function recordHeartRate(lastReadingAt) {
+        const points = [];
+        const visualStates = [];
+        const now = Date.now();
+        const context = vm.createContext({
+            MAX_ACC_M: 30,
+            MIN_STEP_M: 4,
+            MAX_SPEED_MS: 25,
+            GPS_MAX_TRACK_GAP_MS,
+            isRecording: true,
+            isPaused: false,
+            autoPaused: false,
+            recordingIndoor: false,
+            followedRoute: null,
+            gpsLocationServiceDisabled: false,
+            gpsLocationUnavailable: false,
+            lastLat: null,
+            lastLon: null,
+            lastAccuracy: null,
+            lastPositionAt: 0,
+            lastCourseFix: null,
+            lastPosSave: now,
+            lastReliableGpsTimestamp: null,
+            pendingGpsTrackBreak: false,
+            currentBleSpeed: null,
+            currentBleSpeedAt: 0,
+            currentHr: 150,
+            currentCadence: null,
+            currentPower: null,
+            sensorStates: {
+                hr: { lastReadingAt },
+                cadence: { lastCadenceAt: 0 },
+                power: { lastReadingAt: 0 }
+            },
+            resumeBreak: false,
+            lastAccepted: { ll: [42, -8], t: 1000 },
+            lastElevationFix: null,
+            points,
+            totalDistance: 0,
+            elev: { reset() {}, add() {} },
+            document: { getElementById: () => null },
+            localStorage: { setItem() {} },
+            gpsSpeedFromFix: () => 0,
+            preferredSpeedKmh: () => 0,
+            scheduleGpsVisualUpdate(state) { visualStates.push(state); },
+            scheduleDraftSave() {},
+            updateAutoPauseMovement() {},
+            updateAutoPauseResume() {},
+            dist: () => 10,
+            publishMyLocation() {},
+            isUsableAltitude: () => false
+        });
+
+        vm.runInContext(onPosSource, context);
+        context.onPos({
+            coords: { latitude: 42, longitude: -7.999, accuracy: 10, speed: 0 },
+            timestamp: 2000
+        });
+        return { heartRate: points[0][4], visualUpdates: visualStates.length };
+    }
+
+    const fresh = recordHeartRate(Date.now() - 1000);
+    assert.equal(fresh.heartRate, 150);
+    assert.equal(fresh.visualUpdates, 1);
+    const stale = recordHeartRate(Date.now() - 6000);
+    assert.equal(stale.heartRate, null);
+    assert.equal(stale.visualUpdates, 1);
+});

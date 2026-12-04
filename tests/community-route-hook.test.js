@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const communityRouteUtils = require('../pb_hooks/community_routes_utils.js');
+const jpegMetadataUtils = require('../pb_hooks/jpeg_metadata_utils.js');
 
 test('community route create hook trims the track and calculates its bounds', () => {
     let createHandler;
@@ -33,6 +34,7 @@ test('community route create hook trims the track and calculates its bounds', ()
                 assert.equal(handlerInvoked, true);
                 return communityRouteUtils;
             }
+            if (name === 'hooks/jpeg_metadata_utils.js') return jpegMetadataUtils;
             assert.equal(name, 'hooks/community_quota_utils.js');
             return { enforceCommunityWriteQuota() {} };
         }
@@ -136,6 +138,7 @@ function communityRouteHookWith(
                 assert.equal(handlerInvoked, true);
                 return communityRouteUtils;
             }
+            if (name === 'hooks/jpeg_metadata_utils.js') return jpegMetadataUtils;
             assert.equal(name, 'hooks/community_quota_utils.js');
             return { enforceCommunityWriteQuota: enforceQuota };
         }

@@ -7,10 +7,6 @@ routerAdd("POST", "/api/mtb/navigation/recalculate", (e) => {
     }
 
     try {
-        const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
-        if (!isNavigationRequestAllowed(e.realIP())) {
-            return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
-        }
         const configuredUrl = String($os.getenv("VALHALLA_URL") || "").trim().replace(/\/+$/, "")
         if (!configuredUrl) {
             return e.json(503, { message: "El servicio de recálculo no está configurado." })
@@ -27,6 +23,11 @@ routerAdd("POST", "/api/mtb/navigation/recalculate", (e) => {
             && typeof point[1] === "number" && isFinite(point[1]) && point[1] >= -180 && point[1] <= 180
         if (!validatePoint(body.origin) || !validatePoint(body.destination)) {
             fail(400, "Las coordenadas de recálculo no son válidas.")
+        }
+
+        const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
+        if (!isNavigationRequestAllowed(e.realIP())) {
+            return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
         }
 
         const response = $http.send({

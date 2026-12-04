@@ -104,10 +104,6 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
     }
 
     try {
-        const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
-        if (!isNavigationRequestAllowed(e.realIP())) {
-            return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
-        }
         const configuredUrl = String($os.getenv("VALHALLA_URL") || "").trim().replace(/\/+$/, "")
         if (!configuredUrl) {
             return e.json(503, { message: "El servicio de indicaciones reales no está configurado." })
@@ -123,10 +119,9 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
         if (!Array.isArray(segments) || segments.length < 1 || segments.length > 4) {
             fail(400, "El trazado no tiene un formato válido.")
         }
-
         let totalPoints = 0
         const maneuvers = []
-        segments.forEach((segment) => {
+        const validatedSegments = segments.map(segment => {
             if (!segment || !Array.isArray(segment.points)
                 || segment.points.length < 2 || segment.points.length > 2000
                 || typeof segment.startDistanceMeters !== "number"
@@ -152,7 +147,15 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
                     type: index === 0 || index === segment.points.length - 1 ? "break" : "through"
                 }
             })
+            return { segment, shape }
+        })
 
+        const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
+        if (!isNavigationRequestAllowed(e.realIP(), Date.now(), validatedSegments.length)) {
+            return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
+        }
+
+        validatedSegments.forEach(({ segment, shape }) => {
             const response = $http.send({
                 method: "POST",
                 url: configuredUrl + "/trace_route",
