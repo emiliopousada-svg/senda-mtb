@@ -169,7 +169,8 @@ test('home omits the recording CTA and adventure tagline but keeps its shortcuts
     assert.match(html, /class="sidebar-link sidebar-record"[^>]*data-recording/);
     assert.doesNotMatch(html, /tools-menu-button|>☷<\/button>/);
     assert.doesNotMatch(actions[1], /hero-connectivity-status/);
-    assert.match(html, /class="hero-topline"[\s\S]*class="eyebrow"[\s\S]*class="hero-connectivity-status"[\s\S]*id="dashboard-network-status"[\s\S]*id="dashboard-gps-status"[\s\S]*class="dashboard-greeting"/);
+    assert.match(html, /class="hero-topline"[\s\S]*class="eyebrow"[\s\S]*class="hero-connectivity-status"[\s\S]*id="dashboard-gps-status"[\s\S]*class="dashboard-greeting"/);
+    assert.doesNotMatch(html, /id="dashboard-network-status"/);
     assert.match(html, /id="home-greeting"[\s\S]*id="home-last-ride"/);
     const latestRoutePanel = html.match(/<article class="dashboard-panel dashboard-map-panel"[\s\S]*?<\/article>/);
     assert.ok(latestRoutePanel);
@@ -383,29 +384,24 @@ test('control center contains recording, sensor, map and miscellaneous settings 
     assert.doesNotMatch(toolsSource, /case 'social'|social-workspace/);
 });
 
-test('home status follows server health rather than the device network alone', () => {
-    const { context, network, accountIndicator } = dashboardContext('TrailRider');
-    assert.notEqual(network.classes.connected, true);
+test('profile status follows server health rather than the device network alone', () => {
+    const { context, accountIndicator } = dashboardContext('TrailRider');
     assert.equal(accountIndicator.classes.connected, undefined);
 
     context.dashboardSetServerStatus('connected');
-    assert.equal(network.classes.connected, true);
+    assert.equal(accountIndicator.classes.connected, true);
     context.dashboardSetServerStatus('offline');
-    assert.equal(network.classes.connected, false);
-    assert.match(network.innerHTML, /Servidor: sin conexión/);
+    assert.equal(accountIndicator.classes.offline, true);
     context.dashboardSetServerStatus('connected');
     context.navigator.onLine = false;
     context.dashboardUpdateNetworkStatus();
-    assert.equal(network.classes.connected, false);
-    assert.equal(network.classes.offline, true);
-    assert.match(network.innerHTML, /Servidor: sin conexión/);
     assert.equal(accountIndicator.classes.connected, false);
     assert.equal(accountIndicator.classes.offline, true);
     assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: sin conexión');
 });
 
 test('server indicator reflects the PocketBase health endpoint response', async () => {
-    const { context, accountIndicator, network } = dashboardContext('TrailRider');
+    const { context, accountIndicator } = dashboardContext('TrailRider');
     let requestedUrl = '';
     context.fetch = async (url, options) => {
         requestedUrl = url;
@@ -421,8 +417,6 @@ test('server indicator reflects the PocketBase health endpoint response', async 
     context.fetch = async () => { throw new Error('server unavailable'); };
     assert.equal(await context.dashboardCheckServerStatus(), false);
     assert.equal(accountIndicator.classes.offline, true);
-    assert.equal(network.classes.offline, true);
-    assert.equal(network.classes.connected, false);
     assert.equal(accountIndicator.attributes['aria-label'], 'Estado del servidor: sin conexión');
 });
 
@@ -443,7 +437,7 @@ test('overlapping health checks for the same server share one request', async ()
 });
 
 test('going offline cancels the health check and ignores a late successful response', async () => {
-    const { context, network } = dashboardContext('TrailRider');
+    const { context, accountIndicator } = dashboardContext('TrailRider');
     let resolveHealth;
     context.fetch = () => new Promise(resolve => { resolveHealth = resolve; });
     const pending = context.dashboardCheckServerStatus();
@@ -451,8 +445,8 @@ test('going offline cancels the health check and ignores a late successful respo
     context.dashboardUpdateNetworkStatus();
     resolveHealth({ ok: true });
     assert.equal(await pending, false);
-    assert.equal(network.classes.connected, false);
-    assert.equal(network.classes.offline, true);
+    assert.equal(accountIndicator.classes.connected, false);
+    assert.equal(accountIndicator.classes.offline, true);
 });
 
 test('changing servers aborts the old health request and ignores its late response', async () => {

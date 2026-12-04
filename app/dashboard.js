@@ -132,14 +132,6 @@ function dashboardSetServerStatus(state, server) {
         const label = indicator.querySelector('span');
         if (label) label.textContent = status[0];
     }
-    const homeStatus = $('dashboard-network-status');
-    if (homeStatus) {
-        homeStatus.classList.toggle('connected', state === 'connected');
-        homeStatus.classList.toggle('offline', state === 'offline');
-        homeStatus.setAttribute('aria-label', status[1]);
-        homeStatus.title = status[1];
-        homeStatus.innerHTML = `<i></i><span>Servidor: ${status[0].toLowerCase()}</span>`;
-    }
 }
 
 let dashboardServerHealthCheckId = 0;

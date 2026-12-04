@@ -267,10 +267,25 @@ test('aggregates elapsed, climbing, sensor and heart-rate zone statistics', () =
     assert.equal(summary.maxPower, 100);
     assert.equal(summary.zoneMeasuredSeconds, 30);
     assert.equal(summary.elapsedTimeSec, 30);
-    assert.equal(summary.stoppedTimeSec, 10);
+    assert.equal(summary.stoppedTimeSec, 0);
+    assert.equal(summary.unknownTimeSec, 10);
     assert.equal(summary.averageAscent, analysis.ascentM);
     assert.ok(summary.vam > 0);
     assert.ok(summary.gradeDistributionKm);
+});
+
+test('uses recorded time categories without treating missing signal as a stop', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 30000).toISOString(),
+        movingTimeSec: 0,
+        timeStats: { movingMs: 12000, stoppedMs: 8000, unknownMs: 10000 },
+        points: [trackPoint(0, 0, 100, 0), trackPoint(0, 0.001, 110, 30)]
+    });
+    assert.equal(analysis.movingTimeSec, 12);
+    assert.equal(analysis.stoppedTimeSec, 8);
+    assert.equal(analysis.unknownTimeSec, 10);
+    assert.equal(analysis.elapsedTimeSec, 30);
 });
 
 test('calculates and aggregates Coggan power-zone time only from valid sensor intervals', () => {

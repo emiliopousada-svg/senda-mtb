@@ -2,7 +2,7 @@
 
 App de ciclismo de montaña con GPS, registro de actividades, mapas offline, importación de rutas GPX/KML/GeoJSON/FIT, exportación GPX/TCX, estadísticas, sensores Bluetooth y funciones sociales.
 
-Versión indicada en el proyecto: **0.2.103**
+Versión indicada en el proyecto: **0.2.104**
 
 ## Identidad y alcance
 
@@ -25,6 +25,8 @@ El proyecto cuenta con especificaciones completas para cada área técnica y de 
 ## Desarrollo
 
 Requisitos: Node.js 22; para Android, JDK 21, Android SDK 36 y Gradle 8.13.
+
+La fusión automática de PR está desactivada: GitHub debe configurar la protección de `main` para exigir la compilación Android y los análisis CodeQL antes de habilitarla de nuevo. Mientras tanto, revisa los resultados de CI antes de fusionar manualmente; desactivar la automatización no impide una fusión manual sin las comprobaciones.
 
 ```sh
 npm ci

@@ -32,9 +32,12 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 * Validación de borradores recuperables (`isDraftRecoverable`) tras cierre forzado de la app.
 * Reconstrucción exacta de tramos (`buildSegments`) garantizando que una pausa manual o caída no dibuje líneas rectas erróneas entre los puntos de corte.
 * Cálculo de velocidad geodésica (`gpsSpeedFromFix`) y filtrado de ruido parado (< 4 m) o saltos imposibles (> 25 m/s).
+* Separación offline de saltos de más de 100 m tras más de dos minutos sin puntos guardados, incluso si llegan posiciones repetidas; no se suma la distancia desconocida y una parada normal no divide el tramo. Es una heurística, no recupera el recorrido omitido.
 * Filtrado de altitud barométrica/vertical (`isUsableAltitude`) descartando lecturas con precisión deficiente (> 15 m) o variaciones irreales (> 5 m/s).
+* Las altitudes que el dispositivo no proporcione o que se descarten quedan sin dato; los mapas offline no aportan por sí mismos un modelo de elevación para rellenarlas.
 * Cálculo de rumbo geodésico (`bearingBetween`) en los 4 cuadrantes cardinales.
-* Comportamiento adaptativo de umbrales de auto-pausa (12–30 m) y auto-reanudación (20–35 m) en función de la precisión GPS.
+* Grabación continua sin pausa automática en todas las actividades; la pausa manual sigue disponible y se suma al tiempo de parada o pausa.
+* Tiempo total, movimiento, parada o pausa y tiempo sin datos: GPS o rueda deben aportar lecturas recientes; la falta de señal y el tiempo entre un borrador y su recuperación quedan como desconocidos. Las rutas antiguas no convierten sus huecos en paradas confirmadas.
 * Configuración de alta precisión GPS en marcha y bajo consumo en parada.
 
 ### 2.3. Mapas Offline y Control de Cuotas (`tests/offline-maps.test.js`)
@@ -76,7 +79,7 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 | :--- | :--- | :--- | :--- |
 | **0** | **Build & Aislamiento** | Compilación de `www/` limpia, sustitución de CDN por ficheros locales, empaquetado de módulos ES con esbuild. Convivencia con app original sin colisión de DB. | Automatizado (`npm run build`) y manual en Android. |
 | **1** | **Persistencia** | Guardado de actividad en IndexedDB tras corte forzado de energía o cierre de app. Recuperación íntegra de la sesión. | Manual / Test de stress en navegador y emulador. |
-| **2** | **GPS & Grabación** | Salida en bicicleta de 60 min con pantalla apagada en Android: cero pérdidas de señal no registradas; auto-pausa y auto-reanudación dentro de los márgenes configurados. | Prueba de campo real con APK debug. |
+| **2** | **GPS & Grabación** | Salida en bicicleta de 60 min con pantalla apagada en Android: comprobar continuidad GPS, pausa manual y separación de movimiento, parada y periodos sin datos. | Prueba de campo real con APK debug. |
 | **3** | **Mapas & Offline** | Carga de mapa sin conexión a internet en zona previamente descargada (IGN); bloqueo de descargas masivas sobre OSM estándar. | Prueba en modo avión. |
 | **4** | **Rutas & Seguimiento** | Importación de fichero GPX externo de >100 km; renderizado de perfil altimétrico en menos de 500 ms; aviso acústico y visual de desvío al separarse >60 m. | Emulador GPS / Ruta simulada. |
 | **5** | **Sensores BLE** | Emparejamiento simultáneo de banda cardíaca y sensor de cadencia; reconexión automática tras apagar y encender el Bluetooth del móvil en menos de 10 s. | Dispositivos BLE reales (Polar/Garmin). |

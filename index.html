@@ -63,6 +63,11 @@
                     <div class="map-live-metric" data-metric="speed" role="button" tabindex="0" aria-label="Velocidad"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 14 16.5 9.5"/><path d="M3 18h18"/><circle cx="12" cy="14" r="1"/></svg></span><strong><span id="m-speed">0.0</span><small> km/h</small></strong><span>Velocidad</span></div>
                     <div class="map-live-metric" data-metric="moving" role="button" tabindex="0" aria-label="Tiempo en movimiento"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span><strong id="m-moving">00:00</strong><span>En movimiento</span></div>
                 </div>
+                <div class="map-live-times" aria-label="Tiempos de actividad">
+                    <span>Total <strong id="m-time">00:00</strong></span>
+                    <span>Parado o pausa <strong id="m-stopped">00:00</strong></span>
+                    <span>Sin datos <strong id="m-unknown">00:00</strong></span>
+                </div>
             </section>
 
             <div id="map"></div>
@@ -146,7 +151,7 @@
                     </svg>
                 </div>
                 <div class="map-bottom-panel-content" id="map-bottom-panel-content">
-                <div class="map-legacy-metric-values" aria-hidden="true"><span id="m-time">00:00</span><span id="m-power">--</span></div>
+                <div class="map-legacy-metric-values" aria-hidden="true"><span id="m-power">--</span></div>
                 <div class="metrics-bar">
                     <div class="map-live-stat m-box" data-metric="map-heart-rate" role="button">
                         <span class="map-live-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5-8.8 11-8.8 11s-8.8-6-8.8-11A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"></path></svg></span>
@@ -212,7 +217,8 @@
                                 <div class="stat-box"><div class="v" id="st-descent">--</div><div class="l">Desnivel negativo</div></div>
                                 <div class="stat-box"><div class="v" id="st-average-speed">--</div><div class="l">Velocidad media</div></div>
                                 <div class="stat-box"><div class="v" id="st-max-speed">--</div><div class="l">Velocidad máxima GPS</div></div>
-                                <div class="stat-box"><div class="v" id="st-stopped-time">--</div><div class="l">Tiempo parado (estimado)</div></div>
+                                <div class="stat-box"><div class="v" id="st-stopped-time">--</div><div class="l">Parado o en pausa</div></div>
+                                <div class="stat-box"><div class="v" id="st-unknown-time">--</div><div class="l">Tiempo sin datos</div></div>
                                 <div class="stat-box"><div class="v" id="st-ride-count">--</div><div class="l">Número de salidas</div></div>
                                 <div class="stat-box"><div class="v" id="st-average-distance">--</div><div class="l">Distancia media/salida</div></div>
                                 <div class="stat-box"><div class="v" id="st-average-ascent">--</div><div class="l">Desnivel medio/salida</div></div>
@@ -924,7 +930,6 @@
                         <div class="hero-topline">
                             <span class="eyebrow">SENDA MTB <i></i> <span class="hero-eyebrow-long">CENTRO DE ACTIVIDAD</span></span>
                             <div class="hero-connectivity-status">
-                                <span id="dashboard-network-status" class="status-chip" aria-live="polite"><i></i>Servidor: comprobando…</span>
                                 <span id="dashboard-gps-status" class="status-chip" aria-live="polite"><i></i>GPS · Buscando</span>
                             </div>
                         </div>

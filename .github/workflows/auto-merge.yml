@@ -10,9 +10,7 @@ permissions:
 
 jobs:
   enable-auto-merge:
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.draft == false
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
       - name: Enable squash auto-merge after required checks pass

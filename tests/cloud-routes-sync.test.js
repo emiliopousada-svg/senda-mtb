@@ -57,6 +57,8 @@ test('private route sync carries description, photo POIs, activity type, and poi
         activityType: 'mtb',
         garageBikeId: 'bike-2',
         garageOwnerIdentity: '["https://pb.example","user-a"]',
+        endedAt: '2026-01-01T10:01:00Z',
+        timeStats: { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 },
         description: 'Sunrise ride',
         points: [[1, 2, 100]],
         pois: [{ lat: 1, lng: 2, caption: 'Photo', photoData: 'encoded-photo' }]
@@ -68,6 +70,8 @@ test('private route sync carries description, photo POIs, activity type, and poi
     assert.equal(track.activityType, 'mtb');
     assert.equal(track.garageBikeId, 'bike-2');
     assert.equal(track.garageOwnerIdentity, '["https://pb.example","user-a"]');
+    assert.equal(track.endedAt, '2026-01-01T10:01:00Z');
+    assert.deepEqual(track.timeStats, { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 });
     assert.equal(track.description, 'Sunrise ride');
     assert.equal(track.pois[0].caption, 'Photo');
     assert.deepEqual(Array.from(track.points[0]), [1, 2, 100]);
@@ -207,6 +211,8 @@ test('private route metadata parser supports the new format and legacy point arr
     const current = context.testRouteDataFromSync({
         format: 2,
         points: [[5, 6], [7, 8]],
+        endedAt: '2026-01-01T10:01:00Z',
+        timeStats: { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 },
         description: 'Private note',
         pois: [{ lat: 5, lng: 6, caption: 'Viewpoint' }]
     });
@@ -214,6 +220,8 @@ test('private route metadata parser supports the new format and legacy point arr
     assert.equal(legacy.hasPrivateMetadata, false);
     assert.equal(legacy.description, null);
     assert.equal(current.hasPrivateMetadata, true);
+    assert.equal(current.endedAt, '2026-01-01T10:01:00Z');
+    assert.deepEqual(current.timeStats, { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 });
     assert.equal(current.description, 'Private note');
     assert.equal(current.pois[0].photo, 'blob');
 });
