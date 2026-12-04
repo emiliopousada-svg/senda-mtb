@@ -119,6 +119,28 @@ test('access migration reconciles drifted rules and protects private route track
     assert.equal(migration.saveCount, collectionNames.length);
 });
 
+test('access migration persists track protection when collection reads return separate instances', () => {
+    const migration = loadMigration();
+    const find = migration.app.findCollectionByNameOrId;
+    migration.app.findCollectionByNameOrId = name => {
+        const collection = find(name);
+        if (!collection.fields) return { ...collection };
+        return {
+            ...collection,
+            fields: {
+                values: collection.fields.values.map(field => ({ ...field })),
+                getByName(fieldName) { return this.values.find(field => field.name === fieldName) || null; }
+            }
+        };
+    };
+    migration.app.save = collection => {
+        const stored = find(collection.name);
+        Object.assign(stored, collection);
+    };
+    migration.run();
+    assert.equal(find('routes').fields.getByName('track').protected, true);
+});
+
 test('access migration is idempotent after one successful reconciliation', () => {
     const migration = loadMigration();
     migration.run();
@@ -130,6 +152,30 @@ test('access migration is idempotent after one successful reconciliation', () =>
 test('access migration fails before changing rules when a required field is missing', () => {
     const migration = loadMigration({ missingField: 'community_segment_efforts' });
     assert.throws(() => migration.run(), /community_segment_efforts\.verified/);
+    assert.equal(migration.saveCount, 0);
+});
+
+test('repair migration protects existing route tracks and is idempotent', () => {
+    let up;
+    const migration = loadMigration();
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'pb_migrations', '1796400001_protect_existing_route_tracks.js'), 'utf8'), vm.createContext({
+        migrate(callback) { up = callback; }
+    }));
+    up(migration.app);
+    assert.equal(migration.routeTrack.protected, true);
+    assert.equal(migration.saveCount, 1);
+    up(migration.app);
+    assert.equal(migration.saveCount, 1);
+});
+
+test('repair migration rejects an incompatible route track field', () => {
+    let up;
+    const migration = loadMigration();
+    migration.routeTrack.type = 'text';
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'pb_migrations', '1796400001_protect_existing_route_tracks.js'), 'utf8'), vm.createContext({
+        migrate(callback) { up = callback; }
+    }));
+    assert.throws(() => up(migration.app), /expected file field/);
     assert.equal(migration.saveCount, 0);
 });
 

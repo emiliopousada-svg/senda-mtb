@@ -9,6 +9,13 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
 const { GPS_MAX_TRACK_GAP_MS } = require('../app/gps.js');
 
+test('Android location checks survive activity stops and do not open dialogs in the background', () => {
+    const plugin = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'emiliopousada', 'sendamtb', 'LocationSettingsPlugin.java'), 'utf8');
+    assert.doesNotMatch(plugin, /\.addOn(?:Success|Failure)Listener\(activity\s*,/);
+    assert.match(plugin, /isAtLeast\(Lifecycle\.State\.RESUMED\)/);
+    assert.match(plugin, /resolveStatus\(call, isLocationEnabled\(\), true\);\s*return;/);
+});
+
 function gpsSettingsContext(plugin) {
     const calls = [];
     const context = vm.createContext({

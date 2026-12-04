@@ -9,6 +9,8 @@ import android.provider.Settings;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -77,9 +79,14 @@ public class LocationSettingsPlugin extends Plugin {
 
         LocationServices.getSettingsClient(activity)
                 .checkLocationSettings(request)
-                .addOnSuccessListener(activity, response -> resolveStatus(call, isLocationEnabled(), true))
-                .addOnFailureListener(activity, error -> {
+                .addOnSuccessListener(response -> resolveStatus(call, isLocationEnabled(), true))
+                .addOnFailureListener(error -> {
                     if (error instanceof ResolvableApiException) {
+                        if (!(activity instanceof LifecycleOwner)
+                                || !((LifecycleOwner) activity).getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                            resolveStatus(call, isLocationEnabled(), true);
+                            return;
+                        }
                         Intent intent = new Intent(getContext(), LocationSettingsResolutionActivity.class);
                         intent.putExtra(
                                 LocationSettingsResolutionActivity.EXTRA_RESOLUTION,

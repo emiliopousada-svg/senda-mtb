@@ -91,6 +91,9 @@ test('pruebas exige MTB_CLOUD_SERVER con HTTPS', () => {
     assert.equal(APP_CONFIG.env, 'staging');
     assert.equal(APP_CONFIG.label, 'Pruebas');
     assert.equal(DEFAULT_CLOUD_SERVER, 'https://pruebas.example.com');
+    for (const server of ['https://mtbpro.ddns.net', 'https://MTBPRO.ddns.net.:8443']) {
+        assert.throws(() => resolveBuildEnvironment({ MTB_APP_ENV: 'staging', MTB_CLOUD_SERVER: server }, configSource), /producción/);
+    }
 });
 
 test('rechaza entornos desconocidos, releases fuera de producción y URLs peligrosas', () => {
@@ -99,6 +102,8 @@ test('rechaza entornos desconocidos, releases fuera de producción y URLs peligr
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'https://otro.example.com', GITHUB_REF: 'refs/tags/v1.0.0' }, configSource), /producción/);
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: "https://a.example.com/x'y" }, configSource), /no permitidos/);
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'https://user:pass@a.example.com' }, configSource), /credenciales/);
+    assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'https://user:private-password@a.example.com?token=private-token' }, configSource), error => !error.message.includes('private-password') && !error.message.includes('private-token'));
+    assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'invalid-private-secret' }, configSource), error => !error.message.includes('invalid-private-secret'));
 });
 
 test('un APP_ENV desconocido en tiempo de ejecución vuelve a producción', () => {

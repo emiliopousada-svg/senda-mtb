@@ -37,6 +37,15 @@ Los nombres siguientes se deducen de las llamadas API del cliente y los hooks in
 - Las marcas de segmentos y rutas se guardan únicamente desde `/api/mtb/community/efforts`: el servidor busca una ruta grabada sincronizada del mismo usuario, lee el archivo privado `routes.track` y recalcula la coincidencia y el tiempo. Los registros históricos sin esa procedencia quedan fuera de podios y lideratos hasta volver a verificarse. Esto comprueba el track sincronizado, pero no certifica el sensor ni impide por sí solo que alguien fabrique un track antes de sincronizarlo.
 - Mantener TLS, proteger credenciales administrativas, configurar copias de seguridad y actualizar PocketBase. No habilitar reglas públicas genéricas para simplificar la integración.
 
+### Proteger tracks de instalaciones existentes
+
+1. Haz una copia de seguridad de `pb_data` y comprueba qué carpeta del NAS está montada como `pb_migrations`. No elimines ni recrees el volumen de datos.
+2. Copia `pb_migrations/1796400001_protect_existing_route_tracks.js` a esa carpeta. Sustituye también las migraciones históricas `1794836004_create_community_route_import_state.js`, `1794837003_restrict_community_route_deletion.js` y `1794837005_reconcile_mtb_collection_access.js` por las versiones corregidas; conserva los demás archivos.
+3. Ejecuta `pocketbase migrate up` con el binario y el directorio de datos del servicio, o reinicia PocketBase si tiene activadas las migraciones automáticas. Comprueba los registros y confirma que se aplicó `1796400001_protect_existing_route_tracks.js`.
+4. En un entorno de ensayo, verifica con dos cuentas que el propietario puede descargar su track con un token y que otra cuenta y una solicitud anónima no pueden acceder a él. Comprueba también que las rutas siguen visibles para sus propietarios.
+
+Las migraciones ya registradas no se ejecutan de nuevo al sustituir sus archivos: la nueva migración `1796400001` es la que protege el campo `routes.track` en instalaciones existentes. Las otras correcciones se aplican al crear instalaciones nuevas o al revertir la migración de borrado. Se han probado en PocketBase 0.40.6 aislado; el estado del NAS debe verificarse por separado.
+
 ## Hooks del repositorio
 
 `pb_hooks/` incluye hooks para apodos, POIs, grupos, limpieza de posiciones, rutas comunitarias, segmentos, rendimiento, navegación e interacciones sociales. Cada handler se ejecuta en un contexto aislado: los helpers deben definirse dentro del handler o cargarse con `require()` desde él. Revísalos y pruébalos junto a las reglas de colección de `https://mtbpro.ddns.net`. La colección de desafíos y el hook de la liga de grupo están desplegados en producción desde la versión 0.2.2; el código de cliente por sí solo no es una frontera de seguridad.

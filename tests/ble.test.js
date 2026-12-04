@@ -21,7 +21,7 @@ function bleContext() {
         window: {}
     });
     vm.runInContext(source, context);
-    return { ble: context.window.MtbBle, calls };
+    return { ble: context.window.MtbBle, calls, client: context.BleClient };
 }
 
 test('BLE connection uses a shorter timeout when one is requested', async () => {
@@ -38,4 +38,72 @@ test('BLE connection keeps its standard timeout when no override is provided', a
     await ble.connect('sensor-1', () => {}, () => {});
 
     assert.deepEqual(calls, [['connect', 'sensor-1', 8000]]);
+});
+
+test('a late disconnect callback cannot remove a new session for the same sensor', async () => {
+    const { ble, client } = bleContext();
+    const callbacks = [];
+    let releaseDisconnect;
+    let enteredDisconnect;
+    let disconnects = 0;
+    const entered = new Promise(resolve => { enteredDisconnect = resolve; });
+    const pending = new Promise(resolve => { releaseDisconnect = resolve; });
+    client.connect = async (_deviceId, callback) => { callbacks.push(callback); };
+    client.stopNotifications = async () => {};
+    client.disconnect = async () => {
+        disconnects++;
+        if (disconnects === 1) { enteredDisconnect(); await pending; }
+    };
+    const first = await ble.connect('sensor-1', () => {}, () => {});
+    const service = ble.services.heartRate;
+    const characteristic = '00002a37-0000-1000-8000-00805f9b34fb';
+    const closing = ble.disconnectCharacteristic('sensor-1', service, characteristic, first);
+    await entered;
+    const second = await ble.connect('sensor-1', () => {}, () => {});
+    callbacks[0]('sensor-1');
+    releaseDisconnect();
+    await closing;
+    await ble.disconnectCharacteristic('sensor-1', service, characteristic, second);
+    assert.equal(disconnects, 2);
+});
+
+test('a new subscription waits for a shared channel to stop and then restarts it', async () => {
+    const { ble, client } = bleContext();
+    let started = 0;
+    let disconnected = 0;
+    let releaseStop;
+    let enteredStop;
+    const entered = new Promise(resolve => { enteredStop = resolve; });
+    const pending = new Promise(resolve => { releaseStop = resolve; });
+    client.startNotifications = async () => { started++; };
+    client.stopNotifications = async () => { enteredStop(); await pending; };
+    client.disconnect = async () => { disconnected++; };
+    const first = await ble.connectCsc('sensor-1', () => {}, () => {});
+    const service = ble.services.cyclingSpeedCadence;
+    const characteristic = '00002a5b-0000-1000-8000-00805f9b34fb';
+    const closing = ble.disconnectCharacteristic('sensor-1', service, characteristic, first);
+    await entered;
+    const connecting = ble.connectCsc('sensor-1', () => {}, () => {});
+    releaseStop();
+    await closing;
+    await connecting;
+    assert.equal(started, 2);
+    assert.equal(disconnected, 0);
+});
+
+test('a disconnect during notification startup does not report a connected sensor', async () => {
+    const { ble, client } = bleContext();
+    let disconnected;
+    let releaseStart;
+    let enteredStart;
+    const entered = new Promise(resolve => { enteredStart = resolve; });
+    const pending = new Promise(resolve => { releaseStart = resolve; });
+    client.connect = async (_deviceId, callback) => { disconnected = callback; };
+    client.startNotifications = async () => { enteredStart(); await pending; };
+    client.disconnect = async () => {};
+    const connecting = ble.connect('sensor-1', () => {}, () => {});
+    await entered;
+    disconnected('sensor-1');
+    releaseStart();
+    await assert.rejects(connecting, /desconect/);
 });

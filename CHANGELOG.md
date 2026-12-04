@@ -5,6 +5,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.103] - 2026-12-04
+
+### Corregido
+* **Privacidad:** protege los archivos de tracks existentes mediante una nueva migración de PocketBase y conserva las restricciones de borrado al revertir migraciones.
+* **Sensores:** evita carreras al reconectar dispositivos Bluetooth y al compartir notificaciones entre sensores.
+* **Android:** evita que la comprobación de ajustes de ubicación quede pendiente al pasar la actividad a segundo plano.
+* **Migraciones y staging:** corrige la creación de la colección de importación en instalaciones nuevas, separa el servidor de producción del entorno de pruebas y evita incluir tokens en errores de red.
+
+### Despliegue
+* **PocketBase:** haz una copia de seguridad y aplica `1796400001_protect_existing_route_tracks.js`; reemplaza también las migraciones históricas corregidas para instalaciones nuevas y futuras reversiones. Consulta `POCKETBASE.md` y comprueba los permisos con cuentas de prueba. La migración se ha probado en PocketBase 0.40.6 aislado, no en el NAS.
+* **Validación:** las carreras Bluetooth y el ciclo de vida Android se han comprobado con pruebas automatizadas y compilación, pero requieren pruebas con sensores y teléfono reales.
+
 ## [0.2.102] - 2026-12-03
 
 ### Añadido

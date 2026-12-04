@@ -20,19 +20,19 @@ function loadEnvironments(configText = fs.readFileSync(CONFIG_PATH, 'utf8')) {
 function validateServer(server, allowLocalHttp) {
     let url;
     try { url = new URL(server); }
-    catch (error) { throw new Error(`MTB_CLOUD_SERVER no es una URL válida: ${server}`); }
+    catch (error) { throw new Error('MTB_CLOUD_SERVER no es una URL válida.'); }
     if (url.username || url.password || url.search || url.hash) {
-        throw new Error(`MTB_CLOUD_SERVER no puede llevar credenciales, parámetros ni fragmento: ${server}`);
+        throw new Error('MTB_CLOUD_SERVER no puede llevar credenciales, parámetros ni fragmento.');
     }
     const localHttp = url.protocol === 'http:' && LOCAL_HTTP_SERVER.test(server);
     if (url.protocol !== 'https:' && !(allowLocalHttp && localHttp)) {
         throw new Error(allowLocalHttp
-            ? `MTB_CLOUD_SERVER debe usar HTTPS o ser un servidor local http://localhost / 127.0.0.1: ${server}`
-            : `MTB_CLOUD_SERVER debe usar HTTPS en este entorno: ${server}`);
+            ? 'MTB_CLOUD_SERVER debe usar HTTPS o ser un servidor local http://localhost / 127.0.0.1.'
+            : 'MTB_CLOUD_SERVER debe usar HTTPS en este entorno.');
     }
     const normalized = `${url.origin}${url.pathname}`.replace(/\/+$/, '');
     // Se escribe dentro de una cadena JS de config.js: no se admiten comillas ni barras invertidas.
-    if (/['"`\\\s]/.test(normalized)) throw new Error(`MTB_CLOUD_SERVER contiene caracteres no permitidos: ${server}`);
+    if (/['"`\\\s]/.test(normalized)) throw new Error('MTB_CLOUD_SERVER contiene caracteres no permitidos.');
     return normalized;
 }
 
@@ -45,6 +45,11 @@ function resolveBuildEnvironment(env = process.env, configText) {
     const settings = environments[name];
     const rawServer = String(env.MTB_CLOUD_SERVER || '').trim();
     const serverOverride = rawServer ? validateServer(rawServer, settings.allowLocalHttpServer) : '';
+    if (name === 'staging' && serverOverride) {
+        const host = new URL(serverOverride).hostname.replace(/\.+$/, '');
+        const productionHost = new URL(environments.production.cloudServer).hostname.replace(/\.+$/, '');
+        if (host === productionHost) throw new Error('MTB_CLOUD_SERVER de staging no puede apuntar a producción.');
+    }
     if (!serverOverride && !settings.cloudServer) {
         throw new Error(`El entorno ${name} no tiene servidor predeterminado: indica MTB_CLOUD_SERVER.`);
     }
