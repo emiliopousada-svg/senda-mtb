@@ -371,8 +371,65 @@ function startTrackingSafely(showToast, useGps, operation) {
     });
 }
 
+function createRecordingTimeTracker(saved, now = Date.now()) {
+    const validMs = value => Number.isFinite(value) && value >= 0 ? value : 0;
+    const totals = {
+        movingMs: validMs(saved && saved.movingMs),
+        stoppedMs: validMs(saved && saved.stoppedMs),
+        unknownMs: validMs(saved && saved.unknownMs)
+    };
+    if (saved && Number.isFinite(saved.at) && now > saved.at) totals.unknownMs += now - saved.at;
+    let lastAt = now;
+    let paused = false;
+    const readings = { gps: null, wheel: null };
+
+    function advance(at) {
+        if (!Number.isFinite(at) || at <= lastAt) return;
+        let cursor = lastAt;
+        while (cursor < at) {
+            const reading = !paused && (readings.wheel && readings.wheel.until > cursor
+                ? readings.wheel : readings.gps && readings.gps.until > cursor ? readings.gps : null);
+            const end = paused || !reading ? at : Math.min(at, reading.until);
+            const key = paused ? 'stoppedMs' : !reading ? 'unknownMs' : reading.moving ? 'movingMs' : 'stoppedMs';
+            totals[key] += end - cursor;
+            cursor = end;
+        }
+        lastAt = at;
+    }
+
+    return {
+        observe(source, speedKmh, at = Date.now()) {
+            if (!Object.prototype.hasOwnProperty.call(readings, source) || !Number.isFinite(at) || at < lastAt) return;
+            advance(at);
+            readings[source] = Number.isFinite(speedKmh) && speedKmh >= 0
+                ? { moving: speedKmh >= 1.8, until: at + 5000 } : null;
+        },
+        pause(value, at = Date.now()) {
+            advance(at);
+            paused = Boolean(value);
+            if (!paused) { readings.gps = null; readings.wheel = null; }
+        },
+        snapshot(at = Date.now()) {
+            advance(at);
+            return { ...totals, at: lastAt };
+        }
+    };
+}
+
+let recordingTimeTracker = null;
+
 function elapsedSec() {
     return Math.floor((movingMs + (segStart ? Date.now() - segStart : 0)) / 1000);
+}
+
+function recordedMovingSec() {
+    return typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? Math.floor(recordingTimeTracker.snapshot().movingMs / 1000)
+        : elapsedSec();
+}
+
+function recordingObserveSpeed(source, speed, at = Date.now()) {
+    if (isRecording && !isPaused && recordingTimeTracker) recordingTimeTracker.observe(source, speed, at);
 }
 
 function recordingCaptureSensorSample(at = Date.now()) {
@@ -411,9 +468,16 @@ function totalSec() {
     return Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : 0;
 }
 function updateTimerDisplay() {
-    $('m-moving').textContent = fmtClock(elapsedSec());
+    const movingSec = typeof recordedMovingSec === 'function' ? recordedMovingSec() : elapsedSec();
+    $('m-moving').textContent = fmtClock(movingSec);
     $('m-time').textContent = fmtClock(totalSec());
-    const movingHours = elapsedSec() / 3600;
+    const times = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? recordingTimeTracker.snapshot() : null;
+    const stopped = $('m-stopped');
+    const unknown = $('m-unknown');
+    if (stopped) stopped.textContent = fmtClock(times ? Math.floor(times.stoppedMs / 1000) : 0);
+    if (unknown) unknown.textContent = fmtClock(times ? Math.floor(times.unknownMs / 1000) : 0);
+    const movingHours = movingSec / 3600;
     $('m-avg-speed').textContent = movingHours > 0 ? (totalDistance / movingHours).toFixed(1) : '0.0';
 }
 
@@ -520,12 +584,7 @@ function updateAutoPauseResume(position, accuracy) {
 
 function startAutoPauseMonitor() {
     clearInterval(autoPauseInterval);
-    autoPauseInterval = setInterval(() => {
-        if (isRecording && !isPaused && autoPauseLastMovementAt !== null
-            && Date.now() - autoPauseLastMovementAt >= AUTO_PAUSE_AFTER_MS) {
-            pauseRecording(true);
-        }
-    }, 1000);
+    autoPauseInterval = null;
 }
 
 function stopAutoPauseMonitor() {
@@ -567,6 +626,7 @@ function resetRecordingState() {
     movingMs = 0;
     segStart = null;
     startedAt = null;
+    recordingTimeTracker = null;
     recordingPois = [];
     showRoutePoisOnMap(followedRoute ? followedRoute.pois : []);
 }
@@ -665,6 +725,7 @@ function startRecording(activityType, indoor = false) {
     if (!recordingIndoor) refreshGpsMode();
     startedAt = new Date().toISOString();
     segStart = Date.now();
+    if (typeof createRecordingTimeTracker === 'function') recordingTimeTracker = createRecordingTimeTracker(null, Date.parse(startedAt));
     $('m-dist').textContent = '0.00';
     $('m-elevation').textContent = '0';
     clearRoutePolylines();
@@ -693,6 +754,7 @@ function pauseRecording(automatic = false) {
         movingMs += Math.max(0, pauseAt - segStart);
         segStart = null;
     }
+    if (typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker) recordingTimeTracker.pause(true);
     isPaused = true;
     autoPaused = automatic;
     resetCadenceDisplay();
@@ -722,6 +784,7 @@ function resumeRecording(automatic = false, position = null) {
     unlockOffRouteSound();
     isPaused = false;
     autoPaused = false;
+    if (typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker) recordingTimeTracker.pause(false);
     if (!recordingIndoor) refreshGpsMode();
     segStart = Date.now();
     resumeBreak = !automatic; // la pausa automática mantiene el track unido; la manual inicia otro tramo
@@ -1005,7 +1068,8 @@ if (typeof btnStop !== 'undefined' && btnStop) {
 
 async function finishRecording() {
     const minDistance = ({ mtb: 0.5, road: 0.5, hiking: 0.1, running: 0.1, horse: 0.2 })[recordingActivityType] ?? 0.5;
-    const currentMovingMs = movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
+    const currentMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? recordingTimeTracker.snapshot().movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
     const isShort = currentMovingMs < 120000 || (!recordingIndoor && totalDistance < minDistance);
     const choice = isShort
         ? await modal({
@@ -1021,7 +1085,8 @@ async function finishRecording() {
         : await modal({ message: '¿Finalizar y guardar esta ruta?', ok: 'Guardar', cancel: 'Seguir grabando' });
     if (choice === false || choice === null) return;
     if (choice === 'extra') {
-        const latestMovingMs = movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
+        const latestMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+            ? recordingTimeTracker.snapshot().movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
         if (latestMovingMs >= 120000 && (recordingIndoor || totalDistance >= minDistance)) {
             const confirmed = await modal({
                 message: 'La actividad ya no es corta. ¿Quieres descartarla sin guardarla?',
@@ -1048,7 +1113,11 @@ async function finishRecording() {
         if (routePhotoProcessing) await routePhotoProcessing;
     }
     if (segStart) { movingMs += Date.now() - segStart; segStart = null; }
-    const sec = Math.round(movingMs / 1000);
+    const finishedAt = Date.now();
+    const timeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? recordingTimeTracker.snapshot(finishedAt) : null;
+    if (timeStats) recordingTimeTracker.pause(true, finishedAt);
+    const sec = Math.round((timeStats ? timeStats.movingMs : movingMs) / 1000);
     let routeSaved = !hasRoute;
     try {
         if (hasRoute) {
@@ -1082,6 +1151,7 @@ async function finishRecording() {
                 name: `${routeActivityPrefix(recordingActivityType, recordingIndoor)}${routeName}`,
                 createdBy: (typeof getRouteNickname === 'function' && getRouteNickname()) || 'Usuario local',
                 startedAt,
+                ...(timeStats ? { endedAt: new Date(finishedAt).toISOString(), timeStats } : {}),
                 movingTimeSec: sec,
                 distanceKm: +totalDistance.toFixed(3),
                 elevationGain: recordingIndoor ? 0 : Math.round(elev.gain),
@@ -1247,9 +1317,12 @@ function scheduleDraftSave(delay = DRAFT_SAVE_DEBOUNCE_MS) {
 function saveDraft() {
     if (!isRecording) return Promise.resolve(true);
     const movingMsSnapshot = draftMovingMs();
+    const timeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? recordingTimeTracker.snapshot() : null;
     if (!pendingDraft
         || pendingDraft.stateVersion !== draftStateVersion
-        || pendingDraft.value.movingMs !== movingMsSnapshot) {
+        || pendingDraft.value.movingMs !== movingMsSnapshot
+        || (timeStats && Math.floor((pendingDraft.value.timeStats?.at || 0) / 1000) !== Math.floor(timeStats.at / 1000))) {
         pendingDraft = {
             sessionId: draftSessionId,
             revision: ++draftRevision,
@@ -1264,6 +1337,7 @@ function saveDraft() {
                 garageOwnerIdentity: recordingGarageOwnerIdentity,
                 indoor: recordingIndoor,
                 movingMs: movingMsSnapshot,
+                timeStats,
                 totalDistance,
                 pois: recordingPois.slice(),
                 sensorSamples: recordingSensorSamples.map(sample => ({ ...sample })),
@@ -1351,6 +1425,14 @@ function restoreDraft(d) {
     draftSavedPointCount = d.format === 2 ? points.length : 0;
     recordingPois = Array.isArray(d.pois) ? d.pois.filter(routePoiCoordinatesValid) : [];
     startedAt = d.startedAt || new Date().toISOString();
+    const restoreAt = Date.now();
+    const oldStartAt = Date.parse(startedAt);
+    const previousTimes = d.timeStats || {
+        unknownMs: Number.isFinite(oldStartAt) ? Math.max(0, restoreAt - oldStartAt) : 0,
+        at: restoreAt
+    };
+    recordingTimeTracker = createRecordingTimeTracker(previousTimes, restoreAt);
+    recordingTimeTracker.pause(true, restoreAt);
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, d.activityType)
         ? d.activityType
         : activityTypeFromName(d.name) || 'mtb';
@@ -1376,9 +1458,11 @@ function restoreDraft(d) {
     resumeBreak = true;
     resetCadenceDisplay();
     setBtnState('paused');
+    startTimers();
+    pauseTimers();
     $('m-dist').textContent = totalDistance.toFixed(2);
     $('m-elevation').textContent = Math.round(elev.gain);
-    $('m-moving').textContent = fmtClock(Math.floor(movingMs / 1000));
+    $('m-moving').textContent = fmtClock(recordedMovingSec());
     $('m-time').textContent = fmtClock(totalSec());
     if (map) {
         renderRecordingSegments(buildSegments(points));
@@ -1502,5 +1586,6 @@ if (typeof module !== 'undefined' && module.exports) {
         autoPauseMovementThreshold,
         autoResumeMovementThreshold,
         isDraftRecoverable,
+        createRecordingTimeTracker,
     };
 }

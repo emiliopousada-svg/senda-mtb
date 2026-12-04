@@ -1484,6 +1484,8 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-live-gps[data-gps-quality="3"],.map-live-gps[data-gps-quality="4"] { color:#28d17c; }
 .map-live-gps i { width:7px; height:7px; border-radius:50%; background:currentColor; box-shadow:0 0 9px currentColor; }
 .map-live-metrics { display:grid; grid-template-columns:repeat(var(--map-live-metric-columns,4),minmax(0,1fr)); padding-top:10px; }
+.map-live-times { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; padding-top:8px; color:#aeb5bf; font-size:.68rem; }
+.map-live-times strong { color:#f5f6f8; font-variant-numeric:tabular-nums; }
 .map-live-metric { display:flex; min-width:0; flex-direction:column; align-items:center; justify-content:center; gap:2px; text-align:center; }
 .map-live-metric[hidden] { display:none !important; }
 .map-live-metric[data-metric] { cursor:pointer; }

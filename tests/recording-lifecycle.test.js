@@ -22,7 +22,8 @@ const {
     buildSegments,
     autoPauseMovementThreshold,
     autoResumeMovementThreshold,
-    isDraftRecoverable
+    isDraftRecoverable,
+    createRecordingTimeTracker
 } = require('../app/recording.js');
 
 const gpsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
@@ -1074,8 +1075,13 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         $: () => ({ textContent: '' }),
         fmtClock: () => '00:00',
         totalSec: () => 0,
+        recordingTimeTracker: null,
+        createRecordingTimeTracker,
+        recordedMovingSec: () => 0,
         resetCadenceDisplay() {},
         setBtnState() {},
+        startTimers() {},
+        pauseTimers() {},
         toast() {},
         map: { fitBounds() {} },
         L: { latLngBounds: () => ({ extend() {}, isValid: () => false }) },
@@ -1170,6 +1176,16 @@ test('draft snapshots preserve and isolate virtual sensor samples', async () => 
     assert.deepEqual(JSON.parse(JSON.stringify(writes[0].draft.sensorSamples)), [
         { elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }
     ]);
+});
+
+test('draft snapshots preserve the time categories for recovery', async () => {
+    const { context, writes } = draftSaveContext([]);
+    const tracker = createRecordingTimeTracker(null, Date.now() - 4000);
+    tracker.observe('wheel', 0, Date.now() - 3000);
+    context.recordingTimeTracker = tracker;
+    await context.saveDraft();
+    assert.ok(writes[0].draft.timeStats.unknownMs >= 1000);
+    assert.ok(writes[0].draft.timeStats.stoppedMs >= 3000);
 });
 
 test('chunked draft hydration validates and combines contiguous point chunks', async () => {
@@ -1623,6 +1639,45 @@ test('buildSegments splits multi-segment tracks on pause breaks without cross-ga
     assert.equal(nullSeparated[1].length, 1);
 });
 
+test('recording time separates movement, stops and missing data', () => {
+    const tracker = createRecordingTimeTracker(null, 1000);
+    tracker.observe('gps', 12, 1000);
+    tracker.observe('gps', 0, 4000);
+    tracker.snapshot(12000);
+    tracker.pause(true, 12000);
+    tracker.pause(false, 14000);
+    const result = tracker.snapshot(15000);
+    assert.equal(result.movingMs, 3000);
+    assert.equal(result.stoppedMs, 7000);
+    assert.equal(result.unknownMs, 4000);
+});
+
+test('recording time prefers fresh wheel speed and preserves unknown recovery time', () => {
+    const tracker = createRecordingTimeTracker(null, 0);
+    tracker.observe('gps', 0, 0);
+    tracker.observe('wheel', 10, 1000);
+    const saved = tracker.snapshot(4000);
+    const recovered = createRecordingTimeTracker(saved, 9000).snapshot(10000);
+    assert.equal(recovered.movingMs, 3000);
+    assert.equal(recovered.stoppedMs, 1000);
+    assert.equal(recovered.unknownMs, 6000);
+});
+
+test('automatic pause monitoring is disabled for all activities', () => {
+    const intervals = [];
+    const context = vm.createContext({
+        autoPauseInterval: 4,
+        clearInterval() {},
+        setInterval(callback) { intervals.push(callback); return intervals.length; }
+    });
+    const start = recordingSource.indexOf('function startAutoPauseMonitor() {');
+    const end = recordingSource.indexOf('\nfunction stopAutoPauseMonitor()', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+    context.startAutoPauseMonitor();
+    assert.equal(context.autoPauseInterval, null);
+    assert.equal(intervals.length, 0);
+});
+
 test('GPS recording splits long fix gaps without counting the unobserved distance', () => {
     function createContext() {
         const context = vm.createContext({
@@ -1719,6 +1774,15 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
     assert.equal(normalContext.points[1][5], null);
     assert.ok(normalContext.totalDistance > 0);
 
+    const timeContext = createContext();
+    const readings = [];
+    timeContext.recordingObserveSpeed = (source, speed) => readings.push([source, speed]);
+    const now = Date.now();
+    timeContext.testOnPos({ coords: { latitude: 42, longitude: -8, accuracy: 5, speed: null }, timestamp: now - 1 });
+    timeContext.testOnPos({ coords: { latitude: 42, longitude: -8, accuracy: 5, speed: 0 }, timestamp: now });
+    timeContext.testOnPos({ coords: { latitude: 42, longitude: -8, accuracy: 5, speed: 0 }, timestamp: now - 10000 });
+    assert.deepEqual(readings, [['gps', null], ['gps', 0]]);
+
     const continuousContext = createContext();
     addFix(continuousContext, 42, 1000);
     for (let timestamp = 2000; timestamp <= 17000; timestamp += 1000) {
@@ -1729,6 +1793,29 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
     assert.equal(continuousContext.points.length, 2);
     assert.equal(continuousContext.points[1][5], null);
     assert.ok(continuousContext.totalDistance > 0);
+
+    const unobservedJumpContext = createContext();
+    addFix(unobservedJumpContext, 42, 1000);
+    for (let timestamp = 11000; timestamp <= 291000; timestamp += 10000) {
+        addFix(unobservedJumpContext, 42, timestamp);
+    }
+    addFix(unobservedJumpContext, 42.0077, 292000);
+
+    assert.equal(unobservedJumpContext.points.length, 2);
+    assert.equal(unobservedJumpContext.points[1][5], 1);
+    assert.equal(unobservedJumpContext.totalDistance, 0);
+    assert.equal(buildSegments(unobservedJumpContext.points).length, 2);
+
+    const longStopContext = createContext();
+    addFix(longStopContext, 42, 1000);
+    for (let timestamp = 11000; timestamp <= 291000; timestamp += 10000) {
+        addFix(longStopContext, 42, timestamp);
+    }
+    addFix(longStopContext, 42.00005, 292000);
+
+    assert.equal(longStopContext.points.length, 2);
+    assert.equal(longStopContext.points[1][5], null);
+    assert.ok(longStopContext.totalDistance > 0);
 
     const recoveredNearLastPointContext = createContext();
     addFix(recoveredNearLastPointContext, 42, 1000);

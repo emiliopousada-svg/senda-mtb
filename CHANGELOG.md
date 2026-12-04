@@ -5,6 +5,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.104] - 2026-12-04
+
+### Mejorado
+* **Grabación:** elimina la pausa automática en todas las actividades y conserva la pausa manual. Muestra los tiempos total, en movimiento, parado o en pausa y sin datos; sincroniza los contadores junto al track privado.
+* **GPS:** separa saltos grandes tras periodos prolongados sin puntos guardados, sin inventar distancia ni recuperar el trazado omitido.
+* **Inicio:** elimina el indicador duplicado del servidor; sigue disponible en el perfil.
+* **Publicación:** desactiva temporalmente la fusión automática hasta configurar comprobaciones obligatorias en GitHub.
+
+### Validación
+* Los tiempos dependen de lecturas recientes de GPS o rueda; los intervalos sin señal y los huecos al recuperar borradores se muestran como tiempo sin datos. La pausa manual cuenta como parada o pausa, no como prueba de inmovilidad física.
+* La continuidad del GPS en segundo plano y los tiempos con sensores reales requieren pruebas en un teléfono Android y con dispositivos Bluetooth.
+
 ## [0.2.103] - 2026-12-04
 
 ### Corregido

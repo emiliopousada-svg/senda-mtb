@@ -695,6 +695,7 @@ function onPos(pos) {
     // Velocidad (siempre visible; 0 en pausa o casi parado)
     const now = Date.now();
     const gpsTimestamp = Number.isFinite(pos.timestamp) ? pos.timestamp : now;
+    const previousSpeedFix = typeof lastGpsSpeedFix !== 'undefined' ? lastGpsSpeedFix : null;
     const calculatedGpsSpeed = gpsSpeedFromFix(ll, gpsTimestamp, accuracy);
     const gpsSpeed = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= MAX_ACC_M
         && Number.isFinite(speed) && speed >= 0 && speed <= MAX_SPEED_MS
@@ -705,6 +706,14 @@ function onPos(pos) {
     if (isPaused || kmh < 0.5) kmh = 0;
 
     const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
+    if (isRecording && !isPaused && !indoorRecording && typeof recordingObserveSpeed === 'function'
+        && hasPreciseFix && Number.isFinite(t) && t <= now && now - t <= 5000) {
+        const validNativeSpeed = Number.isFinite(speed) && speed >= 0 && speed <= MAX_SPEED_MS;
+        const validDerivedSpeed = previousSpeedFix && t > previousSpeedFix.timestamp
+            && t - previousSpeedFix.timestamp <= 10000
+            && geoDist(previousSpeedFix.position, ll) / ((t - previousSpeedFix.timestamp) / 1000) <= MAX_SPEED_MS;
+        recordingObserveSpeed('gps', validNativeSpeed || validDerivedSpeed ? gpsSpeed : null, now);
+    }
     const hasReliableFixGap = reliableFixGapMs > GPS_MAX_TRACK_GAP_MS;
     if (hasReliableFixGap && isRecording && !indoorRecording) pendingGpsTrackBreak = true;
     if (isRecording && !indoorRecording && hasPreciseFix) {
@@ -735,8 +744,9 @@ function onPos(pos) {
         const dt = elapsedMs / 1000;
         if (!Number.isFinite(dt) || dt <= 0) return; // timestamps repetidos, invertidos o inválidos
         if (d / dt > MAX_SPEED_MS) return; // salto imposible
-        if (pendingGpsTrackBreak) {
-            brk = true; // no unir con una línea recta una zona sin fixes GPS válidos
+        const unobservedJump = elapsedMs > 120000 && d > 100;
+        if (pendingGpsTrackBreak || unobservedJump) {
+            brk = true;
         } else {
             add = d / 1000;
         }

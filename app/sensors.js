@@ -196,6 +196,7 @@ function clearSensorReading(type) {
     if (type === 'speed') {
         currentBleSpeed = null;
         currentBleSpeedAt = 0;
+        if (typeof recordingObserveSpeed === 'function') recordingObserveSpeed('wheel', null);
         if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
     }
 }
@@ -634,12 +635,16 @@ function applyCscReading(type, reading) {
                 const wraps = Math.max(0, Math.round((receivedTicks - ticks) / CSC_EVENT_TICKS_PER_WRAP));
                 ticks += wraps * CSC_EVENT_TICKS_PER_WRAP;
             }
+            if (revolutions === 0 && ticks === 0 && typeof recordingObserveSpeed === 'function') {
+                recordingObserveSpeed('wheel', 0, now);
+            }
             const circumference = Number($('sensor-wheel-circumference').value);
             if (ticks > 0 && Number.isFinite(circumference) && circumference >= 500 && circumference <= 3000) {
                 const speedKmh = revolutions * circumference * CSC_EVENT_TICKS_PER_SECOND * 3.6 / (ticks * 1000);
                 if (Number.isFinite(speedKmh) && speedKmh >= 0 && speedKmh <= 90) {
                     currentBleSpeed = speedKmh;
                     currentBleSpeedAt = now;
+                    if (typeof recordingObserveSpeed === 'function') recordingObserveSpeed('wheel', speedKmh, now);
                     scheduleSensorUiUpdate('speed');
                     if (recordingIndoor && isRecording && revolutions > 0
                         && typeof recordingRegisterIndoorWheelMovement === 'function'

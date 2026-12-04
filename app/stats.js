@@ -167,6 +167,7 @@ function statsRenderSummary(summary) {
     statsSetText('st-average-speed', statsValue(summary.averageSpeed, 1, ' km/h'));
     statsSetText('st-max-speed', statsValue(summary.maxSpeed, 1, ' km/h'));
     statsSetText('st-stopped-time', summary.stoppedTimeSec > 0 ? fmtDur(summary.stoppedTimeSec) : (summary.rideCount ? '0h 0m' : '--'));
+    statsSetText('st-unknown-time', summary.rideCount ? fmtDur(summary.unknownTimeSec || 0) : '--');
     statsSetText('st-ride-count', `${summary.rideCount} ${summary.rideCount === 1 ? 'salida' : 'salidas'}`);
     statsSetText('st-average-distance', statsValue(summary.averageDistance, 1, ' km'));
     statsSetText('st-average-duration', Number.isFinite(summary.averageDuration) ? fmtDur(summary.averageDuration) : '--');

@@ -166,3 +166,8 @@ test('el APK debug CI se prepara contra el entorno protegido de staging', () => 
         /^        env:\r?\n          MTB_APP_ENV:\s*staging\r?\n          MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
     );
 });
+
+test('la fusión automática permanece desactivada hasta configurar checks obligatorios', () => {
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/auto-merge.yml'), 'utf8');
+    assert.match(workflow, /^  enable-auto-merge:\r?\n    if: \$\{\{ false \}\}\s*$/m);
+});

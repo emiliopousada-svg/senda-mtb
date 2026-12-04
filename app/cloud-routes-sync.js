@@ -157,6 +157,11 @@ function routeDataFromSync(trackData) {
             ? trackData.activityType
             : null,
         indoor: hasPrivateMetadata && trackData.indoor === true,
+        endedAt: hasPrivateMetadata && typeof trackData.endedAt === 'string'
+            && Number.isFinite(Date.parse(trackData.endedAt)) ? trackData.endedAt : null,
+        timeStats: hasPrivateMetadata && trackData.timeStats && ['movingMs', 'stoppedMs', 'unknownMs'].every(key =>
+            Number.isFinite(trackData.timeStats[key]) && trackData.timeStats[key] >= 0)
+            ? trackData.timeStats : null,
         garageBikeId: hasPrivateMetadata && typeof trackData.garageBikeId === 'string'
             ? trackData.garageBikeId.slice(0, 80) : null,
         garageOwnerIdentity: hasPrivateMetadata && typeof trackData.garageOwnerIdentity === 'string'
@@ -182,6 +187,8 @@ async function routeForm(r) {
         format: 2,
         activityType,
         indoor: route.indoor === true,
+        endedAt: route.endedAt || null,
+        timeStats: route.timeStats || null,
         garageBikeId: String(route.garageBikeId || 'default').slice(0, 80),
         garageOwnerIdentity: String(route.garageOwnerIdentity || '').slice(0, 1000),
         points,
@@ -741,6 +748,8 @@ async function syncRoutes(manual = false) {
                         }
                         if (routeData.hasPrivateMetadata) {
                             remoteIndoor = routeData.indoor === true;
+                            r.endedAt = routeData.endedAt;
+                            r.timeStats = routeData.timeStats;
                             if ((routeData.garageBikeId !== null && routeData.garageBikeId !== undefined && (r.garageBikeId || 'default') !== routeData.garageBikeId)
                                 || (routeData.garageOwnerIdentity !== null && routeData.garageOwnerIdentity !== undefined && (r.garageOwnerIdentity || '') !== routeData.garageOwnerIdentity)) {
                                 if (routeData.garageBikeId != null) r.garageBikeId = routeData.garageBikeId;
@@ -985,6 +994,8 @@ async function syncRoutes(manual = false) {
                             ? rec.activityType
                             : routeData.activityType || activityTypeFromName(rec.name) || 'mtb',
                         indoor: routeData.indoor === true,
+                        endedAt: routeData.endedAt,
+                        timeStats: routeData.timeStats,
                         garageBikeId: routeData.garageBikeId || 'default',
                         garageOwnerIdentity: routeData.garageOwnerIdentity || '',
                         movingTimeSec: rec.movingTimeSec || 0, distanceKm: rec.distanceKm || 0,

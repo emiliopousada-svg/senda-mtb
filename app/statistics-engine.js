@@ -455,10 +455,13 @@
 
         const movingTimeValue = finiteNumber(route.movingTimeSec);
         const storedDistanceKm = finiteNumber(route.distanceKm);
-        const hasRecordedMovingTime = movingTimeValue !== null
+        const timeStats = route.timeStats && ['movingMs', 'stoppedMs', 'unknownMs'].every(key =>
+            Number.isFinite(route.timeStats[key]) && route.timeStats[key] >= 0) ? route.timeStats : null;
+        const hasRecordedMovingTime = timeStats !== null || movingTimeValue !== null
             && (movingTimeValue > 0 || !(storedDistanceKm > 0));
         const movingTimeEstimated = !hasRecordedMovingTime;
-        const movingTimeSec = hasRecordedMovingTime ? Math.max(0, movingTimeValue) : estimatedMovingTimeSec;
+        const movingTimeSec = timeStats ? timeStats.movingMs / 1000
+            : hasRecordedMovingTime ? Math.max(0, movingTimeValue) : estimatedMovingTimeSec;
         const startedAt = Number.isFinite(startTime) ? startTime : NaN;
         const endedAt = route.endedAt == null ? NaN : new Date(route.endedAt).getTime();
         const lastPointTime = sourcePoints.reduce((latest, point) => {
@@ -472,8 +475,11 @@
         const trackElapsedTimeSec = Number.isFinite(startedAt) && elapsedEnd > startedAt
             ? (elapsedEnd - startedAt) / 1000
             : movingTimeSec;
-        const elapsedTimeSec = Math.max(trackElapsedTimeSec, movingTimeSec);
-        const stoppedTimeSec = Math.max(0, elapsedTimeSec - movingTimeSec);
+        const elapsedTimeSec = timeStats
+            ? (timeStats.movingMs + timeStats.stoppedMs + timeStats.unknownMs) / 1000
+            : Math.max(trackElapsedTimeSec, movingTimeSec);
+        const stoppedTimeSec = timeStats ? timeStats.stoppedMs / 1000 : 0;
+        const unknownTimeSec = timeStats ? timeStats.unknownMs / 1000 : Math.max(0, elapsedTimeSec - movingTimeSec);
         const calculatedDistanceKm = distanceM / 1000;
         const distanceKm = route.indoor === true
             ? Math.max(0, storedDistanceKm || 0)
@@ -542,6 +548,7 @@
             movingTimeEstimated,
             elapsedTimeSec,
             stoppedTimeSec,
+            unknownTimeSec,
             ascentM,
             descentM: elevationTracker.loss,
             ascentAvailable: route.indoor !== true && (validAltitudeCount >= 2 || recordedAscent !== null),
@@ -661,6 +668,7 @@
             movingTimeSec,
             elapsedTimeSec: sum('elapsedTimeSec'),
             stoppedTimeSec: sum('stoppedTimeSec'),
+            unknownTimeSec: sum('unknownTimeSec'),
             ascentM: sum('ascentM'),
             descentM: sum('descentM'),
             ascentSampleCount: ascentSamples.length,
