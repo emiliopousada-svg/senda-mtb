@@ -371,8 +371,8 @@ test('calculates and aggregates Coggan power-zone time only from valid sensor in
         movingTimeSec: 60,
         points: [
             trackPoint(0, 0, 100, 0, [null, null, null, null, 100]),
-            trackPoint(0, 0.0001, 100, 30, [null, null, null, null, 200]),
-            trackPoint(0, 0.0002, 100, 60, [null, null, null, null, 300])
+            trackPoint(0, 0.0003, 100, 30, [null, null, null, null, 200]),
+            trackPoint(0, 0.0006, 100, 60, [null, null, null, null, 300])
         ]
     };
     const analysis = engine.analyzeRoute(route, { ftpWatts: 200 });
@@ -394,10 +394,46 @@ test('calculates and aggregates Coggan power-zone time only from valid sensor in
         ...route,
         points: [
             trackPoint(0, 0, 100, 0, [null, null, null, null, 100]),
-            trackPoint(0, 0.0001, 100, 31, [null, null, null, null, 100])
+            trackPoint(0, 0.0003, 100, 31, [null, null, null, null, 100])
         ]
     }, { ftpWatts: 200 });
     assert.equal(longGap.powerZoneMeasuredSeconds, 0);
+});
+
+test('calorie power coverage and mechanical work exclude stationary GPS intervals', () => {
+    const result = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        movingTimeSec: 30,
+        points: [
+            trackPoint(0, 0, 100, 0, [null, null, null, null, 200]),
+            trackPoint(0, 0.001, 100, 10, [null, null, null, null, 200]),
+            trackPoint(0, 0.001, 100, 20, [null, null, null, null, 200]),
+            trackPoint(0, 0.001, 100, 30, [null, null, null, null, 200])
+        ]
+    });
+
+    assert.equal(result.powerZoneMeasuredSeconds, 30);
+    assert.equal(result.measuredPowerMovingSeconds, 10);
+    assert.equal(result.measuredPowerWorkKj, 2);
+
+    const summary = engine.aggregate([result]);
+    assert.equal(summary.measuredPowerMovingSeconds, 10);
+});
+
+test('indoor power work remains usable without wheel-speed or cadence samples', () => {
+    const result = engine.analyzeRoute({
+        indoor: true,
+        movingTimeSec: 20,
+        points: [],
+        sensorSamples: [
+            { elapsedSec: 0, powerWatts: 100 },
+            { elapsedSec: 10, powerWatts: 200 },
+            { elapsedSec: 20, powerWatts: 0 }
+        ]
+    });
+
+    assert.equal(result.measuredPowerMovingSeconds, 20);
+    assert.equal(result.measuredPowerWorkKj, 2.5);
 });
 
 test('marks short power estimates as unreliable instead of presenting them as ride power', () => {

@@ -210,7 +210,7 @@
         let gradeDistanceKm = 0, gradeWeightedSum = 0, maxGrade = null;
         let climbDistanceKm = 0, downhillDistanceKm = 0;
         let climbTimeSec = 0, downhillTimeSec = 0, zoneMeasuredSeconds = 0;
-        let powerZoneMeasuredSeconds = 0, measuredPowerWorkKj = 0;
+        let powerZoneMeasuredSeconds = 0, measuredPowerMovingSeconds = 0, measuredPowerWorkKj = 0;
         let previous = null, currentMapSegment = null;
         let elevationTracker = createElevationTracker({
             threshold: config.elevationThresholdM,
@@ -395,7 +395,10 @@
                 if (previousPower !== null && previousPower >= 0 && previousPower <= 3000
                     && power !== null && power >= 0 && power <= 3000) {
                     powerZoneMeasuredSeconds += deltaSeconds;
-                    measuredPowerWorkKj += ((previousPower + power) / 2) * deltaSeconds / 1000;
+                    if (rawSpeedMps !== null && rawSpeedMps >= 0.5) {
+                        measuredPowerMovingSeconds += deltaSeconds;
+                        measuredPowerWorkKj += ((previousPower + power) / 2) * deltaSeconds / 1000;
+                    }
                     if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
                         const fraction = estimateHeartRateFraction((previousPower + power) / 2, ftpWatts);
                         const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
@@ -505,7 +508,17 @@
                         const previousPower = validSensorValue(previousSample, 'powerWatts', 0, 3000);
                         if (previousPower !== null && power !== null) {
                             powerZoneMeasuredSeconds += deltaSeconds;
-                            measuredPowerWorkKj += ((previousPower + power) / 2) * deltaSeconds / 1000;
+                            const previousSpeed = validSensorValue(previousSample, 'speedKmh', 0, config.maxRecordedSpeedKmh);
+                            const previousCadence = validSensorValue(previousSample, 'cadenceRpm', 1, 250);
+                            const currentCadence = validSensorValue(sample, 'cadenceRpm', 1, 250);
+                            const isMoving = (previousSpeed !== null && speed !== null
+                                && (previousSpeed + speed) / 2 >= 1.8)
+                                || (previousCadence !== null && currentCadence !== null)
+                                || (previousPower + power) / 2 > 0;
+                            if (isMoving) {
+                                measuredPowerMovingSeconds += deltaSeconds;
+                                measuredPowerWorkKj += ((previousPower + power) / 2) * deltaSeconds / 1000;
+                            }
                             if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
                                 const fraction = estimateHeartRateFraction((previousPower + power) / 2, ftpWatts);
                                 const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
@@ -682,6 +695,7 @@
             estimatedHrZoneMeasuredSeconds: estimatedHrZoneSeconds.reduce((total, seconds) => total + seconds, 0),
             powerZoneSeconds,
             powerZoneMeasuredSeconds,
+            measuredPowerMovingSeconds,
             measuredPowerWorkKj,
             estimatedPowerZoneSeconds,
             rejectedGpsPoints
@@ -797,6 +811,7 @@
             estimatedHrZoneMeasuredSeconds: sum('estimatedHrZoneMeasuredSeconds'),
             powerZoneSeconds,
             powerZoneMeasuredSeconds: sum('powerZoneMeasuredSeconds'),
+            measuredPowerMovingSeconds: sum('measuredPowerMovingSeconds'),
             measuredPowerWorkKj: sum('measuredPowerWorkKj'),
             estimatedPowerZoneSeconds,
             estimatedPowerZoneMeasuredSeconds: sum('estimatedPowerSeconds'),

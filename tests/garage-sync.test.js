@@ -209,6 +209,70 @@ for (const choice of ['local', 'remote']) {
     });
 }
 
+test('garage conflict resolution stops if the account changes while the backup is saved', async () => {
+    const server = makeServer();
+    const first = device(server);
+    vm.runInContext("garageState.bikeName = 'Account'; garagePersist()", first.context);
+    await first.context.syncGarageMaintenance();
+    const second = device(server);
+    await second.context.syncGarageMaintenance();
+    vm.runInContext("garageState.bikeName = 'Remote'; garagePersist()", first.context);
+    vm.runInContext("garageState.bikeName = 'Local'; garagePersist()", second.context);
+    await first.context.syncGarageMaintenance();
+    assert.equal(await second.context.syncGarageMaintenance(), false);
+    second.context.modal = async () => true;
+
+    let backupStarted;
+    const started = new Promise(resolve => { backupStarted = resolve; });
+    let finishBackup;
+    const backupWait = new Promise(resolve => { finishBackup = resolve; });
+    second.context.garageStoreConflictBackup = async () => {
+        backupStarted();
+        await backupWait;
+    };
+    const resolving = second.context.garageResolveSyncConflict('remote');
+    await started;
+    second.Cloud.uid = 'bob';
+    second.Cloud.authGeneration++;
+    second.context.garageSwitchAccount('bob', second.Cloud.server);
+    finishBackup();
+
+    assert.equal(await resolving, false);
+    assert.equal(vm.runInContext('garageState.bikeName', second.context), '');
+    assert.equal(JSON.parse(server.records.get('alice').snapshot).bikes[0].bikeName, 'Remote');
+});
+
+test('garage conflict resolution preserves edits made while the backup is saved', async () => {
+    const server = makeServer();
+    const first = device(server);
+    vm.runInContext("garageState.bikeName = 'Account'; garagePersist()", first.context);
+    await first.context.syncGarageMaintenance();
+    const second = device(server);
+    await second.context.syncGarageMaintenance();
+    vm.runInContext("garageState.bikeName = 'Remote'; garagePersist()", first.context);
+    vm.runInContext("garageState.bikeName = 'Local'; garagePersist()", second.context);
+    await first.context.syncGarageMaintenance();
+    assert.equal(await second.context.syncGarageMaintenance(), false);
+    second.context.modal = async () => true;
+
+    let backupStarted;
+    const started = new Promise(resolve => { backupStarted = resolve; });
+    let finishBackup;
+    const backupWait = new Promise(resolve => { finishBackup = resolve; });
+    second.context.garageStoreConflictBackup = async () => {
+        backupStarted();
+        await backupWait;
+    };
+    const resolving = second.context.garageResolveSyncConflict('remote');
+    await started;
+    vm.runInContext("garageState.bikeName = 'Edited during backup'; garagePersist()", second.context);
+    finishBackup();
+
+    assert.equal(await resolving, false);
+    assert.equal(vm.runInContext('garageState.bikeName', second.context), 'Edited during backup');
+    assert.equal(JSON.parse(server.records.get('alice').snapshot).bikes[0].bikeName, 'Remote');
+});
+
 test('switching accounts while a request is pending cannot upload to the new account', async () => {
     const server = makeServer();
     const first = device(server);

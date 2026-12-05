@@ -1001,6 +1001,12 @@ async function garageResolveSyncConflict(choice) {
             return false;
         }
         await garageStoreConflictBackup(conflict.identity, choice === 'local' ? remote.snapshot : conflict.localSnapshot);
+        if (!isCurrent()) return false;
+        if (garageSyncSnapshot(garageFleet) !== conflict.localSnapshot) {
+            garageSetSyncStatus('El garaje volvió a cambiar. Sincroniza de nuevo antes de elegir.');
+            garageQueueSync();
+            return false;
+        }
         if (choice === 'local') {
             const saved = await cloudApi('/api/mtb/garage', 'POST', {
                 revision: remote.revision, snapshot: conflict.localSnapshot

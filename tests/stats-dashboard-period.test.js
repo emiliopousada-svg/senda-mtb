@@ -65,19 +65,19 @@ test('power-zone bars and totals keep measured and estimated power separate', ()
         {
             route: { id: 'measured', activityType: 'mtb' },
             movingTimeSec: 3600,
-            powerZoneMeasuredSeconds: 2880,
+            measuredPowerMovingSeconds: 2880,
             measuredPowerWorkKj: 120
         },
         {
             route: { id: 'partial', activityType: 'mtb' },
             movingTimeSec: 3600,
-            powerZoneMeasuredSeconds: 2879,
+            measuredPowerMovingSeconds: 2879,
             measuredPowerWorkKj: 90
         },
         {
             route: { id: 'no-power', activityType: 'mtb' },
             movingTimeSec: 3600,
-            powerZoneMeasuredSeconds: 0,
+            measuredPowerMovingSeconds: 0,
             measuredPowerWorkKj: 0
         }
     ]);

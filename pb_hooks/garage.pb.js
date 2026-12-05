@@ -1,5 +1,3 @@
-const GARAGE_MAX_SNAPSHOT_CHARS = 10000000
-
 routerAdd("GET", "/api/mtb/garage", (e) => {
     try {
         const records = $app.findRecordsByFilter("mtb_garages", "owner = {:owner}", "", 1, 0, { owner: e.auth.id }) || []
@@ -13,6 +11,7 @@ routerAdd("GET", "/api/mtb/garage", (e) => {
 
 routerAdd("POST", "/api/mtb/garage", (e) => {
     try {
+        const GARAGE_MAX_SNAPSHOT_CHARS = 10000000
         const body = new DynamicModel({ revision: -1, snapshot: "" })
         e.bindBody(body)
         const revision = Number(body.revision)

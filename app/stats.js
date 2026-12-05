@@ -282,9 +282,9 @@ function statsRenderPerformance(summary, analyses) {
     } else {
         const calories = analyses.reduce((total, item) => {
             const met = STATS_MET_VALUES[activityTypeForRoute(item.route)];
-            const powerCoverage = Number.isFinite(item.powerZoneMeasuredSeconds)
+            const powerCoverage = Number.isFinite(item.measuredPowerMovingSeconds)
                 && Number.isFinite(item.movingTimeSec) && item.movingTimeSec > 0
-                ? item.powerZoneMeasuredSeconds / item.movingTimeSec
+                ? item.measuredPowerMovingSeconds / item.movingTimeSec
                 : 0;
             const hasReliableMeasuredPower = powerCoverage >= STATS_MEASURED_POWER_CALORIE_MIN_COVERAGE
                 && Number.isFinite(item.measuredPowerWorkKj) && item.measuredPowerWorkKj >= 0;

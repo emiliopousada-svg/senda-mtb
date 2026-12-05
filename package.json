@@ -1,6 +1,6 @@
 {
   "name": "senda-mtb",
-  "version": "0.2.108",
+  "version": "0.2.109",
   "private": true,
   "description": "senda-mtb: rutas, GPS, mapas offline y comunidad",
   "scripts": {

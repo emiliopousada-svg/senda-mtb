@@ -30,10 +30,17 @@ function loadHook() {
         console: { error() {} }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'pb_hooks', 'garage.pb.js'), 'utf8'), context);
-    const request = (method, owner, body = {}) => routes.get(method).handler({
-        auth: { id: owner }, bindBody(model) { Object.assign(model, body); },
-        json(status, value) { return { status, value }; }
-    });
+    const request = (method, owner, body = {}) => {
+        const handler = vm.runInNewContext(`(${routes.get(method).handler.toString()})`, {
+            $app: app, Record,
+            DynamicModel: class { constructor(value) { Object.assign(this, value); } },
+            console: { error() {} }
+        });
+        return handler({
+            auth: { id: owner }, bindBody(model) { Object.assign(model, body); },
+            json(status, value) { return { status, value }; }
+        });
+    };
     return { request, routes };
 }
 
