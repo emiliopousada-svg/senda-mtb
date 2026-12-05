@@ -5,6 +5,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.109] - 2026-12-05
+
+### Corregido
+* **Garaje:** vuelve a validar la cuenta y la flota local tras guardar la copia de un conflicto, evitando mezclar cuentas o sobrescribir ediciones concurrentes.
+* **PocketBase:** mantiene el límite de snapshots dentro del handler para que siga disponible en el contexto aislado de cada petición.
+* **Calorías:** excluye las pausas de la cobertura y el trabajo mecánico usados para estimar calorías con potencia medida.
+
 ## [0.2.108] - 2026-12-04
 
 ### Mejorado
