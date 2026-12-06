@@ -2228,9 +2228,10 @@ test('gpsSpeedFromFix calculates realistic speeds and discards poor fixes', () =
     const speed = gpsSpeedFromFix([42.00018, -8.0], 3000, 8);
     assert.ok(speed > 30 && speed < 40, `Velocidad esperada ~36 km/h, obtenida: ${speed}`);
 
-    // Un desplazamiento inferior al umbral no basta para confirmar una parada.
+    // Un desplazamiento inferior al umbral conserva brevemente la última velocidad válida.
     const jitterSpeed = gpsSpeedFromFix([42.00019, -8.0], 4000, 8);
-    assert.equal(jitterSpeed, null);
+    assert.ok(jitterSpeed > 30 && jitterSpeed < 40,
+        `Velocidad conservada ~36 km/h, obtenida: ${jitterSpeed}`);
 
     // Salto imposible de GPS (> 90 km/h = 25 m/s): 1000 metros en 1 segundo -> da 0 km/h
     const jumpSpeed = gpsSpeedFromFix([42.01000, -8.0], 5000, 8);

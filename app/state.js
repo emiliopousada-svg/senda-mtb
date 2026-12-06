@@ -17,6 +17,7 @@ let movingMs = 0, segStart = null, timerInterval = null, draftInterval = null;
 let totalDistance = 0, elev = makeElevTracker();
 let points = [], lastAccepted = null, resumeBreak = false, startedAt = null;
 let lastLat = null, lastLon = null, lastAccuracy = null, lastPositionAt = 0, following = true, firstFix = false, lastPosSave = 0;
+let lastGpsFixAccuracy = null, lastGpsFixAt = 0;
 let lastHeading = null; // Último rumbo GPS válido; se conserva al detenerse.
 let lastCourseFix = null; // Posición de referencia para calcular el rumbo si el GPS nativo no lo da.
 let lastGpsSpeedKmh = 0;

@@ -232,6 +232,43 @@ test('route guidance starts background GPS on screen lock without losing the for
     assert.deepEqual(calls, ['startBgWatcher']);
 });
 
+test('manual pause does not start a route-guidance watcher without a followed route', () => {
+    const calls = [];
+    const listeners = new Map();
+    const context = vm.createContext({
+        document: {
+            visibilityState: 'hidden',
+            getElementById: () => null,
+            addEventListener: (name, callback) => listeners.set(name, callback)
+        },
+        window: { addEventListener() {} },
+        followedRoute: null,
+        isRecording: true,
+        isPaused: true,
+        gpsBackgroundIsActive: () => false,
+        gpsRecenterPending: false,
+        pendingGpsVisualState: null,
+        startBgWatcher: () => { calls.push('startBgWatcher'); return Promise.resolve(false); },
+        clearGpsWatch: () => calls.push('clearGpsWatch'),
+        startGps: () => calls.push('startGps'),
+        pauseGpsVisualUpdates() {},
+        scheduleRouteRenderFrame() {},
+        resumeGpsAfterForeground() {}
+    });
+    const refreshStart = source.indexOf('function refreshGpsMode() {');
+    const refreshEnd = source.indexOf('\nasync function resumeGpsAfterForeground', refreshStart);
+    const listenerStart = source.indexOf("if (typeof document !== 'undefined') {", refreshEnd);
+    const listenerEnd = source.indexOf('\nfunction bearingBetween', listenerStart);
+    vm.runInContext(
+        `${source.slice(refreshStart, refreshEnd)}\n${source.slice(listenerStart, listenerEnd)}`,
+        context
+    );
+
+    listeners.get('visibilitychange')();
+
+    assert.deepEqual(calls, []);
+});
+
 test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse than the recording limit', () => {
     const onPosStart = source.indexOf('function onPos(pos) {');
     const sectionStart = source.indexOf('// ====', onPosStart);
@@ -282,6 +319,12 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             updateAutoPauseMovement: (position, fixAccuracy) => autoPauseFixes.push([position, fixAccuracy]),
             updateAutoPauseResume() {},
             dist: () => 0,
+            geoDist: (from, to) => {
+                const latScale = 111139;
+                const latDelta = (to[0] - from[0]) * latScale;
+                const lonDelta = (to[1] - from[1]) * latScale * Math.cos(from[0] * Math.PI / 180);
+                return Math.sqrt(latDelta * latDelta + lonDelta * lonDelta);
+            },
             publishMyLocation() {}
         });
 
@@ -349,7 +392,7 @@ test('poor-accuracy GPS fixes do not update route progress or trigger deviation 
     assert.deepEqual(calls, []);
 
     context.onPos({ coords: { latitude: 42, longitude: -8, accuracy: 10 }, timestamp: 2000 });
-    assert.deepEqual(calls, ['match', 'turn']);
+    assert.deepEqual(calls, ['match', 'turn', 'offroute']);
 });
 
 test('recorded GPS points include heart rate only while the sensor reading is fresh', () => {
