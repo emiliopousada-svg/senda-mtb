@@ -59,11 +59,16 @@ function dashboardUpdateNav(page = currentPage) {
 
 function dashboardUpdateGpsStatus() {
     const status = $('dashboard-gps-status');
-    const accuracy = Number(lastAccuracy);
+    const accuracy = typeof lastGpsFixAccuracy !== 'undefined'
+        ? (Number.isFinite(lastGpsFixAccuracy) ? Number(lastGpsFixAccuracy) : null)
+        : Number(typeof lastAccuracy !== 'undefined' ? lastAccuracy : null);
     const locationDisabled = typeof gpsLocationServiceDisabled !== 'undefined' && gpsLocationServiceDisabled;
     const staleAfterMs = typeof GPS_SIGNAL_STALE_MS === 'number' ? GPS_SIGNAL_STALE_MS : 15000;
-    const positionIsStale = firstFix && typeof lastPositionAt === 'number' && Number.isFinite(lastPositionAt)
-        && Date.now() - lastPositionAt > staleAfterMs;
+    const positionTimestamp = typeof lastGpsFixAt !== 'undefined' && Number.isFinite(lastGpsFixAt) && lastGpsFixAt > 0
+        ? lastGpsFixAt
+        : (typeof lastPositionAt !== 'undefined' ? lastPositionAt : 0);
+    const positionIsStale = firstFix && typeof positionTimestamp === 'number' && Number.isFinite(positionTimestamp)
+        && positionTimestamp > 0 && Date.now() - positionTimestamp > staleAfterMs;
     const locationUnavailable = (typeof gpsLocationUnavailable !== 'undefined' && gpsLocationUnavailable)
         || positionIsStale;
     const quality = !firstFix || positionIsStale || !Number.isFinite(accuracy) || accuracy < 0

@@ -7,6 +7,25 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.113] - 2026-12-06
+
+### Corregido
+* **Pausa GPS:** impide que una pausa manual sin ruta seguida vuelva a iniciar el watcher de “Siguiendo tu ruta” y deja activos solo los modos necesarios mientras la grabación está activa o se mantiene una ruta seguida.
+* **Velocidad derivada:** conserva hasta tres segundos la última velocidad derivada válida cuando nuevos fixes no superan el desplazamiento mínimo, evitando caídas intermitentes a cero sin velocidad nativa.
+* **Posición conocida:** separa la ubicación utilizable para SOS de la precisión exigida por la grabación. Solo acepta para la posición conocida fixes con precisión declarada de hasta 500 m y conserva el último punto fiable; fixes peores no reemplazan la ubicación.
+* **Rumbo:** exige precisión GPS válida antes de aplicar rumbo nativo o derivado y reutiliza la distancia de distancia compartida fuera del bundle global.
+* **Ruido GPS:** aplica un paso dinámico mínimo basado en la precisión del fix, con un mínimo de 4 m, para reducir la incorporación de jitter mientras permanece detenido.
+* **Desvío de ruta:** conserva los avisos y el chequeo de desvío al seguir una ruta aunque no exista una grabación activa.
+* **Desnivel:** no reinicia el suavizado ni la referencia al recibir una altitud nula; el reinicio sigue reservado al cambio explícito de tramo.
+* **Cálculo de velocidad:** reutiliza el valor derivado calculado para validar las muestras de velocidad enviadas al motor de grabación y añade la velocidad conservada a las pruebas.
+* **Código muerto:** elimina el arranque residual del monitor de auto-pausa ya desactivado.
+
+### Validación
+* **Pruebas:** incorpora regresiones para pausa manual sin ruta, desvío durante seguimiento, continuidad de elevación y conservación breve de velocidad derivada.
+* **Calidad:** incluye revisión CodeRabbit de los cambios pendientes y pruebas completas antes de publicar.
+
+## [0.2.112] - 2026-12-06
+
 ### Corregido
 * **Mapas offline:** busca teselas de respaldo en un solo lote de IndexedDB y propaga la cancelación a las descargas de grafos en curso.
 * **Catálogo offline:** indica cuando el catálogo de grafos todavía no está publicado para el servidor configurado.

@@ -749,7 +749,6 @@ function startRecording(activityType, indoor = false) {
     clearLastRideMapPreview();
     setBtnState('recording');
     startTimers();
-    startAutoPauseMonitor();
     startRideAdvisories();
     following = true;
     updateCenterBtn();

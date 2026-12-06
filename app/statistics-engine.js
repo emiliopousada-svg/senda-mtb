@@ -78,7 +78,6 @@
             add(value) {
                 const altitude = finiteNumber(value);
                 if (altitude === null || altitude < minAltitude || altitude > maxAltitude) {
-                    this.reset();
                     return null;
                 }
                 samples.push(altitude);

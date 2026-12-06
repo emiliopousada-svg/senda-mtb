@@ -531,6 +531,17 @@ test('keeps estimates only when altitude and moving-time coverage are sufficient
     assert.equal(incomplete.estimatedPowerSeconds, 0);
 });
 
+test('elevation tracker preserves continuity across null altitude samples', () => {
+    const tracker = engine.createElevationTracker({ threshold: 1, smoothingWindow: 1 });
+
+    tracker.add(100);
+    tracker.add(null);
+    tracker.add(105);
+
+    assert.equal(tracker.gain, 5);
+    assert.equal(tracker.loss, 0);
+});
+
 test('real power and heart-rate samples suppress their corresponding estimates', () => {
     const route = {
         startedAt: new Date(timestamp).toISOString(),
