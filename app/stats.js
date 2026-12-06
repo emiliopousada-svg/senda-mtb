@@ -21,6 +21,8 @@ let statsAge = null;
 let statsHeightCm = null;
 let statsHeartRateMax = null;
 let statsHeartRateMaxCustom = false;
+let statsHeartRatePreferenceGeneration = 0;
+let statsHeartRateStorageReady = Promise.resolve();
 let statsPowerFtp = null;
 let statsAnalysisCache = new WeakMap();
 const STATS_DEFAULT_RIDER_WEIGHT_KG = 75;
@@ -183,7 +185,94 @@ function statsConfiguredNumber(id, min, max) {
     return Number.isFinite(value) && value >= min && value <= max ? value : null;
 }
 
+function statsNativeSecureStorage() {
+    const nativeApp = typeof window !== 'undefined' ? window.MTBNativeApp : null;
+    if (!nativeApp || typeof nativeApp.isNativePlatform !== 'function' || !nativeApp.isNativePlatform()) {
+        return null;
+    }
+    if (typeof nativeApp.getSecureItem !== 'function'
+        || typeof nativeApp.setSecureItem !== 'function'
+        || typeof nativeApp.removeSecureItem !== 'function') {
+        throw new Error('El almacenamiento seguro nativo no está disponible.');
+    }
+    return nativeApp;
+}
+
+function statsValidHeartRateMax(value) {
+    const number = Number(value);
+    return Number.isInteger(number) && number >= 100 && number <= 240 ? number : null;
+}
+
+async function statsLoadSecureHeartRateMax(generation, legacyValue, legacyCustom) {
+    try {
+        const nativeApp = statsNativeSecureStorage();
+        if (!nativeApp) {
+            const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+            if ((legacyCustom || statsAge === null) && legacyHeartRateMax !== null) {
+                statsHeartRateMax = legacyHeartRateMax;
+                statsHeartRateMaxCustom = true;
+                $('stats-hr-max-config').value = legacyHeartRateMax;
+                statsAnalysisCache = new WeakMap();
+                refreshStats();
+                if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+            }
+            return;
+        }
+        let storedValue = await nativeApp.getSecureItem('statsHeartRateMax');
+        let heartRateMax = statsValidHeartRateMax(storedValue);
+        const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+        if (heartRateMax === null && (legacyCustom || statsAge === null) && legacyHeartRateMax !== null) {
+            await nativeApp.setSecureItem('statsHeartRateMax', String(legacyHeartRateMax));
+            heartRateMax = legacyHeartRateMax;
+            if (generation !== statsHeartRatePreferenceGeneration) {
+                statsPersistHeartRateMax();
+                return;
+            }
+        }
+        if (generation !== statsHeartRatePreferenceGeneration) return;
+        statsHeartRateMaxCustom = heartRateMax !== null;
+        statsHeartRateMax = heartRateMax ?? (statsAge !== null ? 220 - statsAge : null);
+        $('stats-hr-max-config').value = statsHeartRateMax ?? '';
+        statsAnalysisCache = new WeakMap();
+        refreshStats();
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    } catch (error) {
+        console.warn('No se pudo leer de forma segura la FC máxima personal:', error);
+        const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+        if ((legacyCustom || statsAge === null) && legacyHeartRateMax !== null
+            && generation === statsHeartRatePreferenceGeneration) {
+            statsHeartRateMax = legacyHeartRateMax;
+            statsHeartRateMaxCustom = true;
+            $('stats-hr-max-config').value = legacyHeartRateMax;
+            statsAnalysisCache = new WeakMap();
+            refreshStats();
+            if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+        }
+        toast('No se pudo recuperar la FC máxima personal del almacenamiento seguro.');
+    }
+}
+
+function statsPersistHeartRateMax() {
+    try {
+        const nativeApp = statsNativeSecureStorage();
+        if (!nativeApp) return;
+        const operation = statsHeartRateMaxCustom
+            ? nativeApp.setSecureItem('statsHeartRateMax', String(statsHeartRateMax))
+            : nativeApp.removeSecureItem('statsHeartRateMax');
+        Promise.resolve(operation).catch(error => {
+            console.warn('No se pudo guardar de forma segura la FC máxima personal:', error);
+            toast('No se pudo guardar la FC máxima personal en el almacenamiento seguro.');
+        });
+    } catch (error) {
+        console.warn('No se pudo guardar de forma segura la FC máxima personal:', error);
+        toast('No se pudo guardar la FC máxima personal en el almacenamiento seguro.');
+    }
+}
+
 function statsLoadPreferences() {
+    const generation = ++statsHeartRatePreferenceGeneration;
+    let legacyHeartRateMax = null;
+    let legacyHeartRateMaxCustom = false;
     try {
         statsWeightKg = Number(localStorage.getItem('mtb_pro_stats_weight'));
         if (!Number.isFinite(statsWeightKg) || statsWeightKg < 25 || statsWeightKg > 250) statsWeightKg = null;
@@ -191,18 +280,12 @@ function statsLoadPreferences() {
         if (!Number.isFinite(statsAge) || statsAge < 10 || statsAge > 100) statsAge = null;
         statsHeightCm = Number(localStorage.getItem('mtb_pro_stats_height_cm'));
         if (!Number.isInteger(statsHeightCm) || statsHeightCm < 120 || statsHeightCm > 230) statsHeightCm = null;
-        const storedHeartRateMax = Number(localStorage.getItem('mtb_pro_stats_hr_max'));
-        const validStoredHeartRateMax = Number.isFinite(storedHeartRateMax)
-            && storedHeartRateMax >= 100 && storedHeartRateMax <= 240;
-        statsHeartRateMaxCustom = localStorage.getItem('mtb_pro_stats_hr_max_custom') === '1'
-            && validStoredHeartRateMax;
-        statsHeartRateMax = statsHeartRateMaxCustom && validStoredHeartRateMax
-            ? storedHeartRateMax
-            : statsAge !== null ? 220 - statsAge
-                : validStoredHeartRateMax ? storedHeartRateMax : null;
-        if (statsAge === null && validStoredHeartRateMax && !statsHeartRateMaxCustom) {
-            statsHeartRateMaxCustom = true;
-        }
+        legacyHeartRateMax = localStorage.getItem('mtb_pro_stats_hr_max');
+        legacyHeartRateMaxCustom = localStorage.getItem('mtb_pro_stats_hr_max_custom') === '1';
+        localStorage.removeItem('mtb_pro_stats_hr_max');
+        localStorage.removeItem('mtb_pro_stats_hr_max_custom');
+        statsHeartRateMaxCustom = false;
+        statsHeartRateMax = statsAge !== null ? 220 - statsAge : null;
         statsPowerFtp = Number(localStorage.getItem('mtb_pro_stats_ftp'));
         if (!Number.isFinite(statsPowerFtp) || statsPowerFtp < 50 || statsPowerFtp > 800) statsPowerFtp = null;
     } catch (error) {
@@ -212,6 +295,11 @@ function statsLoadPreferences() {
         statsHeartRateMax = null;
         statsPowerFtp = null;
     }
+    statsHeartRateStorageReady = statsLoadSecureHeartRateMax(
+        generation,
+        legacyHeartRateMax,
+        legacyHeartRateMaxCustom
+    );
     $('stats-weight').textContent = statsWeightKg === null ? 'Sin configurar' : `${statsWeightKg} kg`;
     $('stats-age').textContent = statsAge === null ? 'Sin configurar' : `${statsAge} años`;
     $('stats-hr-max-config').value = statsHeartRateMax ?? '';
@@ -232,14 +320,11 @@ function statsSavePreferences(ageChanged = false, syncCloud = true) {
         else localStorage.setItem('mtb_pro_stats_weight', String(statsWeightKg));
         if (statsAge === null) localStorage.removeItem('mtb_pro_stats_age');
         else localStorage.setItem('mtb_pro_stats_age', String(statsAge));
-        if (statsHeartRateMax === null) localStorage.removeItem('mtb_pro_stats_hr_max');
-        else localStorage.setItem('mtb_pro_stats_hr_max', String(statsHeartRateMax));
-        localStorage.setItem('mtb_pro_stats_hr_max_custom', statsHeartRateMaxCustom ? '1' : '0');
         if (statsPowerFtp === null) localStorage.removeItem('mtb_pro_stats_ftp');
         else localStorage.setItem('mtb_pro_stats_ftp', String(statsPowerFtp));
     } catch (error) {
         console.warn('No se pudieron guardar las preferencias de estadísticas:', error);
-        toast('No se pudieron guardar los valores de peso, frecuencia cardíaca y FTP.');
+        toast('No se pudieron guardar los valores de peso, edad y FTP.');
     }
     if (syncCloud && typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
     statsAnalysisCache = new WeakMap();
@@ -249,9 +334,11 @@ function statsSavePreferences(ageChanged = false, syncCloud = true) {
 
 function statsSaveHeartRateMax() {
     const configuredValue = statsConfiguredNumber('stats-hr-max-config', 100, 240);
+    statsHeartRatePreferenceGeneration++;
     statsHeartRateMaxCustom = configuredValue !== null;
     statsHeartRateMax = configuredValue;
-    statsSavePreferences(false);
+    statsSavePreferences(false, false);
+    statsPersistHeartRateMax();
 }
 
 function statsApplyAccountProfile(weightKg, age, heightCm) {

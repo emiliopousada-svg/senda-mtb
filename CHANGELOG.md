@@ -10,6 +10,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Corregido
 * **GPS en segundo plano:** detecta la ausencia de coordenadas válidas durante 45 segundos en una grabación exterior activa, marca el watcher como interrumpido e inicia la recuperación acotada existente. En primer plano conserva además el seguimiento web; la validación en dispositivos reales sigue pendiente.
 * **Android:** habilita `android.useLegacyBridge` para evitar la interrupción de actualizaciones de ubicación en segundo plano documentada por el plugin.
+* **Privacidad de estadísticas:** guarda la FC máxima personal en SecureStorage nativo y solo en memoria durante una sesión web; deja de sincronizarla en claro y depura valores heredados de preferencias locales y pendientes.
 
 ## [0.2.110] - 2026-12-05
 
