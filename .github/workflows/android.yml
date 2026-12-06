@@ -59,6 +59,8 @@ jobs:
       - name: Run test suite
         run: npm test
       - name: Prepare Capacitor Android project
+        env:
+          MTB_GRAPH_SERVER: ${{ vars.MTB_GRAPH_SERVER }}
         run: npm run build
       - name: Restore Android signing key
         env:

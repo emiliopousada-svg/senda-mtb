@@ -8,7 +8,11 @@ const test = require('node:test');
 const vm = require('node:vm');
 const statisticsEngine = require('../app/statistics-engine.js');
 
-function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok'), caches: cacheApi = {} } = {}) {
+function serviceWorkerPolicy({
+    fetch: fetchImpl = async () => new Response('ok'),
+    caches: cacheApi = {},
+    graphServer = 'https://example.test'
+} = {}) {
     const self = {
         registration: { scope: 'https://example.test/mtb/' },
         addEventListener() {}
@@ -25,7 +29,8 @@ function serviceWorkerPolicy({ fetch: fetchImpl = async () => new Response('ok')
     };
     vm.createContext(context);
     const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
-        .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'")
+        .replace("'__GRAPH_SERVER__'", JSON.stringify(graphServer));
     vm.runInContext(source, context);
     return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingEngineRequest, isRoutingGraphRequest, routingEngineNetworkFirst, routingGraphNetworkFirst, ROUTING_ENGINE_CACHE })', context);
 }
@@ -79,6 +84,34 @@ test('service worker proxies only public graph-package requests through the agre
     }), graphUrl), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL(`${graphUrl.href}?token=private`)), false);
     assert.equal(policy.isRoutingGraphRequest(request(), new URL('https://example.test/mtb/api/routes')), false);
+});
+
+test('routing graph proxy uses the separate base path and caches by the app URL', async () => {
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/catalog.json');
+    let upstreamRequest = null;
+    let cacheKey = null;
+    const policy = serviceWorkerPolicy({
+        graphServer: 'https://mtbpro.ddns.net/graphs/',
+        fetch: async req => {
+            upstreamRequest = req;
+            return new Response('catalog');
+        },
+        caches: {
+            async open() {
+                return {
+                    async match() {},
+                    async put(req) { cacheKey = req.url; }
+                };
+            }
+        }
+    });
+
+    const response = await policy.routingGraphNetworkFirst(new Request(graphUrl), graphUrl);
+
+    assert.equal(await response.text(), 'catalog');
+    assert.equal(upstreamRequest.url, 'https://mtbpro.ddns.net/graphs/api/mtb/navigation/graphs/catalog.json');
+    assert.equal(upstreamRequest.credentials, 'omit');
+    assert.equal(cacheKey, graphUrl.href);
 });
 
 test('routing engine assets use a dedicated cache and fall back to it offline', async () => {
@@ -170,6 +203,48 @@ test('routing graph requests preserve a server 5xx when no cache is available', 
     assert.equal(await response.text(), 'temporarily unavailable');
 });
 
+test('cancelling a routing graph request aborts the upstream fetch without cache fallback', async () => {
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/tiles/0/a.gph');
+    const controller = new AbortController();
+    let upstreamRequest = null;
+    let cacheReads = 0;
+    const policy = serviceWorkerPolicy({
+        fetch: request => {
+            upstreamRequest = request;
+            return new Promise((_resolve, reject) => {
+                request.signal.addEventListener('abort', () => {
+                    const error = new Error('aborted');
+                    error.name = 'AbortError';
+                    reject(error);
+                }, { once: true });
+            });
+        },
+        caches: {
+            async open() {
+                return {
+                    async match() {
+                        cacheReads++;
+                        return new Response('cached graph');
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const responsePromise = policy.routingGraphNetworkFirst(
+        new Request(graphUrl, { signal: controller.signal }),
+        graphUrl
+    );
+
+    await new Promise(resolve => setImmediate(resolve));
+    controller.abort();
+
+    await assert.rejects(responsePromise, { name: 'AbortError' });
+    assert.ok(upstreamRequest);
+    assert.equal(upstreamRequest.signal.aborted, true);
+    assert.equal(cacheReads, 0);
+});
+
 test('failed service worker install deletes only its new cache and keeps the active shell', async () => {
     const handlers = new Map();
     const cacheNames = new Set(['mtbpro-shell-v0.2.25-v15']);
@@ -198,7 +273,8 @@ test('failed service worker install deletes only its new cache and keeps the act
     };
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
-        .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'")
+        .replace("'__GRAPH_SERVER__'", "'https://example.test'"), context);
 
     let installPromise;
     handlers.get('install')({ waitUntil: promise => { installPromise = promise; } });
@@ -256,7 +332,8 @@ test('service worker activation deletes old app shells but preserves unrelated o
     }
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
-        .replace("'__CLOUD_SERVER__'", "'https://example.test'"), context);
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'")
+        .replace("'__GRAPH_SERVER__'", "'https://example.test'"), context);
     const shell = vm.runInContext('SHELL', context);
     await context.caches.open(shell);
 
@@ -482,7 +559,8 @@ test('offline routing survives a service worker update that purges old app shell
         const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
             .replace('__APP_VERSION__', versionTag)
             .replace('__SW_HASH__', versionTag)
-            .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+            .replace("'__CLOUD_SERVER__'", "'https://example.test'")
+            .replace("'__GRAPH_SERVER__'", "'https://example.test'");
         vm.runInContext(source, context);
         const shellName = vm.runInContext('SHELL', context);
         const engineCacheName = vm.runInContext('ROUTING_ENGINE_CACHE', context);

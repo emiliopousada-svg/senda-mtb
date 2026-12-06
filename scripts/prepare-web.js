@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const {
   resolveBuildEnvironment,
   applyBuildEnvironment,
+  applyServiceWorkerServers,
   applyContentSecurityPolicy
 } = require('./app-environment');
 
@@ -257,13 +258,14 @@ for (const marker of ['__APP_VERSION__', '__SW_HASH__']) {
 }
 const builtSw = swSource
   .replace('__APP_VERSION__', appVersion)
-  .replace('__SW_HASH__', swHash)
-  .replace("'__CLOUD_SERVER__'", JSON.stringify(appEnvironment.cloudServer));
-if (builtSw.includes('__APP_VERSION__') || builtSw.includes('__SW_HASH__') || builtSw.includes('__CLOUD_SERVER__')) {
+  .replace('__SW_HASH__', swHash);
+const configuredSw = applyServiceWorkerServers(builtSw, appEnvironment);
+if (configuredSw.includes('__APP_VERSION__') || configuredSw.includes('__SW_HASH__')
+  || configuredSw.includes('__CLOUD_SERVER__') || configuredSw.includes('__GRAPH_SERVER__')) {
   throw new Error('Quedaron marcadores sin sustituir en el service worker generado');
 }
 fs.writeFileSync(
   path.join(www, 'sw.js'),
-  builtSw
+  configuredSw
 );
-console.log(`www listo (service worker ${appVersion}, entorno ${appEnvironment.name}, servidor ${appEnvironment.cloudServer})`);
+console.log(`www listo (service worker ${appVersion}, entorno ${appEnvironment.name}, servidor ${appEnvironment.cloudServer}, grafos ${appEnvironment.graphServer})`);

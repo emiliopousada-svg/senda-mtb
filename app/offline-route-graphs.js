@@ -45,6 +45,9 @@ function validateRoutingGraphCatalog(catalog) {
 async function loadRoutingGraphCatalog() {
     const url = routingGraphAppUrl(ROUTING_GRAPH_CATALOG_PATH);
     const response = await fetch(url.href, { cache: 'no-cache' });
+    if (response.status === 404) {
+        throw new Error('No hay un catálogo de grafos offline publicado para este servidor.');
+    }
     if (!response.ok) throw new Error('No se pudo consultar el catálogo de grafos offline.');
     return validateRoutingGraphCatalog(await response.json());
 }

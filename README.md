@@ -96,16 +96,21 @@ La configuración que cambia según el entorno está en `APP_ENVIRONMENTS`, dent
 | `staging` | El que indiques en `MTB_CLOUD_SERVER` (obligatorio, HTTPS) | Probar contra un PocketBase de pruebas sin tocar datos reales. |
 | `development` | `http://127.0.0.1:8090` o `MTB_CLOUD_SERVER` | Desarrollo en el navegador con `pocketbase serve` local. Solo en este entorno se admite `http://` y únicamente para `localhost`/`127.0.0.1`. |
 
+Opcionalmente, `MTB_GRAPH_SERVER` configura la base URL que usa el Service Worker solo para descargar catálogos y paquetes de grafos offline; debe usar HTTPS, puede incluir un prefijo de ruta (por ejemplo, `https://mtbpro.ddns.net/graphs`) y, si se omite, usa el servidor PocketBase del entorno. Para las releases de Android, configura la variable de Actions `MTB_GRAPH_SERVER` solo después de desplegar y verificar el servicio independiente.
+
 ```sh
 # Linux / macOS
 MTB_APP_ENV=staging MTB_CLOUD_SERVER=https://pruebas.example.com npm run build
+MTB_GRAPH_SERVER=https://mtbpro.ddns.net/graphs npm run build
 npm run dev
 ```
 
 ```powershell
 # Windows PowerShell
 $env:MTB_APP_ENV = 'staging'; $env:MTB_CLOUD_SERVER = 'https://pruebas.example.com'; npm run build
-Remove-Item Env:MTB_APP_ENV -ErrorAction SilentlyContinue
+Remove-Item Env:MTB_APP_ENV, Env:MTB_CLOUD_SERVER -ErrorAction SilentlyContinue
+$env:MTB_GRAPH_SERVER = 'https://mtbpro.ddns.net/graphs'; npm run build
+Remove-Item Env:MTB_GRAPH_SERVER -ErrorAction SilentlyContinue
 Remove-Item Env:MTB_CLOUD_SERVER -ErrorAction SilentlyContinue
 npm run dev
 ```

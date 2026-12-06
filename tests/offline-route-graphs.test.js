@@ -49,8 +49,18 @@ function graphContext({ fetch = async () => new Response('fresh'), caches = memo
         fetch
     });
     vm.runInContext(source, context);
-    return vm.runInContext('({ validateRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
+    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
 }
+
+test('graph catalog reports a deployment-specific message when the endpoint is missing', async () => {
+    const app = graphContext({
+        fetch: async () => new Response('not found', { status: 404 })
+    });
+
+    await assert.rejects(app.loadRoutingGraphCatalog(), {
+        message: 'No hay un catálogo de grafos offline publicado para este servidor.'
+    });
+});
 
 test('graph catalog accepts only versioned manifests under the approved PocketBase API', () => {
     const { validateRoutingGraphCatalog } = graphContext();
@@ -245,7 +255,8 @@ test('installed graph remains usable after shell activation purges the previous 
         console: { warn() {} }
     });
     const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8')
-        .replace("'__CLOUD_SERVER__'", "'https://example.test'");
+        .replace("'__CLOUD_SERVER__'", "'https://example.test'")
+        .replace("'__GRAPH_SERVER__'", "'https://example.test'");
     vm.runInContext(swSource, swContext);
     const currentShell = vm.runInContext('SHELL', swContext);
     await caches.open(currentShell);

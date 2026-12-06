@@ -7,6 +7,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Corregido
+* **Mapas offline:** busca teselas de respaldo en un solo lote de IndexedDB y propaga la cancelación a las descargas de grafos en curso.
+* **Catálogo offline:** indica cuando el catálogo de grafos todavía no está publicado para el servidor configurado.
+
+### Mejorado
+* **Grafo offline independiente:** permite configurar una base URL separada mediante `MTB_GRAPH_SERVER`; por defecto conserva el PocketBase del entorno actual.
+
 ## [0.2.111] - 2026-12-06
 
 ### Añadido
