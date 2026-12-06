@@ -11,6 +11,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **GPS en segundo plano:** detecta la ausencia de coordenadas válidas durante 45 segundos en una grabación exterior activa, marca el watcher como interrumpido e inicia la recuperación acotada existente. En primer plano conserva además el seguimiento web; la validación en dispositivos reales sigue pendiente.
 * **Android:** habilita `android.useLegacyBridge` para evitar la interrupción de actualizaciones de ubicación en segundo plano documentada por el plugin.
 
+## [0.2.111] - 2026-12-06
+
+### Añadido
+* **Desnivel MDT05:** calcula de forma asíncrona el desnivel positivo y negativo de actividades exteriores guardadas con la cobertura MDT05 oficial del IGN a 5 m. Solo aplica el resultado con cobertura completa; conserva intactos el track GPS, las métricas originales y la compatibilidad con rutas antiguas.
+* **Sincronización privada:** incluye `elevationCorrection` como metadata opcional del JSON de track format 2, sin cambios en el esquema ni en las métricas de PocketBase.
+
 ## [0.2.110] - 2026-12-05
 
 ### Corregido

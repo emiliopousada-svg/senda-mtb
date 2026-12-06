@@ -1205,6 +1205,7 @@ async function finishRecording() {
                 return;
             }
             routeSaved = true;
+            if (!recordingIndoor) scheduleRouteElevationCorrection(route);
             toast(recordingIndoor
                 ? `✅ Actividad indoor guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)}`
                 : `✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m`, 5000);
@@ -1316,6 +1317,42 @@ async function saveRoute(r) {
     runSideEffect('actualizar las estadísticas', refreshStats);
     runSideEffect('sincronizar con la nube', syncRoutes);
     return true;
+}
+
+function scheduleRouteElevationCorrection(route) {
+    if (!route || route.kind !== 'recorded' || route.indoor === true
+        || !Array.isArray(route.points) || typeof MTBElevationCorrection === 'undefined'
+        || typeof DB.updateRouteElevationCorrection !== 'function') return;
+
+    Promise.resolve().then(async () => {
+        let correction;
+        try {
+            correction = await MTBElevationCorrection.calculateIgnMdt05Correction(route.points);
+        } catch (error) {
+            console.warn(`No se pudo calcular la corrección MDT05 de «${route.name || 'ruta'}»:`, error);
+            return;
+        }
+        const normalized = MTBElevationCorrection.normalizeCorrection(correction);
+        if (!normalized) return;
+
+        try {
+            if (!await DB.updateRouteElevationCorrection(route.id, normalized)) return;
+            route.elevationCorrection = normalized;
+            if (route.remoteId) route.dirty = true;
+        } catch (error) {
+            console.warn(`No se pudo guardar la corrección MDT05 de «${route.name || 'ruta'}»:`, error);
+            return;
+        }
+
+        try {
+            if (typeof statsInvalidateRouteAnalysis === 'function') statsInvalidateRouteAnalysis(route);
+            if (typeof renderSavedRoutes === 'function') renderSavedRoutes();
+            if (typeof refreshStats === 'function') refreshStats();
+            if (typeof syncRoutes === 'function') syncRoutes();
+        } catch (error) {
+            console.warn(`La corrección MDT05 de «${route.name || 'ruta'}» se guardó, pero no se pudo actualizar la vista o sincronización:`, error);
+        }
+    });
 }
 
 // --- Borrador: recuperar una ruta si la app se cierra durante la grabación ---

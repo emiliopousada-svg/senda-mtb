@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const MTBElevationCorrection = require('../app/elevation-correction.js');
 
 const statsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'stats.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -216,6 +217,65 @@ test('route analysis cache can be invalidated after activity metadata changes', 
     const hikingRoute = { activityType: 'hiking' };
     context.statsAnalyzeRoute(hikingRoute);
     assert.equal(analysisOptions.powerEstimate, null);
+});
+
+test('route analysis uses valid MDT05 elevation without changing GPS-derived metrics', () => {
+    const start = statsSource.indexOf('let statsAnalysisCache = new WeakMap();');
+    const end = statsSource.indexOf('\nfunction statsAggregate(', start);
+    let analyses = 0;
+    const context = vm.createContext({
+        MTBElevationCorrection,
+        statsHeartRateMax: 190,
+        statsPowerFtp: 250,
+        statsWeightKg: 80,
+        activityTypeForRoute: route => route.activityType,
+        STATS_DEFAULT_RIDER_WEIGHT_KG: 75,
+        STATS_BIKE_AND_EQUIPMENT_MASS_KG: 16,
+        STATS_ESTIMATED_FTP_W_PER_KG: 2.5,
+        STATS_ESTIMATED_POWER_MODEL: { crr: 0.014, cda: 0.5, efficiency: 0.97 },
+        STATS_HR_ZONES: [],
+        STATS_POWER_ZONES: [],
+        MTBStatisticsEngine: {
+            analyzeRoute() {
+                analyses++;
+                return {
+                    ascentM: 25,
+                    descentM: 10,
+                    ascentAvailable: true,
+                    descentAvailable: false,
+                    distanceKm: 8,
+                    movingTimeSec: 3600,
+                    profile: [[0, 100], [100, 125]]
+                };
+            }
+        }
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    const route = { activityType: 'mtb' };
+    const original = context.statsAnalyzeRoute(route);
+    assert.equal(original.ascentM, 25);
+    route.elevationCorrection = {
+        version: 1,
+        source: 'IGN MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 250,
+        descentM: 180
+    };
+
+    const corrected = context.statsAnalyzeRoute(route);
+    assert.equal(corrected.ascentM, 250);
+    assert.equal(corrected.descentM, 180);
+    assert.equal(corrected.ascentAvailable, true);
+    assert.equal(corrected.descentAvailable, true);
+    assert.equal(corrected.distanceKm, 8);
+    assert.equal(corrected.movingTimeSec, 3600);
+    assert.deepEqual(JSON.parse(JSON.stringify(corrected.profile)), [[0, 100], [100, 125]]);
+    assert.equal(context.statsAnalyzeRoute(route).ascentM, 250);
+    assert.equal(analyses, 2);
 });
 
 test('sensor statistics are part of MTB performance and the sensor tab is removed', () => {

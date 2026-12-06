@@ -516,7 +516,8 @@ function dashboardUpdateLastRide(latest = dashboardLatestRecordedRoute()) {
         return;
     }
     const distance = Number(latest.distanceKm);
-    const ascent = Number(latest.elevationGain);
+    const ascent = typeof routeAscentMeters === 'function'
+        ? routeAscentMeters(latest) : Number(latest.elevationGain);
     const parts = [document.createTextNode(dashboardLastRideAgo(latest.startedAt))];
     if (Number.isFinite(distance) && distance > 0) {
         const strong = document.createElement('strong');
@@ -540,10 +541,13 @@ function dashboardUpdateLatestRouteMetrics(route) {
     const distanceKm = analysis && Number.isFinite(analysis.distanceKm)
         ? analysis.distanceKm
         : Number(route.distanceKm) || 0;
-    const hasAscent = analysis
+    const correction = typeof routeElevationCorrection === 'function'
+        ? routeElevationCorrection(route) : null;
+    const hasAscent = correction ? true : analysis
         ? analysis.ascentAvailable && Number.isFinite(analysis.ascentM)
         : route.elevationGain != null && Number.isFinite(Number(route.elevationGain));
-    const ascent = hasAscent ? (analysis ? analysis.ascentM : Number(route.elevationGain)) : null;
+    const ascent = correction ? correction.ascentM
+        : hasAscent ? (analysis ? analysis.ascentM : Number(route.elevationGain)) : null;
     const recordedHeartRate = Number(route.hrAvg);
     const averageHeartRate = analysis && Number.isFinite(analysis.averageHr)
         ? analysis.averageHr

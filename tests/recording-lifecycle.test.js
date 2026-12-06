@@ -26,6 +26,7 @@ const {
     isDraftRecoverable,
     createRecordingTimeTracker
 } = require('../app/recording.js');
+const MTBElevationCorrection = require('../app/elevation-correction.js');
 
 const gpsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
 const recordingSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'recording.js'), 'utf8');
@@ -204,6 +205,73 @@ function appExitPreparationContext({
     context.cancelAppExitPreparation = () => { context.appExitInProgress = false; };
     return { context, calls };
 }
+
+test('MDT05 correction runs after recording without blocking or changing GPS points', async () => {
+    let resolveCalculation;
+    let calculationStarted = false;
+    const calls = [];
+    const route = {
+        id: 45,
+        kind: 'recorded',
+        name: 'Test route',
+        remoteId: 'remote-45',
+        points: [[42.1, -8.6, 100, 1000], [42.2, -8.7, 105, 2000]]
+    };
+    const originalPoints = structuredClone(route.points);
+    const context = vm.createContext({
+        DB: {
+            async updateRouteElevationCorrection(id, correction) {
+                calls.push(['save', id, correction]);
+                return true;
+            }
+        },
+        MTBElevationCorrection: {
+            normalizeCorrection: MTBElevationCorrection.normalizeCorrection,
+            calculateIgnMdt05Correction() {
+                calculationStarted = true;
+                return new Promise(resolve => { resolveCalculation = resolve; });
+            }
+        },
+        statsInvalidateRouteAnalysis() { calls.push(['invalidate']); },
+        renderSavedRoutes() { calls.push(['render']); },
+        refreshStats() { calls.push(['refresh']); },
+        syncRoutes() { calls.push(['sync']); },
+        console: { warn() {} }
+    });
+    const start = recordingSource.indexOf('function scheduleRouteElevationCorrection(route) {');
+    const end = recordingSource.indexOf('\nfunction saveDraft()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.scheduleCorrection = scheduleRouteElevationCorrection;`,
+        context
+    );
+
+    assert.equal(context.scheduleCorrection(route), undefined);
+    assert.equal(calculationStarted, false);
+    assert.deepEqual(route.points, originalPoints);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calculationStarted, true);
+    assert.equal(calls.length, 0);
+
+    resolveCalculation({
+        version: 1,
+        source: 'IGN MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 125,
+        descentM: 99
+    });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(route.elevationCorrection.ascentM, 125);
+    assert.equal(route.dirty, true);
+    assert.deepEqual(route.points, originalPoints);
+    assert.equal(calls[0][0], 'save');
+    assert.deepEqual(calls.slice(1).map(call => call[0]), ['invalidate', 'render', 'refresh', 'sync']);
+});
 
 test('a short activity stays paused while its discard decision is open', async () => {
     const { context, calls } = recordingFinishContext();

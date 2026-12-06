@@ -85,16 +85,20 @@ function normalizeRemoteTrack(raw) {
         }
     }
 
+    const isCoordinate = value => (typeof value === 'number' && Number.isFinite(value))
+        || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
     const pointFrom = (item, reverseCoordinates) => {
         let point;
-        if (Array.isArray(item) && item.length >= 2 && Number.isFinite(Number(item[0])) && Number.isFinite(Number(item[1]))) {
+        if (Array.isArray(item) && item.length >= 2 && isCoordinate(item[0]) && isCoordinate(item[1])) {
             point = reverseCoordinates
                 ? [Number(item[1]), Number(item[0]), ...item.slice(2)]
                 : [Number(item[0]), Number(item[1]), ...item.slice(2)];
         } else if (item && typeof item === 'object') {
-            const lat = Number(item.lat ?? item.latitude);
-            const lng = Number(item.lng ?? item.lon ?? item.longitude);
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const rawLat = item.lat ?? item.latitude;
+            const rawLng = item.lng ?? item.lon ?? item.longitude;
+            if (!isCoordinate(rawLat) || !isCoordinate(rawLng)) return null;
+            const lat = Number(rawLat);
+            const lng = Number(rawLng);
             point = [lat, lng, item.altitude ?? item.alt ?? null, item.time ?? null, item.hr ?? null];
         } else return null;
         if (Math.abs(point[0]) > 90 || Math.abs(point[1]) > 180) return null;
@@ -167,7 +171,11 @@ function routeDataFromSync(trackData) {
         garageOwnerIdentity: hasPrivateMetadata && typeof trackData.garageOwnerIdentity === 'string'
             ? trackData.garageOwnerIdentity.slice(0, 1000) : null,
         description: hasPrivateMetadata ? String(trackData.description || '').slice(0, 500) : null,
-        pois: hasPrivateMetadata ? routePoisFromSync(trackData.pois) : null
+        pois: hasPrivateMetadata ? routePoisFromSync(trackData.pois) : null,
+        elevationCorrection: hasPrivateMetadata
+            && typeof MTBElevationCorrection !== 'undefined'
+            ? MTBElevationCorrection.normalizeCorrection(trackData.elevationCorrection)
+            : null
     };
 }
 async function putLocal(r, options) { await DB.put(r, options); }
@@ -183,6 +191,9 @@ async function routeForm(r) {
         && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, route.activityType)
         ? route.activityType
         : activityTypeFromName(route.name);
+    const elevationCorrection = typeof MTBElevationCorrection !== 'undefined'
+        ? MTBElevationCorrection.normalizeCorrection(route.elevationCorrection)
+        : null;
     const trackBlob = new Blob([JSON.stringify({
         format: 2,
         activityType,
@@ -193,7 +204,8 @@ async function routeForm(r) {
         garageOwnerIdentity: String(route.garageOwnerIdentity || '').slice(0, 1000),
         points,
         description: String(route.description || '').slice(0, 500),
-        pois
+        pois,
+        ...(elevationCorrection ? { elevationCorrection } : {})
     })], { type: 'application/json' });
     if (trackBlob.size > ROUTE_TRACK_MAX_BYTES) {
         throw new Error('El track supera el límite de 25 MiB de sincronización. Sigue guardado en este teléfono; exporta o reduce la ruta antes de volver a sincronizar.');
@@ -414,6 +426,11 @@ async function syncLocalRoutes(context) {
                     if (!Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
                         && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, routeData.activityType)) {
                         remoteActivity = routeData.activityType;
+                    }
+                    if (routeData.elevationCorrection) {
+                        r.elevationCorrection = routeData.elevationCorrection;
+                    } else {
+                        delete r.elevationCorrection;
                     }
                     if (routeData.hasPrivateMetadata) {
                         remoteIndoor = routeData.indoor === true;

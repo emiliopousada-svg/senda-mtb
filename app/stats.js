@@ -112,10 +112,16 @@ function statsAnalyzeRoute(route) {
     const activityType = typeof activityTypeForRoute === 'function' ? activityTypeForRoute(route) : null;
     const isCycling = activityType === null || activityType === 'mtb' || activityType === 'road';
     const ftpWatts = statsEffectiveFtpWatts();
-    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}|${riderWeightKg}`;
+    const elevationCorrection = typeof MTBElevationCorrection !== 'undefined'
+        ? MTBElevationCorrection.normalizeCorrection(route && route.elevationCorrection)
+        : null;
+    const correctionKey = elevationCorrection
+        ? `${elevationCorrection.version}|${elevationCorrection.computedAt}|${elevationCorrection.ascentM}|${elevationCorrection.descentM}`
+        : '';
+    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}|${riderWeightKg}|${correctionKey}`;
     const cached = statsAnalysisCache.get(route);
     if (cached && cached.key === cacheKey) return cached.analysis;
-    const analysis = MTBStatisticsEngine.analyzeRoute(route, {
+    const rawAnalysis = MTBStatisticsEngine.analyzeRoute(route, {
         heartRateMax: statsHeartRateMax,
         hrZones: STATS_HR_ZONES,
         ftpWatts,
@@ -125,6 +131,15 @@ function statsAnalyzeRoute(route) {
             massKg: riderWeightKg + STATS_BIKE_AND_EQUIPMENT_MASS_KG
         } : null
     });
+    const analysis = elevationCorrection && route.indoor !== true
+        ? {
+            ...rawAnalysis,
+            ascentM: elevationCorrection.ascentM,
+            descentM: elevationCorrection.descentM,
+            ascentAvailable: true,
+            descentAvailable: true
+        }
+        : rawAnalysis;
     statsAnalysisCache.set(route, { key: cacheKey, analysis });
     return analysis;
 }

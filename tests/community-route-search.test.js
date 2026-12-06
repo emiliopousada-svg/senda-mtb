@@ -742,6 +742,7 @@ test('virtual workout detail shows only its six requested metrics and no author 
         routeDistanceKm: route => route.distanceKm,
         routePerformedAt: () => '2026-12-01',
         routeHasElevationData: () => false,
+        routeElevationCorrection: () => null,
         routeMovingTimeLabel: (_route, label) => label,
         routeMovingTime: route => route.movingTimeSec,
         routeAverageSpeed: () => 20,
