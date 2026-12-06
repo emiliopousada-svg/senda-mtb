@@ -359,7 +359,7 @@ async function saveOfflineTileBatch(entries, downloadedByteLimit = OFFLINE_BYTE_
 
             accepted.forEach(entry => {
                 const writeRequest = downloadedStore.put({ id: entry.id, blob: entry.blob, savedAt: Date.now() });
-                writeRequest.onerror = () => fail(writeRequest.error);
+                if (writeRequest) writeRequest.onerror = () => fail(writeRequest.error);
                 automaticStore.delete(entry.id);
             });
             storedCount = accepted.length;
@@ -369,7 +369,7 @@ async function saveOfflineTileBatch(entries, downloadedByteLimit = OFFLINE_BYTE_
                     count,
                     reconciledAt: downloadedStats.reconciledAt || Date.now()
                 }, DOWNLOADED_IGN_STATS_KEY);
-                metadataRequest.onerror = () => fail(metadataRequest.error);
+                if (metadataRequest) metadataRequest.onerror = () => fail(metadataRequest.error);
             }
         };
 
