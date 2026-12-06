@@ -1,6 +1,17 @@
 // Utilidades de grupos. Se cargan con require() desde dentro de cada handler de groups.pb.js.
 const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/;
 const SAFE_INVITE_RE = /^[A-Z0-9]{12}$/;
+let sharedGeoDistance = null;
+
+function geoDistanceMeters(from, to) {
+    if (!sharedGeoDistance) {
+        const helperPath = typeof __hooks !== "undefined"
+            ? `${__hooks}/geo_distance_utils.js`
+            : "./geo_distance_utils.js";
+        sharedGeoDistance = require(helperPath).distanceMeters;
+    }
+    return sharedGeoDistance(from, to);
+}
 
 function clientError(message, status = 400) {
     const error = new Error(message);
@@ -159,7 +170,6 @@ function calculateGroupActivityMetrics(track) {
         throw clientError("El trazado sincronizado no contiene suficientes puntos.");
     }
 
-    const radians = Math.PI / 180;
     const elevationWindow = [];
     let previous = null;
     let elevationReference = null;
@@ -218,15 +228,9 @@ function calculateGroupActivityMetrics(track) {
         addElevation(point[2]);
 
         if (previous) {
-            const lat1 = previous.lat * radians;
-            const lat2 = lat * radians;
-            const deltaLat = (lat - previous.lat) * radians;
-            const deltaLon = (lon - previous.lon) * radians;
-            const haversine = Math.sin(deltaLat / 2) ** 2
-                + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLon / 2) ** 2;
-            const legMeters = 6371000 * 2 * Math.atan2(
-                Math.sqrt(Math.min(1, haversine)),
-                Math.sqrt(Math.max(0, 1 - haversine))
+            const legMeters = geoDistanceMeters(
+                [previous.lat, previous.lon],
+                [lat, lon]
             );
             const timeMs = trackPointTimeMs(point[3]);
             const elapsedSec = (timeMs - previous.timeMs) / 1000;

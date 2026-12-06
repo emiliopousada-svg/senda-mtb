@@ -50,6 +50,7 @@ function communityContext(overrides = {}) {
         Cloud: { loggedIn: () => false, uid: '', server: '', authGeneration: 0 },
         navigator: { onLine: true },
         DB: { kvGet: async () => null, kvSet: async () => {} },
+        MTBGeoDistance: require('../app/geo-distance.js'),
         communityPoisFromRecord: () => [],
         ...overrides
     });

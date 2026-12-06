@@ -21,7 +21,10 @@ function loadNavigationHook({
             route = { method, path: routePath, handler };
         },
         __hooks: 'hooks',
-        require() {
+        require(name) {
+            if (name === 'hooks/geo_distance_utils.js') {
+                return require('../pb_hooks/geo_distance_utils.js');
+            }
             return { isNavigationRequestAllowed: () => navigationAllowed };
         },
         $os: { getenv: name => name === 'VALHALLA_URL' ? valhallaUrl : '' },

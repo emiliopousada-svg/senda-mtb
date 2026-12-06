@@ -2,6 +2,7 @@ const MAX_MATCH_DISTANCE_M = 40
 const MAX_POINT_SPEED_MPS = 25
 const SAMPLE_SPACING_M = 150
 const MAX_EFFORT_SECONDS = 24 * 60 * 60
+let sharedGeoDistance = null
 
 function clientError(message, status = 400) {
     const error = new Error(message)
@@ -11,18 +12,13 @@ function clientError(message, status = 400) {
 }
 
 function distanceMeters(a, b) {
-    if (!Array.isArray(a) || !Array.isArray(b)) return NaN
-    const lat1 = Number(a[0]), lon1 = Number(a[1])
-    const lat2 = Number(b[0]), lon2 = Number(b[1])
-    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)
-        || Math.abs(lat1) > 90 || Math.abs(lat2) > 90
-        || Math.abs(lon1) > 180 || Math.abs(lon2) > 180) return NaN
-    const radians = Math.PI / 180
-    const dLat = (lat2 - lat1) * radians
-    const dLon = (lon2 - lon1) * radians
-    const h = Math.sin(dLat / 2) ** 2
-        + Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin(dLon / 2) ** 2
-    return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)))
+    if (!sharedGeoDistance) {
+        const helperPath = typeof __hooks !== "undefined"
+            ? `${__hooks}/geo_distance_utils.js`
+            : "./geo_distance_utils.js"
+        sharedGeoDistance = require(helperPath).distanceMeters
+    }
+    return sharedGeoDistance(a, b)
 }
 
 function timedPoints(activity) {

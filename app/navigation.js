@@ -206,6 +206,12 @@ function setSwiperPosition(index, immediate = false) {
 
 document.addEventListener('DOMContentLoaded', () => {
     document.body.dataset.currentPage = String(currentPage);
+    navBtns.forEach(btn => {
+        const active = Number(btn.dataset.page) === currentPage;
+        btn.classList.toggle('active', active);
+        if (active && typeof btn.setAttribute === 'function') btn.setAttribute('aria-current', 'page');
+        else if (typeof btn.removeAttribute === 'function') btn.removeAttribute('aria-current');
+    });
     setSwiperPosition(currentPage, true);
     requestAnimationFrame(() => setSwiperPosition(currentPage, true));
     dashboardUpdateNav?.(currentPage);
@@ -228,7 +234,12 @@ function renderPage(index) {
     if (typeof appStateUpdate === 'function') appStateUpdate({ currentPage: index });
     setSwiperPosition(index);
     const navPage = index === 6 ? 0 : index;
-    navBtns.forEach(btn => btn.classList.toggle('active', Number(btn.dataset.page) === navPage));
+    navBtns.forEach(btn => {
+        const active = Number(btn.dataset.page) === navPage;
+        btn.classList.toggle('active', active);
+        if (active && typeof btn.setAttribute === 'function') btn.setAttribute('aria-current', 'page');
+        else if (typeof btn.removeAttribute === 'function') btn.removeAttribute('aria-current');
+    });
     document.body.dataset.currentPage = String(index);
     if (typeof cockpitUpdateOledSaver === 'function') cockpitUpdateOledSaver();
     if (typeof screenScheduleDim === 'function') screenScheduleDim();

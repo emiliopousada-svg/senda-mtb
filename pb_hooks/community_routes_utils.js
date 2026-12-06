@@ -1,11 +1,13 @@
+let sharedGeoDistance = null
+
 function communityRouteDistance(a, b) {
-    const rad = Math.PI / 180;
-    const dLat = (b[0] - a[0]) * rad;
-    const dLng = (b[1] - a[1]) * rad;
-    const sinLat = Math.sin(dLat / 2);
-    const sinLng = Math.sin(dLng / 2);
-    const h = sinLat * sinLat + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * sinLng * sinLng;
-    return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)));
+    if (!sharedGeoDistance) {
+        const helperPath = typeof __hooks !== "undefined"
+            ? `${__hooks}/geo_distance_utils.js`
+            : "./geo_distance_utils.js"
+        sharedGeoDistance = require(helperPath).distanceMeters
+    }
+    return sharedGeoDistance(a, b)
 }
 
 function communityRouteDistanceMeters(lines) {

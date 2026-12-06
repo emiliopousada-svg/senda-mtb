@@ -1975,6 +1975,7 @@ test('GPS route rendering catches up in bounded foreground batches without bridg
         routePolylinePoints: [],
         routePolylineLastPoint: null,
         MAX_ROUTE_RENDER_POINTS: 250,
+        MTBGeoDistance: require('../app/geo-distance.js'),
         document: { visibilityState: 'hidden', addEventListener() {} },
         map: { layers: [] },
         L: {

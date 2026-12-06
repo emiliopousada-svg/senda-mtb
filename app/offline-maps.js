@@ -14,6 +14,7 @@ const MAX_CACHED_ONLINE_TILES = 2500;
 const ONLINE_TILE_OFFLINE_CACHE_ENABLED = false;
 const MAX_DOWNLOADED_IGN_TILES = 30000;
 const MAX_TILES_PER_DOWNLOAD = 25000;
+const OFFLINE_TILE_BATCH_SIZE = 10;
 const OFFLINE_BYTE_LIMIT = typeof MAX_DOWNLOADED_IGN_BYTES !== 'undefined'
     ? MAX_DOWNLOADED_IGN_BYTES
     : 256 * 1024 * 1024;
@@ -273,6 +274,161 @@ async function saveOfflineTile(z, x, y, blob, automatic = false, downloadedByteL
         tx.onerror = () => reject(transactionError());
         tx.onabort = () => reject(transactionError());
     });
+}
+
+async function readOfflineTileBatch(tiles) {
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction([OFFLINE_STORE, AUTOMATIC_IGN_STORE], 'readonly');
+        const downloadedStore = tx.objectStore(OFFLINE_STORE);
+        const automaticStore = tx.objectStore(AUTOMATIC_IGN_STORE);
+        const cached = tiles.map(tile => ({
+            tile,
+            downloadedBlob: null,
+            automaticBlob: null
+        }));
+        const fail = () => { try { tx.abort(); } catch (error) {} };
+        cached.forEach((entry, index) => {
+            const key = tileKey(entry.tile.z, entry.tile.x, entry.tile.y);
+            const downloadedRequest = downloadedStore.get(key);
+            downloadedRequest.onsuccess = () => {
+                entry.downloadedBlob = downloadedRequest.result ? downloadedRequest.result.blob : null;
+            };
+            downloadedRequest.onerror = fail;
+            const automaticRequest = automaticStore.get(key);
+            automaticRequest.onsuccess = () => {
+                entry.automaticBlob = automaticRequest.result ? automaticRequest.result.blob : null;
+            };
+            automaticRequest.onerror = fail;
+        });
+        tx.oncomplete = () => resolve(cached);
+        tx.onerror = () => {
+            try { tx.abort(); } catch (error) {}
+        };
+        tx.onabort = () => reject(tx.error || new Error('No se pudieron leer las teselas guardadas.'));
+    });
+}
+
+async function saveOfflineTileBatch(entries, downloadedByteLimit = OFFLINE_BYTE_LIMIT) {
+    const uniqueEntries = Array.from(new Map(entries.map(entry => [
+        tileKey(entry.z, entry.x, entry.y),
+        entry
+    ])).entries()).map(([id, entry]) => ({ ...entry, id }));
+    if (!uniqueEntries.length) return { storedCount: 0, budgetReached: false };
+
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction([OFFLINE_STORE, AUTOMATIC_IGN_STORE, OFFLINE_META_STORE], 'readwrite');
+        const downloadedStore = tx.objectStore(OFFLINE_STORE);
+        const automaticStore = tx.objectStore(AUTOMATIC_IGN_STORE);
+        const metadataStore = tx.objectStore(OFFLINE_META_STORE);
+        const oldRecords = new Map();
+        let downloadedStats = null;
+        let oldRecordsReady = 0;
+        let writeStarted = false;
+        let budgetReached = false;
+        let storedCount = 0;
+        let requestError = null;
+        const fail = error => {
+            requestError = error && error.name ? error : requestError;
+            try { tx.abort(); } catch (abortError) {}
+        };
+        const writeIfReady = () => {
+            if (writeStarted || oldRecordsReady !== uniqueEntries.length || !downloadedStats) return;
+            writeStarted = true;
+            if (!Number.isFinite(downloadedStats.bytes) || !Number.isInteger(downloadedStats.count)) {
+                fail();
+                return;
+            }
+
+            let bytes = downloadedStats.bytes;
+            let count = downloadedStats.count;
+            const accepted = [];
+            for (const entry of uniqueEntries) {
+                const oldRecord = oldRecords.get(entry.id);
+                const oldBytes = oldRecord && oldRecord.blob instanceof Blob ? oldRecord.blob.size : 0;
+                const nextBytes = bytes - oldBytes + entry.blob.size;
+                if (nextBytes > downloadedByteLimit) {
+                    budgetReached = true;
+                    continue;
+                }
+                bytes = nextBytes;
+                if (!oldRecord) count++;
+                accepted.push(entry);
+            }
+
+            accepted.forEach(entry => {
+                const writeRequest = downloadedStore.put({ id: entry.id, blob: entry.blob, savedAt: Date.now() });
+                if (writeRequest) writeRequest.onerror = () => fail(writeRequest.error);
+                automaticStore.delete(entry.id);
+            });
+            storedCount = accepted.length;
+            if (storedCount) {
+                const metadataRequest = metadataStore.put({
+                    bytes,
+                    count,
+                    reconciledAt: downloadedStats.reconciledAt || Date.now()
+                }, DOWNLOADED_IGN_STATS_KEY);
+                if (metadataRequest) metadataRequest.onerror = () => fail(metadataRequest.error);
+            }
+        };
+
+        uniqueEntries.forEach(entry => {
+            const request = downloadedStore.get(entry.id);
+            request.onsuccess = () => {
+                oldRecords.set(entry.id, request.result || null);
+                oldRecordsReady++;
+                writeIfReady();
+            };
+            request.onerror = () => fail(request.error);
+        });
+        const statsRequest = metadataStore.get(DOWNLOADED_IGN_STATS_KEY);
+        statsRequest.onsuccess = () => {
+            downloadedStats = statsRequest.result || {
+                bytes: 0,
+                count: 0,
+                reconciledAt: Date.now()
+            };
+            writeIfReady();
+        };
+        statsRequest.onerror = () => fail(statsRequest.error);
+        tx.oncomplete = () => resolve({ storedCount, budgetReached });
+        tx.onerror = () => {
+            try { tx.abort(); } catch (error) {}
+        };
+        tx.onabort = () => reject(requestError || tx.error || new Error('No se pudieron guardar las teselas.'));
+    });
+}
+
+async function saveOfflineTileBatchWithFallback(entries, downloadedByteLimit) {
+    try {
+        return await saveOfflineTileBatch(entries, downloadedByteLimit);
+    } catch (error) {
+        if (error.name !== 'QuotaExceededError' || entries.length <= 1) throw error;
+        const midpoint = Math.ceil(entries.length / 2);
+        const first = await saveOfflineTileBatchWithFallback(
+            entries.slice(0, midpoint),
+            downloadedByteLimit
+        );
+        if (first.budgetReached) return first;
+        try {
+            const second = await saveOfflineTileBatchWithFallback(
+                entries.slice(midpoint),
+                downloadedByteLimit
+            );
+            return {
+                storedCount: first.storedCount + second.storedCount,
+                budgetReached: first.budgetReached || second.budgetReached,
+                quotaReached: second.quotaReached === true
+            };
+        } catch (secondError) {
+            return {
+                storedCount: first.storedCount,
+                budgetReached: true,
+                quotaReached: secondError.name === 'QuotaExceededError'
+            };
+        }
+    }
 }
 
 async function reconcileDownloadedIgnStats() {
@@ -1025,41 +1181,100 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
     });
     if (!confirmed || !offlineMapsRequireAccount()) return;
     offlineDownloadRunning = true; stopOfflineDownload = false;
-    let done = 0, errors = 0, cursor = 0, budgetReached = false, quotaReached = false;
+    let done = 0, errors = 0, budgetReached = false, quotaReached = false;
     let providerRateLimited = false;
     downloadButton.disabled = true;
     $('offline-storage-note').textContent = `Descargando ${regionName}. Mantén la app abierta y conectada a Wi-Fi. Si la paras, repite la descarga para la misma región o vuelve a encuadrar la misma zona; las teselas ya guardadas se conservan.`;
     setOfflineProgress(0, tiles.length, 0, downloadedStats);
     try {
         await openOfflineDb();
-        const workers = Array.from({ length: 3 }, async () => {
-            while (!stopOfflineDownload && !budgetReached && !providerRateLimited) {
-                const i = cursor++;
-                if (i >= tiles.length) break;
-                const t = tiles[i];
-                try {
-                    await fetchAndStoreTile(t.z, t.x, t.y, false, budget.limitBytes);
-                } catch (error) {
-                    if (error.code === 'OFFLINE_MAP_BUDGET' || error.name === 'QuotaExceededError') {
-                        budgetReached = true;
-                        quotaReached = error.name === 'QuotaExceededError';
-                    } else if (isTileProviderRateLimit(error)) {
-                        providerRateLimited = true;
-                        errors++;
-                        console.warn('IGN limitó temporalmente las solicitudes; se detiene la descarga.');
-                    } else {
-                        errors++;
-                        console.warn('No se pudo descargar tesela', t, error);
+        for (let offset = 0; offset < tiles.length
+            && !stopOfflineDownload && !budgetReached && !providerRateLimited;
+        offset += OFFLINE_TILE_BATCH_SIZE) {
+            const batch = tiles.slice(offset, offset + OFFLINE_TILE_BATCH_SIZE);
+            let cachedTiles;
+            try {
+                cachedTiles = await readOfflineTileBatch(batch);
+            } catch (error) {
+                console.warn('No se pudo leer el lote de caché; se revisan las teselas individualmente.', error);
+                cachedTiles = [];
+                for (const tile of batch) {
+                    try {
+                        const [cached] = await readOfflineTileBatch([tile]);
+                        cachedTiles.push(cached);
+                    } catch (tileError) {
+                        cachedTiles.push({
+                            tile,
+                            downloadedBlob: null,
+                            automaticBlob: null
+                        });
+                        console.warn('No se pudo leer una tesela de caché', tile, tileError);
                     }
                 }
-                done++;
-                if (done % 10 === 0 || done === tiles.length || budgetReached || providerRateLimited) {
-                    const stats = await getDownloadedIgnStats();
-                    setOfflineProgress(done, tiles.length, errors, stats);
+            }
+            const pendingSaves = [];
+            let batchCursor = 0, batchStored = 0;
+            const workers = Array.from({ length: 3 }, async () => {
+                while (!stopOfflineDownload && !providerRateLimited) {
+                    const index = batchCursor++;
+                    if (index >= batch.length) break;
+                    const cached = cachedTiles[index];
+                    if (cached.downloadedBlob) {
+                        batchStored++;
+                        continue;
+                    }
+                    const tile = cached.tile;
+                    try {
+                        let blob = cached.automaticBlob;
+                        if (!blob) {
+                            const { response, blob: fetchedBlob } = await fetchTileBlob(
+                                ignTileUrl(tile.z, tile.x, tile.y),
+                                { mode: 'cors', cache: 'force-cache' }
+                            );
+                            if (!response.ok) {
+                                const error = new Error(`IGN respondió ${response.status}`);
+                                error.status = response.status;
+                                throw error;
+                            }
+                            blob = fetchedBlob;
+                        }
+                        if (!blob || !blob.size) throw new Error('Tesela vacía');
+                        pendingSaves.push({ ...tile, blob });
+                    } catch (error) {
+                        if (isTileProviderRateLimit(error)) {
+                            providerRateLimited = true;
+                            errors++;
+                            console.warn('IGN limitó temporalmente las solicitudes; se detiene la descarga.');
+                        } else {
+                            errors++;
+                            console.warn('No se pudo descargar tesela', tile, error);
+                        }
+                    }
+                }
+            });
+            await Promise.all(workers);
+            if (pendingSaves.length) {
+                try {
+                    const result = await saveOfflineTileBatchWithFallback(pendingSaves, budget.limitBytes);
+                    budgetReached = result.budgetReached;
+                    batchStored += result.storedCount;
+                    if (result.quotaReached) {
+                        quotaReached = true;
+                    }
+                } catch (error) {
+                    if (error.name === 'QuotaExceededError') {
+                        budgetReached = true;
+                        quotaReached = true;
+                    } else {
+                        errors += pendingSaves.length;
+                        console.warn('No se pudieron guardar las teselas del lote:', error);
+                    }
                 }
             }
-        });
-        await Promise.all(workers);
+            done += batchStored;
+            const stats = await getDownloadedIgnStats();
+            setOfflineProgress(done, tiles.length, errors, stats);
+        }
         const [stored, automatic] = await Promise.all([getDownloadedIgnStats(), countAutomaticIgnTiles()]);
         if (stopOfflineDownload) {
             $('offline-progress-text').textContent += ' · Pausado';
@@ -1081,6 +1296,24 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             $('offline-storage-note').textContent = `La descarga se detuvo al alcanzar ${reason}. Se guardaron ${stored.count.toLocaleString('es-ES')} teselas (${formatOfflineBytes(stored.bytes)}). Quedan ${remaining.toLocaleString('es-ES')} teselas de esta selección sin guardar.${capacityText} Puedes borrar mapas o reanudar cuando haya más espacio.`;
             toast(`Descarga detenida: quedan ${remaining.toLocaleString('es-ES')} teselas sin guardar`, 7000);
         } else {
+            let remaining = null;
+            try {
+                remaining = await countNewDownloadedTiles(tiles);
+            } catch (verificationError) {
+                console.warn('No se pudo verificar el número final de teselas pendientes.', verificationError);
+                setOfflineProgress(done, tiles.length, errors, stored);
+                $('offline-progress-text').textContent += ' · Verificación pendiente';
+                $('offline-storage-note').textContent = 'Las escrituras confirmadas se conservaron, pero no se pudo verificar cuántas teselas quedan pendientes.';
+                toast('Descarga guardada, pero no se pudo verificar si quedan teselas pendientes', 7000);
+                return false;
+            }
+            if (remaining > 0) {
+                setOfflineProgress(done, tiles.length, errors, stored);
+                $('offline-progress-text').textContent += ' · Teselas pendientes';
+                $('offline-storage-note').textContent = `Proceso terminado parcialmente. Quedan ${remaining.toLocaleString('es-ES')} teselas de esta selección sin guardar. Repite la descarga para completar el mapa.`;
+                toast(`Mapa parcialmente guardado: quedan ${remaining.toLocaleString('es-ES')} teselas`, 7000);
+                return false;
+            }
             setOfflineProgress(done, tiles.length, errors, stored);
             $('offline-storage-note').textContent = `Proceso terminado. Teselas IGN descargadas: ${stored.count.toLocaleString('es-ES')} (${formatOfflineBytes(stored.bytes)} de ${formatOfflineBytes(MAX_DOWNLOADED_IGN_BYTES)}); caché IGN automática: ${automatic.toLocaleString('es-ES')}. La caché persistente de estilos online está desactivada; cualquier tesela online antigua permanece inactiva y se elimina con «Borrar mapas». Los datos guardados consumen cuota del dispositivo. Los errores se pueden reintentar volviendo a pulsar descargar.`;
             toast(errors ? `Mapa descargado con ${errors} teselas pendientes` : `Mapa de ${regionName} guardado para usar sin conexión`, 5000);

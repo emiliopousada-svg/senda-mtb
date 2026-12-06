@@ -6,13 +6,14 @@ const GPS_MAX_ACC_M = typeof MAX_ACC_M !== 'undefined' ? MAX_ACC_M : 30;
 const GPS_MIN_STEP_M = typeof MIN_STEP_M !== 'undefined' ? MIN_STEP_M : 4;
 const GPS_MAX_SPEED_MS = typeof MAX_SPEED_MS !== 'undefined' ? MAX_SPEED_MS : 25;
 const GPS_MAX_TRACK_GAP_MS = 15000;
-const geoDist = typeof dist === 'function' ? dist : function(a, b) {
-    const R = 6371000, r = Math.PI / 180;
-    const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
-    const s = Math.sin(dLat / 2) ** 2 +
-              Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(s));
-};
+const geoDist = typeof dist === 'function'
+    ? dist
+    : typeof MTBGeoDistance !== 'undefined'
+        ? MTBGeoDistance.distanceMeters
+        : typeof require === 'function'
+            ? require('./geo-distance.js').distanceMeters
+            : null;
+if (typeof geoDist !== 'function') throw new Error('El helper de distancia geográfica no está cargado.');
 
 const GPS_LOW_POWER_OPTIONS = { enableHighAccuracy: false, maximumAge: 10000, timeout: 20000 };
 const GPS_ACTIVE_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };

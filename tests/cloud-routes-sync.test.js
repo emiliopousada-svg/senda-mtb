@@ -43,6 +43,105 @@ test('recorded routes remain local until their originating account is active', (
     assert.equal(context.belongs({}, 'https://pb.example', 'bob'), true);
 });
 
+test('local route sync uploads an unmatched route and persists its remote identity', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        Cloud: { groupCode: '' },
+        DB: {},
+        routeBelongsToGarageAccount: () => true,
+        routeForm: async route => ({ routeId: route.id }),
+        putLocal: async route => calls.push(['putLocal', route.id]),
+        console
+    });
+    vm.runInContext(
+        `${functionSource('async function syncLocalRoutes(', '\nlet syncing =')}\nglobalThis.testSyncLocalRoutes = syncLocalRoutes;`,
+        context
+    );
+    const route = { id: 21, name: 'Local route', activityType: 'mtb' };
+    const result = await context.testSyncLocalRoutes({
+        savedRoutes: [route],
+        skipRemoteIds: new Set(),
+        fullAudit: true,
+        pendingRemoteByClient: new Map(),
+        authorizedLocalDeleteIds: new Set(),
+        retryServer: 'https://pb.example',
+        retryUid: 'user-a',
+        nickname: 'Rider',
+        byClient: new Map(),
+        byRemoteId: new Map(),
+        blockedIds: new Set(),
+        rankingDeletionFor: () => false,
+        isCurrentSync: () => true,
+        syncCloudApi: async (...args) => {
+            calls.push(['syncCloudApi', ...args]);
+            return { id: 'remote-21', updated: '2026-01-01T10:00:00Z' };
+        },
+        syncRouteRanking: async () => {},
+        hasPendingGroupRanking: () => false,
+        downloadRouteData: async () => null,
+        noteSyncFailure: () => {},
+        manual: false,
+        onGarageUsageChanged: () => {},
+        onRouteDeleted: () => {}
+    });
+
+    assert.equal(result.pushed, 1);
+    assert.equal(route.remoteId, 'remote-21');
+    assert.equal(route.remoteServer, 'https://pb.example');
+    assert.equal(route.remoteOwnerId, 'user-a');
+    assert.equal(calls.some(call => call[0] === 'syncCloudApi' && call[1] === '/api/collections/routes/records'), true);
+    assert.equal(calls.some(call => call[0] === 'putLocal' && call[1] === 21), true);
+});
+
+test('local route sync applies an authorized remote deletion to the local route list', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        Cloud: { groupCode: '' },
+        DB: { async deleteRoute(id) { calls.push(['deleteRoute', id]); } },
+        routeBelongsToGarageAccount: () => true,
+        console
+    });
+    vm.runInContext(
+        `${functionSource('async function syncLocalRoutes(', '\nlet syncing =')}\nglobalThis.testSyncLocalRoutes = syncLocalRoutes;`,
+        context
+    );
+    const route = {
+        id: 21,
+        remoteId: 'remote-21',
+        remoteServer: 'https://pb.example'
+    };
+    const deleted = [];
+    let garageUsageChanged = false;
+    const result = await context.testSyncLocalRoutes({
+        savedRoutes: [route],
+        skipRemoteIds: new Set(),
+        fullAudit: true,
+        pendingRemoteByClient: new Map(),
+        authorizedLocalDeleteIds: new Set(['remote-21']),
+        retryServer: 'https://pb.example',
+        retryUid: 'user-a',
+        nickname: 'Rider',
+        byClient: new Map(),
+        byRemoteId: new Map(),
+        blockedIds: new Set(),
+        rankingDeletionFor: () => false,
+        isCurrentSync: () => true,
+        syncCloudApi: async () => { throw new Error('No remote call expected'); },
+        syncRouteRanking: async () => {},
+        hasPendingGroupRanking: () => false,
+        downloadRouteData: async () => null,
+        noteSyncFailure: () => {},
+        manual: false,
+        onGarageUsageChanged: () => { garageUsageChanged = true; },
+        onRouteDeleted: id => deleted.push(id)
+    });
+
+    assert.equal(result.pushed, 0);
+    assert.deepEqual(deleted, [21]);
+    assert.equal(garageUsageChanged, true);
+    assert.deepEqual(calls, [['deleteRoute', 21]]);
+});
+
 test('private route sync carries description, photo POIs, activity type, and points', async () => {
     const context = routeFormContext();
     vm.runInContext(
