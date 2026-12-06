@@ -31,6 +31,7 @@ test('core bundle preserves critical script dependencies', () => {
     };
 
     [
+        ['app/geo-distance.js', 'app/config.js'],
         ['app/config.js', 'app/global-error-handler.js'],
         ['app/global-error-handler.js', 'app/statistics-engine.js'],
         ['app/community-route-geometry.js', 'app/map.js'],

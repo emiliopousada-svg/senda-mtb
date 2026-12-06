@@ -221,6 +221,25 @@ test('turning a sensor off stops reconnection and forgetting removes it', async 
     assert.deepEqual(JSON.parse(ctx.values.get('mtb_pro_ble_sensors_v1')), {});
 });
 
+test('heart-rate and power readings expire instead of remaining visually current', () => {
+    const { context, elements } = sensorsContext();
+    const hrState = context.sensorStatesForTest.hr;
+    hrState.connected = true;
+    hrState.lastReadingAt = Date.now() - 6000;
+    context.currentHr = 145;
+    context.expireSensorReading('hr', hrState.lastReadingAt);
+    assert.equal(context.currentHr, null);
+    assert.equal(elements.get('m-hr').textContent, '--');
+
+    const powerState = context.sensorStatesForTest.power;
+    powerState.connected = true;
+    powerState.lastReadingAt = Date.now() - 6000;
+    context.currentPower = 220;
+    context.expireSensorReading('power', powerState.lastReadingAt);
+    assert.equal(context.currentPower, null);
+    assert.equal(elements.get('m-power').textContent, '--');
+});
+
 test('cadence expires to zero while the sensor remains connected', () => {
     const { context, elements } = sensorsContext();
     const state = context.sensorStatesForTest.cadence;

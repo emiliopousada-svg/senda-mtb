@@ -145,6 +145,11 @@ function initMetricPanel() {
         else expandMetric(key);
     };
     document.querySelector('.metrics-bar').addEventListener('click', activateMetric);
+    document.querySelector('.metrics-bar').addEventListener('keydown', e => {
+        if (!e.target.closest('.m-box') || !['Enter', ' '].includes(e.key)) return;
+        e.preventDefault();
+        activateMetric(e);
+    });
     const bannerMetrics = document.querySelector('.map-live-metrics');
     bannerMetrics.addEventListener('click', activateMetric);
     bannerMetrics.addEventListener('keydown', e => {
@@ -153,6 +158,11 @@ function initMetricPanel() {
         activateMetric(e);
     });
     $('big-metric').addEventListener('click', collapseMetric);
+    $('big-metric').addEventListener('keydown', e => {
+        if (!['Enter', ' '].includes(e.key)) return;
+        e.preventDefault();
+        collapseMetric();
+    });
     $('map-panel-toggle').addEventListener('click', mapPanelToggleHandleClick);
     const mapPage = $('page-map');
     mapPage.addEventListener('click', () => {

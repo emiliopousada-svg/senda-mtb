@@ -165,6 +165,7 @@ function writeScriptBundle(name, scripts) {
 }
 
 writeScriptBundle('core.bundle.js', [
+  'app/geo-distance.js',
   'app/config.js',
   'app/global-error-handler.js',
   'app/statistics-engine.js',

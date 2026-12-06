@@ -76,7 +76,7 @@ flowchart TD
 
 ### 2.2. Lógica de dominio y módulos sin DOM
 No todo el código de dominio es un motor puro. Los módulos de funcionalidad suelen combinar reglas, estado, efectos del dispositivo y presentación. Las piezas con límites más claros incluyen:
-* **`statistics-engine.js`:** Cálculos de distancia, desnivel, VAM y zonas cardíacas/de potencia. No consulta el DOM ni el almacenamiento del navegador.
+* **`geo-distance.js` y `statistics-engine.js`:** Helper compartido de distancia geográfica y cálculos de desnivel, VAM y zonas cardíacas/de potencia. No consultan el DOM ni el almacenamiento del navegador. Los hooks de PocketBase comparten su propia implementación compatible con ese runtime.
 * **`community-performance.js`:** Cálculos y validaciones de rendimiento comunitario sin dependencias de UI ni persistencia del navegador.
 * **`src/fit-parser.mjs`:** Convierte datos FIT en segmentos normalizados sin acceder al DOM ni a `localStorage`; utiliza `fit-file-parser`.
 * **`gps.js`, `recording.js`, `stats.js` y módulos de comunidad:** Son controladores/orquestadores de funcionalidad, no motores puros; coordinan estado y servicios y varios interactúan directamente con DOM o almacenamiento.
@@ -94,7 +94,7 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
 
 ### 2.4. Capa de Servicios Nativos (Capacitor 8)
 * `@capacitor-community/background-geolocation`: Adquisición continua de coordenadas en segundo plano mediante servicios Foreground de Android con notificación persistente.
-* `@capacitor-community/bluetooth-le`: Comunicación directa con chips Bluetooth mediante la pila nativa de Android/iOS.
+* `@capacitor-community/bluetooth-le`: Comunicación directa con chips Bluetooth mediante la pila nativa de Android.
 * `@capacitor/filesystem`: Almacenamiento y exportación de archivos GPX/FIT en el sistema de archivos del dispositivo.
 * `@capacitor/share`: Integración con la hoja de compartir nativa del sistema operativo.
 * `@capacitor/local-notifications`: Alertas locales de Guardian Mode y avisos de mantenimiento.

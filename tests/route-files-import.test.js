@@ -47,6 +47,71 @@ class XmlElement {
     }
 }
 
+test('GPX import preserves heart-rate, cadence and power extension values', () => {
+    const root = new XmlElement('gpx');
+    const track = root.append(new XmlElement('trk'));
+    track.append(new XmlElement('name', 'Indoor'));
+    const segment = track.append(new XmlElement('trkseg'));
+    const point = segment.append(new XmlElement('trkpt', '', { lat: '40', lon: '-3' }));
+    point.append(new XmlElement('ele', '100'));
+    point.append(new XmlElement('time', '2026-12-04T10:00:00.000Z'));
+    const extensions = point.append(new XmlElement('extensions'));
+    const trackPointExtension = extensions.append(new XmlElement('TrackPointExtension'));
+    trackPointExtension.append(new XmlElement('hr', '145'));
+    trackPointExtension.append(new XmlElement('cad', '90'));
+    trackPointExtension.append(new XmlElement('watts', '220'));
+    const document = {
+        documentElement: root,
+        getElementsByTagName: name => root.getElementsByTagName(name),
+        getElementsByTagNameNS: (namespace, name) => [
+            root,
+            ...descendants(root)
+        ].filter(element => name === '*' || element.localName === name)
+    };
+    const context = vm.createContext({
+        DOMParser: class {
+            parseFromString() { return document; }
+        }
+    });
+    vm.runInContext(`${source.slice(start, end)}\nglobalThis.parseTrack = parseTrack;`, context);
+
+    const parsed = context.parseTrack('<gpx/>', 'sensors.gpx');
+    const importedPoint = parsed.segs[0][0];
+    assert.equal(importedPoint[4], 145);
+    assert.equal(importedPoint[7], 90);
+    assert.equal(importedPoint[8], 220);
+});
+
+test('GPX import preserves zero cadence and ignores empty power', () => {
+    const root = new XmlElement('gpx');
+    const track = root.append(new XmlElement('trk'));
+    const segment = track.append(new XmlElement('trkseg'));
+    const point = segment.append(new XmlElement('trkpt', '', { lat: '40', lon: '-3' }));
+    const extensions = point.append(new XmlElement('extensions'));
+    const trackPointExtension = extensions.append(new XmlElement('TrackPointExtension'));
+    trackPointExtension.append(new XmlElement('cad', '0'));
+    trackPointExtension.append(new XmlElement('watts', ''));
+    const document = {
+        documentElement: root,
+        getElementsByTagName: name => root.getElementsByTagName(name),
+        getElementsByTagNameNS: (namespace, name) => [
+            root,
+            ...descendants(root)
+        ].filter(element => name === '*' || element.localName === name)
+    };
+    const context = vm.createContext({
+        DOMParser: class {
+            parseFromString() { return document; }
+        }
+    });
+    vm.runInContext(`${source.slice(start, end)}\nglobalThis.parseTrack = parseTrack;`, context);
+
+    const parsed = context.parseTrack('<gpx/>', 'zero.gpx');
+    const importedPoint = parsed.segs[0][0];
+    assert.equal(importedPoint[7], 0);
+    assert.equal(importedPoint[8], null);
+});
+
 test('KML import recognizes the standard-cased LineString element', () => {
     const root = new XmlElement('kml');
     const documentElement = root.append(new XmlElement('Document'));

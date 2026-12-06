@@ -4,6 +4,18 @@
 // ============================================================
 const MAX_IMPORTED_TRACK_POINTS = 100000;
 
+function isValidRoutePointGeo(point) {
+    if (!Array.isArray(point) || point.length < 2) return false;
+    if (point[0] === null || point[1] === null
+        || (typeof point[0] === 'string' && !point[0].trim())
+        || (typeof point[1] === 'string' && !point[1].trim())) return false;
+    const lat = typeof point[0] === 'string' ? Number(point[0].trim()) : point[0];
+    const lon = typeof point[1] === 'string' ? Number(point[1].trim()) : point[1];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)
+        || lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    return true;
+}
+
 function routeToGpx(r) {
     const route = r && typeof r === 'object' ? r : {};
     const title = String(route.name ?? 'Ruta');
@@ -16,20 +28,42 @@ function routeToGpx(r) {
     ];
     let segmentOpen = false;
     points.forEach(p => {
-        if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+        if (p === null) {
             if (segmentOpen) out.push('</trkseg>');
             segmentOpen = false;
             return;
+        }
+        if (!isValidRoutePointGeo(p)) {
+            throw new Error('La ruta contiene coordenadas o altitudes no válidas y no puede exportarse a GPX.');
         }
         if (!segmentOpen || p[5] === 1) {
             if (segmentOpen) out.push('</trkseg>');
             out.push('<trkseg>');
             segmentOpen = true;
         }
-        let s = `<trkpt lat="${p[0]}" lon="${p[1]}">`;
-        if (p[2] != null) s += `<ele>${p[2]}</ele>`;
+        const lat = Number(p[0].toString().trim());
+        const lon = Number(p[1].toString().trim());
+        let s = `<trkpt lat="${lat}" lon="${lon}">`;
+        if (p[2] != null) {
+            const altitude = Number(p[2]);
+            if (Number.isFinite(altitude) && altitude >= -500 && altitude <= 9000) {
+                s += `<ele>${altitude}</ele>`;
+            }
+        }
         if (Number.isFinite(p[3])) s += `<time>${new Date(p[3]).toISOString()}</time>`;
-        if (p[4] != null) s += `<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${p[4]}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>`;
+        const extensionFields = [];
+        if (Number.isFinite(p[4]) && p[4] >= 1 && p[4] <= 250) {
+            extensionFields.push(`<gpxtpx:hr>${Math.round(p[4])}</gpxtpx:hr>`);
+        }
+        if (Number.isFinite(p[7]) && p[7] >= 0 && p[7] <= 250) {
+            extensionFields.push(`<gpxtpx:cad>${Math.round(p[7])}</gpxtpx:cad>`);
+        }
+        if (Number.isFinite(p[8]) && p[8] >= 0 && p[8] <= 3000) {
+            extensionFields.push(`<gpxtpx:watts>${Math.round(p[8])}</gpxtpx:watts>`);
+        }
+        if (extensionFields.length) {
+            s += `<extensions><gpxtpx:TrackPointExtension>${extensionFields.join('')}</gpxtpx:TrackPointExtension></extensions>`;
+        }
         out.push(s + '</trkpt>');
     });
     if (segmentOpen) out.push('</trkseg>');
@@ -64,15 +98,21 @@ function routeToTcx(r) {
     ];
     let segmentOpen = false;
     let validPointCount = 0;
+    if (!points.some(isValidRoutePointGeo)) {
+        throw new Error('La ruta no contiene puntos GPS válidos para exportar a TCX.');
+    }
     const closeTrack = () => {
         if (!segmentOpen) return;
         out.push('</Track>');
         segmentOpen = false;
     };
     points.forEach(point => {
-        if (!Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+        if (point === null) {
             closeTrack();
             return;
+        }
+        if (!isValidRoutePointGeo(point)) {
+            throw new Error('La ruta contiene coordenadas o altitudes no válidas y no puede exportarse a TCX.');
         }
         if (!segmentOpen || point[5] === 1) {
             closeTrack();
@@ -87,11 +127,19 @@ function routeToTcx(r) {
             throw error;
         }
         out.push('<Trackpoint>', `<Time>${time.toISOString()}</Time>`);
-        out.push('<Position>', `<LatitudeDegrees>${point[0]}</LatitudeDegrees>`,
-            `<LongitudeDegrees>${point[1]}</LongitudeDegrees>`, '</Position>');
-        if (Number.isFinite(point[2])) out.push(`<AltitudeMeters>${point[2]}</AltitudeMeters>`);
+        out.push('<Position>', `<LatitudeDegrees>${Number(point[0])}</LatitudeDegrees>`,
+            `<LongitudeDegrees>${Number(point[1])}</LongitudeDegrees>`, '</Position>');
+        if (point[2] != null) {
+            const altitude = Number(point[2]);
+            if (Number.isFinite(altitude) && altitude >= -500 && altitude <= 9000) {
+                out.push(`<AltitudeMeters>${altitude}</AltitudeMeters>`);
+            }
+        }
         if (Number.isFinite(point[4]) && point[4] >= 1 && point[4] <= 250) {
             out.push(`<HeartRateBpm><Value>${Math.round(point[4])}</Value></HeartRateBpm>`);
+        }
+        if (Number.isFinite(point[7]) && point[7] >= 0 && point[7] <= 250) {
+            out.push(`<Cadence>${Math.round(point[7])}</Cadence>`);
         }
         out.push('</Trackpoint>');
     });
@@ -232,10 +280,27 @@ function parseTrack(text, fname) {
                 }
                 const ele = xmlDirectChildByLocalName(e, 'ele');
                 const tm = xmlDirectChildByLocalName(e, 'time');
+                const hrElement = xmlElementsByLocalName(e, 'hr')[0];
+                const cadenceElement = xmlElementsByLocalName(e, 'cad')[0];
+                const powerElement = xmlElementsByLocalName(e, 'watts')[0]
+                    || xmlElementsByLocalName(e, 'power')[0];
+                const parseExtensionNumber = element => {
+                    if (!element) return null;
+                    const text = String(element.textContent || '').trim();
+                    return text ? Number(text) : null;
+                };
+                const hr = parseExtensionNumber(hrElement);
+                const cadence = parseExtensionNumber(cadenceElement);
+                const power = parseExtensionNumber(powerElement);
                 return [
                     lat, lon,
                     ele ? parseFloat(ele.textContent) : null,
-                    tm ? Date.parse(tm.textContent) : null
+                    tm ? Date.parse(tm.textContent) : null,
+                    Number.isFinite(hr) && hr >= 1 && hr <= 250 ? hr : null,
+                    null,
+                    null,
+                    Number.isFinite(cadence) && cadence >= 0 && cadence <= 250 ? cadence : null,
+                    Number.isFinite(power) && power >= 0 && power <= 3000 ? power : null
                 ];
             };
             const trksegs = xmlElementsByLocalName(doc, 'trkseg');
@@ -335,6 +400,8 @@ function buildImportedRoute(parsed, routeName) {
             if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
             const heartRate = Number.isFinite(c[4]) ? c[4] : null;
             const p = [lat, lon, Number.isFinite(alt) ? alt : null, Number.isFinite(t) ? t : null, heartRate];
+            if (Number.isFinite(c[7]) && c[7] >= 0 && c[7] <= 250) p[7] = c[7];
+            if (Number.isFinite(c[8]) && c[8] >= 0 && c[8] <= 3000) p[8] = c[8];
             if (first && full.length > 0) p.push(1);
             if (prev) km += dist(prev, p) / 1000;
             if (p[5] === 1) {

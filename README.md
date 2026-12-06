@@ -2,7 +2,7 @@
 
 App de ciclismo de montaña con GPS, registro de actividades, mapas offline, importación de rutas GPX/KML/GeoJSON/FIT, exportación GPX/TCX, estadísticas, sensores Bluetooth y funciones sociales.
 
-Versión indicada en el proyecto: **0.2.109**
+Versión indicada en el proyecto: **0.2.110**
 
 ## Identidad y alcance
 
@@ -111,19 +111,4 @@ npm run dev
 ```
 
 La compilación falla si el entorno no existe, si `staging` no tiene servidor o si la URL no es válida. Las etiquetas `vX.Y.Z` solo se compilan en producción y sin `MTB_CLOUD_SERVER`. Fuera de producción, Ajustes muestra el entorno junto a la versión (por ejemplo, `v0.2.35 (build local) · Pruebas`). Android bloquea el tráfico `http://`, así que en el móvil usa `staging` con un servidor HTTPS; `development` es para el navegador. El CSP del HTML fuente y del build de producción no permite conexiones HTTP locales; solo el `www/` generado por `npm run dev` las habilita.
-
-## iOS
-
-La plataforma iOS no está incluida en este repositorio. Para generarla se necesita macOS con Xcode 26 o posterior. Ejecuta `npx cap add ios` solo si todavía no existe la carpeta `ios/`.
-
-Después, compila y abre el proyecto generado:
-
-```sh
-npm ci
-npx cap add ios # solo la primera vez
-npm run build
-npx cap open ios
-```
-
-Antes de publicar, configura y revisa en `ios/App/App/Info.plist` los textos de permiso para ubicación y Bluetooth, además de la firma y el destino de despliegue. Esta configuración aún no se ha validado con Xcode en macOS.
 

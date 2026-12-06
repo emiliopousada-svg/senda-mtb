@@ -1,4 +1,5 @@
 const MAX_NAVIGATION_MAP_MATCH_DISTANCE_METERS = 150
+let sharedGeoDistance = null
 
 function decodeNavigationPolyline6(encoded) {
     if (typeof encoded !== "string" || !encoded.length || encoded.length > 1000000) {
@@ -37,17 +38,10 @@ function decodeNavigationPolyline6(encoded) {
 }
 
 function navigationDistanceMeters(first, second) {
-    const radians = Math.PI / 180
-    const latitude1 = first[0] * radians
-    const latitude2 = second[0] * radians
-    const deltaLatitude = (second[0] - first[0]) * radians
-    const deltaLongitude = (second[1] - first[1]) * radians
-    const haversine = Math.sin(deltaLatitude / 2) ** 2
-        + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2
-    return 6371000 * 2 * Math.atan2(
-        Math.sqrt(Math.min(1, haversine)),
-        Math.sqrt(Math.max(0, 1 - haversine))
-    )
+    if (!sharedGeoDistance) {
+        sharedGeoDistance = require(`${__hooks}/geo_distance_utils.js`).distanceMeters
+    }
+    return sharedGeoDistance(first, second)
 }
 
 function navigationTrackDistances(points) {

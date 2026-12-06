@@ -5,6 +5,20 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.110] - 2026-12-05
+
+### Corregido
+* **Estadísticas indoor:** utiliza las muestras de sensores con tiempos válidos para promedios, máximos y zonas.
+* **Zonas y calorías:** mantiene separadas las zonas medidas y estimadas y usa el trabajo mecánico fiable para calorías.
+* **Sensores BLE:** expira pulso y potencia después de cinco segundos sin lecturas nuevas.
+* **GPX/TCX:** preserva pulso, cadencia y potencia; rechaza coordenadas y altitudes fuera de rango.
+* **Accesibilidad:** añade teclado a métricas ampliables, `aria-current` a navegación y objetivos táctiles mínimos de 44 px.
+* **Mapas offline:** conserva las teselas que caben ante cuota limitada, aísla fallos de lectura y evita anunciar progreso completo con teselas pendientes.
+
+### Mejorado
+* **Movimiento reducido:** aplica una política global CSS para animaciones y transiciones cuando el usuario lo solicita.
+* **Auditoría:** incorpora el contraste documentado de los hallazgos verificables y separa claramente los pendientes de entorno real.
+
 ## [0.2.109] - 2026-12-05
 
 ### Corregido
@@ -641,7 +655,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.8] - 2026-11-17
 
 ### Cambiado
-* **Icono de la app:** se adopta el emblema de montaña, sendero y rueda en Android, iOS, la PWA y el acceso de la barra lateral. Se añade una variante con margen seguro para máscaras adaptables y se renueva la caché web.
+* **Icono de la app:** se adopta el emblema de montaña, sendero y rueda en Android, la PWA y el acceso de la barra lateral. Se añade una variante con margen seguro para máscaras adaptables y se renueva la caché web.
 
 ## [0.2.7] - 2026-11-17
 
@@ -734,7 +748,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Cambiado
 * **Nombre senda-mtb en Android:** nombre de la app bajo el icono y título de la actividad (`strings.xml`), diálogo de salida (`MainActivity.java`), notificaciones de grabación en segundo plano, batería, SOS y aviso de ruta, encabezado de estadísticas, aviso de actualización, creador de los GPX exportados y comentario del service worker.
-* **Nombre senda-mtb en iOS:** nombre visible de la app (`CFBundleDisplayName`) y textos de los permisos de ubicación, ubicación en segundo plano y Bluetooth en `Info.plist`.
+* **Nombre senda-mtb en Android:** nombre visible de la app y textos de los permisos de ubicación, ubicación en segundo plano y Bluetooth en los recursos nativos.
 
 ### Corregido
 * El ranking de temporada salía siempre a cero porque `mtb_group_ranking_entries` no tenía fecha de creación; ahora se usa la fecha de la salida.
@@ -759,7 +773,7 @@ Primera release publicada de la serie 0.2. Incluye todos los cambios de 0.2.0; l
 * **Renombrado de la app:** `senda-brava` / `MTBPro` → **`senda-mtb`** en todos los archivos del proyecto (HTML, JS, CSS, JSON, Markdown, workflows de CI/CD).
 * **AI renombrada:** `Camboya AI` → `Senda AI` en interfaz, documentación y casos de prueba.
 * **Workflows de GitHub Actions actualizados:** `mtbpro-checks.yml` renombrado a `senda-mtb-checks.yml`; artefactos y títulos de release actualizados al nuevo nombre.
-* **Identificador de la app:** `com.emiliopousada.mtbcamboyapro` → `com.emiliopousada.sendamtb` en `android/app/build.gradle` (`namespace` y `applicationId`), `capacitor.config.json`, `strings.xml`, paquete Java y bundle id de iOS. Android la trata como una app nueva: no actualiza la instalada con el identificador anterior ni conserva sus datos locales.
+* **Identificador de la app:** `com.emiliopousada.mtbcamboyapro` → `com.emiliopousada.sendamtb` en `android/app/build.gradle` (`namespace` y `applicationId`), `capacitor.config.json`, `strings.xml` y paquete Java. Android la trata como una app nueva: no actualiza la instalada con el identificador anterior ni conserva sus datos locales.
 
 ### Añadido
 * **Banner de servidor caído:** Al arrancar, la app comprueba la disponibilidad del servidor PocketBase (`/api/health`) y muestra un aviso rojo persistente si no hay conexión, con reintento automático cada 30 s.

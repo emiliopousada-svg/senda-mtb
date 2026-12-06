@@ -88,7 +88,6 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 | **8** | **Garaje** | Imputación automática de km de salida a bicicleta seleccionada; salto de notificación al alcanzar el límite de uso de cadena (ej. 2000 km). | Pruebas de integración de datos. |
 | **9** | **Comunidad & Eventos**| Creación de evento de salida; inscripción de participantes; visualización de punto de encuentro en el mapa con navegación. | Interfaz web y Android. |
 | **10** | **QA & Publicación** | Generación de APK Release firmado, análisis de seguridad estático, consumo de batería en grabación continua <8% por hora. | Profiler Android Studio. |
-| **11** | **Adaptación iOS** | Compilación y arranque en simulador y dispositivo iPhone con permisos de ubicación en uso / background y Bluetooth validados. | Xcode en macOS. |
 
 ---
 

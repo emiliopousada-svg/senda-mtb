@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const routeFilesSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'route-files.js'), 'utf8');
-const start = routeFilesSource.indexOf('function routeToGpx(');
+const start = routeFilesSource.indexOf('function isValidRoutePointGeo(');
 const end = routeFilesSource.indexOf('\nfunction xmlLocalName(', start);
 assert.notEqual(start, -1);
 assert.notEqual(end, -1);
@@ -34,7 +34,7 @@ test('multi-route GPX export contains every route as a separate escaped track', 
     assert.equal((gpx.match(/<\/gpx>/g) || []).length, 1);
 });
 
-test('GPX export skips invalid coordinates', () => {
+test('GPX export preserves track breaks and rejects invalid geographic ranges', () => {
     const context = vm.createContext({
         xmlEsc: String
     });
@@ -46,6 +46,40 @@ test('GPX export skips invalid coordinates', () => {
     });
     assert.doesNotMatch(gpx, /lat="null"|lon="null"/);
     assert.equal((gpx.match(/<trkseg>/g) || []).length, 2);
+
+    assert.throws(
+        () => context.routeToGpx({ name: 'Bad', points: [[91, -3, 100, null, null, null]] }),
+        /coordenadas o altitudes no válidas/
+    );
+});
+
+test('GPX export preserves heart-rate, cadence and power sensor values', () => {
+    const context = vm.createContext({ xmlEsc: String });
+    vm.runInContext(routeFilesSource.slice(start, end), context);
+    const gpx = context.routeToGpx({
+        name: 'Sensors',
+        points: [[40, -3, 100, 1000, 145, null, 22, 90, 220]]
+    });
+    assert.match(gpx, /<gpxtpx:hr>145<\/gpxtpx:hr>/);
+    assert.match(gpx, /<gpxtpx:cad>90<\/gpxtpx:cad>/);
+    assert.match(gpx, /<gpxtpx:watts>220<\/gpxtpx:watts>/);
+});
+
+test('GPX export preserves zero cadence and omits invalid altitude', () => {
+    const context = vm.createContext({ xmlEsc: String });
+    vm.runInContext(routeFilesSource.slice(start, end), context);
+    const gpx = context.routeToGpx({
+        name: 'Sensor zero',
+        points: [[40, -3, 9500, 1000, null, null, null, 0, 0]]
+    });
+    assert.match(gpx, /<gpxtpx:cad>0<\/gpxtpx:cad>/);
+    assert.match(gpx, /<gpxtpx:watts>0<\/gpxtpx:watts>/);
+    assert.doesNotMatch(gpx, /<ele>/);
+
+    assert.throws(
+        () => context.routeToGpx({ name: 'Invalid', points: [[null, -3, 100, null]] }),
+        /coordenadas o altitudes no válidas/
+    );
 });
 
 test('TCX course export escapes names, preserves track breaks and includes every time', () => {

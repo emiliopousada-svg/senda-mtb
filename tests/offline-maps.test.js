@@ -552,6 +552,146 @@ test('manual IGN tile save initializes missing downloaded stats metadata', async
     assert.ok(stores.get('tiles').has('12/2045/1500'));
 });
 
+function offlineTileBatchTestContext(stores) {
+    const transactions = [];
+    const database = {
+        transaction(names, mode) {
+            transactions.push({ names: Array.isArray(names) ? names.slice() : [names], mode });
+            let pendingReads = 0, completedReads = 0, completionScheduled = false, aborted = false;
+            const transaction = {
+                error: null,
+                abort() {
+                    if (aborted) return;
+                    aborted = true;
+                    queueMicrotask(() => transaction.onabort?.());
+                },
+                objectStore(name) {
+                    const records = stores.get(name);
+                    return {
+                        get(key) {
+                            pendingReads++;
+                            const request = {};
+                            queueMicrotask(() => {
+                                request.result = records.get(key);
+                                request.onsuccess?.();
+                                completedReads++;
+                                if (!aborted && !completionScheduled && completedReads === pendingReads) {
+                                    completionScheduled = true;
+                                    queueMicrotask(() => transaction.oncomplete?.());
+                                }
+                            });
+                            return request;
+                        },
+                        put(value, key) {
+                            records.set(key === undefined ? value.id : key, value);
+                        },
+                        delete(key) {
+                            records.delete(key);
+                        }
+                    };
+                }
+            };
+            return transaction;
+        }
+    };
+    const start = offlineMapsSource.indexOf('async function readOfflineTileBatch(');
+    const end = offlineMapsSource.indexOf('\nasync function reconcileDownloadedIgnStats()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const context = vm.createContext({
+        openOfflineDb: async () => database,
+        OFFLINE_STORE: 'tiles',
+        AUTOMATIC_IGN_STORE: 'automatic-ign-tiles',
+        OFFLINE_META_STORE: 'metadata',
+        DOWNLOADED_IGN_STATS_KEY: 'downloadedIgnStats',
+        tileKey,
+        Blob,
+        Date
+    });
+    vm.runInContext(
+        `${offlineMapsSource.slice(start, end)}\nglobalThis.readBatch = readOfflineTileBatch; globalThis.saveBatch = saveOfflineTileBatch;`,
+        context
+    );
+    return { context, transactions };
+}
+
+test('offline map download reads and writes cached tile batches in one transaction each', async () => {
+    const stores = new Map([
+        ['tiles', new Map([['1/1/1', { id: '1/1/1', blob: new Blob(['old']) }]])],
+        ['automatic-ign-tiles', new Map([['1/2/2', { id: '1/2/2', blob: new Blob(['auto']) }]])],
+        ['metadata', new Map([['downloadedIgnStats', { bytes: 3, count: 1, reconciledAt: 1 }]])]
+    ]);
+    const { context, transactions } = offlineTileBatchTestContext(stores);
+    const tiles = [{ z: 1, x: 1, y: 1 }, { z: 1, x: 2, y: 2 }, { z: 1, x: 3, y: 3 }];
+
+    const cached = await context.readBatch(tiles);
+    assert.equal(cached[0].downloadedBlob.size, 3);
+    assert.equal(cached[1].automaticBlob.size, 4);
+    assert.equal(cached[2].downloadedBlob, null);
+    assert.equal(transactions.length, 1);
+    assert.equal(transactions[0].mode, 'readonly');
+
+    const result = await context.saveBatch([
+        { ...tiles[1], blob: cached[1].automaticBlob },
+        { ...tiles[2], blob: new Blob(['new']) }
+    ], 10);
+    assert.equal(result.storedCount, 2);
+    assert.equal(result.budgetReached, false);
+    assert.equal(transactions.length, 2);
+    assert.equal(transactions[1].mode, 'readwrite');
+    assert.equal(stores.get('tiles').has('1/2/2'), true);
+    assert.equal(stores.get('automatic-ign-tiles').has('1/2/2'), false);
+    const stats = stores.get('metadata').get('downloadedIgnStats');
+    assert.equal(stats.bytes, 10);
+    assert.equal(stats.count, 3);
+    assert.equal(stats.reconciledAt, 1);
+});
+
+test('offline tile batch respects the byte budget while saving entries that fit', async () => {
+    const stores = new Map([
+        ['tiles', new Map()],
+        ['automatic-ign-tiles', new Map()],
+        ['metadata', new Map()]
+    ]);
+    const { context } = offlineTileBatchTestContext(stores);
+    const result = await context.saveBatch([
+        { z: 1, x: 1, y: 1, blob: new Blob(['ok']) },
+        { z: 1, x: 2, y: 2, blob: new Blob(['oversize']) }
+    ], 2);
+
+    assert.equal(result.storedCount, 1);
+    assert.equal(result.budgetReached, true);
+    assert.equal(stores.get('metadata').get('downloadedIgnStats').bytes, 2);
+    assert.equal(stores.get('tiles').has('1/1/1'), true);
+    assert.equal(stores.get('tiles').has('1/2/2'), false);
+});
+
+test('offline tile batch fallback retries quota failures in smaller groups', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
+    const start = source.indexOf('async function saveOfflineTileBatchWithFallback(');
+    const end = source.indexOf('\nasync function reconcileDownloadedIgnStats()', start);
+    const calls = [];
+    const context = vm.createContext({
+        async saveOfflineTileBatch(entries) {
+            calls.push(entries.length);
+            if (entries.length > 2) {
+                const error = new Error('quota');
+                error.name = 'QuotaExceededError';
+                throw error;
+            }
+            return { storedCount: entries.length, budgetReached: false };
+        }
+    });
+    vm.runInContext(`${source.slice(start, end)}\nglobalThis.saveFallback = saveOfflineTileBatchWithFallback;`, context);
+    const entries = [1, 2, 3, 4].map(index => ({ z: 1, x: index, y: index }));
+
+    const result = await context.saveFallback(entries, 1000);
+
+    assert.equal(result.storedCount, 4);
+    assert.equal(result.budgetReached, false);
+    assert.deepEqual(calls, [4, 2, 2]);
+});
+
 test('map style transition keeps the selected layer when some tiles fail but others load', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
     const start = source.indexOf('function applyMapStyle() {');

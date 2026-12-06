@@ -219,6 +219,15 @@ function expireSensorReading(type, readingAt) {
     const currentReadingAt = type === 'speed' ? currentBleSpeedAt : state.lastReadingAt;
     if (currentReadingAt !== readingAt || Date.now() - readingAt < 5000) return;
     state.readingTimer = null;
+    if (type === 'hr' && state.connected) {
+        currentHr = null;
+        renderSensorUiValue('hr');
+        return;
+    }
+    if (type === 'power' && state.connected) {
+        updatePower(null);
+        return;
+    }
     if (type === 'speed' && state.connected && currentBleSpeed !== null
         && Date.now() - currentBleSpeedAt >= 5000) {
         currentBleSpeed = null;
