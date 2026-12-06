@@ -298,7 +298,7 @@ test('profile achievements only unlock from recorded mileage and elevation', () 
         .map(badge => badge.title), ['Primera ruta']);
 });
 
-test('profile performance values validate configured thresholds and prefer age-based heart rate', () => {
+test('profile performance uses only the age-based heart-rate estimate', () => {
     const values = new Map([
         ['mtb_pro_stats_age', '34'],
         ['mtb_pro_stats_hr_max', '200'],
@@ -315,7 +315,7 @@ test('profile performance values validate configured thresholds and prefer age-b
     values.set('mtb_pro_stats_age', '34');
     values.set('mtb_pro_stats_hr_max', '203');
     values.set('mtb_pro_stats_hr_max_custom', '1');
-    assert.deepEqual(profileReadPerformance(storage), { heartRateMax: 203, ftp: null });
+    assert.deepEqual(profileReadPerformance(storage), { heartRateMax: 186, ftp: null });
 });
 
 test('profile duration uses moving time as whole hours and minutes', () => {

@@ -10,7 +10,7 @@ const MTBElevationCorrection = require('../app/elevation-correction.js');
 const statsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'stats.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
-test('personal heart-rate maximum overrides age estimate and can be reset to the estimate', () => {
+test('legacy personal heart-rate maximum is session-only on web and can be reset to the age estimate', async () => {
     const start = statsSource.indexOf('let statsWeightKg = null;');
     const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
     const values = new Map([
@@ -26,6 +26,9 @@ test('personal heart-rate maximum overrides age estimate and can be reset to the
     ]);
     const context = vm.createContext({
         $: id => elements.get(id),
+        window: {},
+        statsHeartRatePreferenceGeneration: 0,
+        statsAnalysisCache: new WeakMap(),
         localStorage: {
             getItem(key) { return values.has(key) ? values.get(key) : null; },
             setItem(key, value) { values.set(key, String(value)); },
@@ -39,11 +42,15 @@ test('personal heart-rate maximum overrides age estimate and can be reset to the
     vm.runInContext(statsSource.slice(start, end), context);
 
     context.statsLoadPreferences();
+    await vm.runInContext('statsHeartRateStorageReady', context);
     assert.equal(vm.runInContext('statsHeartRateMax', context), 203);
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
     elements.get('stats-hr-max-config').value = '205';
     context.statsSaveHeartRateMax();
-    assert.equal(values.get('mtb_pro_stats_hr_max'), '205');
-    assert.equal(values.get('mtb_pro_stats_hr_max_custom'), '1');
+    assert.equal(vm.runInContext('statsHeartRateMax', context), 205);
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
 
     vm.runInContext('statsAge = 35', context);
     context.statsSavePreferences(true, false);
@@ -52,7 +59,63 @@ test('personal heart-rate maximum overrides age estimate and can be reset to the
     elements.get('stats-hr-max-config').value = '';
     context.statsSaveHeartRateMax();
     assert.equal(vm.runInContext('statsHeartRateMax', context), 185);
-    assert.equal(values.get('mtb_pro_stats_hr_max_custom'), '0');
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+});
+
+test('native personal heart-rate maximum migrates to secure storage and never enters local preferences', async () => {
+    const start = statsSource.indexOf('let statsWeightKg = null;');
+    const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
+    const values = new Map([
+        ['mtb_pro_stats_age', '34'],
+        ['mtb_pro_stats_hr_max', '203'],
+        ['mtb_pro_stats_hr_max_custom', '1']
+    ]);
+    const secureValues = new Map();
+    const warnings = [];
+    const elements = new Map([
+        ['stats-weight', { textContent: '' }],
+        ['stats-age', { textContent: '' }],
+        ['stats-hr-max-config', { value: '' }],
+        ['stats-power-ftp', { value: '', placeholder: '' }]
+    ]);
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        statsHeartRatePreferenceGeneration: 0,
+        statsAnalysisCache: new WeakMap(),
+        window: {
+            MTBNativeApp: {
+                isNativePlatform: () => true,
+                async getSecureItem(key) { return secureValues.get(key) || null; },
+                async setSecureItem(key, value) { secureValues.set(key, value); },
+                async removeSecureItem(key) { secureValues.delete(key); }
+            }
+        },
+        localStorage: {
+            getItem(key) { return values.has(key) ? values.get(key) : null; },
+            setItem(key, value) { values.set(key, String(value)); },
+            removeItem(key) { values.delete(key); }
+        },
+        console: { warn(...args) { warnings.push(args.map(String).join(' ')); } },
+        toast() {},
+        refreshStats() {},
+        queueCloudPreferencesSync() {}
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    assert.equal(vm.runInContext('Boolean(statsNativeSecureStorage())', context), true);
+    context.statsLoadPreferences();
+    await vm.runInContext('statsHeartRateStorageReady', context);
+    assert.equal(secureValues.get('statsHeartRateMax'), '203', warnings.join('; '));
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+
+    elements.get('stats-hr-max-config').value = '205';
+    context.statsSaveHeartRateMax();
+    await Promise.resolve();
+    assert.equal(secureValues.get('statsHeartRateMax'), '205');
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
 });
 
 test('statistics evolution omits the route comparison block', () => {
