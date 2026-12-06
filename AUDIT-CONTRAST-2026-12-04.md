@@ -58,4 +58,6 @@ Los INFO de PocketBase, mapas externos, recálculo comunitario, Android y GPX se
 
 ## Validación
 
-Se ejecutaron pruebas focalizadas de estadísticas, sensores, navegación, GPX/TCX, actividades indoor y grabación. La suite completa finalizó con **1008 pruebas aprobadas y 0 fallos**. `npm run build` completó la preparación web y la sincronización de Capacitor.
+Se ejecutaron pruebas focalizadas de estadísticas, sensores, navegación, GPX/TCX, actividades indoor, grabación y mapas offline. La suite completa finalizó con **1023 pruebas aprobadas, 0 fallos y 0 canceladas**. `npm run build` completó la preparación web y la sincronización de Capacitor.
+
+Los cambios quedaron preparados en el PR **#61**, rama `release/0.2.110`, commits `9a45996` y `257aac1`. La integración sigue esperando sus checks finales en GitHub antes de fusionarse en `main`.
