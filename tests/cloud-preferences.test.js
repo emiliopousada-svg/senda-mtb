@@ -23,6 +23,8 @@ function preferencesSyncContext({ api, initialStorage = {}, online = true, uid =
     const timers = [];
     const context = vm.createContext({
         localStorage: {
+            get length() { return values.size; },
+            key(index) { return Array.from(values.keys())[index] || null; },
             getItem(key) { return values.has(key) ? values.get(key) : null; },
             setItem(key, value) { values.set(key, String(value)); },
             removeItem(key) { values.delete(key); }
@@ -65,11 +67,12 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
     });
 
     assert.equal(preferences.routeSound, true);
-    assert.equal(preferences.version, 6);
+    assert.equal(preferences.version, 8);
     assert.equal(preferences.mapStyle, 'topographic');
     assert.equal(preferences.wheelCircumference, 2100);
     assert.equal(preferences.weeklyGoalKm, 100);
-    assert.equal(preferences.maxHeartRate, null);
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRateCustom'), false);
     assert.equal(preferences.ftpWatts, null);
     assert.deepEqual(preferences.recordingVisibleMetrics, [
         'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'avg-speed', 'map-cadence'
@@ -95,7 +98,8 @@ test('cloud preferences preserve valid false values and normalize ordered lists'
     assert.equal(preferences.mapStyle, 'osm');
     assert.equal(preferences.wheelCircumference, 2200);
     assert.equal(preferences.weeklyGoalKm, 50);
-    assert.equal(preferences.maxHeartRate, 190);
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRateCustom'), false);
     assert.equal(preferences.ftpWatts, 250);
     assert.deepEqual(preferences.recordingMetricOrder, [
         'map-cadence', 'elev', 'map-distance', 'speed', 'moving', 'map-heart-rate', 'avg-speed'
@@ -134,8 +138,52 @@ test('version 4 cloud preferences restore heart-rate and cadence panel metrics',
         recordingVisibleMetrics: ['avg-speed']
     });
 
-    assert.equal(preferences.version, 6);
+    assert.equal(preferences.version, 8);
     assert.deepEqual(preferences.recordingVisibleMetrics, ['avg-speed', 'map-heart-rate', 'map-cadence']);
+});
+
+test('personal heart-rate values are excluded from cloud preferences', async () => {
+    const preferences = normalizePreferences({ maxHeartRate: 203, maxHeartRateCustom: true });
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(preferences, 'maxHeartRateCustom'), false);
+
+    const { context, values, calls } = preferencesSyncContext({
+        api: async () => ({
+            items: [{ id: 'preferences-1', preferences: { maxHeartRate: 203, maxHeartRateCustom: true } }]
+        })
+    });
+    values.set('mtb_pro_stats_hr_max', '203');
+    values.set('mtb_pro_stats_hr_max_custom', '1');
+    context.queueCloudPreferencesSync();
+    const pendingKey = 'mtb_pro_preferences_pending_https%3A%2F%2Fpb.example_user-1';
+    const pending = JSON.parse(values.get(pendingKey));
+    assert.equal(Object.hasOwn(pending, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(pending, 'maxHeartRateCustom'), false);
+
+    assert.equal(await context.syncCloudPreferences(), true);
+    const uploaded = calls[calls.length - 1][2].preferences;
+    assert.equal(Object.hasOwn(uploaded, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(uploaded, 'maxHeartRateCustom'), false);
+});
+
+test('legacy pending preferences are scrubbed of personal heart-rate values', () => {
+    const pendingKey = 'mtb_pro_preferences_pending_https%3A%2F%2Fpb.example_user-1';
+    const { values } = preferencesSyncContext({
+        initialStorage: {
+            [pendingKey]: JSON.stringify({
+                version: 7,
+                weeklyGoalKm: 50,
+                maxHeartRate: 203,
+                maxHeartRateCustom: true
+            })
+        },
+        api: async () => ({ items: [] })
+    });
+
+    const pending = JSON.parse(values.get(pendingKey));
+    assert.equal(pending.weeklyGoalKm, 50);
+    assert.equal(Object.hasOwn(pending, 'maxHeartRate'), false);
+    assert.equal(Object.hasOwn(pending, 'maxHeartRateCustom'), false);
 });
 
 test('version 5 cloud preferences migrate the default lower-panel order and visibility', () => {

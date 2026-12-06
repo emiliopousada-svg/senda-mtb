@@ -5,7 +5,8 @@
 const GPS_MAX_ACC_M = typeof MAX_ACC_M !== 'undefined' ? MAX_ACC_M : 30;
 const GPS_MIN_STEP_M = typeof MIN_STEP_M !== 'undefined' ? MIN_STEP_M : 4;
 const GPS_MAX_SPEED_MS = typeof MAX_SPEED_MS !== 'undefined' ? MAX_SPEED_MS : 25;
-const GPS_MAX_TRACK_GAP_MS = 15000;
+const GPS_MAX_TRACK_GAP_MS = 120000;
+const GPS_SIGNAL_STALE_MS = 15000;
 const geoDist = typeof dist === 'function'
     ? dist
     : typeof MTBGeoDistance !== 'undefined'
@@ -27,7 +28,7 @@ function gpsBackgroundIsActive() {
 }
 
 let gpsWatchId = null, gpsRetryTimer = null, gpsRetryDelay = 2000;
-let gpsHighAccuracyMode = null;
+let gpsWatchOptions = null;
 let gpsPermissionDenied = false, gpsPermissionNoticeShown = false;
 let gpsOneShotPending = false, gpsResumeCheckPending = false;
 let gpsLocationServiceDisabled = false, gpsLocationUnavailable = false;
@@ -237,6 +238,18 @@ function gpsSpeedFromFix(position, timestamp, accuracy) {
     return speedMs * 3.6;
 }
 
+function resolveGpsSpeedKmh(nativeSpeedMs, derivedSpeedKmh, nativeSpeedIsValid) {
+    const nativeValid = nativeSpeedIsValid === true
+        && Number.isFinite(nativeSpeedMs) && nativeSpeedMs >= 0 && nativeSpeedMs <= GPS_MAX_SPEED_MS;
+    const derivedValid = Number.isFinite(derivedSpeedKmh)
+        && derivedSpeedKmh >= 0 && derivedSpeedKmh <= GPS_MAX_SPEED_MS * 3.6;
+    const nativeKmh = nativeValid ? nativeSpeedMs * 3.6 : null;
+    if (derivedValid && (nativeKmh === null || (nativeKmh < 1.8 && derivedSpeedKmh >= 1.8))) {
+        return derivedSpeedKmh;
+    }
+    return nativeKmh;
+}
+
 function resetGpsRecordingTrackState() {
     lastReliableGpsTimestamp = null;
     pendingGpsTrackBreak = false;
@@ -372,15 +385,17 @@ function renderGpsVisualUpdate(state) {
         const mapSize = map.getSize();
         const outsideCenterZone = Math.abs(point.x - mapSize.x / 2) > mapSize.x * 0.22
             || Math.abs(point.y - mapSize.y / 2) > mapSize.y * 0.22;
-        const shouldRecenter = !firstFix || outsideCenterZone || gpsRecenterPending;
-        if (outsideCenterZone || gpsRecenterPending) following = true;
+        const accurateEnoughToRecenter = Number.isFinite(state.accuracy)
+            && state.accuracy >= 0 && state.accuracy <= GPS_RECENTER_ACCURACY_M;
+        const shouldRecenter = (!firstFix && accurateEnoughToRecenter)
+            || (following && accurateEnoughToRecenter && (outsideCenterZone || gpsRecenterPending));
         if (!firstFix) firstFix = true;
         if (shouldRecenter) {
             map.setView(state.ll, Math.max(map.getZoom(), 16));
             gpsRecenterPending = false;
         }
         updateCenterBtn();
-        if (following && (typeof currentPage === 'undefined' || currentPage === 0)) {
+        if (following && accurateEnoughToRecenter && (typeof currentPage === 'undefined' || currentPage === 0)) {
             const mapIsRotating = mapRotationEnabled ||
                 (typeof map.getBearing === 'function' && Math.abs(map.getBearing()) > 0.1);
             map.panTo(state.ll, { animate: !mapIsRotating, duration: 0.35 });
@@ -400,6 +415,7 @@ function clearGpsWatch() {
     if (gpsWatchId === null || !navigator.geolocation) return;
     try { navigator.geolocation.clearWatch(gpsWatchId); } catch (e) {}
     gpsWatchId = null;
+    gpsWatchOptions = null;
 }
 
 function preferredSpeedKmh(gpsSpeed, now = Date.now()) {
@@ -451,18 +467,17 @@ function handleGpsError(error) {
     console.warn('GPS error:', error);
     if (error.code === 1) {
         gpsPermissionDenied = true;
+        if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
         clearTimeout(gpsRetryTimer);
         gpsRetryTimer = null;
         if (!gpsPermissionNoticeShown) {
             gpsPermissionNoticeShown = true;
-            toast('Permiso de ubicación denegado: actívalo en los ajustes y pulsa centrar para reintentar.', 7000);
+            toast('Permiso de ubicación denegado: actívalo en los ajustes de la aplicación.', 7000);
         }
         return;
     }
-    if (!gpsLocationSettingsPlugin()) {
-        gpsLocationUnavailable = true;
-        if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
-    }
+    gpsLocationUnavailable = true;
+    if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
     // POSITION_UNAVAILABLE y TIMEOUT: sustituir la vigilancia para que Android vuelva a solicitar una posición.
     scheduleGpsRetry();
 }
@@ -491,17 +506,16 @@ function startGps(force = false) {
         return;
     }
     if (gpsPermissionDenied && !force) return;
-    const highAccuracy = !!followedRoute || (isRecording && (!isPaused || autoPaused));
-    if (!force && gpsWatchId !== null && gpsHighAccuracyMode === highAccuracy) return;
+    const options = isRecording && (!isPaused || autoPaused)
+        ? GPS_ACTIVE_OPTIONS
+        : followedRoute ? GPS_FOLLOW_OPTIONS : GPS_LOW_POWER_OPTIONS;
+    if (!force && gpsWatchId !== null && gpsWatchOptions === options) return;
     if (force) gpsPermissionDenied = false;
     clearTimeout(gpsRetryTimer);
     gpsRetryTimer = null;
     clearGpsWatch();
-    gpsHighAccuracyMode = highAccuracy;
+    gpsWatchOptions = options;
     const callbackToken = gpsCallbackToken;
-    const options = isRecording && (!isPaused || autoPaused)
-        ? GPS_ACTIVE_OPTIONS
-        : followedRoute ? GPS_FOLLOW_OPTIONS : GPS_LOW_POWER_OPTIONS;
     gpsWatchId = navigator.geolocation.watchPosition(pos => {
         if (callbackToken !== gpsCallbackToken || gpsAppExitPrepared) return;
         gpsRetryDelay = 2000;
@@ -515,7 +529,8 @@ function startGps(force = false) {
 }
 
 function refreshGpsMode() {
-    if (followedRoute && !isRecording && typeof startBgWatcher === 'function') {
+    if (typeof startBgWatcher === 'function'
+        && (followedRoute || (isRecording && (isPaused || autoPaused)))) {
         void startBgWatcher();
     }
     if (document.visibilityState === 'hidden') {
@@ -528,7 +543,6 @@ function refreshGpsMode() {
 async function resumeGpsAfterForeground() {
     if (gpsAppExitPrepared || document.visibilityState === 'hidden' || gpsResumeCheckPending) return;
     gpsResumeCheckPending = true;
-    gpsRecenterPending = true;
     try {
         if (navigator.permissions && navigator.permissions.query) {
             const permission = await navigator.permissions.query({ name: 'geolocation' });
@@ -542,9 +556,31 @@ async function resumeGpsAfterForeground() {
         }
         gpsPermissionDenied = false;
         gpsPermissionNoticeShown = false;
-        startGps(true);
+        const signalIsStale = !Number.isFinite(lastPositionAt)
+            || Date.now() - lastPositionAt > GPS_SIGNAL_STALE_MS;
+        const backgroundService = typeof window !== 'undefined' ? window.MtbGpsBackground : null;
+        if (gpsBackgroundIsActive() && signalIsStale && backgroundService) {
+            await backgroundService.stop({ resumeForegroundGps: false });
+            if (gpsAppExitPrepared || document.visibilityState === 'hidden') return;
+            const restarted = await backgroundService.start();
+            if (!restarted) {
+                startGps(true);
+                toast('No se pudo reactivar el GPS en segundo plano. Continúa en primer plano y comprueba la señal.', 7000);
+            }
+        } else {
+            startGps();
+        }
+        if (!gpsBackgroundIsActive() && signalIsStale) {
+            requestCurrentGpsFix();
+        }
     } catch (error) {
-        if (!gpsPermissionDenied) startGps(true);
+        if (!gpsPermissionDenied) {
+            if (!gpsBackgroundIsActive()) {
+                startGps(true);
+            }
+            toast('No se pudo recuperar el seguimiento GPS al volver a la app. Comprueba la señal.', 7000);
+            console.error('No se pudo recuperar el seguimiento GPS:', error);
+        }
     } finally {
         gpsResumeCheckPending = false;
     }
@@ -572,6 +608,11 @@ if (typeof document !== 'undefined') {
 }
 if (typeof window !== 'undefined') {
     window.addEventListener('focus', resumeGpsAfterForeground);
+}
+if (typeof document !== 'undefined' && typeof setInterval === 'function') {
+    setInterval(() => {
+        if (typeof dashboardUpdateGpsStatus === 'function') dashboardUpdateGpsStatus();
+    }, 5000);
 }
 
 function bearingBetween(from, to) {
@@ -636,8 +677,8 @@ function onPos(pos) {
     if (!pos || !pos.coords || !Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)) return;
     const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    const t = pos.timestamp;
-    const hasPreciseFix = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= MAX_ACC_M;
+    const t = Number.isFinite(pos.timestamp) ? pos.timestamp : Date.now();
+    const hasPreciseFix = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= GPS_MAX_ACC_M;
     let reliableFixGapMs = null;
     if (hasPreciseFix && Number.isFinite(t)
         && (lastReliableGpsTimestamp === null || t > lastReliableGpsTimestamp)) {
@@ -672,11 +713,11 @@ function onPos(pos) {
     if (movingSpeed >= 1.2) {
         if (gpsHeading != null && Number.isFinite(gpsHeading) && gpsHeading >= 0) {
             heading = gpsHeading;
-        } else if (accuracy <= MAX_ACC_M && lastCourseFix && dist(lastCourseFix, ll) >= 4) {
+        } else if (accuracy <= GPS_MAX_ACC_M && lastCourseFix && dist(lastCourseFix, ll) >= GPS_MIN_STEP_M) {
             heading = bearingBetween(lastCourseFix, ll);
         }
-        if (accuracy <= MAX_ACC_M) lastCourseFix = ll;
-    } else if (accuracy <= MAX_ACC_M) {
+        if (accuracy <= GPS_MAX_ACC_M) lastCourseFix = ll;
+    } else if (accuracy <= GPS_MAX_ACC_M) {
         if (lastCourseFix && dist(lastCourseFix, ll) >= 8) {
             heading = bearingBetween(lastCourseFix, ll);
             lastCourseFix = ll;
@@ -686,9 +727,10 @@ function onPos(pos) {
     }
     if (followedRoute && map && typeof map.setHeading === 'function') {
         const routeHeading = routeHeadingFromFollowedRoute(followedMatch && followedMatch.index);
-        if (routeHeading != null) {
-            lastHeading = routeHeading;
-            visualHeading = routeHeading;
+        const travelHeading = heading !== null ? heading : routeHeading;
+        if (travelHeading != null) {
+            lastHeading = travelHeading;
+            visualHeading = travelHeading;
         }
     } else if (heading != null && Number.isFinite(heading)) {
         lastHeading = heading;
@@ -702,13 +744,12 @@ function onPos(pos) {
 
     // Velocidad (siempre visible; 0 en pausa o casi parado)
     const now = Date.now();
-    const gpsTimestamp = Number.isFinite(pos.timestamp) ? pos.timestamp : now;
+    const gpsTimestamp = t;
     const previousSpeedFix = typeof lastGpsSpeedFix !== 'undefined' ? lastGpsSpeedFix : null;
     const calculatedGpsSpeed = gpsSpeedFromFix(ll, gpsTimestamp, accuracy);
-    const gpsSpeed = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= MAX_ACC_M
-        && Number.isFinite(speed) && speed >= 0 && speed <= MAX_SPEED_MS
-        ? speed * 3.6
-        : calculatedGpsSpeed;
+    const nativeSpeedIsValid = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= GPS_MAX_ACC_M
+        && Number.isFinite(speed) && speed >= 0 && speed <= GPS_MAX_SPEED_MS;
+    const gpsSpeed = resolveGpsSpeedKmh(speed, calculatedGpsSpeed, nativeSpeedIsValid);
     lastGpsSpeedKmh = Number.isFinite(gpsSpeed) ? gpsSpeed : 0;
     let kmh = preferredSpeedKmh(gpsSpeed, now);
     if (isPaused || kmh < 0.5) kmh = 0;
@@ -716,10 +757,10 @@ function onPos(pos) {
     const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
     if (isRecording && !isPaused && !indoorRecording && typeof recordingObserveSpeed === 'function'
         && hasPreciseFix && Number.isFinite(t) && t <= now && now - t <= 5000) {
-        const validNativeSpeed = Number.isFinite(speed) && speed >= 0 && speed <= MAX_SPEED_MS;
+        const validNativeSpeed = nativeSpeedIsValid;
         const validDerivedSpeed = previousSpeedFix && t > previousSpeedFix.timestamp
             && t - previousSpeedFix.timestamp <= 10000
-            && geoDist(previousSpeedFix.position, ll) / ((t - previousSpeedFix.timestamp) / 1000) <= MAX_SPEED_MS;
+            && geoDist(previousSpeedFix.position, ll) / ((t - previousSpeedFix.timestamp) / 1000) <= GPS_MAX_SPEED_MS;
         recordingObserveSpeed('gps', validNativeSpeed || validDerivedSpeed ? gpsSpeed : null, now);
     }
     const hasReliableFixGap = reliableFixGapMs > GPS_MAX_TRACK_GAP_MS;
@@ -732,13 +773,12 @@ function onPos(pos) {
         }
     }
 
-    const visualState = { ll, speedKmh: lastGpsSpeedKmh, heading: visualHeading, followedMatch };
+    const visualState = { ll, speedKmh: lastGpsSpeedKmh, heading: visualHeading, followedMatch, accuracy };
     scheduleGpsVisualUpdate(visualState);
 
     if (!isRecording || isPaused || indoorRecording) return;
 
-    if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
-    if (!Number.isFinite(t)) return; // sin tiempo fiable no se puede validar el desplazamiento
+    if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > GPS_MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
     publishMyLocation();
 
     let add = 0, brk = false;
@@ -747,11 +787,11 @@ function onPos(pos) {
         brk = points.length > 0; // primer punto tras una pausa: nuevo tramo, sin sumar distancia
     } else {
         const d = dist(lastAccepted.ll, ll);
-        if (d < MIN_STEP_M) return; // parado o ruido
+        if (d < GPS_MIN_STEP_M) return; // parado o ruido
         const elapsedMs = t - lastAccepted.t;
         const dt = elapsedMs / 1000;
         if (!Number.isFinite(dt) || dt <= 0) return; // timestamps repetidos, invertidos o inválidos
-        if (d / dt > MAX_SPEED_MS) return; // salto imposible
+        if (d / dt > GPS_MAX_SPEED_MS) return; // salto imposible
         const unobservedJump = elapsedMs > 120000 && d > 100;
         if (pendingGpsTrackBreak || unobservedJump) {
             brk = true;
@@ -796,6 +836,7 @@ if (typeof module !== 'undefined' && module.exports) {
         bearingBetween,
         isUsableAltitude,
         gpsSpeedFromFix,
+        resolveGpsSpeedKmh,
         preferredSpeedKmh,
         resetGpsSpeedFix: () => { lastGpsSpeedFix = null; },
         GPS_ACTIVE_OPTIONS,

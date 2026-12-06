@@ -8,6 +8,7 @@ function createGpsBackgroundService(dependencies) {
         isRecording,
         isPaused,
         isIndoor,
+        maxAccuracy = 30,
         isVisible,
         isHidden,
         ensureNotificationPermission,
@@ -18,22 +19,36 @@ function createGpsBackgroundService(dependencies) {
         toast,
         warn,
         setTimeout: scheduleTimeout = setTimeout,
-        clearTimeout: cancelTimeout = clearTimeout
+        clearTimeout: cancelTimeout = clearTimeout,
+        scheduleWatchdogTimeout,
+        cancelWatchdogTimeout,
+        now = Date.now
     } = dependencies;
 
     const recoveryDelaysMs = [2000, 5000, 15000];
+    const watcherSilenceTimeoutMs = 45000;
+    const setWatchdogTimeout = scheduleWatchdogTimeout || scheduleTimeout;
+    const clearWatchdogTimeout = cancelWatchdogTimeout || cancelTimeout;
     let watcherId = null;
     let token = 0;
     let deniedShown = false;
     let starting = false;
     let startPromise = null;
     let active = false;
+    let watcherRecordingMode = null;
+    let modeTransitionPromise = null;
     let failureNotificationToken = null;
     let recoveryTimer = null;
     let recoveryAttempts = 0;
+    let watchdogTimer = null;
+    let watcherLastPositionAt = null;
     const startPromises = new Set();
     const watcherRemovals = new Set();
     const watcherCleanupIds = new Set();
+
+    function currentRecordingMode() {
+        return Boolean(isRecording() && !isPaused());
+    }
 
     function removeWatcher(plugin, id) {
         const removal = Promise.resolve().then(() => plugin.removeWatcher({ id }));
@@ -75,6 +90,50 @@ function createGpsBackgroundService(dependencies) {
     function clearRecovery() {
         cancelRecoveryTimer();
         recoveryAttempts = 0;
+    }
+
+    function cancelWatchdog() {
+        if (watchdogTimer !== null) clearWatchdogTimeout(watchdogTimer);
+        watchdogTimer = null;
+    }
+
+    function scheduleWatchdog(myToken, plugin) {
+        cancelWatchdog();
+        if (!active || !isRecording() || isPaused() || isIndoor()
+            || watcherLastPositionAt === null) return;
+        const remainingMs = watcherSilenceTimeoutMs - (now() - watcherLastPositionAt);
+        watchdogTimer = setWatchdogTimeout(() => {
+            watchdogTimer = null;
+            if (myToken !== token || !active || !isRecording() || isPaused() || isIndoor()) return;
+            if (now() - watcherLastPositionAt < watcherSilenceTimeoutMs) {
+                scheduleWatchdog(myToken, plugin);
+                return;
+            }
+            handleWatcherSilence(myToken, plugin);
+        }, Math.max(0, remainingMs));
+    }
+
+    function handleWatcherSilence(myToken, plugin) {
+        if (myToken !== token || !active || !isRecording() || isPaused() || isIndoor()) return;
+        warn('El watcher GPS en segundo plano no entrega coordenadas válidas; intentando recuperarlo.');
+        const failedWatcherId = watcherId;
+        token++;
+        starting = false;
+        active = false;
+        watcherId = null;
+        watcherRecordingMode = null;
+        watcherLastPositionAt = null;
+        cancelWatchdog();
+        if (failedWatcherId !== null) {
+            removeWatcher(plugin, failedWatcherId).catch(error => {
+                warn('No se pudo detener el watcher GPS sin respuesta:', error);
+            });
+        }
+        if (isVisible()) {
+            startForegroundGps();
+            toast('El GPS en segundo plano dejó de enviar posiciones; intentando recuperarlo.', 5000);
+        }
+        scheduleRecovery();
     }
 
     function notifyInterrupted() {
@@ -150,6 +209,8 @@ function createGpsBackgroundService(dependencies) {
         starting = false;
         active = false;
         watcherId = null;
+        watcherLastPositionAt = null;
+        cancelWatchdog();
         if (failedWatcherId != null) {
             removeWatcher(plugin, failedWatcherId).catch(removeError => {
                 warn('No se pudo detener el watcher GPS en segundo plano:', removeError);
@@ -175,10 +236,33 @@ function createGpsBackgroundService(dependencies) {
         if (isAppExiting()) return false;
         const plugin = getPlugin();
         if (!plugin) return false;
-        if (active) return true;
-        if (starting) return startPromise || true;
+        const recordingMode = currentRecordingMode();
+        if (modeTransitionPromise) {
+            const transitioned = await modeTransitionPromise;
+            return transitioned && watcherRecordingMode !== currentRecordingMode() ? start() : transitioned;
+        }
+        if (active && watcherRecordingMode === recordingMode) return true;
+        if (active) {
+            const transition = (async () => {
+                await stop({ resumeForegroundGps: false });
+                modeTransitionPromise = null;
+                return start();
+            })();
+            modeTransitionPromise = transition;
+            try { return await transition; }
+            finally {
+                if (modeTransitionPromise === transition) modeTransitionPromise = null;
+            }
+        }
+        if (starting) {
+            const pendingStart = startPromise || Promise.resolve(true);
+            return pendingStart.then(started =>
+                started && watcherRecordingMode !== currentRecordingMode() ? start() : started
+            );
+        }
         if (watcherId !== null && !watcherCleanupIds.has(watcherId)) {
             active = true;
+            watcherRecordingMode = recordingMode;
             starting = false;
             clearForegroundGps();
             return true;
@@ -209,10 +293,10 @@ function createGpsBackgroundService(dependencies) {
                 if (myToken !== token) return false;
                 const id = await plugin.addWatcher({
                     backgroundTitle: 'senda-mtb',
-                    backgroundMessage: isRecording() ? 'Grabando tu ruta…' : 'Siguiendo tu ruta…',
+                    backgroundMessage: recordingMode ? 'Grabando tu ruta…' : 'Siguiendo tu ruta…',
                     requestPermissions: true,
                     stale: false,
-                    distanceFilter: isRecording() ? 0 : 6
+                    distanceFilter: recordingMode ? 0 : 6
                 }, (location, error) => {
                     if (myToken !== token) return;
                     if (error) {
@@ -221,8 +305,14 @@ function createGpsBackgroundService(dependencies) {
                     }
                     if (!location) return;
                     if (Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
+                        && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180) {
+                        watcherLastPositionAt = now();
+                        scheduleWatchdog(myToken, plugin);
+                    }
+                    if (Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
                         && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
-                        && Number.isFinite(location.accuracy) && location.accuracy >= 0 && location.accuracy <= 30) {
+                        && Number.isFinite(location.accuracy) && location.accuracy >= 0
+                        && location.accuracy <= maxAccuracy) {
                         clearRecovery();
                     }
                     onPosition({
@@ -235,7 +325,7 @@ function createGpsBackgroundService(dependencies) {
                             speed: location.speed,
                             heading: location.heading ?? location.bearing
                         },
-                        timestamp: location.time
+                        timestamp: Number.isFinite(location.time) ? location.time : Date.now()
                     });
                 });
                 if (myToken !== token) {
@@ -245,9 +335,12 @@ function createGpsBackgroundService(dependencies) {
                 if (typeof id !== 'string' || !id) throw new Error('El plugin no devolvió el ID del watcher.');
                 watcherId = id;
                 active = true;
+                watcherRecordingMode = recordingMode;
+                watcherLastPositionAt = now();
                 starting = false;
                 failureNotificationToken = null;
                 cancelRecoveryTimer();
+                scheduleWatchdog(myToken, plugin);
                 clearForegroundGps();
                 return true;
             } catch (error) {
@@ -268,18 +361,24 @@ function createGpsBackgroundService(dependencies) {
             if (startPromise === startingPromise) startPromise = null;
         };
         startingPromise.then(clearStarting, clearStarting);
-        try { return await startingPromise; }
+        try {
+            const started = await startingPromise;
+            return started && watcherRecordingMode !== currentRecordingMode() ? start() : started;
+        }
         finally { clearStarting(); }
     }
 
     async function stop({ resumeForegroundGps = true, throwOnError = false } = {}) {
         clearRecovery();
+        cancelWatchdog();
+        watcherLastPositionAt = null;
         const plugin = getPlugin();
         const pendingStarts = Array.from(startPromises);
         if (watcherId !== null) watcherCleanupIds.add(watcherId);
         watcherId = null;
         token++;
         active = false;
+        watcherRecordingMode = null;
         starting = false;
         const errors = [];
         for (const pendingStart of pendingStarts) {

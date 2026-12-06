@@ -98,6 +98,7 @@ if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'func
         isAppExiting: () => appExitInProgress,
         isRecording: () => isRecording,
         isPaused: () => isPaused,
+        maxAccuracy: GPS_MAX_ACC_M,
         isIndoor: () => recordingIndoor,
         isVisible: () => document.visibilityState === 'visible',
         isHidden: () => document.visibilityState === 'hidden',
@@ -362,14 +363,17 @@ async function beginTracking(showToast, useGps = true) {
 
 function startTrackingSafely(showToast, useGps, operation) {
     beginTracking(showToast, useGps).then(started => {
-        if (!started && useGps) {
+        if (!started && useGps && isRecording && !isPaused && !appExitInProgress
+            && !(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
             scheduleBgWatcherRecovery();
             notifyBgTrackingInterrupted();
         }
     }).catch(error => {
         console.error(`No se pudo ${operation} el seguimiento GPS:`, error);
+        if (!useGps || !isRecording || isPaused || appExitInProgress
+            || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
-        if (useGps) scheduleBgWatcherRecovery();
+        scheduleBgWatcherRecovery();
         notifyBgTrackingInterrupted();
     });
 }

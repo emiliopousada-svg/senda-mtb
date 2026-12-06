@@ -8,7 +8,7 @@
   },
   "android": {
     "backgroundColor": "#121212",
-    "useLegacyBridge": false
+    "useLegacyBridge": true
   },
   "plugins": {
     "SystemBars": {

@@ -87,7 +87,7 @@ test('heart-rate readings publish valid and invalid web sensor changes to the re
     ctx.context.onHrChange({ target: { value: validValue } });
 
     assert.equal(ctx.context.currentHr, 72);
-    assert.equal(ctx.elements.get('m-hr').textContent, 72);
+    assert.equal(ctx.elements.get('m-hr').textContent, '72');
     assert.equal(ctx.stateUpdates.at(-1).sensorMetricsUpdatedAt > 0, true);
 
     const invalidValue = new DataView(Uint8Array.from([0]).buffer);
@@ -230,6 +230,7 @@ test('heart-rate and power readings expire instead of remaining visually current
     context.expireSensorReading('hr', hrState.lastReadingAt);
     assert.equal(context.currentHr, null);
     assert.equal(elements.get('m-hr').textContent, '--');
+    assert.match(elements.get('sensor-hr-status').textContent, /sin lectura reciente/);
 
     const powerState = context.sensorStatesForTest.power;
     powerState.connected = true;
@@ -238,6 +239,37 @@ test('heart-rate and power readings expire instead of remaining visually current
     context.expireSensorReading('power', powerState.lastReadingAt);
     assert.equal(context.currentPower, null);
     assert.equal(elements.get('m-power').textContent, '--');
+    assert.match(elements.get('sensor-power-status').textContent, /sin lectura reciente/);
+});
+
+test('native heart-rate and power readings schedule their five-second expiry', () => {
+    const { context, timers } = sensorsContext();
+    const hrState = context.sensorStatesForTest.hr;
+    const powerState = context.sensorStatesForTest.power;
+    hrState.connected = true;
+    powerState.connected = true;
+
+    context.onSensorValue('hr', 145);
+    context.onSensorValue('power', 220);
+
+    assert.ok(hrState.readingTimer);
+    assert.ok(powerState.readingTimer);
+    assert.ok(timers.some(timer => timer.ms >= 5000 && timer.ms <= 5002));
+});
+
+test('Web Bluetooth heart-rate readings expire and show a stale-signal status', () => {
+    const { context, elements } = sensorsContext();
+    const state = context.sensorStatesForTest.hr;
+    state.connected = true;
+    state.deviceName = 'Pulsómetro de prueba';
+    context.onHrChange({ target: { value: new DataView(Uint8Array.from([0, 144]).buffer) } });
+    assert.equal(context.currentHr, 144);
+
+    state.lastReadingAt = Date.now() - 6000;
+    context.expireSensorReading('hr', state.lastReadingAt);
+
+    assert.equal(context.currentHr, null);
+    assert.match(elements.get('sensor-hr-status').textContent, /sin lectura reciente/);
 });
 
 test('cadence expires to zero while the sensor remains connected', () => {
@@ -342,6 +374,28 @@ test('BLE wheel readings reconstruct a 64-second event-time wrap after a long no
 
     assert.ok(Math.abs(ctx.context.currentBleSpeed - 34.86) < 0.1);
     assert.equal(ctx.context.totalDistance, 0);
+});
+
+test('BLE crank readings handle revolution and event-time rollover', () => {
+    const ctx = sensorsContext();
+    const state = ctx.context.sensorStatesForTest.cadence;
+    state.previous = { crankRevolutions: 65534, crankEventTime: 65000 };
+    state.previousReceivedAt = Date.now();
+
+    ctx.context.applyCscReading('cadence', { crankRevolutions: 2, crankEventTime: 876 });
+
+    assert.ok(Math.abs(ctx.context.currentCadence - 174) < 1);
+});
+
+test('BLE cadence reconstructs a 64-second event-time wrap after a long notification gap', () => {
+    const ctx = sensorsContext();
+    const state = ctx.context.sensorStatesForTest.cadence;
+    state.previous = { crankRevolutions: 100, crankEventTime: 1000 };
+    state.previousReceivedAt = Date.now() - 65000;
+
+    ctx.context.applyCscReading('cadence', { crankRevolutions: 175, crankEventTime: 2024 });
+
+    assert.ok(Math.abs(ctx.context.currentCadence - 69.2) < 1);
 });
 
 test('BLE wheel readings outside the valid speed range do not update speed or distance', () => {

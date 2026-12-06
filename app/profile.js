@@ -224,13 +224,11 @@ function profileFormatDuration(seconds) {
 
 function profileReadPerformance(storage) {
     const age = Number(storage.getItem('mtb_pro_stats_age'));
-    const storedHrMax = Number(storage.getItem('mtb_pro_stats_hr_max'));
     const ftp = Number(storage.getItem('mtb_pro_stats_ftp'));
     const validAge = Number.isFinite(age) && age >= 10 && age <= 100;
-    const validHrMax = Number.isFinite(storedHrMax) && storedHrMax >= 100 && storedHrMax <= 240;
     const validFtp = Number.isFinite(ftp) && ftp >= 50 && ftp <= 800;
     return {
-        heartRateMax: validAge ? 220 - age : validHrMax ? storedHrMax : null,
+        heartRateMax: validAge ? 220 - age : null,
         ftp: validFtp ? ftp : null
     };
 }

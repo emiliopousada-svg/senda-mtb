@@ -8,6 +8,7 @@ function backgroundGpsFixture(options = {}) {
     const calls = [];
     const callbacks = new Map();
     const timers = new Map();
+    const watchdogTimers = new Map();
     const timerDelays = [];
     const state = {
         appExiting: false,
@@ -15,7 +16,8 @@ function backgroundGpsFixture(options = {}) {
         paused: false,
         indoor: false,
         hidden: true,
-        notifications: null
+        notifications: null,
+        now: Date.now()
     };
     let timerId = 0;
     let watcherNumber = 0;
@@ -59,7 +61,14 @@ function backgroundGpsFixture(options = {}) {
             timerDelays.push(delay);
             return id;
         },
-        clearTimeout(id) { timers.delete(id); }
+        clearTimeout(id) { timers.delete(id); },
+        scheduleWatchdogTimeout(callback, delay) {
+            const id = ++timerId;
+            watchdogTimers.set(id, { callback, delay });
+            return id;
+        },
+        cancelWatchdogTimeout(id) { watchdogTimers.delete(id); },
+        now: () => state.now
     });
 
     return {
@@ -68,12 +77,20 @@ function backgroundGpsFixture(options = {}) {
         calls,
         callbacks,
         timers,
+        watchdogTimers,
         timerDelays,
         async runNextTimer() {
             const [id, callback] = timers.entries().next().value || [];
             assert.notEqual(id, undefined, 'expected a scheduled recovery attempt');
             timers.delete(id);
             await callback();
+            await new Promise(resolve => setImmediate(resolve));
+        },
+        async runWatchdog() {
+            const [id, timer] = watchdogTimers.entries().next().value || [];
+            assert.notEqual(id, undefined, 'expected a scheduled GPS silence watchdog');
+            watchdogTimers.delete(id);
+            await timer.callback();
             await new Promise(resolve => setImmediate(resolve));
         },
         async flush() {
@@ -129,6 +146,37 @@ test('background GPS uses route-following distance when not recording', async ()
         fixture.calls.find(([name]) => name === 'addWatcher')[1].distanceFilter,
         6
     );
+});
+
+test('background GPS watcher changes mode when route following starts or recording pauses', async () => {
+    const fixture = backgroundGpsFixture();
+    assert.equal(await fixture.service.start(), true);
+    fixture.state.recording = true;
+    assert.equal(await fixture.service.start(), true);
+    fixture.state.paused = true;
+    assert.equal(await fixture.service.start(), true);
+
+    const settings = fixture.calls
+        .filter(([name]) => name === 'addWatcher')
+        .map(([, value]) => value);
+    assert.deepEqual(settings.map(value => value.distanceFilter), [6, 0, 6]);
+    assert.match(settings[0].backgroundMessage, /Siguiendo/);
+    assert.match(settings[1].backgroundMessage, /Grabando/);
+    assert.match(settings[2].backgroundMessage, /Siguiendo/);
+});
+
+test('background GPS falls back to callback time if the native fix has no timestamp', async () => {
+    const fixture = backgroundGpsFixture();
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')({
+        latitude: 42,
+        longitude: -8,
+        accuracy: 5
+    });
+
+    const position = fixture.calls.find(([name]) => name === 'position')[1];
+    assert.ok(Number.isFinite(position.timestamp));
+    assert.ok(position.timestamp > 0);
 });
 
 test('background watcher start is blocked during safe app exit', async () => {
@@ -197,6 +245,48 @@ test('hidden recording reports a background GPS failure by local notification', 
     assert.equal(notifications.length, 1);
     assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
     assert.equal(fixture.timerDelays[0], 2000);
+});
+
+test('silent background watcher is restarted after a reliable 45-second heartbeat timeout', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    await fixture.service.start();
+
+    assert.equal(fixture.watchdogTimers.size, 1);
+    assert.equal(Array.from(fixture.watchdogTimers.values())[0].delay, 45000);
+    fixture.state.now += 44999;
+    await fixture.runWatchdog();
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(Array.from(fixture.watchdogTimers.values())[0].delay, 1);
+
+    fixture.state.now += 1;
+    await fixture.runWatchdog();
+    assert.equal(fixture.service.isActive(), false);
+    assert.ok(fixture.calls.some(([name, id]) => name === 'removeWatcher' && id === 'watcher-1'));
+    assert.equal(fixture.timerDelays[0], 2000);
+
+    await fixture.runNextTimer();
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(fixture.calls.filter(([name]) => name === 'addWatcher').length, 2);
+});
+
+test('a background fix resets the GPS silence watchdog deadline', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    await fixture.service.start();
+    fixture.state.now += 30000;
+    fixture.callbacks.get('watcher-1')({
+        latitude: 42,
+        longitude: -8,
+        accuracy: 5
+    });
+
+    assert.equal(fixture.watchdogTimers.size, 1);
+    assert.equal(Array.from(fixture.watchdogTimers.values())[0].delay, 45000);
+    fixture.state.now += 30000;
+    await fixture.runWatchdog();
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(Array.from(fixture.watchdogTimers.values())[0].delay, 15000);
 });
 
 test('visible GPS failure keeps foreground tracking and applies bounded retry delays', async () => {
@@ -309,7 +399,9 @@ test('stopping an active watcher waits for native removal', async () => {
             return new Promise(resolve => { resolveRemoval = resolve; });
         }
     });
+    fixture.state.recording = true;
     await fixture.service.start();
+    assert.equal(fixture.watchdogTimers.size, 1);
     let stopped = false;
     const stopping = fixture.service.stop({
         resumeForegroundGps: false,
@@ -321,6 +413,7 @@ test('stopping an active watcher waits for native removal', async () => {
     resolveRemoval();
     await stopping;
     assert.equal(stopped, true);
+    assert.equal(fixture.watchdogTimers.size, 0);
 });
 
 test('stopping during watcher startup removes the watcher before resolving', async () => {

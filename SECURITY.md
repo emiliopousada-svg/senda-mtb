@@ -19,13 +19,18 @@ the complete access-control boundary. Configure and verify the rules on a new,
 independent PocketBase instance before enabling sync. The expected collection
 set and access boundaries are documented in [POCKETBASE.md](POCKETBASE.md).
 
-If community routes are enabled, their tracks are public data. The included
-route hook trims 150 m from both ends before storing a track and validates new
-POIs against the protected endpoints, including POI-only updates. This reduces
-location exposure but does not guarantee anonymity. The client resizes and
-re-encodes photos, and the hook rejects uploaded JPEGs with EXIF/XMP, IPTC, or
-comment metadata. Photos uploaded before this validation was deployed are not
-cleaned automatically and may need a separate review.
+If community routes are enabled, their tracks are public data. The client
+trims 150 m from both ends before upload and the route hook trims a further
+150 m from the received track before storing it, so the effective endpoint
+reduction is approximately 300 m at each original end. Routes shorter than
+about 600 m may therefore be rejected. The client can additionally exclude
+up to five locally stored 200 m privacy zones, clipping the public geometry
+and omitting POIs/photos inside them; zone centers are not sent to PocketBase.
+These controls reduce location exposure but do not guarantee anonymity. Map
+tile requests can still reveal the visible area to the map provider. The
+client resizes and re-encodes photos, and the hook rejects uploaded JPEGs with
+EXIF/XMP, IPTC, or comment metadata. Photos uploaded before this validation
+was deployed are not cleaned automatically and may need a separate review.
 
 The API bearer token supports persistent sign-in. Native Android builds
 store it using platform secure storage; existing native sessions are migrated
