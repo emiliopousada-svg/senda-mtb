@@ -76,9 +76,28 @@ async function renderOfflineTileFromCachedParent({
         MAP_TILE_ZOOM_OFFSET: zoomOffset,
         MAP_MAX_ZOOM: 20,
         navigator: { onLine: online },
-        getOfflineTile: async (z, x, y) => {
-            calls.push([z, x, y]);
-            return z === parentZoom && x === parentX && y === parentY ? blob : null;
+        getOfflineTile: async () => null,
+        findCachedOfflineTile: async (tileCoords, minZoom, includeExact, maxZoom) => {
+            const candidates = [];
+            for (let zoom = Math.min(tileCoords.z, maxZoom || tileCoords.z) - (includeExact ? 0 : 1);
+                zoom >= (minZoom || 7); zoom--) {
+                const scale = 2 ** (tileCoords.z - zoom);
+                candidates.push({
+                    z: zoom,
+                    x: Math.floor(tileCoords.x / scale),
+                    y: Math.floor(tileCoords.y / scale)
+                });
+            }
+            calls.push(candidates);
+            const parent = candidates.find(candidate =>
+                candidate.z === parentZoom && candidate.x === parentX && candidate.y === parentY
+            );
+            return parent ? {
+                blob,
+                zoom: parent.z,
+                x: parent.x,
+                y: parent.y
+            } : null;
         },
         fetchTileBlob: async url => {
             requests.push(url);
@@ -173,9 +192,10 @@ test('offline tiles reuse and crop a saved parent tile above the downloaded zoom
         coords,
         online: false
     });
-    assert.deepEqual(calls, [
-        [14, 101, 121],
-        [13, 50, 60]
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].slice(0, 2), [
+        { z: 13, x: 50, y: 60 },
+        { z: 12, x: 25, y: 30 }
     ]);
     assert.deepEqual(requests, []);
     assert.equal(completed, null);
@@ -192,9 +212,10 @@ test('tiles fall back to downloaded parents when the device reports online witho
         online: true
     });
 
-    assert.deepEqual(calls, [
-        [14, 101, 121],
-        [13, 50, 60]
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].slice(0, 2), [
+        { z: 13, x: 50, y: 60 },
+        { z: 12, x: 25, y: 30 }
     ]);
     assert.deepEqual(requests, ['https://tiles.example/unavailable']);
     assert.equal(completed, null);
@@ -215,6 +236,44 @@ test('retina offline tiles crop the matching child from the nearest saved parent
     assert.equal(tile.children[0].style.height, '2048px');
     assert.equal(tile.children[0].style.left, '-128px');
     assert.equal(tile.children[0].style.top, '-128px');
+});
+
+test('offline parent tile lookup checks all candidate zoom levels in one batch', async () => {
+    const source = offlineMapsSource;
+    const start = source.indexOf('async function findCachedOfflineTile(');
+    const end = source.indexOf('\nasync function saveOfflineTileBatch(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const cachedBlob = new Blob(['nearest-parent']);
+    const batchCalls = [];
+    const context = vm.createContext({
+        Math,
+        readOfflineTileBatch: async candidates => {
+            batchCalls.push(candidates);
+            return candidates.map(tile => ({
+                tile,
+                downloadedBlob: tile.z === 12 ? cachedBlob : null,
+                automaticBlob: null
+            }));
+        }
+    });
+    vm.runInContext(
+        `${source.slice(start, end)}\nglobalThis.findTile = findCachedOfflineTile;`,
+        context
+    );
+
+    const result = await context.findTile({ z: 14, x: 101, y: 121 });
+
+    assert.equal(batchCalls.length, 1);
+    assert.equal(batchCalls[0].length, 7);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(batchCalls[0].slice(0, 2))),
+        [{ z: 13, x: 50, y: 60 }, { z: 12, x: 25, y: 30 }]
+    );
+    assert.equal(result.zoom, 12);
+    assert.equal(result.x, 25);
+    assert.equal(result.y, 30);
+    assert.equal(result.blob, cachedBlob);
 });
 
 test('online tile requests start after Leaflet registers the returned tile', async () => {

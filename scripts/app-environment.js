@@ -3,6 +3,7 @@
 // Selección del entorno de compilación para app/config.js.
 //   MTB_APP_ENV       production (por defecto) | staging | development
 //   MTB_CLOUD_SERVER  servidor PocketBase alternativo (obligatorio en staging)
+//   MTB_GRAPH_SERVER  servidor de grafos alternativo (opcional; por defecto usa MTB_CLOUD_SERVER)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -17,22 +18,22 @@ function loadEnvironments(configText = fs.readFileSync(CONFIG_PATH, 'utf8')) {
     return { environments: context.__envs, defaultEnv: context.__default };
 }
 
-function validateServer(server, allowLocalHttp) {
+function validateServer(server, allowLocalHttp, variableName = 'MTB_CLOUD_SERVER') {
     let url;
     try { url = new URL(server); }
-    catch (error) { throw new Error('MTB_CLOUD_SERVER no es una URL válida.'); }
+    catch (error) { throw new Error(`${variableName} no es una URL válida.`); }
     if (url.username || url.password || url.search || url.hash) {
-        throw new Error('MTB_CLOUD_SERVER no puede llevar credenciales, parámetros ni fragmento.');
+        throw new Error(`${variableName} no puede llevar credenciales, parámetros ni fragmento.`);
     }
     const localHttp = url.protocol === 'http:' && LOCAL_HTTP_SERVER.test(server);
     if (url.protocol !== 'https:' && !(allowLocalHttp && localHttp)) {
         throw new Error(allowLocalHttp
-            ? 'MTB_CLOUD_SERVER debe usar HTTPS o ser un servidor local http://localhost / 127.0.0.1.'
-            : 'MTB_CLOUD_SERVER debe usar HTTPS en este entorno.');
+            ? `${variableName} debe usar HTTPS o ser un servidor local http://localhost / 127.0.0.1.`
+            : `${variableName} debe usar HTTPS en este entorno.`);
     }
     const normalized = `${url.origin}${url.pathname}`.replace(/\/+$/, '');
     // Se escribe dentro de una cadena JS de config.js: no se admiten comillas ni barras invertidas.
-    if (/['"`\\\s]/.test(normalized)) throw new Error('MTB_CLOUD_SERVER contiene caracteres no permitidos.');
+    if (/['"`\\\s]/.test(normalized)) throw new Error(`${variableName} contiene caracteres no permitidos.`);
     return normalized;
 }
 
@@ -45,10 +46,19 @@ function resolveBuildEnvironment(env = process.env, configText) {
     const settings = environments[name];
     const rawServer = String(env.MTB_CLOUD_SERVER || '').trim();
     const serverOverride = rawServer ? validateServer(rawServer, settings.allowLocalHttpServer) : '';
+    const rawGraphServer = String(env.MTB_GRAPH_SERVER || '').trim();
+    const graphServerOverride = rawGraphServer
+        ? validateServer(rawGraphServer, settings.allowLocalHttpServer, 'MTB_GRAPH_SERVER')
+        : '';
     if (name === 'staging' && serverOverride) {
         const host = new URL(serverOverride).hostname.replace(/\.+$/, '');
         const productionHost = new URL(environments.production.cloudServer).hostname.replace(/\.+$/, '');
         if (host === productionHost) throw new Error('MTB_CLOUD_SERVER de staging no puede apuntar a producción.');
+    }
+    if (name === 'staging' && graphServerOverride) {
+        const host = new URL(graphServerOverride).hostname.replace(/\.+$/, '');
+        const productionHost = new URL(environments.production.cloudServer).hostname.replace(/\.+$/, '');
+        if (host === productionHost) throw new Error('MTB_GRAPH_SERVER de staging no puede apuntar a producción.');
     }
     if (!serverOverride && !settings.cloudServer) {
         throw new Error(`El entorno ${name} no tiene servidor predeterminado: indica MTB_CLOUD_SERVER.`);
@@ -61,18 +71,39 @@ function resolveBuildEnvironment(env = process.env, configText) {
     if (ref.startsWith('refs/tags/v') && serverOverride) {
         throw new Error(`Las releases (${ref}) usan el servidor de producción: quita MTB_CLOUD_SERVER.`);
     }
-    return { name, serverOverride, cloudServer: serverOverride || settings.cloudServer, label: settings.label };
+    const cloudServer = serverOverride || settings.cloudServer;
+    return {
+        name,
+        serverOverride,
+        cloudServer,
+        graphServerOverride,
+        graphServer: graphServerOverride || settings.graphServer || cloudServer,
+        label: settings.label
+    };
 }
 
-function applyBuildEnvironment(configText, { name, serverOverride }) {
+function applyBuildEnvironment(configText, { name, serverOverride, graphServerOverride = '' }) {
     const envLine = /const APP_ENV = '[^']*';/;
     const serverLine = /const APP_CLOUD_SERVER_OVERRIDE = '[^']*';/;
+    const graphServerLine = /const APP_GRAPH_SERVER_OVERRIDE = '[^']*';/;
     if (!envLine.test(configText)) throw new Error('No se pudo encontrar APP_ENV en app/config.js');
     if (!serverLine.test(configText)) throw new Error('No se pudo encontrar APP_CLOUD_SERVER_OVERRIDE en app/config.js');
+    if (!graphServerLine.test(configText)) throw new Error('No se pudo encontrar APP_GRAPH_SERVER_OVERRIDE en app/config.js');
     // Funciones de reemplazo: así `$&`, `$$`… de la URL se copian literalmente.
     return configText
         .replace(envLine, () => `const APP_ENV = '${name}';`)
-        .replace(serverLine, () => `const APP_CLOUD_SERVER_OVERRIDE = '${serverOverride}';`);
+        .replace(serverLine, () => `const APP_CLOUD_SERVER_OVERRIDE = '${serverOverride}';`)
+        .replace(graphServerLine, () => `const APP_GRAPH_SERVER_OVERRIDE = '${graphServerOverride}';`);
+}
+
+function applyServiceWorkerServers(serviceWorkerText, { cloudServer, graphServer }) {
+    const cloudMarker = "'__CLOUD_SERVER__'";
+    const graphMarker = "'__GRAPH_SERVER__'";
+    if (!serviceWorkerText.includes(cloudMarker)) throw new Error('No se encontró el marcador CLOUD_SERVER en sw.js');
+    if (!serviceWorkerText.includes(graphMarker)) throw new Error('No se encontró el marcador GRAPH_SERVER en sw.js');
+    return serviceWorkerText
+        .replace(cloudMarker, () => JSON.stringify(cloudServer))
+        .replace(graphMarker, () => JSON.stringify(graphServer));
 }
 
 function applyContentSecurityPolicy(html, { name }) {
@@ -91,5 +122,6 @@ module.exports = {
     loadEnvironments,
     resolveBuildEnvironment,
     applyBuildEnvironment,
+    applyServiceWorkerServers,
     applyContentSecurityPolicy
 };

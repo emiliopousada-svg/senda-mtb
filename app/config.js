@@ -9,11 +9,12 @@ const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejec
 // ------------------------------------------------------------
 //  ENTORNOS
 //  prepare-web.js fija APP_ENV con la variable MTB_APP_ENV y, si se
-//  indica, APP_CLOUD_SERVER_OVERRIDE con MTB_CLOUD_SERVER. Sin compilar
-//  (index.html servido tal cual) se usa producción.
+//  indica, los servidores con MTB_CLOUD_SERVER y MTB_GRAPH_SERVER. Sin
+//  compilar (index.html servido tal cual) se usa producción.
 // ------------------------------------------------------------
 const APP_ENV = 'production'; // prepare-web.js la reemplaza por MTB_APP_ENV.
 const APP_CLOUD_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_CLOUD_SERVER.
+const APP_GRAPH_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_GRAPH_SERVER.
 const APP_POI_OVERPASS_URL = '';
 const APP_ENVIRONMENTS = Object.freeze({
     production: Object.freeze({
@@ -37,20 +38,22 @@ const APP_ENVIRONMENTS = Object.freeze({
 });
 const APP_DEFAULT_ENV = 'production';
 
-function resolveAppConfig(envName, serverOverride) {
+function resolveAppConfig(envName, serverOverride, graphServerOverride) {
     const name = Object.prototype.hasOwnProperty.call(APP_ENVIRONMENTS, envName) ? envName : APP_DEFAULT_ENV;
     const base = APP_ENVIRONMENTS[name];
+    const cloudServer = String(serverOverride || base.cloudServer || '').trim();
     return Object.freeze({
         env: name,
         label: base.label,
-        cloudServer: String(serverOverride || base.cloudServer || '').trim(),
+        cloudServer,
+        graphServer: String(graphServerOverride || base.graphServer || cloudServer).trim(),
         allowLocalHttpServer: base.allowLocalHttpServer,
         debug: base.debug,
         isProduction: name === 'production'
     });
 }
 
-const APP_CONFIG = resolveAppConfig(APP_ENV, APP_CLOUD_SERVER_OVERRIDE);
+const APP_CONFIG = resolveAppConfig(APP_ENV, APP_CLOUD_SERVER_OVERRIDE, APP_GRAPH_SERVER_OVERRIDE);
 const DEFAULT_CLOUD_SERVER = APP_CONFIG.cloudServer;
 
 // ------------------------------------------------------------

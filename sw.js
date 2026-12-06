@@ -8,6 +8,7 @@ const ROUTING_GRAPH_CACHE = 'mtbpro-routing-graphs-v1';
 const ROUTING_ENGINE_CACHE = 'mtbpro-routing-engine-v1';
 const ROUTING_ENGINE_PREFIX = 'mtbpro-routing-engine-';
 const CLOUD_SERVER = '__CLOUD_SERVER__';
+const GRAPH_SERVER = '__GRAPH_SERVER__';
 
 const DEFERRED_APP_URLS = [
   'app/community.bundle.js',
@@ -197,13 +198,14 @@ async function routingGraphNetworkFirst(req, url) {
     console.warn('No se pudo abrir la caché de grafos de routing:', error);
   }
   const relativePath = url.pathname.slice(APP_SCOPE.pathname.length);
-  const upstreamUrl = new URL(relativePath, `${String(CLOUD_SERVER).replace(/\/+$/, '')}/`);
+  const upstreamUrl = new URL(relativePath, `${String(GRAPH_SERVER || CLOUD_SERVER).replace(/\/+$/, '')}/`);
   const upstreamRequest = new Request(upstreamUrl, {
     method: 'GET',
     headers: req.headers,
     mode: 'cors',
     credentials: 'omit',
-    cache: req.cache
+    cache: req.cache,
+    signal: req.signal
   });
   try {
     const response = await fetch(upstreamRequest);
@@ -224,6 +226,7 @@ async function routingGraphNetworkFirst(req, url) {
     }
     return response;
   } catch (error) {
+    if (error && error.name === 'AbortError') throw error;
     if (!cache) return Response.error();
     try {
       return (await cache.match(req)) || Response.error();

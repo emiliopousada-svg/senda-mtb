@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const {
     resolveBuildEnvironment,
     applyBuildEnvironment,
+    applyServiceWorkerServers,
     applyContentSecurityPolicy
 } = require('../scripts/app-environment');
 
@@ -48,11 +49,19 @@ test('sin compilar, la app usa producción y el servidor mtbpro.ddns.net', () =>
     assert.equal(APP_CONFIG.isProduction, true);
     assert.equal(APP_CONFIG.allowLocalHttpServer, false);
     assert.equal(DEFAULT_CLOUD_SERVER, 'https://mtbpro.ddns.net');
+    assert.equal(APP_CONFIG.graphServer, 'https://mtbpro.ddns.net');
 });
 
 test('la compilación por defecto (releases) deja producción sin cambios', () => {
     const env = resolveBuildEnvironment({ GITHUB_REF: 'refs/tags/v9.9.9' }, configSource);
-    assert.deepEqual(env, { name: 'production', serverOverride: '', cloudServer: 'https://mtbpro.ddns.net', label: 'Producción' });
+    assert.deepEqual(env, {
+        name: 'production',
+        serverOverride: '',
+        cloudServer: 'https://mtbpro.ddns.net',
+        graphServerOverride: '',
+        graphServer: 'https://mtbpro.ddns.net',
+        label: 'Producción'
+    });
     assert.equal(applyBuildEnvironment(configSource, env), configSource);
 });
 
@@ -91,9 +100,26 @@ test('pruebas exige MTB_CLOUD_SERVER con HTTPS', () => {
     assert.equal(APP_CONFIG.env, 'staging');
     assert.equal(APP_CONFIG.label, 'Pruebas');
     assert.equal(DEFAULT_CLOUD_SERVER, 'https://pruebas.example.com');
+    assert.equal(APP_CONFIG.graphServer, 'https://pruebas.example.com');
     for (const server of ['https://mtbpro.ddns.net', 'https://MTBPRO.ddns.net.:8443']) {
         assert.throws(() => resolveBuildEnvironment({ MTB_APP_ENV: 'staging', MTB_CLOUD_SERVER: server }, configSource), /producción/);
     }
+});
+
+test('el servidor de grafos separado conserva su prefijo y solo cambia el proxy de grafos', () => {
+    const { APP_CONFIG, DEFAULT_CLOUD_SERVER } = loadRuntime(buildConfig({
+        MTB_GRAPH_SERVER: 'https://mtbpro.ddns.net/graphs/'
+    }));
+    assert.equal(DEFAULT_CLOUD_SERVER, 'https://mtbpro.ddns.net');
+    assert.equal(APP_CONFIG.graphServer, 'https://mtbpro.ddns.net/graphs');
+
+    const staging = resolveBuildEnvironment({
+        MTB_APP_ENV: 'staging',
+        MTB_CLOUD_SERVER: 'https://staging.example.com',
+        MTB_GRAPH_SERVER: 'https://graphs.staging.example.com/graphs'
+    }, configSource);
+    assert.equal(staging.cloudServer, 'https://staging.example.com');
+    assert.equal(staging.graphServer, 'https://graphs.staging.example.com/graphs');
 });
 
 test('rechaza entornos desconocidos, releases fuera de producción y URLs peligrosas', () => {
@@ -104,6 +130,22 @@ test('rechaza entornos desconocidos, releases fuera de producción y URLs peligr
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'https://user:pass@a.example.com' }, configSource), /credenciales/);
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'https://user:private-password@a.example.com?token=private-token' }, configSource), error => !error.message.includes('private-password') && !error.message.includes('private-token'));
     assert.throws(() => resolveBuildEnvironment({ MTB_CLOUD_SERVER: 'invalid-private-secret' }, configSource), error => !error.message.includes('invalid-private-secret'));
+    for (const graphServer of [
+        'http://graphs.example.com',
+        'https://user:private-password@graphs.example.com',
+        'https://graphs.example.com/?token=private-token',
+        'invalid-private-secret'
+    ]) {
+        assert.throws(() => resolveBuildEnvironment({ MTB_GRAPH_SERVER: graphServer }, configSource), error =>
+            !error.message.includes('private-password') && !error.message.includes('private-token')
+            && !error.message.includes('invalid-private-secret')
+        );
+    }
+    assert.throws(() => resolveBuildEnvironment({
+        MTB_APP_ENV: 'staging',
+        MTB_CLOUD_SERVER: 'https://staging.example.com',
+        MTB_GRAPH_SERVER: 'https://mtbpro.ddns.net/graphs'
+    }, configSource), /MTB_GRAPH_SERVER de staging/);
 });
 
 test('un APP_ENV desconocido en tiempo de ejecución vuelve a producción', () => {
@@ -153,6 +195,22 @@ test('los caracteres $ de la URL se copian literalmente en config.js', () => {
         const { DEFAULT_CLOUD_SERVER } = loadRuntime(buildConfig(env));
         assert.equal(DEFAULT_CLOUD_SERVER, server);
     }
+    const graphServer = 'https://graphs.example.com/$&';
+    const { APP_CONFIG } = loadRuntime(buildConfig({ MTB_GRAPH_SERVER: graphServer }));
+    assert.equal(APP_CONFIG.graphServer, graphServer);
+});
+
+test('el Service Worker recibe URLs de servidor con sustituciones $ literales', () => {
+    const template = "const CLOUD_SERVER = '__CLOUD_SERVER__'; const GRAPH_SERVER = '__GRAPH_SERVER__';";
+    const configured = applyServiceWorkerServers(template, {
+        cloudServer: 'https://cloud.example.com/$&',
+        graphServer: 'https://graphs.example.com/$$'
+    });
+
+    assert.equal(
+        configured,
+        'const CLOUD_SERVER = "https://cloud.example.com/$&"; const GRAPH_SERVER = "https://graphs.example.com/$$";'
+    );
 });
 
 test('el APK debug CI se prepara contra el entorno protegido de staging', () => {
@@ -170,6 +228,19 @@ test('el APK debug CI se prepara contra el entorno protegido de staging', () => 
     assert.match(
         buildStep,
         /^        env:\r?\n          MTB_APP_ENV:\s*staging\r?\n          MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
+    );
+});
+
+test('el workflow de APK firmado inyecta la variable opcional del servidor de grafos', () => {
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/android.yml'), 'utf8');
+    const lines = workflow.split(/\r?\n/);
+    const buildStepIndex = lines.indexOf('      - name: Prepare Capacitor Android project');
+    assert.notEqual(buildStepIndex, -1, 'el workflow debe preparar el proyecto Android');
+
+    const buildStep = getIndentedBlock(lines, buildStepIndex).join('\n');
+    assert.match(
+        buildStep,
+        /^        env:\r?\n          MTB_GRAPH_SERVER:\s*\$\{\{\s*vars\.MTB_GRAPH_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
     );
 });
 

@@ -184,15 +184,8 @@ function openOfflineDb() {
 
 function tileKey(z, x, y) { return `${z}/${x}/${y}`; }
 async function getOfflineTile(z, x, y) {
-    const db = await openOfflineDb();
-    const key = tileKey(z, x, y);
-    const read = storeName => new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).get(key);
-        req.onsuccess = () => resolve(req.result ? req.result.blob : null);
-        req.onerror = () => reject(req.error);
-    });
-    return await read(OFFLINE_STORE) || await read(AUTOMATIC_IGN_STORE);
+    const [cached] = await readOfflineTileBatch([{ z, x, y }]);
+    return cached.downloadedBlob || cached.automaticBlob;
 }
 async function saveOfflineTile(z, x, y, blob, automatic = false, downloadedByteLimit = OFFLINE_BYTE_LIMIT) {
     const db = await openOfflineDb();
@@ -307,6 +300,32 @@ async function readOfflineTileBatch(tiles) {
         };
         tx.onabort = () => reject(tx.error || new Error('No se pudieron leer las teselas guardadas.'));
     });
+}
+
+async function findCachedOfflineTile(coords, minZoom = 7, includeExact = false, maxZoom = coords.z) {
+    const candidates = [];
+    for (let zoom = Math.min(coords.z, maxZoom) - (includeExact ? 0 : 1); zoom >= minZoom; zoom--) {
+        const scale = Math.pow(2, coords.z - zoom);
+        candidates.push({
+            z: zoom,
+            x: Math.floor(coords.x / scale),
+            y: Math.floor(coords.y / scale)
+        });
+    }
+    if (!candidates.length) return null;
+    const cachedTiles = await readOfflineTileBatch(candidates);
+    for (const cached of cachedTiles) {
+        const blob = cached.downloadedBlob || cached.automaticBlob;
+        if (blob) {
+            return {
+                blob,
+                zoom: cached.tile.z,
+                x: cached.tile.x,
+                y: cached.tile.y
+            };
+        }
+    }
+    return null;
 }
 
 async function saveOfflineTileBatch(entries, downloadedByteLimit = OFFLINE_BYTE_LIMIT) {
@@ -641,17 +660,7 @@ function createOfflineTileLayer() {
                 img.style.top = `${-(sourceCoords.y % scale) * tileSize}px`;
                 return setMapTileImageSource(resource, img, blob, () => finish(null), onError);
             };
-            const findCachedAncestor = async () => {
-                for (let zoom = sourceCoords.z - 1; zoom >= 7; zoom--) {
-                    if (!isCurrentTile()) return null;
-                    const scale = Math.pow(2, sourceCoords.z - zoom);
-                    const x = Math.floor(sourceCoords.x / scale);
-                    const y = Math.floor(sourceCoords.y / scale);
-                    const blob = await getOfflineTile(zoom, x, y);
-                    if (blob) return { blob, zoom, x, y };
-                }
-                return null;
-            };
+            const findCachedAncestor = () => findCachedOfflineTile(sourceCoords);
             const showCachedAncestor = async () => {
                 try {
                     const ancestor = await findCachedAncestor();
@@ -793,11 +802,7 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
             const fallbackToIgn = async () => {
                 if (!isCurrentTile()) return;
                 try {
-                    const ancestor = await findCachedAncestor(
-                        (zoom, x, y) => zoom <= 17 ? getOfflineTile(zoom, x, y) : Promise.resolve(null),
-                        5,
-                        true
-                    );
+                    const ancestor = await findCachedOfflineTile(sourceCoords, 5, true, 17);
                     if (!isCurrentTile()) return;
                     if (ancestor) {
                         showBlob(ancestor.blob, ancestor.zoom, ancestor.x, ancestor.y);
