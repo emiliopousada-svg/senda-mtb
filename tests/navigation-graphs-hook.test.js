@@ -47,12 +47,17 @@ test('graph hook serves only catalog and published graph file paths from its pub
         root,
         filename: 'galicia/2026-06/manifest.json'
     });
+    assert.deepEqual(route.handler(request('galicia/2026-06/valhalla.json')), {
+        status: 200,
+        root,
+        filename: 'galicia/2026-06/valhalla.json'
+    });
     assert.deepEqual(route.handler(request('galicia/2026-06/tiles/0/003/107.gph')), {
         status: 200,
         root,
         filename: 'galicia/2026-06/tiles/0/003/107.gph'
     });
-    assert.deepEqual(roots, [root, root, root]);
+    assert.deepEqual(roots, [root, root, root, root]);
 });
 
 test('graph hook rejects traversal and unsupported files', () => {
