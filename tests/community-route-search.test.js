@@ -28,6 +28,7 @@ function makeElement() {
 
 function communityContext(overrides = {}) {
     const elements = new Map();
+    const storedValues = new Map();
     const getElement = id => {
         if (!elements.has(id)) elements.set(id, makeElement());
         return elements.get(id);
@@ -37,6 +38,11 @@ function communityContext(overrides = {}) {
         document: {
             createElement: makeElement,
             addEventListener() {}
+        },
+        localStorage: {
+            getItem(key) { return storedValues.has(key) ? storedValues.get(key) : null; },
+            setItem(key, value) { storedValues.set(key, String(value)); },
+            removeItem(key) { storedValues.delete(key); }
         },
         Option: class Option {
             constructor(text, value) {
@@ -102,6 +108,112 @@ test('community publication cannot proceed until a difficulty is selected', asyn
     assert.match(getElement('community-modal-status').textContent, /dificultad/);
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'),
         /id="community-share-difficulty" required/);
+});
+
+test('private-zone clipping splits a track at circle boundaries and preserves interpolated altitude', () => {
+    const { context } = communityContext();
+    const source = [[[0, -0.01, 100], [0, 0.01, 200]]];
+    const clipped = context.CommunityRouteGeometry.excludeZones(source, [{ lat: 0, lng: 0 }], 200);
+
+    assert.equal(
+        context.CommunityRouteGeometry.distance([0, 0], [0, 1]),
+        context.MTBGeoDistance.distanceMeters([0, 0], [0, 1])
+    );
+    assert.equal(clipped.length, 2);
+    assert.equal(clipped[0].length, 2);
+    assert.equal(clipped[1].length, 2);
+    clipped.flat().forEach(point => {
+        assert.ok(context.CommunityRouteGeometry.distance(point, [0, 0]) >= 199);
+    });
+    assert.ok(clipped[0][1][2] > 100 && clipped[0][1][2] < 200);
+    assert.ok(clipped[1][0][2] > 100 && clipped[1][0][2] < 200);
+    assert.deepEqual(source, [[[0, -0.01, 100], [0, 0.01, 200]]]);
+});
+
+test('private zones persist locally with a five-zone cap and reject corrupt coordinates', () => {
+    const { context } = communityContext();
+    const zones = Array.from({ length: 6 }, (_, index) => ({ lat: 40 + index, lng: -3 }));
+    context.localStorage.setItem('community-private-zones-v1', JSON.stringify(zones));
+
+    assert.equal(context.communityLoadPrivateZones().length, 5);
+    context.localStorage.setItem('community-private-zones-v1', JSON.stringify([null]));
+    assert.throws(() => context.communityLoadPrivateZones(), /No se pudieron leer las zonas privadas/);
+});
+
+test('private-zone clipping keeps disjoint public segments without connecting across hidden areas', () => {
+    const { context } = communityContext();
+    const clipped = context.CommunityRouteGeometry.excludeZones(
+        [[[0, -0.01], [0, 0.01]]],
+        [{ lat: 0, lng: -0.003 }, { lat: 0, lng: 0.003 }],
+        200
+    );
+
+    assert.equal(clipped.length, 3);
+    clipped.forEach(line => {
+        assert.ok(line.length >= 2);
+        line.forEach(point => {
+            assert.ok(context.CommunityRouteGeometry.distance(point, [0, -0.003]) >= 199);
+            assert.ok(context.CommunityRouteGeometry.distance(point, [0, 0.003]) >= 199);
+        });
+    });
+});
+
+test('community publication uploads only clipped geometry and POIs outside local private zones', async () => {
+    let submittedData;
+    class CapturedFormData {
+        constructor() { this.entries = []; }
+        append(key, value) { this.entries.push([key, value]); }
+        get(key) {
+            const entry = this.entries.find(([entryKey]) => entryKey === key);
+            return entry ? entry[1] : null;
+        }
+        getAll(key) { return this.entries.filter(([entryKey]) => entryKey === key).map(([, value]) => value); }
+    }
+    const { context, getElement } = communityContext({
+        Cloud: { loggedIn: () => true, uid: 'user-1', nickname: 'Rider' },
+        DB: { kvGet: async () => null, kvSet: async () => {}, put: async () => {} },
+        FormData: CapturedFormData,
+        Blob,
+        ROUTE_POI_MAX_FILE_BYTES: 1024,
+        ROUTE_POI_MAX_PHOTOS: 10,
+        routePoiCoordinatesValid: () => true,
+        activityTypeForRoute: () => 'mtb',
+        cloudApi: async (url, method, formData) => {
+            assert.equal(method, 'POST');
+            submittedData = formData;
+            return { id: 'published-route' };
+        }
+    });
+    context.localStorage.setItem('community-private-zones-v1', JSON.stringify([{ lat: 0, lng: 0 }]));
+    vm.runInContext('refreshCommunityPublishedCount = () => {}', context);
+    const photo = new Blob(['image'], { type: 'image/jpeg' });
+    const route = {
+        name: 'Ridge',
+        points: [[0, -0.01, 100], [0, 0.01, 200]],
+        pois: [
+            { lat: 0, lng: 0, photo, caption: 'Private place' },
+            { lat: 0, lng: 0.005, photo, caption: 'Public place' }
+        ]
+    };
+    context.testRoute = route;
+    vm.runInContext('communityShareRoute = testRoute', context);
+    getElement('community-share-autonomous-community').value = 'Galicia';
+    getElement('community-share-difficulty').value = 'moderate';
+    getElement('community-share-consent').checked = true;
+
+    await context.submitCommunityRoute();
+
+    assert.ok(submittedData, getElement('community-modal-status').textContent);
+    const publishedLines = JSON.parse(submittedData.get('trackJson'));
+    const publishedPois = JSON.parse(submittedData.get('poisJson'));
+    assert.equal(publishedLines.length, 2);
+    assert.equal(publishedPois.length, 1);
+    assert.equal(publishedPois[0].caption, 'Public place');
+    assert.equal(submittedData.getAll('poiPhotos').length, 1);
+    assert.equal(JSON.stringify(submittedData.entries).includes('community-private-zones-v1'), false);
+    publishedLines.flat().forEach(point => {
+        assert.ok(context.CommunityRouteGeometry.distance(point, [0, 0]) >= 199);
+    });
 });
 
 test('community route map defers the segment picker until its lazy bundle loads', () => {

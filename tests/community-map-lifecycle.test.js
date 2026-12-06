@@ -32,6 +32,11 @@ test('closing the community dialog destroys its maps and POI layer', () => {
         communitySegmentPreviewMap: { remove() { removedMaps.push('segment'); } },
         communitySegmentPreviewBaseLayer: {},
         communitySegmentPreviewLayer: {},
+        communityPrivateZoneMapTimer: 21,
+        communityPrivateZoneMap: { remove() { removedMaps.push('private-zone'); } },
+        communityPrivateZoneBaseLayer: {},
+        communityPrivateZoneRouteLayer: {},
+        communityPrivateZoneLayer: {},
         communityShareRoute: {},
         communityDetailRecord: {},
         communityDetailLines: [],
@@ -45,8 +50,8 @@ test('closing the community dialog destroys its maps and POI layer', () => {
 
     context.closeCommunityDialog();
 
-    assert.deepEqual(removedMaps, ['detail', 'segment']);
-    assert.deepEqual(clearedTimers, [17, 19]);
+    assert.deepEqual(removedMaps, ['detail', 'segment', 'private-zone']);
+    assert.deepEqual(clearedTimers, [17, 19, 21]);
     assert.equal(disposedPoiLayer, 1);
     assert.equal(resetDetail, 1);
     assert.equal(elements['community-dialog'].hidden, true);
@@ -55,4 +60,6 @@ test('closing the community dialog destroys its maps and POI layer', () => {
     assert.equal(context.communitySegmentPreviewMap, null);
     assert.equal(context.communityPreviewMapTimer, null);
     assert.equal(context.communitySegmentPreviewMapTimer, null);
+    assert.equal(context.communityPrivateZoneMap, null);
+    assert.equal(context.communityPrivateZoneMapTimer, null);
 });

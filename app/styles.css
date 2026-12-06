@@ -1383,6 +1383,11 @@ nav {
 .community-empty { padding: 12px; color: var(--text-secondary); font-size: .82rem; text-align: center; }
 .community-privacy { margin: 9px 0; color: var(--text-secondary); font-size: .79rem; line-height: 1.45; }
 #community-share-title { margin-top: 12px; font-size: .95rem; }
+.community-private-zones { margin: 12px 0; padding: 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: rgba(255,255,255,.03); }
+.community-private-zones h4 { margin: 0; font-size: .86rem; }
+.community-private-zone-list { display: grid; gap: 6px; margin: 8px 0; }
+.community-private-zone-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); font-size: .78rem; }
+.community-private-zone-map { margin-top: 8px; height: min(34vh, 260px); min-height: 180px; }
 .community-consent { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; color: var(--text); font-size: .8rem; line-height: 1.4; }
 .community-consent input { flex: 0 0 20px; width: 20px; height: 20px; margin-top: 1px; accent-color: var(--primary); }
 .community-dialog-actions { display: flex; gap: 8px; }

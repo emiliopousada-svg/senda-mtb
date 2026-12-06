@@ -65,7 +65,7 @@ test('cloud preferences reject invalid values and fill safe defaults', () => {
     });
 
     assert.equal(preferences.routeSound, true);
-    assert.equal(preferences.version, 6);
+    assert.equal(preferences.version, 7);
     assert.equal(preferences.mapStyle, 'topographic');
     assert.equal(preferences.wheelCircumference, 2100);
     assert.equal(preferences.weeklyGoalKm, 100);
@@ -134,8 +134,23 @@ test('version 4 cloud preferences restore heart-rate and cadence panel metrics',
         recordingVisibleMetrics: ['avg-speed']
     });
 
-    assert.equal(preferences.version, 6);
+    assert.equal(preferences.version, 7);
     assert.deepEqual(preferences.recordingVisibleMetrics, ['avg-speed', 'map-heart-rate', 'map-cadence']);
+});
+
+test('custom maximum heart rate survives preference normalization and sync application', async () => {
+    const preferences = normalizePreferences({ maxHeartRate: 203, maxHeartRateCustom: true });
+    assert.equal(preferences.maxHeartRate, 203);
+    assert.equal(preferences.maxHeartRateCustom, true);
+
+    const { context, values } = preferencesSyncContext({
+        api: async () => ({
+            items: [{ id: 'preferences-1', preferences: { maxHeartRate: 203, maxHeartRateCustom: true } }]
+        })
+    });
+    assert.equal(await context.syncCloudPreferences(), true);
+    assert.equal(values.get('mtb_pro_stats_hr_max'), '203');
+    assert.equal(values.get('mtb_pro_stats_hr_max_custom'), '1');
 });
 
 test('version 5 cloud preferences migrate the default lower-panel order and visibility', () => {

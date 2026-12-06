@@ -280,6 +280,16 @@ test('BLE parseCsc and parsePower handle truncated DataViews without throwing Ra
     const shortView = new DataView(new Uint8Array([0x03, 0x01]).buffer);
     assert.equal(Object.keys(parseCsc(shortView)).length, 0);
 
+    const combinedFlags = new DataView(new Uint8Array([
+        0x03, 0x78, 0x56, 0x34, 0x12, 0xcd, 0xab, 0x34, 0x12, 0x78, 0x56
+    ]).buffer);
+    assert.deepEqual(JSON.parse(JSON.stringify(parseCsc(combinedFlags))), {
+        wheelRevolutions: 0x12345678,
+        wheelEventTime: 0xabcd,
+        crankRevolutions: 0x1234,
+        crankEventTime: 0x5678
+    });
+
     const validPower = new DataView(new Uint8Array([0x00, 0x00, 0xFA, 0x00]).buffer);
     assert.equal(parsePower(validPower), 250);
 });

@@ -70,6 +70,9 @@ const COMMUNITY_MAX_TRACK_JSON_CHARS = 262144;
 const COMMUNITY_SEARCH_CACHE_KEY = 'community-nearby-search-v4';
 const COMMUNITY_SEARCH_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const COMMUNITY_TOTAL_COUNT_CACHE_KEY = 'community-published-total-v1';
+const COMMUNITY_PRIVATE_ZONES_KEY = 'community-private-zones-v1';
+const COMMUNITY_PRIVATE_ZONE_LIMIT = 5;
+const COMMUNITY_PRIVATE_ZONE_RADIUS_M = 200;
 const COMMUNITY_DIFFICULTIES = {
     easy: 'Fácil',
     moderate: 'Moderada',
@@ -95,6 +98,12 @@ let communitySegmentPreviewMap = null;
 let communitySegmentPreviewBaseLayer = null;
 let communitySegmentPreviewLayer = null;
 let communitySegmentPreviewMapTimer = null;
+let communityPrivateZoneMap = null;
+let communityPrivateZoneBaseLayer = null;
+let communityPrivateZoneRouteLayer = null;
+let communityPrivateZoneLayer = null;
+let communityPrivateZoneMapTimer = null;
+let communityPrivateZoneAdding = false;
 let communityDetailBackAction = openCommunityCatalog;
 let communityDetailFollowAction = null;
 let communityDetailTapReturnMode = 'none';
@@ -132,6 +141,164 @@ function communitySetStatus(message, isError = false) {
 
 function updateCommunityRoutesCount() {
     $('routes-count-community').textContent = String(Math.max(0, communityPublishedTotal));
+}
+
+function communityLoadPrivateZones() {
+    try {
+        const stored = localStorage.getItem(COMMUNITY_PRIVATE_ZONES_KEY);
+        if (stored === null) return [];
+        const parsed = JSON.parse(stored);
+        if (!Array.isArray(parsed)) throw new Error('El formato de las zonas privadas no es válido.');
+        return parsed.slice(0, COMMUNITY_PRIVATE_ZONE_LIMIT).map(zone => {
+            if (!zone || typeof zone !== 'object' || zone.lat == null || zone.lng == null) {
+                throw new Error('Hay una coordenada privada no válida; revisa las zonas guardadas.');
+            }
+            const lat = Number(zone && zone.lat), lng = Number(zone && zone.lng);
+            if (!Number.isFinite(lat) || lat < -90 || lat > 90
+                || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+                throw new Error('Hay una coordenada privada no válida; revisa las zonas guardadas.');
+            }
+            return { lat, lng };
+        });
+    } catch (error) {
+        console.warn('No se pudieron leer las zonas privadas:', error);
+        throw new Error('No se pudieron leer las zonas privadas de este dispositivo. No publiques la ruta hasta revisar el almacenamiento.');
+    }
+}
+
+function communitySavePrivateZones(zones) {
+    try {
+        localStorage.setItem(COMMUNITY_PRIVATE_ZONES_KEY, JSON.stringify(zones));
+    } catch (error) {
+        console.warn('No se pudieron guardar las zonas privadas:', error);
+        throw new Error('No se pudo guardar la zona privada en este dispositivo.');
+    }
+}
+
+function communityPrivateZoneLists(zones = communityLoadPrivateZones()) {
+    const list = $('community-private-zone-list');
+    list.replaceChildren();
+    zones.forEach((zone, index) => {
+        const item = document.createElement('div');
+        item.className = 'community-private-zone-item';
+        const label = document.createElement('span');
+        label.textContent = `Zona ${index + 1} · radio ${COMMUNITY_PRIVATE_ZONE_RADIUS_M} m`;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn-small secondary';
+        remove.textContent = 'Quitar';
+        remove.setAttribute('aria-label', `Quitar zona privada ${index + 1}`);
+        remove.addEventListener('click', () => communityRemovePrivateZone(index));
+        item.append(label, remove);
+        list.appendChild(item);
+    });
+    const add = $('community-private-zone-add');
+    add.disabled = zones.length >= COMMUNITY_PRIVATE_ZONE_LIMIT;
+    add.textContent = zones.length >= COMMUNITY_PRIVATE_ZONE_LIMIT
+        ? `Máximo ${COMMUNITY_PRIVATE_ZONE_LIMIT} zonas`
+        : '＋ Añadir zona';
+}
+
+function communityRenderPrivateZoneMap() {
+    if (communityPrivateZoneMapTimer !== null) clearTimeout(communityPrivateZoneMapTimer);
+    communityPrivateZoneMapTimer = setTimeout(() => {
+        communityPrivateZoneMapTimer = null;
+        if (!communityShareRoute || $('community-dialog').hidden || $('community-publish').hidden) return;
+        try {
+            if (!communityPrivateZoneMap) {
+                communityPrivateZoneMap = L.map('community-private-zone-map', { scrollWheelZoom: false });
+                const style = selectedMapStyle();
+                communityPrivateZoneBaseLayer = !navigator.onLine || style === 'ign'
+                    ? createOfflineTileLayer()
+                    : createMapStyleLayers()[style];
+                communityPrivateZoneBaseLayer.addTo(communityPrivateZoneMap);
+                communityPrivateZoneLayer = L.layerGroup().addTo(communityPrivateZoneMap);
+                communityPrivateZoneMap.on('click', communityPickPrivateZone);
+            }
+            if (communityPrivateZoneRouteLayer) communityPrivateZoneMap.removeLayer(communityPrivateZoneRouteLayer);
+            const routeLines = CommunityRouteGeometry.prepareUpload(communityShareRoute);
+            communityPrivateZoneRouteLayer = L.polyline(routeLines, {
+                color: '#ffad69', weight: 4, opacity: 0.85
+            }).addTo(communityPrivateZoneMap);
+            communityPrivateZoneMap.invalidateSize({ pan: false });
+            communityPrivateZoneMap.fitBounds(communityPrivateZoneRouteLayer.getBounds(), {
+                padding: [24, 24], maxZoom: 15
+            });
+            communityRenderPrivateZoneLayers();
+        } catch (error) {
+            console.warn('No se pudo mostrar el mapa de zonas privadas:', error);
+            $('community-private-zone-map').textContent = 'No se pudo cargar el mapa para seleccionar zonas privadas.';
+            communitySetStatus('No se pudo preparar el mapa de privacidad; no publiques hasta poder revisar el trazado.', true);
+        }
+    }, 0);
+}
+
+function communityRenderPrivateZoneLayers(zones = communityLoadPrivateZones()) {
+    if (!communityPrivateZoneLayer) return;
+    communityPrivateZoneLayer.clearLayers();
+    zones.forEach((zone, index) => {
+        L.circle([zone.lat, zone.lng], {
+            radius: COMMUNITY_PRIVATE_ZONE_RADIUS_M,
+            color: '#ff7043',
+            fillColor: '#ff7043',
+            fillOpacity: 0.18,
+            weight: 2
+        }).bindTooltip(`Zona privada ${index + 1} · ${COMMUNITY_PRIVATE_ZONE_RADIUS_M} m`).addTo(communityPrivateZoneLayer);
+    });
+}
+
+function communityPickPrivateZone(event) {
+    if (!communityPrivateZoneAdding || !event || !event.latlng) return;
+    try {
+        const zones = communityLoadPrivateZones();
+        if (zones.length >= COMMUNITY_PRIVATE_ZONE_LIMIT) {
+            communityPrivateZoneAdding = false;
+            communityPrivateZoneLists(zones);
+            communitySetStatus(`Solo puedes guardar ${COMMUNITY_PRIVATE_ZONE_LIMIT} zonas privadas.`, true);
+            return;
+        }
+        zones.push({ lat: event.latlng.lat, lng: event.latlng.lng });
+        communitySavePrivateZones(zones);
+        communityPrivateZoneAdding = false;
+        communityPrivateZoneLists(zones);
+        communityRenderPrivateZoneLayers(zones);
+        communitySetStatus(`Zona privada guardada solo en este dispositivo. Se ocultarán ${COMMUNITY_PRIVATE_ZONE_RADIUS_M} m alrededor del punto.`);
+    } catch (error) {
+        communityPrivateZoneAdding = false;
+        communitySetStatus(error.message, true);
+    }
+}
+
+function communityAddPrivateZone() {
+    try {
+        const zones = communityLoadPrivateZones();
+        if (zones.length >= COMMUNITY_PRIVATE_ZONE_LIMIT) {
+            communitySetStatus(`Solo puedes guardar ${COMMUNITY_PRIVATE_ZONE_LIMIT} zonas privadas.`, true);
+            return;
+        }
+        if (!communityPrivateZoneMap) {
+            communitySetStatus('Espera a que se cargue el mapa antes de añadir una zona.', true);
+            return;
+        }
+        communityPrivateZoneAdding = true;
+        communitySetStatus('Toca en el mapa el centro del lugar que quieres ocultar.');
+    } catch (error) {
+        communitySetStatus(error.message, true);
+    }
+}
+
+function communityRemovePrivateZone(index) {
+    try {
+        const zones = communityLoadPrivateZones();
+        if (!Number.isInteger(index) || index < 0 || index >= zones.length) return;
+        zones.splice(index, 1);
+        communitySavePrivateZones(zones);
+        communityPrivateZoneLists(zones);
+        communityRenderPrivateZoneLayers(zones);
+        communitySetStatus('Zona privada quitada de este dispositivo.');
+    } catch (error) {
+        communitySetStatus(error.message, true);
+    }
 }
 
 function communityFillActivities(select) {
@@ -250,6 +417,17 @@ function communityDisposeSegmentPreviewMap() {
     communitySegmentPreviewLayer = null;
 }
 
+function communityDisposePrivateZoneMap() {
+    if (communityPrivateZoneMapTimer !== null) clearTimeout(communityPrivateZoneMapTimer);
+    communityPrivateZoneMapTimer = null;
+    if (communityPrivateZoneMap) communityPrivateZoneMap.remove();
+    communityPrivateZoneMap = null;
+    communityPrivateZoneBaseLayer = null;
+    communityPrivateZoneRouteLayer = null;
+    communityPrivateZoneLayer = null;
+    communityPrivateZoneAdding = false;
+}
+
 function closeCommunityDialog() {
     communityCancelSegmentCreationIfLoaded();
     $('community-dialog').hidden = true;
@@ -260,6 +438,7 @@ function closeCommunityDialog() {
     communityDetailTapReturnMode = 'none';
     communityDisposePreviewMap();
     communityDisposeSegmentPreviewMap();
+    communityDisposePrivateZoneMap();
     if (typeof routesResetCommunityRouteDetail === 'function') routesResetCommunityRouteDetail();
     if (typeof currentPage !== 'undefined' && currentPage === 5
         && typeof dashboardRenderMapPreview === 'function'
@@ -314,7 +493,15 @@ function openCommunityPublish(route) {
         toast('Necesitas conexión para enviar una ruta a la comunidad.', 4500);
         return;
     }
+    let privateZones;
+    try {
+        privateZones = communityLoadPrivateZones();
+    } catch (error) {
+        toast(error.message, 6000);
+        return;
+    }
     communityShareRoute = route;
+    communityPrivateZoneAdding = false;
     communityCancelSegmentCreationIfLoaded();
     communityDisposePreviewMap();
     communityDisposeSegmentPreviewMap();
@@ -328,8 +515,10 @@ function openCommunityPublish(route) {
     $('community-share-difficulty').value = '';
     $('community-share-consent').checked = false;
     $('community-submit').disabled = false;
+    communityPrivateZoneLists(privateZones);
     communitySetStatus('Al enviarla, la ruta aparecerá publicada en el mapa comunitario.');
     $('community-dialog').hidden = false;
+    communityRenderPrivateZoneMap();
     $('community-share-autonomous-community').focus();
 }
 
@@ -824,8 +1013,17 @@ async function submitCommunityRoute() {
     communitySetStatus('Preparando el trazado y las fotos para publicarlos…');
     try {
         const route = communityShareRoute;
+        const privateZones = communityLoadPrivateZones();
         const formData = new FormData();
-        const poiData = communityPublicPoiData(route, formData);
+        const protectedLines = CommunityRouteGeometry.excludeZones(
+            CommunityRouteGeometry.prepareUpload(route),
+            privateZones,
+            COMMUNITY_PRIVATE_ZONE_RADIUS_M
+        );
+        if (!protectedLines.length) {
+            throw new Error('Las zonas privadas ocultan todo el trazado publicable. Quita alguna zona o no publiques esta ruta.');
+        }
+        const poiData = communityPublicPoiData(route, formData, privateZones, protectedLines);
         formData.append('owner', Cloud.uid);
         formData.append('createdBy', Cloud.nickname);
         formData.append('title', String(route.name || 'Ruta MTB').trim().slice(0, 100));
@@ -835,7 +1033,7 @@ async function submitCommunityRoute() {
         formData.append('activityType', activityTypeForRoute(route) || 'mtb');
         const performedAt = communityPerformedDate(route);
         if (performedAt) formData.append('performedAt', performedAt);
-        const trackJson = JSON.stringify(CommunityRouteGeometry.prepareUpload(route));
+        const trackJson = JSON.stringify(protectedLines);
         if (trackJson.length > COMMUNITY_MAX_TRACK_JSON_CHARS) {
             throw new Error('El trazado supera el límite de tamaño para publicarlo.');
         }
@@ -843,9 +1041,9 @@ async function submitCommunityRoute() {
         formData.append('poisJson', poiData.json);
         formData.append('published', 'true');
         if (poiData.skipped) {
-            communitySetStatus(`${poiData.count} foto(s) incluidas; ${poiData.skipped} POI se omiten por falta de foto válida o por estar cerca de un extremo.`);
+            communitySetStatus(`${poiData.count} foto(s) incluidas; ${poiData.skipped} POI se omiten por falta de foto válida, proximidad a los extremos o a una zona privada.`);
         } else {
-            communitySetStatus(`${poiData.count} foto(s) se publicarán junto con la ruta.`);
+            communitySetStatus(`${poiData.count} foto(s) se publicarán junto con la ruta; los puntos dentro de zonas privadas se han omitido.`);
         }
         const collectionPath = '/api/collections/community_routes/records';
         let record = null;
@@ -1057,10 +1255,12 @@ async function saveCommunityOffline(record, lines) {
         : 'Ruta guardada para seguirla sin conexi\u00f3n.');
 }
 
-function communityPublicPoiData(route, formData) {
+function communityPublicPoiData(route, formData, privateZones = communityLoadPrivateZones(), publicLines = null) {
     const sourcePois = Array.isArray(route.pois) ? route.pois : [];
     const segments = CommunityRouteGeometry.rawSegments(route.points);
-    const endpoints = segments.length
+    const endpoints = Array.isArray(publicLines) && publicLines.length
+        ? [publicLines[0][0], publicLines[publicLines.length - 1][publicLines[publicLines.length - 1].length - 1]]
+        : segments.length
         ? [segments[0][0], segments[segments.length - 1][segments[segments.length - 1].length - 1]]
         : [];
     const pois = [];
@@ -1069,7 +1269,9 @@ function communityPublicPoiData(route, formData) {
         if (!routePoiCoordinatesValid(poi) || !(poi.photo instanceof Blob)
             || poi.photo.size > ROUTE_POI_MAX_FILE_BYTES || poi.photo.type !== 'image/jpeg'
             || endpoints.some(endpoint => CommunityRouteGeometry.distance([poi.lat, poi.lng], endpoint)
-                < CommunityRouteGeometry.TRIM_METERS)) {
+                < CommunityRouteGeometry.TRIM_METERS)
+            || privateZones.some(zone => CommunityRouteGeometry.distance([poi.lat, poi.lng], [zone.lat, zone.lng])
+                <= COMMUNITY_PRIVATE_ZONE_RADIUS_M)) {
             skipped++;
             return;
         }
@@ -1578,6 +1780,7 @@ function initCommunityRoutes() {
     $('community-search').addEventListener('click', loadCommunityRoutes);
     $('community-favorites-show').addEventListener('click', loadCommunityFavorites);
     $('community-submit').addEventListener('click', submitCommunityRoute);
+    $('community-private-zone-add').addEventListener('click', communityAddPrivateZone);
     $('community-back').addEventListener('click', openCommunityCatalog);
     $('community-detail-back').addEventListener('click', () => communityDetailBackAction());
     $('community-detail-follow').addEventListener('click', () => {

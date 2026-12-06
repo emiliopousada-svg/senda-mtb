@@ -311,6 +311,11 @@ test('profile performance values validate configured thresholds and prefer age-b
     values.set('mtb_pro_stats_hr_max', '99');
     values.set('mtb_pro_stats_ftp', '900');
     assert.deepEqual(profileReadPerformance(storage), { heartRateMax: null, ftp: null });
+
+    values.set('mtb_pro_stats_age', '34');
+    values.set('mtb_pro_stats_hr_max', '203');
+    values.set('mtb_pro_stats_hr_max_custom', '1');
+    assert.deepEqual(profileReadPerformance(storage), { heartRateMax: 203, ftp: null });
 });
 
 test('profile duration uses moving time as whole hours and minutes', () => {

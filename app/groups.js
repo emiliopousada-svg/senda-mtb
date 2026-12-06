@@ -651,7 +651,6 @@ async function restoreGroup() {
 }
 
 function renderFriends(items = []) {
-    const now = Date.now();
     const context = liveLocationContextKey();
     if (friendMarkersContext !== context) {
         for (const marker of friendMarkers.values()) {
@@ -665,8 +664,7 @@ function renderFriends(items = []) {
         const updatedAt = Date.parse(x.updated);
         return Boolean(activeGroup) && x.groupCode === activeGroup && x.owner !== Cloud.uid
             && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon))
-            && Number.isFinite(updatedAt) && updatedAt <= now + 30000
-            && now - updatedAt < FRIEND_STALE_MS;
+            && Number.isFinite(updatedAt);
     });
     renderFriendsGroupStatus(live);
     const ids = new Set(live.map(x => x.id));

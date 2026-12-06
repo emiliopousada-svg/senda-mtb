@@ -16,7 +16,7 @@ const CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS = [
     ...CLOUD_PREFERENCE_RECORDING_METRICS
 ];
 const DEFAULT_CLOUD_PREFERENCES = {
-    version: 6,
+    version: 7,
     routeSound: true,
     routeVibration: true,
     routeVoice: true,
@@ -27,6 +27,7 @@ const DEFAULT_CLOUD_PREFERENCES = {
     wheelCircumference: 2100,
     weeklyGoalKm: 100,
     maxHeartRate: null,
+    maxHeartRateCustom: false,
     ftpWatts: null,
     recordingMetricOrder: CLOUD_PREFERENCE_RECORDING_METRICS.slice(),
     recordingVisibleMetrics: CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS.slice(),
@@ -139,7 +140,7 @@ function normalizeCloudPreferences(value) {
     }
 
     return {
-        version: 6,
+        version: 7,
         routeSound: typeof source.routeSound === 'boolean' ? source.routeSound : true,
         routeVibration: typeof source.routeVibration === 'boolean' ? source.routeVibration : true,
         routeVoice: typeof source.routeVoice === 'boolean' ? source.routeVoice : true,
@@ -152,6 +153,7 @@ function normalizeCloudPreferences(value) {
         weeklyGoalKm: cloudPreferencesOptionalNumber(source.weeklyGoalKm, 5, 1000)
             ?? DEFAULT_CLOUD_PREFERENCES.weeklyGoalKm,
         maxHeartRate: cloudPreferencesOptionalNumber(source.maxHeartRate, 100, 240, true),
+        maxHeartRateCustom: typeof source.maxHeartRateCustom === 'boolean' ? source.maxHeartRateCustom : false,
         ftpWatts: cloudPreferencesOptionalNumber(source.ftpWatts, 50, 800),
         recordingMetricOrder: cloudPreferencesMigrateDefaultRecordingOrder(
             cloudPreferencesOrderedIds(
@@ -187,6 +189,7 @@ function readLocalCloudPreferences() {
         wheelCircumference: localStorage.getItem('mtb_pro_wheel_circumference'),
         weeklyGoalKm: localStorage.getItem('mtb_pro_weekly_goal_km'),
         maxHeartRate: localStorage.getItem('mtb_pro_stats_hr_max'),
+        maxHeartRateCustom: localStorage.getItem('mtb_pro_stats_hr_max_custom') === '1',
         ftpWatts: localStorage.getItem('mtb_pro_stats_ftp'),
         recordingMetricOrder: cloudPreferencesReadJson('mtb_pro_recording_panel_v1'),
         recordingVisibleMetrics: visibleMetrics,
@@ -238,6 +241,7 @@ function applyCloudPreferences(value) {
         Object.entries(localValues).forEach(([key, localValue]) => localStorage.setItem(key, localValue));
         if (preferences.maxHeartRate === null) localStorage.removeItem('mtb_pro_stats_hr_max');
         else localStorage.setItem('mtb_pro_stats_hr_max', String(preferences.maxHeartRate));
+        localStorage.setItem('mtb_pro_stats_hr_max_custom', preferences.maxHeartRateCustom ? '1' : '0');
         if (preferences.ftpWatts === null) localStorage.removeItem('mtb_pro_stats_ftp');
         else localStorage.setItem('mtb_pro_stats_ftp', String(preferences.ftpWatts));
         if (remoteHasContacts) {

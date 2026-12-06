@@ -309,21 +309,21 @@
                                 <output id="stats-weight" class="stats-profile-value">Sin configurar</output>
                                 <label for="stats-age">Edad para estimar FC máxima</label>
                                 <output id="stats-age" class="stats-profile-value">Sin configurar</output>
-                                <label for="stats-hr-max-config">FC máxima para zonas (lpm)</label>
-                                <input id="stats-hr-max-config" type="number" placeholder="Sin configurar" readonly>
+                                <label for="stats-hr-max-config">FC máxima personal para zonas (lpm)</label>
+                                <input id="stats-hr-max-config" type="number" min="100" max="240" step="1" inputmode="numeric" placeholder="220 − edad">
                                 <label for="stats-power-ftp">FTP para zonas Coggan (W)</label>
                                 <input id="stats-power-ftp" type="number" min="50" max="800" step="1" inputmode="numeric" placeholder="Sin configurar">
                             </div>
                         </div>
                         <div class="card">
                             <h3>Zonas de frecuencia cardíaca</h3>
-                            <p class="hint">La FC máxima se estima como 220 − edad. Sin sensor, se muestra una equivalencia lineal orientativa desde la potencia relativa al FTP; no es una lectura de pulso ni sustituye al sensor.</p>
+                            <p class="hint">Si no configuras un valor, la FC máxima se estima como 220 − edad. Puedes introducir tu FC máxima personal; sin sensor, se muestra una equivalencia lineal orientativa desde la potencia relativa al FTP, no es una lectura de pulso ni sustituye al sensor.</p>
                             <div id="stats-hr-zones" class="stats-zones"></div>
                             <p id="stats-effort-time" class="hint">Tiempo en zonas de esfuerzo: --</p>
                         </div>
                         <div class="card">
                             <h3>Zonas de potencia Coggan</h3>
-                            <p class="hint">Z1 recuperación, Z2 resistencia, Z3 tempo, Z4 umbral, Z5 VO₂ máx., Z6 anaeróbica y Z7 neuromuscular. La potencia del sensor tiene prioridad; si falta, se estima desde GPS y altitud con 16 kg supuestos para bici/equipo. Se usa el peso del perfil (75 kg si falta); el FTP provisional es 2,5 W/kg y conviene sustituirlo por tu valor medido.</p>
+                            <p class="hint">Z1 recuperación, Z2 resistencia, Z3 tempo, Z4 umbral, Z5 VO₂ máx., Z6 anaeróbica y Z7 neuromuscular. La potencia del sensor tiene prioridad; si falta, se estima desde GPS y altitud con 16 kg supuestos para bici/equipo. Se usa el peso del perfil (75 kg si falta); el FTP provisional es 2,5 W/kg y conviene sustituirlo por tu valor medido. Las zonas con ≈ usan ese FTP provisional.</p>
                             <div id="stats-power-zones" class="stats-zones"></div>
                             <p id="stats-power-zone-time" class="hint">Tiempo en zonas de potencia: --</p>
                         </div>
@@ -1197,6 +1197,7 @@
                     <section id="offline-panel" class="card" aria-labelledby="offline-panel-title">
                         <h3 id="offline-panel-title">Mapas sin conexión</h3>
                         <p>Descarga zonas del mapa topográfico IGN de España y Portugal. Los mapas online se consultan con conexión; su almacenamiento offline se habilitará cuando el proveedor autorice ese uso.</p>
+                        <p class="hint">Las teselas descargadas guardan solo cartografía: no incluyen la red de caminos ni permiten recalcular desvíos sin conexión. La guía geométrica de giros y los avisos de desvío siguen disponibles; el recálculo offline requiere instalar por separado un grafo de routing.</p>
                         <p class="hint" id="offline-login-required" role="status">Inicia sesión o crea una cuenta para descargar mapas sin conexión.</p>
                         <div id="offline-download-controls" hidden>
                             <label for="offline-region" style="font-size:.8rem;color:#ddd;">Región</label>
@@ -1236,7 +1237,7 @@
                                 <button class="btn secondary" id="btn-cancel-download" type="button">Parar</button>
                             </div>
                             <h4>Routing sin conexión</h4>
-                            <p class="hint">Descarga el grafo de caminos de esta región para recalcular desvíos sin cobertura. Es un paquete independiente de las teselas del mapa.</p>
+                            <p class="hint">Descarga el grafo de caminos de esta región para recalcular desvíos sin cobertura. Es independiente de las teselas y solo sirve si el origen y el punto de reincorporación están dentro de una misma región descargada. Sin grafo compatible, la guía geométrica y los avisos de desvío continúan, pero no se calcula un nuevo camino sin conexión. La descarga requiere cuenta y conexión; tras la primera instalación, vuelve a abrir la app para activar el almacenamiento offline.</p>
                             <div id="offline-routing-graph-progress" hidden><div id="offline-routing-graph-progress-fill"></div></div>
                             <p id="offline-routing-graph-status" class="hint" role="status" aria-live="polite">No se ha descargado ningún grafo de caminos.</p>
                             <div class="offline-actions">
@@ -1550,6 +1551,13 @@
             <section id="community-publish" hidden>
                 <h3 id="community-share-title"></h3>
                 <p class="community-privacy">Se publicará una copia simplificada del trazado, con unos 150 m ocultos en cada extremo. Si está disponible, también se publicará el día en que se realizó la ruta; no se enviarán la hora, el pulso ni la velocidad. Las fotos y sus ubicaciones se mostrarán públicamente; se eliminan sus metadatos de imagen y se omiten los POI próximos a los extremos, pero una foto aún puede revelar lugares reconocibles. Al confirmar, aparecerá públicamente en el mapa comunitario.</p>
+                <section class="community-private-zones" aria-labelledby="community-private-zone-heading">
+                    <h4 id="community-private-zone-heading">Ocultar lugares privados</h4>
+                    <p class="community-privacy">Puedes guardar hasta 5 zonas de 200 m, solo en este dispositivo. El trazado se cortará en sus límites y se omitirán las fotos/POI dentro de ellas; sus centros no se envían. El proveedor de mapas sí puede recibir solicitudes de teselas de la zona visible.</p>
+                    <div id="community-private-zone-list" class="community-private-zone-list" aria-live="polite"></div>
+                    <button id="community-private-zone-add" class="btn-small secondary" type="button">＋ Añadir zona</button>
+                    <div id="community-private-zone-map" class="community-detail-map community-private-zone-map" role="application" aria-label="Mapa para seleccionar lugares privados"></div>
+                </section>
                 <label for="community-share-autonomous-community">Comunidad autónoma</label>
                 <select id="community-share-autonomous-community"></select>
                 <label for="community-share-description">Descripción (opcional)</label>

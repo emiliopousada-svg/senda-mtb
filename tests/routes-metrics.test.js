@@ -35,3 +35,28 @@ test('does not label unavailable estimated time as a completed estimate', () => 
     vm.runInContext(`${source.slice(start, end)}; globalThis.testLabel = routeMovingTimeLabel;`, context);
     assert.equal(context.testLabel({}, 'Tiempo'), 'Tiempo');
 });
+
+test('shows sub-minute moving time in seconds instead of zero minutes', () => {
+    const summaryStart = source.indexOf('function routeTimeSummary(');
+    const summaryEnd = source.indexOf('\nfunction routeAverageSpeed(', summaryStart);
+    const context = vm.createContext({});
+    assert.notEqual(summaryStart, -1);
+    assert.notEqual(summaryEnd, -1);
+    vm.runInContext(`${source.slice(summaryStart, summaryEnd)}; globalThis.testSummary = routeTimeSummary;`, context);
+    assert.equal(context.testSummary(48), '48 s');
+    assert.equal(context.testSummary(0), '0 s');
+    assert.equal(context.testSummary(3600), '1:00');
+});
+
+test('does not reintroduce an impossible speed when route analysis rejects it', () => {
+    const context = routeTimeLabelContext({ averageSpeed: null });
+    const averageStart = source.indexOf('function routeAverageSpeed(');
+    const averageEnd = source.indexOf('\nfunction routeMovingTime(', averageStart);
+    assert.notEqual(averageStart, -1);
+    assert.notEqual(averageEnd, -1);
+    vm.runInContext(
+        `${source.slice(averageStart, averageEnd)}; globalThis.testAverageSpeed = routeAverageSpeed;`,
+        context
+    );
+    assert.equal(context.testAverageSpeed({ movingTimeSec: 48, distanceKm: 62.66 }), null);
+});

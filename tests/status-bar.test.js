@@ -12,9 +12,9 @@ test('Android status bar icons stay light over the black strip', () => {
     assert.equal(config.plugins?.SystemBars?.style, 'DARK');
 });
 
-test('Android prefers the modern Capacitor bridge with automatic fallback', () => {
+test('Android uses the legacy Capacitor bridge required for background location updates', () => {
     const config = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8').replace(/^\uFEFF/, ''));
-    assert.equal(config.android?.useLegacyBridge, false);
+    assert.equal(config.android?.useLegacyBridge, true);
 });
 
 test('a black strip covers the status bar and the map starts below it', () => {

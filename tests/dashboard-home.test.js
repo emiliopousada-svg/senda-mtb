@@ -328,6 +328,20 @@ test('home GPS status shows signal quality and actionable location state', () =>
     assert.equal(mapGps.attributes['aria-label'], 'GPS desactivado. Toca para activarlo.');
 });
 
+test('home GPS status marks an old fix as unavailable', () => {
+    const { context, gps, mapGps } = dashboardContext('TrailRider');
+    context.firstFix = true;
+    context.lastAccuracy = 4;
+    context.lastPositionAt = Date.now() - 20000;
+    context.GPS_SIGNAL_STALE_MS = 15000;
+    context.dashboardUpdateGpsStatus();
+
+    assert.equal(gps.attributes['data-gps-quality'], '0');
+    assert.equal(mapGps.attributes['data-gps-quality'], '0');
+    assert.equal(mapGps.attributes['data-location-unavailable'], 'true');
+    assert.match(mapGps.attributes['aria-label'], /Sin señal GPS/);
+});
+
 test('map banner exposes every top metric as an accessible expand control', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const bannerMetrics = html.match(/<div class="map-live-metrics">([\s\S]*?)<\/section>/);
@@ -372,6 +386,10 @@ test('control center contains recording, sensor, map and miscellaneous settings 
     );
     assert.match(mapsWorkspace, /Cartografía del mapa[\s\S]*id="map-style-select"/);
     assert.match(mapsWorkspace, /id="offline-panel"[\s\S]*Mapas sin conexión/);
+    assert.match(mapsWorkspace, /teselas descargadas guardan solo cartografía[\s\S]*no incluyen la red de caminos/);
+    assert.match(mapsWorkspace, /guía geométrica[\s\S]*avisos de desvío continúan/);
+    assert.match(mapsWorkspace, /origen y el punto de reincorporación[\s\S]*misma región descargada/);
+    assert.match(mapsWorkspace, /descarga requiere cuenta y conexión[\s\S]*vuelve a abrir la app/);
     assert.doesNotMatch(toolsPage, /data-tool="social"|social-workspace|Facebook|Instagram|TikTok/);
     assert.match(toolsPage, /data-tool="misc-settings"[\s\S]*Ajustes varios/);
     for (const id of ['recording-metric-config', 'settings-sensors', 'offline-panel', 'map-style-select', 'setting-route-sound', 'app-version']) {

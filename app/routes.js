@@ -349,7 +349,9 @@ function routesDisposePageResources() {
 }
 
 function routeTimeSummary(seconds) {
-    const minutes = Math.floor((Number(seconds) || 0) / 60);
+    const totalSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+    if (totalSeconds < 60) return `${totalSeconds} s`;
+    const minutes = Math.floor(totalSeconds / 60);
     const hours = Math.floor(minutes / 60);
     const remainingMinutes = minutes % 60;
     return hours
@@ -359,7 +361,7 @@ function routeTimeSummary(seconds) {
 
 function routeAverageSpeed(route) {
     const analysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
-    if (analysis && Number.isFinite(analysis.averageSpeed)) return analysis.averageSpeed;
+    if (analysis) return Number.isFinite(analysis.averageSpeed) ? analysis.averageSpeed : null;
     const movingTimeSec = Number(route.movingTimeSec) || 0;
     return movingTimeSec > 0 ? (Number(route.distanceKm) || 0) / (movingTimeSec / 3600) : null;
 }

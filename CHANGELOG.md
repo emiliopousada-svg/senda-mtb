@@ -5,6 +5,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [Unreleased]
+
+### Corregido
+* **GPS en segundo plano:** detecta la ausencia de coordenadas válidas durante 45 segundos en una grabación exterior activa, marca el watcher como interrumpido e inicia la recuperación acotada existente. En primer plano conserva además el seguimiento web; la validación en dispositivos reales sigue pendiente.
+* **Android:** habilita `android.useLegacyBridge` para evitar la interrupción de actualizaciones de ubicación en segundo plano documentada por el plugin.
+
 ## [0.2.110] - 2026-12-05
 
 ### Corregido
@@ -13,10 +19,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Sensores BLE:** expira pulso y potencia después de cinco segundos sin lecturas nuevas.
 * **GPX/TCX:** preserva pulso, cadencia y potencia; rechaza coordenadas y altitudes fuera de rango.
 * **Accesibilidad:** añade teclado a métricas ampliables, `aria-current` a navegación y objetivos táctiles mínimos de 44 px.
-* **Mapas offline:** conserva las teselas que caben ante cuota limitada, aísla fallos de lectura y evita anunciar progreso completo con teselas pendientes.
+* **Mapas offline:** lee y guarda teselas en lotes, conserva las que caben ante cuota limitada, aísla fallos de lectura y evita anunciar progreso completo con teselas pendientes.
 
 ### Mejorado
 * **Movimiento reducido:** aplica una política global CSS para animaciones y transiciones cuando el usuario lo solicita.
+* **Sincronización de rutas:** extrae el guardado de rutas locales a `syncLocalRoutes()` para separar esa fase del flujo general de `syncRoutes()`.
+* **Geometría:** `statistics-engine.js` y `community-route-geometry.js` reutilizan `geo-distance.js` para mantener una única fórmula de distancia en el cliente.
 * **Auditoría:** incorpora el contraste documentado de los hallazgos verificables y separa claramente los pendientes de entorno real.
 
 ## [0.2.109] - 2026-12-05

@@ -9,6 +9,8 @@ const hrToggle = $('sensor-hr-enabled');
 function onHrChange(e) {
     const bpm = parseHeartRateMeasurement(e.target && e.target.value);
     if (bpm === null) {
+        clearTimeout(sensorStates.hr.readingTimer);
+        sensorStates.hr.readingTimer = null;
         currentHr = null;
         sensorStates.hr.lastReadingAt = 0;
         $('m-hr').textContent = '--';
@@ -19,13 +21,8 @@ function onHrChange(e) {
     }
     currentHr = bpm;
     sensorStates.hr.lastReadingAt = Date.now();
-    $('m-hr').textContent = bpm;
-    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
-    if (typeof appStateUpdate === 'function') appStateUpdate({ sensorMetricsUpdatedAt: Date.now() });
-    const hrStatus = $('sensor-hr-status');
-    if (hrStatus && hrStatus.textContent.includes('sin lectura válida')) {
-        setHrConnectionState(true, true, `Conectado: ${(bleDevice && bleDevice.name) || 'Pulsómetro'}`);
-    }
+    scheduleSensorReadingExpiry('hr');
+    renderSensorUiValue('hr');
 }
 
 // En 0x2A37 el bit 0 selecciona uint8/uint16 y los bits 1-2 informan del contacto
@@ -173,6 +170,14 @@ function sensorLabel(type) {
 function setSensorStatus(type, connected, detail) {
     const state = sensorStates[type];
     state.connected = connected;
+    if (connected && (type === 'hr' || type === 'power') && !state.lastReadingAt) {
+        state.lastReadingAt = Date.now();
+        scheduleSensorReadingExpiry(type);
+    } else if (!connected && (type === 'hr' || type === 'power')) {
+        clearTimeout(state.readingTimer);
+        state.readingTimer = null;
+        state.lastReadingAt = 0;
+    }
     const entry = sensorRegistry[type];
     // El interruptor refleja si el sensor está activado (se conecta solo), no solo si está conectado ahora.
     $(`sensor-${type}-enabled`).checked = connected || Boolean(entry && entry.enabled);
@@ -206,6 +211,18 @@ function clearSensorReading(type) {
         if (typeof recordingObserveSpeed === 'function') recordingObserveSpeed('wheel', null);
         if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
     }
+}
+
+function cscEventTicksSince(previousEventTime, currentEventTime, previousReceivedAt, now) {
+    let ticks = (currentEventTime - previousEventTime + CSC_EVENT_TICKS_PER_WRAP) % CSC_EVENT_TICKS_PER_WRAP;
+    const receivedTicks = previousReceivedAt > 0 && now >= previousReceivedAt
+        ? (now - previousReceivedAt) * CSC_EVENT_TICKS_PER_SECOND / 1000
+        : null;
+    if (receivedTicks !== null) {
+        const wraps = Math.max(0, Math.round((receivedTicks - ticks) / CSC_EVENT_TICKS_PER_WRAP));
+        ticks += wraps * CSC_EVENT_TICKS_PER_WRAP;
+    }
+    return ticks;
 }
 
 function expireSensorReading(type, readingAt) {
@@ -259,6 +276,9 @@ function resetSensorRecordingBaselines() {
 function onSensorValue(type, value) {
     const state = sensorStates[type];
     if (type === 'hr' && value === null) {
+        clearTimeout(state.readingTimer);
+        state.readingTimer = null;
+        state.lastReadingAt = 0;
         currentHr = null;
         scheduleSensorUiUpdate('hr');
         setSensorStatus('hr', true, `Conectado: ${state.deviceName || sensorLabel('hr')} · sin lectura válida, revisa el sensor`);
@@ -275,7 +295,7 @@ function onSensorValue(type, value) {
     else if (type === 'power') updatePower(value, true);
     else applyCscReading(type, value);
     if (typeof recordingCaptureSensorSample === 'function') recordingCaptureSensorSample();
-    if (type === 'speed') scheduleSensorReadingExpiry(type);
+    if (type === 'hr' || type === 'power' || type === 'speed') scheduleSensorReadingExpiry(type);
 }
 
 function scheduleSensorUiUpdate(type) {
@@ -292,26 +312,34 @@ function scheduleSensorUiUpdate(type) {
 function renderSensorUiValue(type) {
     if (type === 'hr') {
         $('m-hr').textContent = currentHr === null ? '--' : String(currentHr);
+        if (sensorStates.hr.connected) {
+            const name = sensorStates.hr.deviceName || (bleDevice && bleDevice.name) || sensorLabel('hr');
+            $('sensor-hr-status').textContent = currentHr === null
+                ? `Conectado: ${name} · sin lectura reciente`
+                : `${currentHr} lpm`;
+        }
         if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
     } else if (type === 'cadence') {
         $('m-cadence').textContent = currentCadence === null ? '--' : String(currentCadence);
         if (sensorStates.cadence.connected) {
-            $('sensor-cadence-status').textContent = currentCadence === null
-                ? `Conectado${sensorStates.cadence.deviceName ? ': ' + sensorStates.cadence.deviceName : ''}`
+            const name = sensorStates.cadence.deviceName || sensorLabel('cadence');
+            $('sensor-cadence-status').textContent = currentCadence === null || currentCadence === 0
+                ? `Conectado: ${name} · sin lectura reciente`
                 : `${currentCadence} rpm`;
         }
     } else if (type === 'power') {
         $('m-power').textContent = currentPower === null ? '--' : String(currentPower);
         if (sensorStates.power.connected) {
+            const name = sensorStates.power.deviceName || sensorLabel('power');
             $('sensor-power-status').textContent = currentPower === null
-                ? `Conectado${sensorStates.power.deviceName ? ': ' + sensorStates.power.deviceName : ''}`
+                ? `Conectado: ${name} · sin lectura reciente`
                 : `${currentPower} W`;
         }
     } else if (type === 'speed') {
         $('sensor-speed-status').textContent = Number.isFinite(currentBleSpeed)
             ? `${currentBleSpeed.toFixed(1)} km/h`
             : sensorStates.speed.connected
-                ? `Conectado${sensorStates.speed.deviceName ? ': ' + sensorStates.speed.deviceName : ''}`
+                ? `Conectado: ${sensorStates.speed.deviceName || sensorLabel('speed')} · sin lectura reciente`
                 : 'Desconectado';
         if (typeof updateSpeedDisplay === 'function') updateSpeedDisplay();
     }
@@ -632,7 +660,12 @@ function applyCscReading(type, reading) {
     if (type === 'cadence' && Number.isInteger(reading.crankRevolutions) && Number.isInteger(reading.crankEventTime)) {
         if (state.previous && Number.isInteger(state.previous.crankRevolutions) && Number.isInteger(state.previous.crankEventTime)) {
             const revolutions = (reading.crankRevolutions - state.previous.crankRevolutions + 65536) % 65536;
-            const ticks = (reading.crankEventTime - state.previous.crankEventTime + 65536) % 65536;
+            const ticks = cscEventTicksSince(
+                state.previous.crankEventTime,
+                reading.crankEventTime,
+                state.previousReceivedAt,
+                now
+            );
             if (ticks > 0) {
                 state.lastCadenceAt = now;
                 updateCadence(revolutions * 60 * 1024 / ticks, true);
@@ -643,15 +676,12 @@ function applyCscReading(type, reading) {
     if (type === 'speed' && Number.isInteger(reading.wheelRevolutions) && Number.isInteger(reading.wheelEventTime)) {
         if (state.previous && Number.isInteger(state.previous.wheelRevolutions) && Number.isInteger(state.previous.wheelEventTime)) {
             const revolutions = (reading.wheelRevolutions - state.previous.wheelRevolutions) >>> 0;
-            let ticks = (reading.wheelEventTime - state.previous.wheelEventTime
-                + CSC_EVENT_TICKS_PER_WRAP) % CSC_EVENT_TICKS_PER_WRAP;
-            const receivedTicks = state.previousReceivedAt > 0 && now >= state.previousReceivedAt
-                ? (now - state.previousReceivedAt) * CSC_EVENT_TICKS_PER_SECOND / 1000
-                : null;
-            if (receivedTicks !== null) {
-                const wraps = Math.max(0, Math.round((receivedTicks - ticks) / CSC_EVENT_TICKS_PER_WRAP));
-                ticks += wraps * CSC_EVENT_TICKS_PER_WRAP;
-            }
+            const ticks = cscEventTicksSince(
+                state.previous.wheelEventTime,
+                reading.wheelEventTime,
+                state.previousReceivedAt,
+                now
+            );
             const circumference = Number($('sensor-wheel-circumference').value);
             if (ticks > 0 && Number.isFinite(circumference) && circumference >= 500 && circumference <= 3000) {
                 const speedKmh = revolutions * circumference * CSC_EVENT_TICKS_PER_SECOND * 3.6 / (ticks * 1000);
@@ -736,9 +766,20 @@ function setHrConnected(on) {
 }
 
 function setHrConnectionState(connected, desiredConnected, detail = '') {
+    const state = sensorStates.hr;
+    state.connected = connected;
     hrToggle.checked = desiredConnected;
     $('sensor-hr-status').textContent = detail || (connected ? 'Conectado' : 'Desconectado');
-    if (!connected) { $('m-hr').textContent = '--'; currentHr = null; }
+    if (!connected) {
+        clearTimeout(state.readingTimer);
+        state.readingTimer = null;
+        state.lastReadingAt = 0;
+        $('m-hr').textContent = '--';
+        currentHr = null;
+    } else if (!state.lastReadingAt) {
+        state.lastReadingAt = Date.now();
+        scheduleSensorReadingExpiry('hr');
+    }
     if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
     if (typeof applyRecordingPanelPreferences === 'function') applyRecordingPanelPreferences();
 }

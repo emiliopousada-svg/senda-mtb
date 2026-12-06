@@ -6,11 +6,7 @@ const CommunityRouteGeometry = (() => {
     const MAX_PUBLISHED_TRACK_POINTS = 3000;
 
     function distance(a, b) {
-        const rad = Math.PI / 180;
-        const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
-        const h = Math.sin(dLat / 2) ** 2 +
-            Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
-        return 12742000 * Math.asin(Math.sqrt(h));
+        return MTBGeoDistance.distanceMeters(a, b);
     }
 
     function recordLines(record) {
@@ -166,6 +162,92 @@ const CommunityRouteGeometry = (() => {
         ).reverse().map(line => line.slice().reverse());
     }
 
+    function excludeZones(lines, zones, radiusMeters) {
+        const validZones = (zones || []).map(zone => Array.isArray(zone) ? zone : [zone.lat, zone.lng])
+            .filter(zone => Number.isFinite(zone[0]) && zone[0] >= -90 && zone[0] <= 90
+                && Number.isFinite(zone[1]) && zone[1] >= -180 && zone[1] <= 180);
+        if (!validZones.length || !Number.isFinite(radiusMeters) || radiusMeters <= 0) {
+            return (lines || []).map(line => line.map(point => point.slice())).filter(line => line.length > 1);
+        }
+
+        const interpolate = (a, b, fraction) => {
+            const point = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
+            if (a.length > 2 || b.length > 2) {
+                const startAltitude = a[2] == null ? null : Number(a[2]);
+                const endAltitude = b[2] == null ? null : Number(b[2]);
+                point.push(Number.isFinite(startAltitude) && Number.isFinite(endAltitude)
+                    ? startAltitude + (endAltitude - startAltitude) * fraction
+                    : null);
+            }
+            return point;
+        };
+        const excludedIntervals = (a, b) => {
+            const intervals = [];
+            validZones.forEach(zone => {
+                const latScale = 110540;
+                const lonScale = 111320 * Math.cos(zone[0] * Math.PI / 180);
+                const longitudeDelta = value => ((value - zone[1] + 540) % 360) - 180;
+                const ax = longitudeDelta(a[1]) * lonScale;
+                const ay = (a[0] - zone[0]) * latScale;
+                const dx = longitudeDelta(b[1]) * lonScale - ax;
+                const dy = (b[0] - a[0]) * latScale;
+                const quadraticA = dx * dx + dy * dy;
+                if (quadraticA === 0) return;
+                const quadraticB = 2 * (ax * dx + ay * dy);
+                const quadraticC = ax * ax + ay * ay - radiusMeters * radiusMeters;
+                const discriminant = quadraticB * quadraticB - 4 * quadraticA * quadraticC;
+                if (discriminant < 0) {
+                    if (quadraticC <= 0) intervals.push([0, 1]);
+                    return;
+                }
+                const root = Math.sqrt(discriminant);
+                const start = Math.max(0, (-quadraticB - root) / (2 * quadraticA));
+                const end = Math.min(1, (-quadraticB + root) / (2 * quadraticA));
+                if (start <= end) intervals.push([start, end]);
+            });
+            intervals.sort((a, b) => a[0] - b[0]);
+            return intervals.reduce((merged, interval) => {
+                const previous = merged[merged.length - 1];
+                if (previous && interval[0] <= previous[1]) previous[1] = Math.max(previous[1], interval[1]);
+                else merged.push(interval.slice());
+                return merged;
+            }, []);
+        };
+        const result = [];
+        (lines || []).forEach(line => {
+            let current = [];
+            const finish = () => {
+                if (current.length > 1) result.push(current);
+                current = [];
+            };
+            const append = point => {
+                const previous = current[current.length - 1];
+                if (!previous || distance(previous, point) > 0.01) current.push(point);
+            };
+            for (let index = 1; index < line.length; index++) {
+                const a = line[index - 1], b = line[index];
+                const intervals = excludedIntervals(a, b);
+                let cursor = 0;
+                intervals.forEach(([start, end]) => {
+                    if (start > cursor) {
+                        append(interpolate(a, b, cursor));
+                        append(interpolate(a, b, start));
+                    }
+                    finish();
+                    cursor = Math.max(cursor, end);
+                });
+                if (cursor < 1) {
+                    append(interpolate(a, b, cursor));
+                    append(b);
+                } else {
+                    finish();
+                }
+            }
+            finish();
+        });
+        return result;
+    }
+
     function simplify(
         line,
         toleranceMeters,
@@ -298,6 +380,7 @@ const CommunityRouteGeometry = (() => {
         distanceToRoute,
         elevationProfile,
         elevationValue,
+        excludeZones,
         prepareUpload,
         rawSegments,
         recordLines,
