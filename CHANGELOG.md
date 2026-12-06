@@ -7,6 +7,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.112] - 2026-12-06
+
 ### Corregido
 * **Mapas offline:** busca teselas de respaldo en un solo lote de IndexedDB y propaga la cancelación a las descargas de grafos en curso.
 * **Catálogo offline:** indica cuando el catálogo de grafos todavía no está publicado para el servidor configurado.
