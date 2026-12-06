@@ -5,6 +5,22 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [Unreleased]
+
+## [0.2.111] - 2026-12-06
+
+### Añadido
+* **Desnivel MDT05:** calcula de forma asíncrona el desnivel positivo y negativo de actividades exteriores guardadas con la cobertura MDT05 oficial del IGN a 5 m. Solo aplica el resultado con cobertura completa; conserva intactos el track GPS, las métricas originales y la compatibilidad con rutas antiguas.
+* **Sincronización privada:** incluye `elevationCorrection` como metadata opcional del JSON de track format 2, sin cambios en el esquema ni en las métricas de PocketBase.
+
+### Corregido
+* **GPS en segundo plano:** detecta 45 segundos sin coordenadas válidas en una grabación exterior, invalida el watcher congelado e inicia la recuperación acotada existente. En primer plano conserva además el seguimiento web; la validación en dispositivos reales sigue pendiente.
+* **Android:** habilita `android.useLegacyBridge` para evitar la interrupción de actualizaciones de ubicación en segundo plano documentada por el plugin.
+* **Privacidad de estadísticas:** guarda la FC máxima personal en SecureStorage nativo y solo en memoria durante una sesión web; deja de sincronizarla en claro y depura valores heredados locales, pendientes y remotos.
+* **Navegación offline:** permite servir `valhalla.json` además de `config.json`, nombres admitidos por los manifiestos del motor; evita respuestas 404 al instalar grafos.
+* **Rutas comunitarias:** añade zonas privadas circulares locales para excluir partes del trazado y POI/fotos antes de publicar; los centros de las zonas no se envían al servidor.
+* **Auditoría GPS, sensores y comunidad:** incorpora las correcciones contrastadas y conserva explícitamente las validaciones de campo y despliegue pendientes en [AUDIT-CONTRAST-2026-12-04.md](AUDIT-CONTRAST-2026-12-04.md).
+
 ## [0.2.110] - 2026-12-05
 
 ### Corregido
@@ -13,10 +29,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Sensores BLE:** expira pulso y potencia después de cinco segundos sin lecturas nuevas.
 * **GPX/TCX:** preserva pulso, cadencia y potencia; rechaza coordenadas y altitudes fuera de rango.
 * **Accesibilidad:** añade teclado a métricas ampliables, `aria-current` a navegación y objetivos táctiles mínimos de 44 px.
-* **Mapas offline:** conserva las teselas que caben ante cuota limitada, aísla fallos de lectura y evita anunciar progreso completo con teselas pendientes.
+* **Mapas offline:** lee y guarda teselas en lotes, conserva las que caben ante cuota limitada, aísla fallos de lectura y evita anunciar progreso completo con teselas pendientes.
 
 ### Mejorado
 * **Movimiento reducido:** aplica una política global CSS para animaciones y transiciones cuando el usuario lo solicita.
+* **Sincronización de rutas:** extrae el guardado de rutas locales a `syncLocalRoutes()` para separar esa fase del flujo general de `syncRoutes()`.
+* **Geometría:** `statistics-engine.js` y `community-route-geometry.js` reutilizan `geo-distance.js` para mantener una única fórmula de distancia en el cliente.
 * **Auditoría:** incorpora el contraste documentado de los hallazgos verificables y separa claramente los pendientes de entorno real.
 
 ## [0.2.109] - 2026-12-05

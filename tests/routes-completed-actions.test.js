@@ -626,6 +626,7 @@ test('saved route details retain altitude samples for the elevation profile', as
         routeDistanceKm: () => 1,
         routePerformedAt: () => null,
         routeHasElevationData: () => true,
+        routeElevationCorrection: () => null,
         routeMovingTimeLabel: (_route, label) => label,
         routeMovingTime: () => 0,
         routeAverageSpeed: () => NaN,
@@ -647,6 +648,48 @@ test('saved route details retain altitude samples for the elevation profile', as
     assert.equal(detail[1][0][0][2], 125);
     assert.ok(detail[2].values.some(([label, value]) =>
         label === 'Potencia media estimada' && value === 'No disponible'));
+});
+
+test('saved route detail displays corrected positive and negative MDT05 elevation', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        routesDisposePageResources() {},
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: { rawSegments: points => [points] },
+        activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: () => 'MTB',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 1,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => true,
+        routeElevationCorrection: route => route.elevationCorrection,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 0,
+        routeAverageSpeed: () => NaN,
+        fmtDur: () => '',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 2,
+        name: 'Ridge',
+        kind: 'recorded',
+        points: [[40, -3, 125, 1000]],
+        elevationGain: 125,
+        elevationCorrection: { ascentM: 143, descentM: 118 }
+    });
+
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Desnivel positivo (MDT05)' && value === '+143 m'));
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Desnivel negativo (MDT05)' && value === '-118 m'));
 });
 
 test('saved route details report when unusable geometry prevents opening', async () => {
@@ -695,6 +738,7 @@ test('imported route detail calculates distance from position with shared geomet
         routeDistanceKm: () => 10,
         routePerformedAt: () => null,
         routeHasElevationData: () => false,
+        routeElevationCorrection: () => null,
         routeMovingTimeLabel: (_route, label) => label,
         routeMovingTime: () => 0,
         routeAverageSpeed: () => NaN,
@@ -843,6 +887,7 @@ test('completed route details include measured heart-rate zone times', async () 
         routeDistanceKm: () => 10,
         routePerformedAt: () => null,
         routeHasElevationData: () => true,
+        routeElevationCorrection: () => null,
         routeMovingTimeLabel: (_route, label) => label,
         routeMovingTime: () => 3600,
         routeAverageSpeed: () => 10,
@@ -902,6 +947,7 @@ test('completed route details hide watts when estimated-power data is unreliable
         routeDistanceKm: () => 10,
         routePerformedAt: () => null,
         routeHasElevationData: () => true,
+        routeElevationCorrection: () => null,
         routeMovingTimeLabel: (_route, label) => label,
         routeMovingTime: () => 3600,
         routeAverageSpeed: () => 10,

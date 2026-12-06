@@ -8,6 +8,7 @@ const {
     bearingBetween,
     isUsableAltitude,
     gpsSpeedFromFix,
+    resolveGpsSpeedKmh,
     resetGpsSpeedFix,
     GPS_ACTIVE_OPTIONS,
     GPS_FOLLOW_OPTIONS,
@@ -25,6 +26,7 @@ const {
     isDraftRecoverable,
     createRecordingTimeTracker
 } = require('../app/recording.js');
+const MTBElevationCorrection = require('../app/elevation-correction.js');
 
 const gpsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
 const recordingSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'recording.js'), 'utf8');
@@ -203,6 +205,73 @@ function appExitPreparationContext({
     context.cancelAppExitPreparation = () => { context.appExitInProgress = false; };
     return { context, calls };
 }
+
+test('MDT05 correction runs after recording without blocking or changing GPS points', async () => {
+    let resolveCalculation;
+    let calculationStarted = false;
+    const calls = [];
+    const route = {
+        id: 45,
+        kind: 'recorded',
+        name: 'Test route',
+        remoteId: 'remote-45',
+        points: [[42.1, -8.6, 100, 1000], [42.2, -8.7, 105, 2000]]
+    };
+    const originalPoints = structuredClone(route.points);
+    const context = vm.createContext({
+        DB: {
+            async updateRouteElevationCorrection(id, correction) {
+                calls.push(['save', id, correction]);
+                return true;
+            }
+        },
+        MTBElevationCorrection: {
+            normalizeCorrection: MTBElevationCorrection.normalizeCorrection,
+            calculateIgnMdt05Correction() {
+                calculationStarted = true;
+                return new Promise(resolve => { resolveCalculation = resolve; });
+            }
+        },
+        statsInvalidateRouteAnalysis() { calls.push(['invalidate']); },
+        renderSavedRoutes() { calls.push(['render']); },
+        refreshStats() { calls.push(['refresh']); },
+        syncRoutes() { calls.push(['sync']); },
+        console: { warn() {} }
+    });
+    const start = recordingSource.indexOf('function scheduleRouteElevationCorrection(route) {');
+    const end = recordingSource.indexOf('\nfunction saveDraft()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.scheduleCorrection = scheduleRouteElevationCorrection;`,
+        context
+    );
+
+    assert.equal(context.scheduleCorrection(route), undefined);
+    assert.equal(calculationStarted, false);
+    assert.deepEqual(route.points, originalPoints);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calculationStarted, true);
+    assert.equal(calls.length, 0);
+
+    resolveCalculation({
+        version: 1,
+        source: 'IGN MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 125,
+        descentM: 99
+    });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(route.elevationCorrection.ascentM, 125);
+    assert.equal(route.dirty, true);
+    assert.deepEqual(route.points, originalPoints);
+    assert.equal(calls[0][0], 'save');
+    assert.deepEqual(calls.slice(1).map(call => call[0]), ['invalidate', 'render', 'refresh', 'sync']);
+});
 
 test('a short activity stays paused while its discard decision is open', async () => {
     const { context, calls } = recordingFinishContext();
@@ -1669,8 +1738,12 @@ test('deferred GPS rendering falls back to the raw GPS speed after Bluetooth exp
         GPS_MAX_TRACK_GAP_MS,
         MAX_ACC_M: 50,
         MAX_SPEED_MS: 40,
+        GPS_MAX_ACC_M: 50,
+        GPS_MIN_STEP_M: 4,
+        GPS_MAX_SPEED_MS: 40,
         dist: () => 0,
         gpsSpeedFromFix: () => null,
+        resolveGpsSpeedKmh,
         scheduleGpsVisualUpdate: state => visualStates.push(state),
         renderPendingRoutePoints() {},
         $: () => ({ set textContent(value) { displayedSpeed = value; } })
@@ -1717,6 +1790,54 @@ test('deferred GPS rendering falls back to the raw GPS speed after Bluetooth exp
     assert.equal(displayedSpeed, '0.0');
     context.testUpdateSpeedDisplay();
     assert.equal(displayedSpeed, '0.0');
+});
+
+test('GPS rendering respects manual map position and ignores coarse recenter fixes', () => {
+    const viewChanges = [];
+    const pans = [];
+    const context = vm.createContext({
+        firstFix: true,
+        gpsRecenterPending: true,
+        following: false,
+        mapRotationEnabled: false,
+        currentPage: 0,
+        isRecording: false,
+        isPaused: false,
+        totalDistance: 0,
+        elev: { gain: 0 },
+        userMarker: { setLatLng() {} },
+        GPS_RECENTER_ACCURACY_M: 100,
+        map: {
+            latLngToContainerPoint: () => ({ x: 1000, y: 50 }),
+            getSize: () => ({ x: 100, y: 100 }),
+            getZoom: () => 14,
+            setView: (...args) => viewChanges.push(args),
+            panTo: (...args) => pans.push(args)
+        },
+        $: () => ({ textContent: '' }),
+        displayedSpeedKmh: value => value,
+        updateCenterBtn() {},
+        renderPendingRoutePoints() {},
+        appStateUpdate() {}
+    });
+    const start = gpsSource.indexOf('function renderGpsVisualUpdate(state) {');
+    const end = gpsSource.indexOf('\nfunction clearGpsWatch()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(gpsSource.slice(start, end), context);
+
+    context.renderGpsVisualUpdate({ ll: [42, -8], speedKmh: 0, heading: null, accuracy: 5 });
+    assert.equal(viewChanges.length, 0);
+    assert.equal(pans.length, 0);
+
+    context.following = true;
+    context.renderGpsVisualUpdate({ ll: [42, -8], speedKmh: 0, heading: null, accuracy: 150 });
+    assert.equal(viewChanges.length, 0);
+    assert.equal(pans.length, 0);
+
+    context.renderGpsVisualUpdate({ ll: [42, -8], speedKmh: 0, heading: null, accuracy: 5 });
+    assert.equal(viewChanges.length, 1);
+    assert.equal(pans.length, 1);
 });
 
 test('buildSegments splits multi-segment tracks on pause breaks without cross-gap connection', () => {
@@ -1800,6 +1921,9 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
             MAX_ACC_M: 30,
             MIN_STEP_M: 4,
             MAX_SPEED_MS: 25,
+            GPS_MAX_ACC_M: 30,
+            GPS_MIN_STEP_M: 4,
+            GPS_MAX_SPEED_MS: 25,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
@@ -1839,6 +1963,7 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
                 return Math.hypot(latitudeMeters, longitudeMeters);
             },
             gpsSpeedFromFix: () => null,
+            resolveGpsSpeedKmh,
             preferredSpeedKmh: () => 0,
             scheduleGpsVisualUpdate() {},
             updateAutoPauseMovement() {},
@@ -2115,6 +2240,15 @@ test('gpsSpeedFromFix calculates realistic speeds and discards poor fixes', () =
     const speedAfterJump = gpsSpeedFromFix([42.01009, -8.0], 7000, 8);
     assert.ok(speedAfterJump > 15 && speedAfterJump < 25,
         `Velocidad tras reiniciar la referencia debe rondar 20 km/h, obtenida: ${speedAfterJump}`);
+});
+
+test('derived GPS speed overrides a stopped native speed when coordinates show movement', () => {
+    assert.equal(resolveGpsSpeedKmh(0, 36, true), 36);
+    assert.equal(resolveGpsSpeedKmh(0, 1.2, true), 0);
+    assert.equal(resolveGpsSpeedKmh(5, 36, true), 18);
+    assert.equal(resolveGpsSpeedKmh(null, 36, false), 36);
+    assert.equal(resolveGpsSpeedKmh(0, null, true), 0);
+    assert.equal(resolveGpsSpeedKmh(0, null, false), null);
 });
 
 test('isUsableAltitude filters invalid barometric or vertical GPS noise', () => {

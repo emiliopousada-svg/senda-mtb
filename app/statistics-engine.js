@@ -1,10 +1,15 @@
 'use strict';
 
 (function (root, factory) {
-    const engine = factory();
+    const geoDistance = root.MTBGeoDistance
+        || (typeof module !== 'undefined' && module.exports ? require('./geo-distance.js') : null);
+    if (!geoDistance || typeof geoDistance.distanceMeters !== 'function') {
+        throw new Error('MTBGeoDistance must load before MTBStatisticsEngine.');
+    }
+    const engine = factory(geoDistance);
     root.MTBStatisticsEngine = engine;
     if (typeof module !== 'undefined' && module.exports) module.exports = engine;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (geoDistance) {
     const DEFAULTS = {
         elevationThresholdM: 3,
         smoothingWindow: 5,
@@ -53,18 +58,7 @@
     }
 
     function calculateDistanceMeters(from, to) {
-        if (!Array.isArray(from) || !Array.isArray(to)) return NaN;
-        const lat1 = Number(from[0]), lon1 = Number(from[1]);
-        const lat2 = Number(to[0]), lon2 = Number(to[1]);
-        if (![lat1, lon1, lat2, lon2].every(Number.isFinite)
-            || Math.abs(lat1) > 90 || Math.abs(lat2) > 90
-            || Math.abs(lon1) > 180 || Math.abs(lon2) > 180) return NaN;
-        const radians = Math.PI / 180;
-        const dLat = (lat2 - lat1) * radians;
-        const dLon = (lon2 - lon1) * radians;
-        const haversine = Math.sin(dLat / 2) ** 2
-            + Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin(dLon / 2) ** 2;
-        return 2 * 6371000 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+        return geoDistance.distanceMeters(from, to);
     }
 
     function median(values) {
@@ -552,8 +546,8 @@
         const timeStats = sensorTimeStats;
         const hasRecordedMovingTime = timeStats !== null || movingTimeValue !== null
             && (movingTimeValue > 0 || !(storedDistanceKm > 0));
-        const movingTimeEstimated = !hasRecordedMovingTime;
-        const movingTimeSec = timeStats ? timeStats.movingMs / 1000
+        let movingTimeEstimated = !hasRecordedMovingTime;
+        let movingTimeSec = timeStats ? timeStats.movingMs / 1000
             : hasRecordedMovingTime ? Math.max(0, movingTimeValue) : estimatedMovingTimeSec;
         const startedAt = Number.isFinite(startTime) ? startTime : NaN;
         const endedAt = route.endedAt == null ? NaN : new Date(route.endedAt).getTime();
@@ -571,8 +565,8 @@
         const elapsedTimeSec = timeStats
             ? (timeStats.movingMs + timeStats.stoppedMs + timeStats.unknownMs) / 1000
             : Math.max(trackElapsedTimeSec, movingTimeSec);
-        const stoppedTimeSec = timeStats ? timeStats.stoppedMs / 1000 : 0;
-        const unknownTimeSec = timeStats ? timeStats.unknownMs / 1000 : Math.max(0, elapsedTimeSec - movingTimeSec);
+        let stoppedTimeSec = timeStats ? timeStats.stoppedMs / 1000 : 0;
+        let unknownTimeSec = timeStats ? timeStats.unknownMs / 1000 : Math.max(0, elapsedTimeSec - movingTimeSec);
         const calculatedDistanceKm = distanceM / 1000;
         const distanceKm = route.indoor === true
             ? Math.max(0, storedDistanceKm || 0)
@@ -581,7 +575,23 @@
             : calculatedDistanceKm > 0
                 ? calculatedDistanceKm
                 : Math.max(0, storedDistanceKm || 0);
-        const averageSpeed = movingTimeSec > 0 ? distanceKm / (movingTimeSec / 3600) : null;
+        let averageSpeed = movingTimeSec > 0 ? distanceKm / (movingTimeSec / 3600) : null;
+        if (averageSpeed > config.maxRecordedSpeedKmh) {
+            const estimatedTime = Math.min(estimatedMovingTimeSec,
+                elapsedTimeSec > 0 ? elapsedTimeSec : estimatedMovingTimeSec);
+            const estimatedAverageSpeed = estimatedTime > 0 ? distanceKm / (estimatedTime / 3600) : null;
+            if (estimatedAverageSpeed !== null && estimatedAverageSpeed <= config.maxRecordedSpeedKmh) {
+                movingTimeSec = estimatedTime;
+                movingTimeEstimated = true;
+                averageSpeed = estimatedAverageSpeed;
+                if (timeStats) {
+                    stoppedTimeSec = Math.min(stoppedTimeSec, Math.max(0, elapsedTimeSec - movingTimeSec));
+                }
+                unknownTimeSec = Math.max(0, elapsedTimeSec - movingTimeSec - stoppedTimeSec);
+            } else {
+                averageSpeed = null;
+            }
+        }
         const climbSpeed = climbTimeSec > 0 ? climbDistanceKm / (climbTimeSec / 3600) : null;
         const downhillSpeed = downhillTimeSec > 0 ? downhillDistanceKm / (downhillTimeSec / 3600) : null;
         const vam = climbTimeSec > 0 ? vamAscentM / (climbTimeSec / 3600) : null;

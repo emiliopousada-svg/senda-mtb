@@ -169,6 +169,7 @@ writeScriptBundle('core.bundle.js', [
   'app/config.js',
   'app/global-error-handler.js',
   'app/statistics-engine.js',
+  'app/elevation-correction.js',
   'app/community-route-geometry.js',
   'app/storage.js',
   'app/navigation.js',

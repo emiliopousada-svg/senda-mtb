@@ -7,7 +7,13 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'gps.js'), 'utf8');
-const { GPS_MAX_TRACK_GAP_MS } = require('../app/gps.js');
+const {
+    GPS_MAX_TRACK_GAP_MS,
+    GPS_MAX_ACC_M,
+    GPS_MIN_STEP_M,
+    GPS_MAX_SPEED_MS,
+    resolveGpsSpeedKmh
+} = require('../app/gps.js');
 
 test('Android location checks survive activity stops and do not open dialogs in the background', () => {
     const plugin = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'emiliopousada', 'sendamtb', 'LocationSettingsPlugin.java'), 'utf8');
@@ -117,6 +123,75 @@ test('web startup continues with browser geolocation when there is no native set
     assert.deepEqual(calls, [['startGps']]);
 });
 
+test('foreground resume restarts a silent background watcher when its last fix is stale', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsPermissionDenied: false,
+        gpsPermissionNoticeShown: true,
+        GPS_SIGNAL_STALE_MS: 15000,
+        lastPositionAt: Date.now() - 30000,
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        window: {
+            MtbGpsBackground: {
+                isActive: () => true,
+                async stop(options) { calls.push(['stop', options]); },
+                async start() { calls.push(['restart']); return true; }
+            }
+        },
+        gpsBackgroundIsActive: () => true,
+        startGps: (...args) => calls.push(['startGps', ...args]),
+        requestCurrentGpsFix: () => calls.push(['oneShot']),
+        toast: message => calls.push(['toast', message]),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+    assert.deepEqual(calls.map(([name]) => name), ['stop', 'restart']);
+    assert.equal(calls[0][1].resumeForegroundGps, false);
+});
+
+test('foreground resume falls back to foreground GPS if a silent watcher cannot restart', async () => {
+    const calls = [];
+    let active = true;
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsPermissionDenied: false,
+        gpsPermissionNoticeShown: false,
+        GPS_SIGNAL_STALE_MS: 15000,
+        lastPositionAt: Date.now() - 30000,
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        window: {
+            MtbGpsBackground: {
+                isActive: () => active,
+                async stop() { calls.push(['stop']); active = false; },
+                async start() { calls.push(['restart']); return false; }
+            }
+        },
+        gpsBackgroundIsActive: () => active,
+        startGps: (...args) => calls.push(['startGps', ...args]),
+        requestCurrentGpsFix: () => calls.push(['oneShot']),
+        toast: message => calls.push(['toast', message]),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+    assert.deepEqual(calls.map(([name]) => name), ['stop', 'restart', 'startGps', 'toast', 'oneShot']);
+    assert.equal(calls.find(([name]) => name === 'startGps')[1], true);
+});
+
 test('route guidance starts background GPS on screen lock without losing the foreground fallback', () => {
     const calls = [];
     const listeners = new Map();
@@ -172,6 +247,9 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             MAX_ACC_M: 30,
             MIN_STEP_M: 4,
             MAX_SPEED_MS: 25,
+            GPS_MAX_ACC_M,
+            GPS_MIN_STEP_M,
+            GPS_MAX_SPEED_MS,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
@@ -198,6 +276,7 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             document: { getElementById: () => null },
             localStorage: { setItem() {} },
             gpsSpeedFromFix: () => 0,
+            resolveGpsSpeedKmh,
             preferredSpeedKmh: () => 0,
             scheduleGpsVisualUpdate() {},
             updateAutoPauseMovement: (position, fixAccuracy) => autoPauseFixes.push([position, fixAccuracy]),
@@ -224,6 +303,9 @@ test('poor-accuracy GPS fixes do not update route progress or trigger deviation 
     const calls = [];
     const context = vm.createContext({
         MAX_ACC_M: 30,
+        GPS_MAX_ACC_M,
+        GPS_MIN_STEP_M,
+        GPS_MAX_SPEED_MS,
         GPS_MAX_TRACK_GAP_MS,
         isRecording: false,
         isPaused: false,
@@ -254,6 +336,7 @@ test('poor-accuracy GPS fixes do not update route progress or trigger deviation 
         checkUpcomingRouteTurn: () => calls.push('turn'),
         checkOffRoute: () => calls.push('offroute'),
         gpsSpeedFromFix: () => 0,
+        resolveGpsSpeedKmh,
         preferredSpeedKmh: () => 0,
         scheduleGpsVisualUpdate() {},
         dist: () => 0
@@ -282,6 +365,9 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
         const now = Date.now();
         const context = vm.createContext({
             MAX_ACC_M: 30,
+            GPS_MAX_ACC_M,
+            GPS_MIN_STEP_M,
+            GPS_MAX_SPEED_MS,
             MIN_STEP_M: 4,
             MAX_SPEED_MS: 25,
             GPS_MAX_TRACK_GAP_MS,
@@ -319,6 +405,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             document: { getElementById: () => null },
             localStorage: { setItem() {} },
             gpsSpeedFromFix: () => 0,
+            resolveGpsSpeedKmh,
             preferredSpeedKmh: () => 0,
             scheduleGpsVisualUpdate(state) { visualStates.push(state); },
             scheduleDraftSave() {},

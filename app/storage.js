@@ -304,6 +304,29 @@ const DB = {
             } catch (e) { reject(e); }
         });
     },
+    updateRouteElevationCorrection(id, correction) {
+        return new Promise((resolve, reject) => {
+            if (!this.db) return reject(new Error('no-db'));
+            try {
+                const tx = this.db.transaction('routes', 'readwrite');
+                const store = tx.objectStore('routes');
+                const request = store.get(id);
+                let updated = false;
+                request.onsuccess = () => {
+                    const route = request.result;
+                    if (!route || route.trashedAt) return;
+                    route.elevationCorrection = correction;
+                    if (route.remoteId) route.dirty = true;
+                    store.put(route);
+                    updated = true;
+                };
+                request.onerror = () => { try { tx.abort(); } catch (error) {} };
+                tx.oncomplete = () => resolve(updated);
+                tx.onerror = () => reject(tx.error || new Error('elevation-correction-save-failed'));
+                tx.onabort = () => reject(tx.error || new Error('elevation-correction-save-aborted'));
+            } catch (error) { reject(error); }
+        });
+    },
     del(id) {
         return new Promise((resolve, reject) => {
             if (!this.db) return reject(new Error('no-db'));

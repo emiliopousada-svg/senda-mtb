@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const MTBElevationCorrection = require('../app/elevation-correction.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-routes-sync.js'), 'utf8')
     .replace(/\r\n/g, '\n');
@@ -24,6 +25,7 @@ function routeFormContext(maxBytes = 26214400) {
         Cloud: { uid: 'user-a' },
         DB: { async loadRoutePhotos(route) { return route; } },
         FormData,
+        MTBElevationCorrection,
         ROUTE_NICKNAME_LIMIT: 32,
         ROUTE_TRACK_MAX_BYTES: maxBytes,
         activityTypeFromName: () => null,
@@ -46,8 +48,10 @@ test('recorded routes remain local until their originating account is active', (
 test('local route sync uploads an unmatched route and persists its remote identity', async () => {
     const calls = [];
     const context = vm.createContext({
+        ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         Cloud: { groupCode: '' },
         DB: {},
+        activityTypeFromName: () => null,
         routeBelongsToGarageAccount: () => true,
         routeForm: async route => ({ routeId: route.id }),
         putLocal: async route => calls.push(['putLocal', route.id]),
@@ -91,6 +95,89 @@ test('local route sync uploads an unmatched route and persists its remote identi
     assert.equal(route.remoteOwnerId, 'user-a');
     assert.equal(calls.some(call => call[0] === 'syncCloudApi' && call[1] === '/api/collections/routes/records'), true);
     assert.equal(calls.some(call => call[0] === 'putLocal' && call[1] === 21), true);
+});
+
+test('local route sync restores MDT05 correction metadata from a changed remote track', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
+        Cloud: { groupCode: '' },
+        DB: {},
+        activityTypeFromName: () => null,
+        routeBelongsToGarageAccount: () => true,
+        routeForm: async route => ({ routeId: route.id }),
+        putLocal: async route => calls.push(['putLocal', route.elevationCorrection]),
+        console
+    });
+    vm.runInContext(
+        `${functionSource('async function syncLocalRoutes(', '\nlet syncing =')}\nglobalThis.testSyncLocalRoutes = syncLocalRoutes;`,
+        context
+    );
+    const correction = {
+        version: 1,
+        source: 'IGN MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 125,
+        descentM: 99
+    };
+    const route = {
+        id: 21,
+        name: 'Local route',
+        activityType: 'mtb',
+        remoteId: 'remote-21',
+        remoteServer: 'https://pb.example',
+        remoteOwnerId: 'user-a',
+        remoteUpdated: '2026-01-01T10:00:00Z'
+    };
+    const result = await context.testSyncLocalRoutes({
+        savedRoutes: [route],
+        skipRemoteIds: new Set(),
+        fullAudit: true,
+        pendingRemoteByClient: new Map(),
+        authorizedLocalDeleteIds: new Set(),
+        retryServer: 'https://pb.example',
+        retryUid: 'user-a',
+        nickname: 'Rider',
+        byClient: new Map(),
+        byRemoteId: new Map([['remote-21', {
+            id: 'remote-21',
+            updated: '2026-02-01T10:00:00Z',
+            name: 'Local route',
+            activityType: 'mtb',
+            createdBy: 'Rider',
+            track: 'track.json'
+        }]]),
+        blockedIds: new Set(),
+        rankingDeletionFor: () => false,
+        isCurrentSync: () => true,
+        syncCloudApi: async () => null,
+        syncRouteRanking: async () => {},
+        hasPendingGroupRanking: () => false,
+        downloadRouteData: async () => ({
+            points: [[1, 2], [3, 4]],
+            hasPrivateMetadata: true,
+            activityType: 'mtb',
+            indoor: false,
+            endedAt: null,
+            timeStats: null,
+            garageBikeId: null,
+            garageOwnerIdentity: null,
+            description: '',
+            pois: [],
+            elevationCorrection: correction
+        }),
+        noteSyncFailure: () => {},
+        onGarageUsageChanged: () => {},
+        onRouteDeleted: () => {}
+    });
+
+    assert.equal(result.pushed, 0);
+    assert.deepEqual(route.elevationCorrection, correction);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'putLocal');
 });
 
 test('local route sync applies an authorized remote deletion to the local route list', async () => {
@@ -142,7 +229,7 @@ test('local route sync applies an authorized remote deletion to the local route 
     assert.deepEqual(calls, [['deleteRoute', 21]]);
 });
 
-test('private route sync carries description, photo POIs, activity type, and points', async () => {
+test('private route sync carries description, photo POIs, activity type, elevation correction, and points', async () => {
     const context = routeFormContext();
     vm.runInContext(
         `${functionSource('async function routeForm(', '\nasync function flushPendingDeletes')}\nglobalThis.testRouteForm = routeForm;`,
@@ -159,6 +246,16 @@ test('private route sync carries description, photo POIs, activity type, and poi
         endedAt: '2026-01-01T10:01:00Z',
         timeStats: { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 },
         description: 'Sunrise ride',
+        elevationCorrection: {
+            version: 1,
+            source: 'IGN MDT05',
+            status: 'complete',
+            sampleSpacingMeters: 10,
+            sampleCount: 20,
+            computedAt: '2026-12-06T12:00:00.000Z',
+            ascentM: 125,
+            descentM: 99
+        },
         points: [[1, 2, 100]],
         pois: [{ lat: 1, lng: 2, caption: 'Photo', photoData: 'encoded-photo' }]
     });
@@ -172,6 +269,8 @@ test('private route sync carries description, photo POIs, activity type, and poi
     assert.equal(track.endedAt, '2026-01-01T10:01:00Z');
     assert.deepEqual(track.timeStats, { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 });
     assert.equal(track.description, 'Sunrise ride');
+    assert.equal(track.elevationCorrection.ascentM, 125);
+    assert.equal(track.elevationCorrection.descentM, 99);
     assert.equal(track.pois[0].caption, 'Photo');
     assert.deepEqual(Array.from(track.points[0]), [1, 2, 100]);
 });
@@ -280,6 +379,21 @@ test('remote track normalization preserves recorded segment breaks and accepts c
     assert.equal(continuous[1][5], null);
 });
 
+test('remote track normalization rejects missing coordinates but preserves zero', () => {
+    const context = vm.createContext({});
+    vm.runInContext(
+        `${functionSource('function normalizeRemoteTrack(', '\nfunction getRouteNickname')}\nglobalThis.testNormalizeRemoteTrack = normalizeRemoteTrack;`,
+        context
+    );
+
+    assert.equal(context.testNormalizeRemoteTrack([[40, null], [40.001, -3]]), null);
+    assert.equal(context.testNormalizeRemoteTrack([['', -3], [40.001, -3]]), null);
+    assert.deepEqual(
+        Array.from(context.testNormalizeRemoteTrack([[0, 0], [0.001, 0]])[0].slice(0, 2)),
+        [0, 0]
+    );
+});
+
 test('private route sync rejects tracks larger than the server file limit', async () => {
     const context = routeFormContext(16);
     vm.runInContext(
@@ -295,6 +409,7 @@ test('private route sync rejects tracks larger than the server file limit', asyn
 
 test('private route metadata parser supports the new format and legacy point arrays', () => {
     const context = vm.createContext({
+        MTBElevationCorrection,
         normalizeRemoteTrack(value) {
             if (Array.isArray(value)) return value;
             return value && Array.isArray(value.points) ? value.points : null;
@@ -313,6 +428,16 @@ test('private route metadata parser supports the new format and legacy point arr
         endedAt: '2026-01-01T10:01:00Z',
         timeStats: { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 },
         description: 'Private note',
+        elevationCorrection: {
+            version: 1,
+            source: 'IGN MDT05',
+            status: 'complete',
+            sampleSpacingMeters: 10,
+            sampleCount: 20,
+            computedAt: '2026-12-06T12:00:00.000Z',
+            ascentM: 125,
+            descentM: 99
+        },
         pois: [{ lat: 5, lng: 6, caption: 'Viewpoint' }]
     });
 
@@ -322,5 +447,7 @@ test('private route metadata parser supports the new format and legacy point arr
     assert.equal(current.endedAt, '2026-01-01T10:01:00Z');
     assert.deepEqual(current.timeStats, { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 });
     assert.equal(current.description, 'Private note');
+    assert.equal(current.elevationCorrection.ascentM, 125);
+    assert.equal(legacy.elevationCorrection, null);
     assert.equal(current.pois[0].photo, 'blob');
 });

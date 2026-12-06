@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const geoDistance = require('../app/geo-distance.js');
 const engine = require('../app/statistics-engine.js');
 
 const timestamp = Date.UTC(2026, 0, 1);
@@ -22,6 +23,7 @@ function steadyClimbRoute({ altitudeMissingFrom = Infinity } = {}) {
 test('calculates GPS distance with the Haversine formula', () => {
     const distance = engine.calculateDistanceMeters([0, 0], [0, 1]);
     assert.ok(Math.abs(distance - 111194.9) < 1);
+    assert.equal(distance, geoDistance.distanceMeters([0, 0], [0, 1]));
     assert.ok(Number.isNaN(engine.calculateDistanceMeters([91, 0], [0, 0])));
 });
 
@@ -363,6 +365,21 @@ test('uses recorded time categories without treating missing signal as a stop', 
     assert.equal(analysis.stoppedTimeSec, 8);
     assert.equal(analysis.unknownTimeSec, 10);
     assert.equal(analysis.elapsedTimeSec, 30);
+});
+
+test('replaces impossible recorded average speed with an estimate from timed GPS points', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 10000).toISOString(),
+        movingTimeSec: 1,
+        timeStats: { movingMs: 1000, stoppedMs: 0, unknownMs: 9000 },
+        points: [trackPoint(0, 0, 100, 0), trackPoint(0, 0.001, 100, 10)]
+    });
+
+    assert.equal(analysis.movingTimeSec, 10);
+    assert.equal(analysis.movingTimeEstimated, true);
+    assert.ok(analysis.averageSpeed > 39 && analysis.averageSpeed < 41);
+    assert.equal(analysis.unknownTimeSec, 0);
 });
 
 test('calculates and aggregates Coggan power-zone time only from valid sensor intervals', () => {

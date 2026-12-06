@@ -5,9 +5,118 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const MTBElevationCorrection = require('../app/elevation-correction.js');
 
 const statsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'stats.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+test('legacy personal heart-rate maximum is session-only on web and can be reset to the age estimate', async () => {
+    const start = statsSource.indexOf('let statsWeightKg = null;');
+    const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
+    const values = new Map([
+        ['mtb_pro_stats_age', '34'],
+        ['mtb_pro_stats_hr_max', '203'],
+        ['mtb_pro_stats_hr_max_custom', '1']
+    ]);
+    const elements = new Map([
+        ['stats-weight', { textContent: '' }],
+        ['stats-age', { textContent: '' }],
+        ['stats-hr-max-config', { value: '' }],
+        ['stats-power-ftp', { value: '', placeholder: '' }]
+    ]);
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        window: {},
+        statsHeartRatePreferenceGeneration: 0,
+        statsAnalysisCache: new WeakMap(),
+        localStorage: {
+            getItem(key) { return values.has(key) ? values.get(key) : null; },
+            setItem(key, value) { values.set(key, String(value)); },
+            removeItem(key) { values.delete(key); }
+        },
+        console: { warn() {} },
+        toast() {},
+        refreshStats() {},
+        queueCloudPreferencesSync() {}
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    context.statsLoadPreferences();
+    await vm.runInContext('statsHeartRateStorageReady', context);
+    assert.equal(vm.runInContext('statsHeartRateMax', context), 203);
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+    elements.get('stats-hr-max-config').value = '205';
+    context.statsSaveHeartRateMax();
+    assert.equal(vm.runInContext('statsHeartRateMax', context), 205);
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+
+    vm.runInContext('statsAge = 35', context);
+    context.statsSavePreferences(true, false);
+    assert.equal(vm.runInContext('statsHeartRateMax', context), 205);
+
+    elements.get('stats-hr-max-config').value = '';
+    context.statsSaveHeartRateMax();
+    assert.equal(vm.runInContext('statsHeartRateMax', context), 185);
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+});
+
+test('native personal heart-rate maximum migrates to secure storage and never enters local preferences', async () => {
+    const start = statsSource.indexOf('let statsWeightKg = null;');
+    const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
+    const values = new Map([
+        ['mtb_pro_stats_age', '34'],
+        ['mtb_pro_stats_hr_max', '203'],
+        ['mtb_pro_stats_hr_max_custom', '1']
+    ]);
+    const secureValues = new Map();
+    const warnings = [];
+    const elements = new Map([
+        ['stats-weight', { textContent: '' }],
+        ['stats-age', { textContent: '' }],
+        ['stats-hr-max-config', { value: '' }],
+        ['stats-power-ftp', { value: '', placeholder: '' }]
+    ]);
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        statsHeartRatePreferenceGeneration: 0,
+        statsAnalysisCache: new WeakMap(),
+        window: {
+            MTBNativeApp: {
+                isNativePlatform: () => true,
+                async getSecureItem(key) { return secureValues.get(key) || null; },
+                async setSecureItem(key, value) { secureValues.set(key, value); },
+                async removeSecureItem(key) { secureValues.delete(key); }
+            }
+        },
+        localStorage: {
+            getItem(key) { return values.has(key) ? values.get(key) : null; },
+            setItem(key, value) { values.set(key, String(value)); },
+            removeItem(key) { values.delete(key); }
+        },
+        console: { warn(...args) { warnings.push(args.map(String).join(' ')); } },
+        toast() {},
+        refreshStats() {},
+        queueCloudPreferencesSync() {}
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    assert.equal(vm.runInContext('Boolean(statsNativeSecureStorage())', context), true);
+    context.statsLoadPreferences();
+    await vm.runInContext('statsHeartRateStorageReady', context);
+    assert.equal(secureValues.get('statsHeartRateMax'), '203', warnings.join('; '));
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+
+    elements.get('stats-hr-max-config').value = '205';
+    context.statsSaveHeartRateMax();
+    await Promise.resolve();
+    assert.equal(secureValues.get('statsHeartRateMax'), '205');
+    assert.equal(values.has('mtb_pro_stats_hr_max'), false);
+    assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
+});
 
 test('statistics evolution omits the route comparison block', () => {
     assert.doesNotMatch(indexSource, /stats-route-compare|Comparación de rutas/);
@@ -43,6 +152,7 @@ test('power-zone bars and totals keep measured and estimated power separate', ()
         statsPowerFtp: true,
         statsHeartRateMax: null,
         statsWeightKg: 70,
+        STATS_DEFAULT_RIDER_WEIGHT_KG: 75,
         activityTypeForRoute: () => 'mtb',
         STATS_MET_VALUES: { mtb: 6.8 },
         STATS_MEASURED_POWER_CALORIE_MIN_COVERAGE: 0.8,
@@ -56,6 +166,7 @@ test('power-zone bars and totals keep measured and estimated power separate', ()
     });
     vm.runInContext(statsSource.slice(start, end), context);
     context.statsRenderPerformance({
+        averagePower: 200,
         powerZoneMeasuredSeconds: 60,
         estimatedPowerZoneMeasuredSeconds: 30,
         powerZoneSeconds: [40, 20],
@@ -64,18 +175,22 @@ test('power-zone bars and totals keep measured and estimated power separate', ()
     }, [
         {
             route: { id: 'measured', activityType: 'mtb' },
+            powerCount: 5,
             movingTimeSec: 3600,
             measuredPowerMovingSeconds: 2880,
             measuredPowerWorkKj: 120
         },
         {
             route: { id: 'partial', activityType: 'mtb' },
+            powerCount: 0,
             movingTimeSec: 3600,
             measuredPowerMovingSeconds: 2879,
             measuredPowerWorkKj: 90
         },
         {
             route: { id: 'no-power', activityType: 'mtb' },
+            powerCount: 0,
+            estimatedPowerSeconds: 30,
             movingTimeSec: 3600,
             measuredPowerMovingSeconds: 0,
             measuredPowerWorkKj: 0
@@ -108,6 +223,20 @@ test('power-zone bars and totals keep measured and estimated power separate', ()
     assert.match(text.get('stats-power-zone-time'), /sensor: 60s; estimado: 30s/);
     assert.doesNotMatch(text.get('stats-power-zone-time'), /90s/);
     assert.equal(text.get('st-calories'), '≈1072 kcal');
+    assert.equal(text.get('st-power-average'), '200 W (sensor en 1/3 salidas)');
+
+    context.statsPowerFtp = null;
+    context.statsWeightKg = null;
+    context.statsEffectiveFtpWatts = () => 188;
+    context.statsRenderPerformance({
+        powerZoneMeasuredSeconds: 0,
+        estimatedPowerZoneMeasuredSeconds: 0,
+        powerZoneSeconds: [],
+        estimatedPowerZoneSeconds: [],
+        unreliablePowerEstimateCount: 0
+    }, []);
+    assert.equal(elements.get('stats-power-zones').children[0].children[0].children[1].textContent, '≈ ≤103 W');
+    assert.match(text.get('stats-power-zone-time'), /FTP provisional ≈188 W.*peso por defecto 75 kg/);
 });
 
 test('route analysis cache can be invalidated after activity metadata changes', () => {
@@ -153,6 +282,65 @@ test('route analysis cache can be invalidated after activity metadata changes', 
     assert.equal(analysisOptions.powerEstimate, null);
 });
 
+test('route analysis uses valid MDT05 elevation without changing GPS-derived metrics', () => {
+    const start = statsSource.indexOf('let statsAnalysisCache = new WeakMap();');
+    const end = statsSource.indexOf('\nfunction statsAggregate(', start);
+    let analyses = 0;
+    const context = vm.createContext({
+        MTBElevationCorrection,
+        statsHeartRateMax: 190,
+        statsPowerFtp: 250,
+        statsWeightKg: 80,
+        activityTypeForRoute: route => route.activityType,
+        STATS_DEFAULT_RIDER_WEIGHT_KG: 75,
+        STATS_BIKE_AND_EQUIPMENT_MASS_KG: 16,
+        STATS_ESTIMATED_FTP_W_PER_KG: 2.5,
+        STATS_ESTIMATED_POWER_MODEL: { crr: 0.014, cda: 0.5, efficiency: 0.97 },
+        STATS_HR_ZONES: [],
+        STATS_POWER_ZONES: [],
+        MTBStatisticsEngine: {
+            analyzeRoute() {
+                analyses++;
+                return {
+                    ascentM: 25,
+                    descentM: 10,
+                    ascentAvailable: true,
+                    descentAvailable: false,
+                    distanceKm: 8,
+                    movingTimeSec: 3600,
+                    profile: [[0, 100], [100, 125]]
+                };
+            }
+        }
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    const route = { activityType: 'mtb' };
+    const original = context.statsAnalyzeRoute(route);
+    assert.equal(original.ascentM, 25);
+    route.elevationCorrection = {
+        version: 1,
+        source: 'IGN MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 250,
+        descentM: 180
+    };
+
+    const corrected = context.statsAnalyzeRoute(route);
+    assert.equal(corrected.ascentM, 250);
+    assert.equal(corrected.descentM, 180);
+    assert.equal(corrected.ascentAvailable, true);
+    assert.equal(corrected.descentAvailable, true);
+    assert.equal(corrected.distanceKm, 8);
+    assert.equal(corrected.movingTimeSec, 3600);
+    assert.deepEqual(JSON.parse(JSON.stringify(corrected.profile)), [[0, 100], [100, 125]]);
+    assert.equal(context.statsAnalyzeRoute(route).ascentM, 250);
+    assert.equal(analyses, 2);
+});
+
 test('sensor statistics are part of MTB performance and the sensor tab is removed', () => {
     const tabsStart = indexSource.indexOf('<nav class="stats-tabs"');
     const tabsEnd = indexSource.indexOf('</nav>', tabsStart);
@@ -172,6 +360,8 @@ test('sensor statistics are part of MTB performance and the sensor tab is remove
     assert.match(performance, /id="stats-profile-route"/);
     assert.match(performance, /no es una lectura de pulso/);
     assert.match(performance, /potencia del sensor tiene prioridad/);
+    assert.match(performance, /FC máxima personal/);
+    assert.doesNotMatch(performance, /id="stats-hr-max-config"[^>]*readonly/);
 });
 
 test('selecting an activity updates the profile, MTB charts and sensor summary to that activity', () => {

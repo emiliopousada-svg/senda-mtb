@@ -144,6 +144,31 @@ test('a failed live-location refresh removes stale friends from the avatar roste
     assert.match(elements.get('friends-group-status').textContent, /No se pudo verificar/);
 });
 
+test('live-location rendering trusts server freshness instead of the device clock', () => {
+    const { context, elements } = groupsContext();
+    context.renderFriends([
+        {
+            id: 'server-fresh-old-clock',
+            owner: 'friend-old-clock',
+            groupCode: 'group-1',
+            name: 'Friend',
+            lat: 11,
+            lon: 104,
+            updated: new Date(Date.now() - 180000).toISOString()
+        },
+        {
+            id: 'server-fresh-future-clock',
+            owner: 'friend-future-clock',
+            groupCode: 'group-1',
+            name: 'Friend',
+            lat: 12,
+            lon: 104,
+            updated: new Date(Date.now() + 180000).toISOString()
+        }
+    ]);
+    assert.equal(elements.get('friends-group-status').children.length, 2);
+});
+
 test('live-location refresh does not fall back to direct collection reads when the secure endpoint is unavailable', async () => {
     const { context, elements } = groupsContext();
     const requests = [];

@@ -349,7 +349,9 @@ function routesDisposePageResources() {
 }
 
 function routeTimeSummary(seconds) {
-    const minutes = Math.floor((Number(seconds) || 0) / 60);
+    const totalSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+    if (totalSeconds < 60) return `${totalSeconds} s`;
+    const minutes = Math.floor(totalSeconds / 60);
     const hours = Math.floor(minutes / 60);
     const remainingMinutes = minutes % 60;
     return hours
@@ -359,7 +361,7 @@ function routeTimeSummary(seconds) {
 
 function routeAverageSpeed(route) {
     const analysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
-    if (analysis && Number.isFinite(analysis.averageSpeed)) return analysis.averageSpeed;
+    if (analysis) return Number.isFinite(analysis.averageSpeed) ? analysis.averageSpeed : null;
     const movingTimeSec = Number(route.movingTimeSec) || 0;
     return movingTimeSec > 0 ? (Number(route.distanceKm) || 0) / (movingTimeSec / 3600) : null;
 }
@@ -395,6 +397,21 @@ function routeDistanceKm(route) {
         pointCount++;
     });
     return pointCount >= 2 ? distanceM / 1000 : Number.isFinite(stored) ? stored : null;
+}
+
+function routeElevationCorrection(route) {
+    return typeof MTBElevationCorrection !== 'undefined'
+        ? MTBElevationCorrection.normalizeCorrection(route && route.elevationCorrection)
+        : null;
+}
+
+function routeAscentMeters(route) {
+    const correction = routeElevationCorrection(route);
+    if (correction) return correction.ascentM;
+    const stored = route && route.elevationGain != null ? Number(route.elevationGain) : null;
+    if (Number.isFinite(stored)) return stored;
+    const analysis = route && typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
+    return analysis && analysis.ascentAvailable ? analysis.ascentM : null;
 }
 
 function routePerformedAt(route) {
@@ -436,12 +453,7 @@ function sortRoutesForList(routes, order, tab) {
             value = movingTime > 0 ? movingTime : null;
         }
         if (metricKey === 'elevation') {
-            const stored = route.elevationGain == null ? null : Number(route.elevationGain);
-            if (Number.isFinite(stored)) value = stored;
-            else {
-                const analysis = typeof statsAnalyzeRoute === 'function' ? statsAnalyzeRoute(route) : null;
-                value = analysis && analysis.ascentAvailable ? analysis.ascentM : null;
-            }
+            value = routeAscentMeters(route);
         }
         if (!metricKey) value = tab === 'pending'
             ? routeImportTimestamp(route)
@@ -459,6 +471,7 @@ function sortRoutesForList(routes, order, tab) {
 
 function routeHasElevationData(route) {
     if (route.indoor === true) return false;
+    if (routeElevationCorrection(route)) return true;
     const stored = route.elevationGain == null ? null : Number(route.elevationGain);
     if (Number.isFinite(stored) && (stored > 0 || route.kind !== 'imported')) return true;
     const points = Array.isArray(route.points) ? route.points : [];
@@ -929,7 +942,7 @@ function createRouteCard(route, options = {}) {
             : '—', 'Distancia (km)', 'pin'],
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
-        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain']
+        [routeHasElevationData(route) ? String(Math.round(routeAscentMeters(route) || 0)) : '—', 'Desnivel (m)', 'mountain']
     ] : route.indoor === true ? [
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
@@ -941,7 +954,7 @@ function createRouteCard(route, options = {}) {
         [distanceKm != null
             ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distanceKm)
             : '—', 'km', 'pin'],
-        [routeHasElevationData(route) ? String(Math.round(Number(route.elevationGain) || 0)) : '—', 'Desnivel (m)', 'mountain'],
+        [routeHasElevationData(route) ? String(Math.round(routeAscentMeters(route) || 0)) : '—', 'Desnivel (m)', 'mountain'],
         [routeMovingTime(route) > 0 ? routeTimeSummary(routeMovingTime(route)) : '—',
             routeMovingTimeLabel(route, 'Tiempo'), 'clock'],
         [maxSpeedValue, 'km/h máx.', 'speed']
@@ -1124,6 +1137,7 @@ async function openSavedRouteDetail(route, options = {}) {
     const measuredSpeed = route.indoor === true
         ? sensorAverage('speedKmh')
         : null;
+    const elevationCorrection = routeElevationCorrection(route);
     const values = route.indoor === true ? [
         ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
         ['Tiempo', routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
@@ -1145,7 +1159,13 @@ async function openSavedRouteDetail(route, options = {}) {
             ['Comunidad autónoma', autonomousCommunity || 'No disponible']
         ] : autonomousCommunity ? [['Comunidad autónoma', autonomousCommunity]] : []),
         ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
-        ['Desnivel', routeHasElevationData(route) ? `+${Math.round(Number(route.elevationGain) || 0)} m` : 'No disponible'],
+        ...(elevationCorrection ? [
+            ['Desnivel positivo (MDT05)', `+${elevationCorrection.ascentM} m`],
+            ['Desnivel negativo (MDT05)', `-${elevationCorrection.descentM} m`]
+        ] : [
+            ['Desnivel', routeHasElevationData(route)
+                ? `+${Math.round(Number(route.elevationGain) || 0)} m` : 'No disponible']
+        ]),
         [routeMovingTimeLabel(route, 'Tiempo en movimiento'),
             routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
         ['Velocidad media', Number.isFinite(measuredSpeed)

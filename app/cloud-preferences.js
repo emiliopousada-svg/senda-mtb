@@ -16,7 +16,7 @@ const CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS = [
     ...CLOUD_PREFERENCE_RECORDING_METRICS
 ];
 const DEFAULT_CLOUD_PREFERENCES = {
-    version: 6,
+    version: 8,
     routeSound: true,
     routeVibration: true,
     routeVoice: true,
@@ -26,7 +26,6 @@ const DEFAULT_CLOUD_PREFERENCES = {
     mapStyle: 'topographic',
     wheelCircumference: 2100,
     weeklyGoalKm: 100,
-    maxHeartRate: null,
     ftpWatts: null,
     recordingMetricOrder: CLOUD_PREFERENCE_RECORDING_METRICS.slice(),
     recordingVisibleMetrics: CLOUD_PREFERENCE_DEFAULT_VISIBLE_METRICS.slice(),
@@ -62,6 +61,33 @@ let cloudPreferencesRetryDelayMs = CLOUD_PREFERENCES_RETRY_INITIAL_MS;
 let cloudPreferencesApplyingRemote = false;
 let cloudPreferencesSyncState = 'signed-out';
 let cloudPreferencesFailureNotified = false;
+
+function cloudPreferencesScrubLegacyHeartRateValues() {
+    if (typeof localStorage === 'undefined' || typeof localStorage.key !== 'function') return;
+    try {
+        const pendingKeys = [];
+        for (let index = 0; index < localStorage.length; index++) {
+            const key = localStorage.key(index);
+            if (key && key.startsWith(CLOUD_PREFERENCES_PENDING_PREFIX)) pendingKeys.push(key);
+        }
+        pendingKeys.forEach(key => {
+            const raw = localStorage.getItem(key);
+            if (!raw) return;
+            const preferences = JSON.parse(raw);
+            if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return;
+            const hasLegacyHeartRate = Object.prototype.hasOwnProperty.call(preferences, 'maxHeartRate')
+                || Object.prototype.hasOwnProperty.call(preferences, 'maxHeartRateCustom');
+            if (!hasLegacyHeartRate) return;
+            delete preferences.maxHeartRate;
+            delete preferences.maxHeartRateCustom;
+            localStorage.setItem(key, JSON.stringify(preferences));
+        });
+    } catch (error) {
+        console.warn('No se pudieron depurar los valores sensibles de la sincronización pendiente:', error);
+    }
+}
+
+cloudPreferencesScrubLegacyHeartRateValues();
 
 function cloudPreferencesPendingKey(uid, server) {
     return `${CLOUD_PREFERENCES_PENDING_PREFIX}${encodeURIComponent(server)}_${uid}`;
@@ -139,7 +165,7 @@ function normalizeCloudPreferences(value) {
     }
 
     return {
-        version: 6,
+        version: 8,
         routeSound: typeof source.routeSound === 'boolean' ? source.routeSound : true,
         routeVibration: typeof source.routeVibration === 'boolean' ? source.routeVibration : true,
         routeVoice: typeof source.routeVoice === 'boolean' ? source.routeVoice : true,
@@ -151,7 +177,6 @@ function normalizeCloudPreferences(value) {
             ?? DEFAULT_CLOUD_PREFERENCES.wheelCircumference,
         weeklyGoalKm: cloudPreferencesOptionalNumber(source.weeklyGoalKm, 5, 1000)
             ?? DEFAULT_CLOUD_PREFERENCES.weeklyGoalKm,
-        maxHeartRate: cloudPreferencesOptionalNumber(source.maxHeartRate, 100, 240, true),
         ftpWatts: cloudPreferencesOptionalNumber(source.ftpWatts, 50, 800),
         recordingMetricOrder: cloudPreferencesMigrateDefaultRecordingOrder(
             cloudPreferencesOrderedIds(
@@ -186,7 +211,6 @@ function readLocalCloudPreferences() {
         mapStyle: localStorage.getItem('mtb_pro_map_style') || DEFAULT_CLOUD_PREFERENCES.mapStyle,
         wheelCircumference: localStorage.getItem('mtb_pro_wheel_circumference'),
         weeklyGoalKm: localStorage.getItem('mtb_pro_weekly_goal_km'),
-        maxHeartRate: localStorage.getItem('mtb_pro_stats_hr_max'),
         ftpWatts: localStorage.getItem('mtb_pro_stats_ftp'),
         recordingMetricOrder: cloudPreferencesReadJson('mtb_pro_recording_panel_v1'),
         recordingVisibleMetrics: visibleMetrics,
@@ -236,8 +260,6 @@ function applyCloudPreferences(value) {
             mtb_pro_recording_panel_schema: '6'
         };
         Object.entries(localValues).forEach(([key, localValue]) => localStorage.setItem(key, localValue));
-        if (preferences.maxHeartRate === null) localStorage.removeItem('mtb_pro_stats_hr_max');
-        else localStorage.setItem('mtb_pro_stats_hr_max', String(preferences.maxHeartRate));
         if (preferences.ftpWatts === null) localStorage.removeItem('mtb_pro_stats_ftp');
         else localStorage.setItem('mtb_pro_stats_ftp', String(preferences.ftpWatts));
         if (remoteHasContacts) {
@@ -355,7 +377,7 @@ async function syncCloudPreferences() {
 
     const task = (async () => {
         try {
-            const pendingRaw = localStorage.getItem(pendingKey);
+            let pendingRaw = localStorage.getItem(pendingKey);
             let pending = null;
             if (pendingRaw) {
                 try { pending = normalizeCloudPreferences(JSON.parse(pendingRaw)); }
@@ -363,6 +385,10 @@ async function syncCloudPreferences() {
                     console.warn('Se descartó una preferencia pendiente no válida:', error);
                     localStorage.removeItem(pendingKey);
                 }
+            }
+            if (pending && pendingRaw !== JSON.stringify(pending)) {
+                pendingRaw = JSON.stringify(pending);
+                localStorage.setItem(pendingKey, pendingRaw);
             }
             submittedPending = pending ? pendingRaw : null;
             let pendingHasContacts = false;
@@ -421,7 +447,11 @@ async function syncCloudPreferences() {
                 } else if (remoteContacts === null && localContacts().length) {
                     upload = true;
                 }
-                if (upload) setTimeout(queueCloudPreferencesSync, 0);
+                if (upload || (record.preferences
+                    && (Object.prototype.hasOwnProperty.call(record.preferences, 'maxHeartRate')
+                        || Object.prototype.hasOwnProperty.call(record.preferences, 'maxHeartRateCustom')))) {
+                    setTimeout(queueCloudPreferencesSync, 0);
+                }
                 return true;
             }
 

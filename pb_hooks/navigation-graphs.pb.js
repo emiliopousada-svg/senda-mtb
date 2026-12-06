@@ -16,7 +16,8 @@ routerAdd("GET", "/api/mtb/navigation/graphs/{path...}", (e) => {
         }
         const datasetPath = parts.slice(2)
         const isManifest = datasetPath.length === 1 && datasetPath[0] === "manifest.json"
-        const isConfig = datasetPath.length === 1 && datasetPath[0] === "config.json"
+        const isConfig = datasetPath.length === 1
+            && ["config.json", "valhalla.json"].includes(datasetPath[0].toLowerCase())
         const isArchive = datasetPath.length === 1 && datasetPath[0] === "graph.tar"
         const isTile = datasetPath.length >= 4 && datasetPath[0] === "tiles"
             && datasetPath.slice(1, -1).every(part => /^\d+$/.test(part))

@@ -20,6 +20,9 @@ let statsWeightKg = null;
 let statsAge = null;
 let statsHeightCm = null;
 let statsHeartRateMax = null;
+let statsHeartRateMaxCustom = false;
+let statsHeartRatePreferenceGeneration = 0;
+let statsHeartRateStorageReady = Promise.resolve();
 let statsPowerFtp = null;
 let statsAnalysisCache = new WeakMap();
 const STATS_DEFAULT_RIDER_WEIGHT_KG = 75;
@@ -111,10 +114,16 @@ function statsAnalyzeRoute(route) {
     const activityType = typeof activityTypeForRoute === 'function' ? activityTypeForRoute(route) : null;
     const isCycling = activityType === null || activityType === 'mtb' || activityType === 'road';
     const ftpWatts = statsEffectiveFtpWatts();
-    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}|${riderWeightKg}`;
+    const elevationCorrection = typeof MTBElevationCorrection !== 'undefined'
+        ? MTBElevationCorrection.normalizeCorrection(route && route.elevationCorrection)
+        : null;
+    const correctionKey = elevationCorrection
+        ? `${elevationCorrection.version}|${elevationCorrection.computedAt}|${elevationCorrection.ascentM}|${elevationCorrection.descentM}`
+        : '';
+    const cacheKey = `${statsHeartRateMax}|${statsPowerFtp}|${riderWeightKg}|${correctionKey}`;
     const cached = statsAnalysisCache.get(route);
     if (cached && cached.key === cacheKey) return cached.analysis;
-    const analysis = MTBStatisticsEngine.analyzeRoute(route, {
+    const rawAnalysis = MTBStatisticsEngine.analyzeRoute(route, {
         heartRateMax: statsHeartRateMax,
         hrZones: STATS_HR_ZONES,
         ftpWatts,
@@ -124,6 +133,15 @@ function statsAnalyzeRoute(route) {
             massKg: riderWeightKg + STATS_BIKE_AND_EQUIPMENT_MASS_KG
         } : null
     });
+    const analysis = elevationCorrection && route.indoor !== true
+        ? {
+            ...rawAnalysis,
+            ascentM: elevationCorrection.ascentM,
+            descentM: elevationCorrection.descentM,
+            ascentAvailable: true,
+            descentAvailable: true
+        }
+        : rawAnalysis;
     statsAnalysisCache.set(route, { key: cacheKey, analysis });
     return analysis;
 }
@@ -182,7 +200,94 @@ function statsConfiguredNumber(id, min, max) {
     return Number.isFinite(value) && value >= min && value <= max ? value : null;
 }
 
+function statsNativeSecureStorage() {
+    const nativeApp = typeof window !== 'undefined' ? window.MTBNativeApp : null;
+    if (!nativeApp || typeof nativeApp.isNativePlatform !== 'function' || !nativeApp.isNativePlatform()) {
+        return null;
+    }
+    if (typeof nativeApp.getSecureItem !== 'function'
+        || typeof nativeApp.setSecureItem !== 'function'
+        || typeof nativeApp.removeSecureItem !== 'function') {
+        throw new Error('El almacenamiento seguro nativo no está disponible.');
+    }
+    return nativeApp;
+}
+
+function statsValidHeartRateMax(value) {
+    const number = Number(value);
+    return Number.isInteger(number) && number >= 100 && number <= 240 ? number : null;
+}
+
+async function statsLoadSecureHeartRateMax(generation, legacyValue, legacyCustom) {
+    try {
+        const nativeApp = statsNativeSecureStorage();
+        if (!nativeApp) {
+            const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+            if ((legacyCustom || statsAge === null) && legacyHeartRateMax !== null) {
+                statsHeartRateMax = legacyHeartRateMax;
+                statsHeartRateMaxCustom = true;
+                $('stats-hr-max-config').value = legacyHeartRateMax;
+                statsAnalysisCache = new WeakMap();
+                refreshStats();
+                if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+            }
+            return;
+        }
+        let storedValue = await nativeApp.getSecureItem('statsHeartRateMax');
+        let heartRateMax = statsValidHeartRateMax(storedValue);
+        const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+        if (heartRateMax === null && (legacyCustom || statsAge === null) && legacyHeartRateMax !== null) {
+            await nativeApp.setSecureItem('statsHeartRateMax', String(legacyHeartRateMax));
+            heartRateMax = legacyHeartRateMax;
+            if (generation !== statsHeartRatePreferenceGeneration) {
+                statsPersistHeartRateMax();
+                return;
+            }
+        }
+        if (generation !== statsHeartRatePreferenceGeneration) return;
+        statsHeartRateMaxCustom = heartRateMax !== null;
+        statsHeartRateMax = heartRateMax ?? (statsAge !== null ? 220 - statsAge : null);
+        $('stats-hr-max-config').value = statsHeartRateMax ?? '';
+        statsAnalysisCache = new WeakMap();
+        refreshStats();
+        if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+    } catch (error) {
+        console.warn('No se pudo leer de forma segura la FC máxima personal:', error);
+        const legacyHeartRateMax = statsValidHeartRateMax(legacyValue);
+        if ((legacyCustom || statsAge === null) && legacyHeartRateMax !== null
+            && generation === statsHeartRatePreferenceGeneration) {
+            statsHeartRateMax = legacyHeartRateMax;
+            statsHeartRateMaxCustom = true;
+            $('stats-hr-max-config').value = legacyHeartRateMax;
+            statsAnalysisCache = new WeakMap();
+            refreshStats();
+            if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+        }
+        toast('No se pudo recuperar la FC máxima personal del almacenamiento seguro.');
+    }
+}
+
+function statsPersistHeartRateMax() {
+    try {
+        const nativeApp = statsNativeSecureStorage();
+        if (!nativeApp) return;
+        const operation = statsHeartRateMaxCustom
+            ? nativeApp.setSecureItem('statsHeartRateMax', String(statsHeartRateMax))
+            : nativeApp.removeSecureItem('statsHeartRateMax');
+        Promise.resolve(operation).catch(error => {
+            console.warn('No se pudo guardar de forma segura la FC máxima personal:', error);
+            toast('No se pudo guardar la FC máxima personal en el almacenamiento seguro.');
+        });
+    } catch (error) {
+        console.warn('No se pudo guardar de forma segura la FC máxima personal:', error);
+        toast('No se pudo guardar la FC máxima personal en el almacenamiento seguro.');
+    }
+}
+
 function statsLoadPreferences() {
+    const generation = ++statsHeartRatePreferenceGeneration;
+    let legacyHeartRateMax = null;
+    let legacyHeartRateMaxCustom = false;
     try {
         statsWeightKg = Number(localStorage.getItem('mtb_pro_stats_weight'));
         if (!Number.isFinite(statsWeightKg) || statsWeightKg < 25 || statsWeightKg > 250) statsWeightKg = null;
@@ -190,8 +295,12 @@ function statsLoadPreferences() {
         if (!Number.isFinite(statsAge) || statsAge < 10 || statsAge > 100) statsAge = null;
         statsHeightCm = Number(localStorage.getItem('mtb_pro_stats_height_cm'));
         if (!Number.isInteger(statsHeightCm) || statsHeightCm < 120 || statsHeightCm > 230) statsHeightCm = null;
-        statsHeartRateMax = statsAge === null ? Number(localStorage.getItem('mtb_pro_stats_hr_max')) : 220 - statsAge;
-        if (!Number.isFinite(statsHeartRateMax) || statsHeartRateMax < 100 || statsHeartRateMax > 240) statsHeartRateMax = null;
+        legacyHeartRateMax = localStorage.getItem('mtb_pro_stats_hr_max');
+        legacyHeartRateMaxCustom = localStorage.getItem('mtb_pro_stats_hr_max_custom') === '1';
+        localStorage.removeItem('mtb_pro_stats_hr_max');
+        localStorage.removeItem('mtb_pro_stats_hr_max_custom');
+        statsHeartRateMaxCustom = false;
+        statsHeartRateMax = statsAge !== null ? 220 - statsAge : null;
         statsPowerFtp = Number(localStorage.getItem('mtb_pro_stats_ftp'));
         if (!Number.isFinite(statsPowerFtp) || statsPowerFtp < 50 || statsPowerFtp > 800) statsPowerFtp = null;
     } catch (error) {
@@ -201,16 +310,24 @@ function statsLoadPreferences() {
         statsHeartRateMax = null;
         statsPowerFtp = null;
     }
+    statsHeartRateStorageReady = statsLoadSecureHeartRateMax(
+        generation,
+        legacyHeartRateMax,
+        legacyHeartRateMaxCustom
+    );
     $('stats-weight').textContent = statsWeightKg === null ? 'Sin configurar' : `${statsWeightKg} kg`;
     $('stats-age').textContent = statsAge === null ? 'Sin configurar' : `${statsAge} años`;
     $('stats-hr-max-config').value = statsHeartRateMax ?? '';
     $('stats-power-ftp').value = statsPowerFtp ?? '';
+    $('stats-power-ftp').placeholder = statsPowerFtp === null
+        ? `Provisional ≈${Math.round(statsEffectiveFtpWatts())} W`
+        : 'W';
     if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
 }
 
 function statsSavePreferences(ageChanged = false, syncCloud = true) {
-    if (statsAge !== null) statsHeartRateMax = 220 - statsAge;
-    else if (ageChanged) statsHeartRateMax = null;
+    if (!statsHeartRateMaxCustom && statsAge !== null) statsHeartRateMax = 220 - statsAge;
+    else if (!statsHeartRateMaxCustom && ageChanged) statsHeartRateMax = null;
     statsPowerFtp = statsConfiguredNumber('stats-power-ftp', 50, 800);
     $('stats-hr-max-config').value = statsHeartRateMax ?? '';
     try {
@@ -218,18 +335,25 @@ function statsSavePreferences(ageChanged = false, syncCloud = true) {
         else localStorage.setItem('mtb_pro_stats_weight', String(statsWeightKg));
         if (statsAge === null) localStorage.removeItem('mtb_pro_stats_age');
         else localStorage.setItem('mtb_pro_stats_age', String(statsAge));
-        if (statsHeartRateMax === null) localStorage.removeItem('mtb_pro_stats_hr_max');
-        else localStorage.setItem('mtb_pro_stats_hr_max', String(statsHeartRateMax));
         if (statsPowerFtp === null) localStorage.removeItem('mtb_pro_stats_ftp');
         else localStorage.setItem('mtb_pro_stats_ftp', String(statsPowerFtp));
     } catch (error) {
         console.warn('No se pudieron guardar las preferencias de estadísticas:', error);
-        toast('No se pudieron guardar los valores de peso, frecuencia cardíaca y FTP.');
+        toast('No se pudieron guardar los valores de peso, edad y FTP.');
     }
     if (syncCloud && typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
     statsAnalysisCache = new WeakMap();
     refreshStats();
     if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+}
+
+function statsSaveHeartRateMax() {
+    const configuredValue = statsConfiguredNumber('stats-hr-max-config', 100, 240);
+    statsHeartRatePreferenceGeneration++;
+    statsHeartRateMaxCustom = configuredValue !== null;
+    statsHeartRateMax = configuredValue;
+    statsSavePreferences(false, false);
+    statsPersistHeartRateMax();
 }
 
 function statsApplyAccountProfile(weightKg, age, heightCm) {
@@ -270,9 +394,17 @@ function statsRenderPerformance(summary, analyses) {
     statsSetText('st-hr-max', Number.isFinite(summary.maxHr) ? `${Math.round(summary.maxHr)} lpm` : 'Sin datos');
     statsSetText('st-cadence-average', Number.isFinite(summary.averageCadence) ? `${Math.round(summary.averageCadence)} rpm` : 'Sin datos');
     statsSetText('st-cadence-max', Number.isFinite(summary.maxCadence) ? `${Math.round(summary.maxCadence)} rpm` : 'Sin datos');
+    const measuredPowerRouteCount = analyses.filter(item => Number(item.powerCount) > 0).length;
+    const estimatedPowerRouteCount = analyses.filter(item => Number(item.estimatedPowerSeconds) > 0).length;
+    const measuredPowerCoverage = analyses.length > 1 && measuredPowerRouteCount < analyses.length
+        ? ` (sensor en ${measuredPowerRouteCount}/${analyses.length} salidas)` : ' (sensor)';
+    const estimatedPowerCoverage = analyses.length > 1 && estimatedPowerRouteCount < analyses.length
+        ? ` (${estimatedPowerRouteCount}/${analyses.length} salidas)` : '';
     statsSetText('st-power-average', Number.isFinite(summary.averagePower)
-        ? `${Math.round(summary.averagePower)} W`
-        : (Number.isFinite(summary.estimatedAveragePower) ? `≈${Math.round(summary.estimatedAveragePower)} W est.` : 'Sin datos'));
+        ? `${Math.round(summary.averagePower)} W${measuredPowerCoverage}`
+        : (Number.isFinite(summary.estimatedAveragePower)
+            ? `≈${Math.round(summary.estimatedAveragePower)} W est.${estimatedPowerCoverage}`
+            : 'Sin datos'));
     statsSetText('st-power-max', Number.isFinite(summary.maxPower)
         ? `${Math.round(summary.maxPower)} W`
         : (Number.isFinite(summary.estimatedMaxPower) ? `≈${Math.round(summary.estimatedMaxPower)} W est.` : 'Sin datos'));
@@ -371,12 +503,13 @@ function statsRenderPerformance(summary, analyses) {
         const title = document.createElement('span');
         title.textContent = zone.label;
         const range = document.createElement('span');
+        const provisionalPrefix = statsPowerFtp === null ? '≈' : '';
         if (ftpWatts) {
             range.textContent = zone.min === 0
-                ? `≤${Math.round(ftpWatts * zone.max)} W`
+                ? `${provisionalPrefix ? '≈ ' : ''}≤${Math.round(ftpWatts * zone.max)} W`
                 : (Number.isFinite(zone.max)
-                    ? `${Math.round(ftpWatts * zone.min)}–${Math.round(ftpWatts * zone.max)} W`
-                    : `>${Math.round(ftpWatts * zone.min)} W`);
+                    ? `${provisionalPrefix}${Math.round(ftpWatts * zone.min)}–${Math.round(ftpWatts * zone.max)} W`
+                    : `${provisionalPrefix}>${Math.round(ftpWatts * zone.min)} W`);
         } else {
             range.textContent = zone.min === 0
                 ? `≤${Math.round(zone.max * 100)}%`
@@ -413,7 +546,7 @@ function statsRenderPerformance(summary, analyses) {
     });
     const ftpDescription = statsPowerFtp
         ? `FTP configurado: ${Math.round(ftpWatts)} W`
-        : `FTP provisional ≈${Math.round(ftpWatts)} W (2,5 W/kg)`;
+        : `FTP provisional ≈${Math.round(ftpWatts)} W (2,5 W/kg${statsWeightKg === null ? `; peso por defecto ${STATS_DEFAULT_RIDER_WEIGHT_KG} kg` : ''})`;
     const unreliablePowerEstimateCount = Number.isFinite(summary.unreliablePowerEstimateCount)
         ? Math.max(0, summary.unreliablePowerEstimateCount)
         : 0;
@@ -1339,6 +1472,7 @@ function initCharts() {
     document.querySelectorAll('[data-stats-slide]').forEach(button =>
         button.addEventListener('click', () => setStatsSlide(button.dataset.statsSlide)));
     $('stats-power-ftp').addEventListener('change', statsSavePreferences);
+    $('stats-hr-max-config').addEventListener('change', statsSaveHeartRateMax);
     $('home-week-goal-input')?.addEventListener('change', event => {
         const value = Math.max(5, Math.min(1000, Math.round(Number(event.target.value) || 100)));
         event.target.value = String(value);
