@@ -227,7 +227,7 @@ test('MDT05 correction runs after recording without blocking or changing GPS poi
         },
         MTBElevationCorrection: {
             normalizeCorrection: MTBElevationCorrection.normalizeCorrection,
-            calculateIgnMdt05Correction() {
+            calculatePreferredCorrection() {
                 calculationStarted = true;
                 return new Promise(resolve => { resolveCalculation = resolve; });
             }
@@ -2309,3 +2309,4 @@ test('GPS tracking options configure high accuracy appropriately', () => {
     assert.equal(GPS_LOW_POWER_OPTIONS.enableHighAccuracy, false);
     assert.equal(GPS_LOW_POWER_OPTIONS.maximumAge, 10000);
 });
+

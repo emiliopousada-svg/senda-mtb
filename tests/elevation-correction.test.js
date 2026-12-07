@@ -231,3 +231,37 @@ test('normalizes only complete, bounded correction metadata', () => {
     assert.equal(normalizeCorrection({ ...valid, status: 'partial' }), null);
     assert.equal(normalizeCorrection({ ...valid, sampleCount: 20001 }), null);
 });
+
+
+test('calculates elevation correction through the PocketBase Valhalla proxy', async () => {
+    const points = [
+        [42.8782, -8.5448, 200, 1000],
+        [42.8782, -8.5440, 200, 6000]
+    ];
+    let requests = 0;
+    const correction = await require('../app/elevation-correction.js').calculateValhallaCorrection(points, {
+        apiImpl: async (path, method, body) => {
+            requests++;
+            assert.equal(path, '/api/mtb/elevation/height');
+            assert.equal(method, 'POST');
+            assert.ok(body.shape.length >= 2);
+            return { height: body.shape.map((_, index) => 200 + index * 5) };
+        }
+    });
+
+    assert.equal(requests, 1);
+    assert.equal(correction.source, 'Valhalla MDT05');
+    assert.equal(correction.status, 'complete');
+    assert.ok(correction.ascentM > 0);
+    assert.deepEqual(normalizeCorrection(correction), correction);
+});
+
+test('falls back to the IGN MDT05 correction when Valhalla cannot provide heights', async () => {
+    const correction = await require('../app/elevation-correction.js').calculatePreferredCorrection(madridRoute(), {
+        apiImpl: async () => { throw new Error('Valhalla unavailable'); },
+        fetchImpl: async url => makeCoverageResponse(url)
+    });
+
+    assert.equal(correction.source, 'IGN MDT05');
+    assert.equal(correction.status, 'complete');
+});

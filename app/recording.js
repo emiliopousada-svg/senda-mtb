@@ -1326,9 +1326,9 @@ function scheduleRouteElevationCorrection(route) {
     Promise.resolve().then(async () => {
         let correction;
         try {
-            correction = await MTBElevationCorrection.calculateIgnMdt05Correction(route.points);
+            correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
         } catch (error) {
-            console.warn(`No se pudo calcular la corrección MDT05 de «${route.name || 'ruta'}»:`, error);
+            console.warn(`No se pudo calcular la corrección de elevación de «${route.name || 'ruta'}»:`, error);
             return;
         }
         const normalized = MTBElevationCorrection.normalizeCorrection(correction);
