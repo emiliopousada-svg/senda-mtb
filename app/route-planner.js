@@ -1,0 +1,200 @@
+'use strict';
+
+// Planificador experimental: utiliza exclusivamente grafos regionales instalados.
+let routePlannerPickingDestination = false;
+let routePlannerDestination = null;
+let routePlannerPreviewLayer = null;
+let routePlannerLastResult = null;
+
+function routePlannerElement(id) {
+    return typeof $ === 'function' ? $(id) : document.getElementById(id);
+}
+
+function routePlannerStatus(message) {
+    const status = routePlannerElement('route-planner-status');
+    if (status) status.textContent = message;
+}
+
+function routePlannerSetDestination(point) {
+    routePlannerDestination = [Number(point.lat), Number(point.lng)];
+    routePlannerPickingDestination = false;
+    const label = routePlannerElement('route-planner-destination');
+    if (label) label.textContent = `${routePlannerDestination[0].toFixed(5)}, ${routePlannerDestination[1].toFixed(5)}`;
+    routePlannerStatus('Destino seleccionado. Ya puedes calcular la ruta.');
+}
+
+function routePlannerHandleMapClick(event) {
+    if (!routePlannerPickingDestination || !event || !event.latlng) return;
+    routePlannerSetDestination(event.latlng);
+}
+
+function routePlannerChooseDestination() {
+    routePlannerPickingDestination = true;
+    routePlannerStatus('Toca el punto de destino en el mapa.');
+    if (typeof goToPage === 'function') goToPage(0);
+}
+
+function routePlannerBuildCosting(activity) {
+    if (activity === 'hiking') {
+        return { costing: 'pedestrian', costing_options: { pedestrian: { walking_speed: 5 } } };
+    }
+    return {
+        costing: 'bicycle',
+        costing_options: {
+            bicycle: {
+                bicycle_type: 'Mountain',
+                use_roads: 0.15,
+                use_hills: 0.7,
+                use_trails: 0.9
+            }
+        }
+    };
+}
+
+function routePlannerOffsetPoint(origin, distanceMeters, bearingDegrees) {
+    const bearing = bearingDegrees * Math.PI / 180;
+    const angularDistance = distanceMeters / 6371000;
+    const latitude = origin[0] * Math.PI / 180;
+    const longitude = origin[1] * Math.PI / 180;
+    const nextLatitude = Math.asin(
+        Math.sin(latitude) * Math.cos(angularDistance)
+        + Math.cos(latitude) * Math.sin(angularDistance) * Math.cos(bearing)
+    );
+    const nextLongitude = longitude + Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(latitude),
+        Math.cos(angularDistance) - Math.sin(latitude) * Math.sin(nextLatitude)
+    );
+    return [nextLatitude * 180 / Math.PI, nextLongitude * 180 / Math.PI];
+}
+
+async function routePlannerCalculateLeg(router, origin, destination, costing, signal) {
+    const result = await router.route({
+        origin: { lat: origin[0], lon: origin[1] },
+        destination: { lat: destination[0], lon: destination[1] },
+        ...costing
+    }, { signal });
+    const leg = result && result.native && result.native.trip
+        && result.native.trip.legs && result.native.trip.legs[0];
+    if (!leg || typeof leg.shape !== 'string' || !Number.isFinite(Number(leg.summary && leg.summary.length))) {
+        throw new Error('El motor offline no encontró un camino entre esos puntos.');
+    }
+    const points = decodeRoutePolyline6(leg.shape);
+    if (!Array.isArray(points) || points.length < 2) throw new Error('El trazado calculado no es válido.');
+    return { points, distanceMeters: Number(leg.summary.length) * 1000 };
+}
+
+async function routePlannerFindInstalledGraph(points) {
+    for (let index = 1; index < points.length; index++) {
+        const graph = await getOfflineRoutingGraphForRoute(points[index - 1], points[index]);
+        if (!graph) throw new Error('No hay un grafo offline instalado que cubra todo el recorrido. Descarga primero el grafo de la región.');
+        if (index === 1) var selectedGraph = graph;
+        else if (graph.release !== selectedGraph.release) {
+            throw new Error('El recorrido cruza regiones con grafos distintos; todavía no está disponible.');
+        }
+    }
+    return selectedGraph;
+}
+
+async function routePlannerCalculateCircular(router, origin, targetMeters, costing, signal) {
+    let radius = targetMeters / 5.2;
+    let best = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const waypoints = [0, 120, 240].map(angle => routePlannerOffsetPoint(origin, radius, angle));
+        const points = [origin, ...waypoints, origin];
+        await routePlannerFindInstalledGraph(points);
+        const legs = [];
+        let distanceMeters = 0;
+        for (let index = 1; index < points.length; index++) {
+            const leg = await routePlannerCalculateLeg(router, points[index - 1], points[index], costing, signal);
+            legs.push(...(index === 1 ? leg.points : leg.points.slice(1)));
+            distanceMeters += leg.distanceMeters;
+        }
+        best = { points: legs, distanceMeters };
+        if (distanceMeters >= targetMeters * 0.8 && distanceMeters <= targetMeters * 1.2) break;
+        radius *= targetMeters / Math.max(distanceMeters, 1);
+    }
+    return best;
+}
+
+function routePlannerShowResult(result, activity, circular) {
+    if (!map || typeof L === 'undefined') throw new Error('El mapa todavía no está disponible.');
+    if (routePlannerPreviewLayer) map.removeLayer(routePlannerPreviewLayer);
+    routePlannerPreviewLayer = L.polyline(result.points, {
+        color: activity === 'hiking' ? '#38bdf8' : '#ff9800',
+        weight: 5,
+        opacity: 0.95,
+        lineCap: 'round'
+    }).addTo(map);
+    map.fitBounds(routePlannerPreviewLayer.getBounds(), { padding: [35, 35] });
+    routePlannerLastResult = {
+        id: `planned-${Date.now()}`,
+        name: circular ? 'Ruta circular generada' : 'Ruta planificada',
+        points: result.points.map(point => [point[0], point[1]]),
+        pois: [],
+        activityType: activity,
+        distanceMeters: result.distanceMeters
+    };
+    const summary = routePlannerElement('route-planner-result');
+    if (summary) {
+        summary.hidden = false;
+        summary.textContent = `${(result.distanceMeters / 1000).toFixed(1)} km · ${activity === 'hiking' ? 'Senderismo' : 'MTB'} · ${circular ? 'Circular' : 'Punto a punto'} · Grafo offline`;
+    }
+    const followButton = routePlannerElement('route-planner-follow');
+    if (followButton) followButton.hidden = false;
+}
+
+async function routePlannerCalculate() {
+    const button = routePlannerElement('route-planner-calculate');
+    if (button) button.disabled = true;
+    const controller = new AbortController();
+    try {
+        if (!Array.isArray(routePlannerLastResult?.points)) routePlannerLastResult = null;
+        if (!Number.isFinite(lastLat) || !Number.isFinite(lastLon)) {
+            throw new Error('Necesitas una posición GPS válida para iniciar el recorrido.');
+        }
+        const origin = [lastLat, lastLon];
+        const activity = routePlannerElement('route-planner-activity')?.value || 'mtb';
+        const circular = routePlannerElement('route-planner-kind')?.value === 'circular';
+        const costing = routePlannerBuildCosting(activity);
+        let waypoints;
+        if (circular) {
+            const targetKm = Number(routePlannerElement('route-planner-distance')?.value);
+            if (!Number.isFinite(targetKm) || targetKm < 2 || targetKm > 100) {
+                throw new Error('Indica una distancia circular entre 2 y 100 km.');
+            }
+            waypoints = [origin, routePlannerOffsetPoint(origin, targetKm * 1000 / 5.2, 0), origin];
+            routePlannerStatus('Buscando un grafo offline para la zona…');
+        } else {
+            if (!routePlannerDestination) throw new Error('Selecciona primero el destino en el mapa.');
+            waypoints = [origin, routePlannerDestination];
+            routePlannerStatus('Buscando un grafo offline para el recorrido…');
+        }
+        const graph = await routePlannerFindInstalledGraph(circular
+            ? [origin, ...[0, 120, 240].map(angle => routePlannerOffsetPoint(origin, Number(routePlannerElement('route-planner-distance').value) * 1000 / 5.2, angle)), origin]
+            : waypoints);
+        const router = await getOfflineRouteEngine(graph.manifestUrl);
+        routePlannerStatus('Calculando recorrido offline…');
+        const result = circular
+            ? await routePlannerCalculateCircular(router, origin, Number(routePlannerElement('route-planner-distance').value) * 1000, costing, controller.signal)
+            : await routePlannerCalculateLeg(router, origin, routePlannerDestination, costing, controller.signal);
+        routePlannerShowResult(result, activity, circular);
+        routePlannerStatus('Ruta calculada en el dispositivo. Revisa el trazado antes de iniciar.');
+    } catch (error) {
+        console.error('Error al planificar la ruta:', error);
+        routePlannerStatus(error.message || 'No se pudo calcular la ruta.');
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+function routePlannerFollow() {
+    if (!routePlannerLastResult || typeof followRoute !== 'function') return;
+    followRoute(routePlannerLastResult);
+    if (typeof goToPage === 'function') goToPage(0);
+}
+
+if (typeof document !== 'undefined') {
+    routePlannerElement('route-planner-pick-destination')?.addEventListener('click', routePlannerChooseDestination);
+    routePlannerElement('route-planner-calculate')?.addEventListener('click', () => { void routePlannerCalculate(); });
+    routePlannerElement('route-planner-follow')?.addEventListener('click', routePlannerFollow);
+}
