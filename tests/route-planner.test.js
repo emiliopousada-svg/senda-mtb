@@ -22,7 +22,7 @@ function plannerApi() {
         document: { getElementById: getElement },
         $: getElement
     });
-    vm.runInContext(source + '\nglobalThis.testApi = { routePlannerBuildCosting, routePlannerOffsetPoint };', context);
+    vm.runInContext(source + '\nglobalThis.testApi = { routePlannerBuildCosting, routePlannerOffsetPoint, routePlannerDifficulty };', context);
     return context.testApi;
 }
 
@@ -30,8 +30,8 @@ test('MTB planning uses Valhalla bicycle costing with mountain-bike preference',
     const api = plannerApi();
     const costing = api.routePlannerBuildCosting('mtb');
     assert.equal(costing.costing, 'bicycle');
-    assert.equal(costing.costing_options.bicycle.bicycle_type, 'Mountain');
-    assert.ok(costing.costing_options.bicycle.use_roads < 0.5);
+    assert.equal(costing.costing_options.bicycle.bicycle_type, 'mountain');
+    assert.equal(costing.costing_options.bicycle.use_roads, 0.05);
 });
 
 test('hiking planning uses pedestrian costing', () => {
@@ -49,4 +49,13 @@ test('circular route waypoint offset is calculated in the requested direction an
     assert.ok(Math.abs(north[1] - origin[1]) < 0.001);
     const south = api.routePlannerOffsetPoint(origin, 1000, 180);
     assert.ok(south[0] < origin[0]);
+});
+
+test('physical difficulty is estimated from distance and ascent, not technical terrain', () => {
+    const api = plannerApi();
+    assert.equal(api.routePlannerDifficulty(5000, 0).label, 'Fácil');
+    assert.equal(api.routePlannerDifficulty(10000, 300).label, 'Moderada');
+    assert.equal(api.routePlannerDifficulty(20000, 600).label, 'Alta');
+    assert.equal(api.routePlannerDifficulty(5000, 500).label, 'Muy alta');
+    assert.equal(api.routePlannerDifficulty(0, 100), null);
 });
