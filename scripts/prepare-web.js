@@ -190,6 +190,7 @@ writeScriptBundle('core.bundle.js', [
   'app/recording.js',
   'app/cockpit.js',
   'app/route-following.js',
+  'app/route-planner.js',
   'app/routes.js',
   'app/route-files.js',
   'app/community-performance.js',
