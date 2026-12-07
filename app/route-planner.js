@@ -44,8 +44,7 @@ function routePlannerBuildCosting(activity) {
             bicycle: {
                 bicycle_type: 'Mountain',
                 use_roads: 0.15,
-                use_hills: 0.7,
-                use_trails: 0.9
+                use_hills: 0.7
             }
         }
     };
@@ -197,4 +196,11 @@ if (typeof document !== 'undefined') {
     routePlannerElement('route-planner-pick-destination')?.addEventListener('click', routePlannerChooseDestination);
     routePlannerElement('route-planner-calculate')?.addEventListener('click', () => { void routePlannerCalculate(); });
     routePlannerElement('route-planner-follow')?.addEventListener('click', routePlannerFollow);
+    routePlannerElement('route-planner-kind')?.addEventListener('change', event => {
+        const circular = event.target.value === 'circular';
+        const circularFields = routePlannerElement('route-planner-circular-fields');
+        const pointFields = routePlannerElement('route-planner-point-fields');
+        if (circularFields) circularFields.hidden = !circular;
+        if (pointFields) pointFields.hidden = circular;
+    });
 }
