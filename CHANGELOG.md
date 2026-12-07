@@ -7,6 +7,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.114] - 2026-12-07
+
+### Mejorado
+* **Desnivel de rutas:** calcula la corrección MDT05 primero a través del servicio Valhalla configurado en PocketBase y usa el MDT05 del IGN como alternativa si el servicio no está disponible o no cubre todo el trazado.
+* **Proxy de elevación:** añade `/api/mtb/elevation/height` con validación de coordenadas, límites por solicitud, timeout, validación de cobertura y cuota por IP/trabajo.
+* **Grabación:** inicia la corrección preferida después de guardar la actividad, sin bloquear el guardado ni alterar los puntos GPS.
+
+### Validación
+* **Pruebas:** cubre el proxy de PocketBase, los límites del resultado, el uso de Valhalla y el fallback a IGN.
+* **CI:** pruebas completas, build Android de depuración y CodeQL pasaron para el cambio integrado en `main`.
+
 ## [0.2.113] - 2026-12-06
 
 ### Corregido
