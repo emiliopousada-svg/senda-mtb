@@ -42,9 +42,8 @@ function routePlannerBuildCosting(activity) {
         costing: 'bicycle',
         costing_options: {
             bicycle: {
-                bicycle_type: 'Mountain',
-                use_roads: 0.15,
-                use_hills: 0.7
+                bicycle_type: 'mountain',
+                use_roads: 0.05
             }
         }
     };
@@ -115,6 +114,71 @@ async function routePlannerCalculateCircular(router, origin, targetMeters, costi
     return best;
 }
 
+
+function routePlannerDifficulty(distanceMeters, ascentMeters) {
+    if (!Number.isFinite(distanceMeters) || distanceMeters <= 0
+        || !Number.isFinite(ascentMeters) || ascentMeters < 0) return null;
+    const distanceKm = distanceMeters / 1000;
+    const effortKm = distanceKm + ascentMeters / 100;
+    const ascentPerKm = ascentMeters / Math.max(distanceKm, 0.1);
+    let label = 'Fácil';
+    if (effortKm > 36 || ascentPerKm >= 60) label = 'Muy alta';
+    else if (effortKm > 24 || ascentPerKm >= 40) label = 'Alta';
+    else if (effortKm > 12 || ascentPerKm >= 20) label = 'Moderada';
+    return { label, effortKm, ascentPerKm };
+}
+
+async function routePlannerCalculateElevation(points) {
+    if (!navigator.onLine || typeof cloudApi !== 'function'
+        || typeof MTBStatisticsEngine === 'undefined'
+        || typeof MTBElevationCorrection === 'undefined') return null;
+    const samples = MTBElevationCorrection.resampleRoute(points, 50);
+    if (!Array.isArray(samples) || samples.length < 2) return null;
+    const elevated = [];
+    for (let offset = 0; offset < samples.length; offset += 1500) {
+        const chunk = samples.slice(offset, offset + 1500);
+        const response = await cloudApi('/api/mtb/elevation/height', 'POST', {
+            shape: chunk.map(sample => ({ lat: sample.lat, lon: sample.lon }))
+        }, { timeoutMs: 12000 });
+        if (!response || !Array.isArray(response.height)
+            || response.height.length !== chunk.length
+            || response.height.some(value => typeof value !== 'number' || !Number.isFinite(value)
+                || value < -500 || value > 9000)) {
+            throw new Error('El servicio no ha podido obtener el desnivel de todo el recorrido.');
+        }
+        chunk.forEach((sample, index) => elevated.push({
+            ...sample,
+            elevationM: response.height[index]
+        }));
+    }
+    return MTBElevationCorrection.calculateGain(elevated);
+}
+
+async function routePlannerUpdateDifficulty(routeId, points, distanceMeters) {
+    const output = routePlannerElement('route-planner-difficulty');
+    if (!output) return;
+    if (!navigator.onLine) {
+        output.textContent = 'Desnivel y dificultad física no disponibles sin conexión.';
+        return;
+    }
+    output.textContent = 'Calculando desnivel y dificultad física…';
+    try {
+        const elevation = await routePlannerCalculateElevation(points);
+        if (!elevation) throw new Error('No hay datos de elevación suficientes.');
+        if (!routePlannerLastResult || routePlannerLastResult.id !== routeId) return;
+        const difficulty = routePlannerDifficulty(distanceMeters, elevation.ascentM);
+        if (!difficulty) throw new Error('No se pudo estimar la dificultad.');
+        routePlannerLastResult.elevationGain = elevation.ascentM;
+        routePlannerLastResult.elevationLoss = elevation.descentM;
+        routePlannerLastResult.difficulty = difficulty.label;
+        output.textContent = `Desnivel +${elevation.ascentM} m · Dificultad física: ${difficulty.label} · Índice ${difficulty.effortKm.toFixed(1)} km-equivalentes. No evalúa la dificultad técnica del terreno.`;
+    } catch (error) {
+        if (!routePlannerLastResult || routePlannerLastResult.id !== routeId) return;
+        output.textContent = 'Dificultad no disponible: faltan datos fiables de elevación.';
+        console.warn('No se pudo calcular la dificultad física de la ruta:', error);
+    }
+}
+
 function routePlannerShowResult(result, activity, circular) {
     if (!map || typeof L === 'undefined') throw new Error('El mapa todavía no está disponible.');
     if (routePlannerPreviewLayer) map.removeLayer(routePlannerPreviewLayer);
@@ -138,8 +202,13 @@ function routePlannerShowResult(result, activity, circular) {
         summary.hidden = false;
         summary.textContent = `${(result.distanceMeters / 1000).toFixed(1)} km · ${activity === 'hiking' ? 'Senderismo' : 'MTB'} · ${circular ? 'Circular' : 'Punto a punto'} · Grafo offline`;
     }
+    const difficulty = routePlannerElement('route-planner-difficulty');
+    if (difficulty) difficulty.textContent = navigator.onLine
+        ? 'Desnivel y dificultad física: calculando…'
+        : 'Desnivel y dificultad física no disponibles sin conexión.';
     const followButton = routePlannerElement('route-planner-follow');
     if (followButton) followButton.hidden = false;
+    return routePlannerLastResult.id;
 }
 
 async function routePlannerCalculate() {
@@ -180,8 +249,9 @@ async function routePlannerCalculate() {
         const result = circular
             ? await routePlannerCalculateCircular(router, origin, Number(routePlannerElement('route-planner-distance').value) * 1000, costing, controller.signal)
             : await routePlannerCalculateLeg(router, origin, routePlannerDestination, costing, controller.signal);
-        routePlannerShowResult(result, activity, circular);
+        const routeId = routePlannerShowResult(result, activity, circular);
         routePlannerStatus('Ruta calculada en el dispositivo. Revisa el trazado antes de iniciar.');
+        void routePlannerUpdateDifficulty(routeId, result.points, result.distanceMeters);
     } catch (error) {
         console.error('Error al planificar la ruta:', error);
         routePlannerStatus(error.message || 'No se pudo calcular la ruta.');
