@@ -411,9 +411,73 @@
         };
     }
 
+
+    const VALHALLA_SAMPLE_CHUNK_SIZE = 1500;
+
+    async function calculateValhallaCorrection(points, options = {}) {
+        const apiImpl = options.apiImpl || (typeof cloudApi === 'function' ? cloudApi : null);
+        if (typeof apiImpl !== 'function') throw new Error('No está disponible la conexión con el servidor de elevación.');
+        const samples = resampleRoute(points, SAMPLE_SPACING_M);
+        if (!samples) return null;
+
+        const segments = [];
+        let current = [];
+        for (const sample of samples) {
+            if (sample.breakBefore && current.length) {
+                segments.push(current);
+                current = [];
+            }
+            current.push(sample);
+        }
+        if (current.length) segments.push(current);
+
+        const elevated = [];
+        let requestCount = 0;
+        for (const segment of segments) {
+            for (let offset = 0; offset < segment.length; offset += VALHALLA_SAMPLE_CHUNK_SIZE) {
+                const chunk = segment.slice(offset, offset + VALHALLA_SAMPLE_CHUNK_SIZE);
+                requestCount++;
+                if (requestCount > MAX_REQUESTS) return null;
+                const result = await apiImpl('/api/mtb/elevation/height', 'POST', {
+                    shape: chunk.map(sample => ({ lat: sample.lat, lon: sample.lon }))
+                }, { timeoutMs: 12000 });
+                if (!result || !Array.isArray(result.height) || result.height.length !== chunk.length
+                    || result.height.some(value => typeof value !== 'number' || !Number.isFinite(value)
+                        || value < MIN_ALTITUDE_M || value > MAX_ALTITUDE_M)) return null;
+                chunk.forEach((sample, index) => elevated.push({
+                    ...sample,
+                    elevationM: result.height[index]
+                }));
+            }
+        }
+        if (elevated.length < 2) return null;
+        const corrected = calculateGain(elevated);
+        return {
+            version: 1,
+            source: 'Valhalla MDT05',
+            status: 'complete',
+            sampleSpacingMeters: SAMPLE_SPACING_M,
+            sampleCount: elevated.length,
+            computedAt: new Date().toISOString(),
+            ascentM: corrected.ascentM,
+            descentM: corrected.descentM
+        };
+    }
+
+    async function calculatePreferredCorrection(points, options = {}) {
+        try {
+            const correction = await calculateValhallaCorrection(points, options);
+            if (correction) return correction;
+        } catch (error) {
+            if (options.allowIgnFallback === false) throw error;
+            console.warn('Valhalla no disponible; se utilizará el MDT05 del IGN:', error);
+        }
+        return calculateIgnMdt05Correction(points, options);
+    }
+
     function normalizeCorrection(value) {
         if (!value || typeof value !== 'object' || value.version !== 1
-            || value.source !== 'IGN MDT05' || value.status !== 'complete'
+            || !['IGN MDT05', 'Valhalla MDT05'].includes(value.source) || value.status !== 'complete'
             || !Number.isFinite(value.sampleSpacingMeters)
             || value.sampleSpacingMeters < 5 || value.sampleSpacingMeters > 1000
             || !Number.isInteger(value.sampleCount) || value.sampleCount < 2
@@ -423,7 +487,7 @@
             || !Number.isFinite(Date.parse(value.computedAt || ''))) return null;
         return {
             version: 1,
-            source: 'IGN MDT05',
+            source: value.source,
             status: 'complete',
             sampleSpacingMeters: value.sampleSpacingMeters,
             sampleCount: value.sampleCount,
@@ -435,6 +499,8 @@
 
     return {
         calculateIgnMdt05Correction,
+        calculateValhallaCorrection,
+        calculatePreferredCorrection,
         normalizeCorrection,
         parseAsciiCoverage,
         projectUtm,
