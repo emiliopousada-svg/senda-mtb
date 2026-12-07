@@ -35,7 +35,7 @@ routerAdd("POST", "/api/mtb/elevation/height", (e) => {
         })
 
         const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
-        const workUnits = Math.max(1, Math.ceil(shape.length / 100))
+        const workUnits = Math.max(1, Math.ceil(shape.length / 200))
         if (!isNavigationRequestAllowed(e.realIP(), Date.now(), workUnits)) {
             return e.json(429, { message: "Demasiadas solicitudes de elevación. Inténtalo más tarde." })
         }
