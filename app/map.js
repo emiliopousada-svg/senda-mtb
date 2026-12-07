@@ -34,6 +34,7 @@ function initMap() {
         rotateControl: false
     }).setView(center, 15);
     routeDirectionsAttributionControl = L.control.attribution({ prefix: false }).addTo(map);
+    map.on('click', event => { if (typeof routePlannerHandleMapClick === 'function') routePlannerHandleMapClick(event); });
     window.map = map;
 
     offlineTileLayer = createOfflineTileLayer();
