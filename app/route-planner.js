@@ -145,9 +145,13 @@ function routePlannerShowResult(result, activity, circular) {
 async function routePlannerCalculate() {
     const button = routePlannerElement('route-planner-calculate');
     if (button) button.disabled = true;
+    const resultLabel = routePlannerElement('route-planner-result');
+    const followButton = routePlannerElement('route-planner-follow');
+    if (resultLabel) resultLabel.hidden = true;
+    if (followButton) followButton.hidden = true;
+    routePlannerLastResult = null;
     const controller = new AbortController();
     try {
-        if (!Array.isArray(routePlannerLastResult?.points)) routePlannerLastResult = null;
         if (!Number.isFinite(lastLat) || !Number.isFinite(lastLon)) {
             throw new Error('Necesitas una posición GPS válida para iniciar el recorrido.');
         }
