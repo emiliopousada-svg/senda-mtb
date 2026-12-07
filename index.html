@@ -666,6 +666,7 @@
                     <div><span class="eyebrow">NUEVA FUNCIÓN · OFFLINE</span><h2 id="route-planner-title">Crear una ruta</h2></div>
                 </header>
                 <p class="hint">Calcula recorridos en el dispositivo usando el grafo regional descargado. Necesitas GPS para fijar el inicio.</p>
+                <p class="hint">Prioridad: pistas forestales, caminos y senderos; se penalizan las carreteras. Depende de cómo estén cartografiados en OpenStreetMap.</p>
                 <div class="routes-filters">
                     <div><label for="route-planner-activity">Actividad</label>
                         <select id="route-planner-activity"><option value="mtb">MTB</option><option value="hiking">Senderismo</option></select>
@@ -684,6 +685,7 @@
                 <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
                 <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
                 <p id="route-planner-result" class="hint" hidden></p>
+                <p id="route-planner-difficulty" class="hint" role="status" aria-live="polite"></p>
                 <button class="btn secondary" id="route-planner-follow" type="button" hidden>Seguir esta ruta</button>
             </section>
                 <div class="routes-divider"></div>
