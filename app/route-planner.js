@@ -130,7 +130,6 @@ function routePlannerDifficulty(distanceMeters, ascentMeters) {
 
 async function routePlannerCalculateElevation(points) {
     if (!navigator.onLine || typeof cloudApi !== 'function'
-        || typeof MTBStatisticsEngine === 'undefined'
         || typeof MTBElevationCorrection === 'undefined') return null;
     const samples = MTBElevationCorrection.resampleRoute(points, 50);
     if (!Array.isArray(samples) || samples.length < 2) return null;
