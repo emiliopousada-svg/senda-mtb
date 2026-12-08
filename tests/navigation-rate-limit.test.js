@@ -42,9 +42,9 @@ test('elevation is charged one unit per request and has an independent budget', 
 
 test('per-IP request caps are independent between elevation and navigation', () => {
     const now = 1_800_000_600_000;
-    for (let request = 0; request < 20; request++) {
+    for (let request = 0; request < 30; request++) {
         assert.equal(isNavigationRequestAllowed('203.0.113.9', now + request, 1, 'elevation'), true);
     }
-    assert.equal(isNavigationRequestAllowed('203.0.113.9', now + 20, 1, 'elevation'), false);
-    assert.equal(isNavigationRequestAllowed('203.0.113.9', now + 20, 1, 'navigation'), true);
+    assert.equal(isNavigationRequestAllowed('203.0.113.9', now + 30, 1, 'elevation'), false);
+    assert.equal(isNavigationRequestAllowed('203.0.113.9', now + 30, 1, 'navigation'), true);
 });
