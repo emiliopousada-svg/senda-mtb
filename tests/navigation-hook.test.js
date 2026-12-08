@@ -112,7 +112,7 @@ test('navigation hook proxies a bounded bicycle trace and returns localized mane
         'Gira a la derecha por Camino do Río.'
     ]);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].timeout, 2);
+    assert.equal(calls[0].timeout, 5);
     assert.equal(calls[0].url, 'http://valhalla:8002/trace_route');
     const payload = JSON.parse(calls[0].body);
     assert.equal(payload.costing, 'bicycle');
