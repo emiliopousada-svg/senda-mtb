@@ -650,7 +650,7 @@ test('saved route details retain altitude samples for the elevation profile', as
         label === 'Potencia media estimada' && value === 'No disponible'));
 });
 
-test('saved route detail displays corrected positive and negative MDT05 elevation', async () => {
+test('saved route detail displays corrected positive and negative Valhalla DEM elevation', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
     const end = source.indexOf('\nroutesFillActivityFilter(', start);
@@ -683,7 +683,7 @@ test('saved route detail displays corrected positive and negative MDT05 elevatio
         kind: 'recorded',
         points: [[40, -3, 125, 1000]],
         elevationGain: 125,
-        elevationCorrection: { ascentM: 143, descentM: 118 }
+        elevationCorrection: { source: 'Valhalla DEM', ascentM: 143, descentM: 118 }
     });
 
     assert.ok(detail[2].values.some(([label, value]) =>
