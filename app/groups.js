@@ -625,7 +625,11 @@ async function restoreGroup() {
             await refreshFriends();
             if (!isCurrent()) return false;
             startFriendsTimer();
-            if (isRecording && !isPaused) publishMyLocation(true);
+            if (isRecording && !isPaused) {
+                publishMyLocation(true);
+            } else {
+                await removeMyLiveLocation();
+            }
             return rankingDeletesSynced === true;
         } catch (e) {
             if (!isCurrent()) return false;
