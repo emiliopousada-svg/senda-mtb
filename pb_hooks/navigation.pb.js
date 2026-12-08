@@ -90,6 +90,7 @@ function projectNavigationPoint(point, trackPoints, trackDistances, minimumDista
 }
 
 routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
+    const { decodeNavigationPolyline6, navigationTrackDistances, projectNavigationPoint } = require(`${__hooks}/navigation-utils.js`)
     const fail = (status, message) => {
         const error = new Error(message)
         error.status = status
