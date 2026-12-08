@@ -1433,7 +1433,32 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     });
 }
 
-// --- Borrador:
+// --- Borrador: recuperar una ruta si la app se cierra durante la grabación ---
+function draftMovingMs() {
+    return Math.floor((movingMs + (segStart ? Date.now() - segStart : 0)) / 1000) * 1000;
+}
+
+function scheduleDraftSave(delay = DRAFT_SAVE_DEBOUNCE_MS) {
+    if (!isRecording) return;
+    draftStateVersion++;
+    clearTimeout(draftSaveTimer);
+    if (delay <= 0) {
+        clearTimeout(draftSaveMaxWaitTimer);
+        draftSaveMaxWaitTimer = null;
+        saveDraft();
+        return;
+    }
+    draftSaveTimer = setTimeout(() => {
+        draftSaveTimer = null;
+        saveDraft();
+    }, delay);
+    if (!draftSaveMaxWaitTimer) {
+        draftSaveMaxWaitTimer = setTimeout(() => {
+            draftSaveMaxWaitTimer = null;
+            saveDraft();
+        }, DRAFT_SAVE_MAX_WAIT_MS);
+    }
+}
 
 function saveDraft() {
     if (!isRecording) return Promise.resolve(true);
