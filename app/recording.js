@@ -1318,10 +1318,10 @@ async function saveRoute(r) {
     return true;
 }
 
-const ROUTE_ELEVATION_CORRECTION_BATCH_SIZE = 3;
 const ROUTE_ELEVATION_CORRECTION_RETRY_BASE_MS = 30 * 1000;
 const ROUTE_ELEVATION_CORRECTION_RETRY_MAX_MS = 15 * 60 * 1000;
-const routeElevationCorrectionInFlight = new Set();
+const ROUTE_ELEVATION_CORRECTION_MAX_PENDING = 10;
+const routeElevationCorrectionQueue = new Map();
 let routeElevationCorrectionRetryTimer = null;
 let routeElevationCorrectionQueueRunning = false;
 let routeElevationCorrectionRetryAttempt = 0;
@@ -1340,7 +1340,7 @@ function routeNeedsElevationCorrection(route) {
 }
 
 function scheduleRouteElevationCorrectionRetry() {
-    if (routeElevationCorrectionRetryTimer) return;
+    if (routeElevationCorrectionRetryTimer || !routeElevationCorrectionQueue.size) return;
     const exponent = Math.min(routeElevationCorrectionRetryAttempt, 5);
     const delay = Math.min(
         ROUTE_ELEVATION_CORRECTION_RETRY_MAX_MS,
@@ -1353,75 +1353,73 @@ function scheduleRouteElevationCorrectionRetry() {
     }, delay);
 }
 
-async function scheduleRouteElevationCorrection(route) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-    if (!routeNeedsElevationCorrection(route)) return false;
-    const routeKey = String(route.id);
-    if (routeElevationCorrectionInFlight.has(routeKey)) return false;
-    routeElevationCorrectionInFlight.add(routeKey);
+async function schedulePendingRouteElevationCorrections() {
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false)
+        || routeElevationCorrectionQueueRunning || !routeElevationCorrectionQueue.size) return 0;
+
+    routeElevationCorrectionQueueRunning = true;
+    const [routeKey, route] = routeElevationCorrectionQueue.entries().next().value;
 
     try {
-        await Promise.resolve();
-        const correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
-        const normalized = MTBElevationCorrection.normalizeCorrection(correction);
-        if (!normalized) throw new Error('No se obtuvo una corrección de elevación completa.');
+        if (!routeNeedsElevationCorrection(route)) {
+            routeElevationCorrectionQueue.delete(routeKey);
+        } else {
+            const correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
+            const normalized = MTBElevationCorrection.normalizeCorrection(correction);
+            if (!normalized) throw new Error('No se obtuvo una corrección de elevación completa.');
 
-        if (!await DB.updateRouteElevationCorrection(route.id, normalized)) return false;
-        route.elevationCorrection = normalized;
-        if (route.remoteId) route.dirty = true;
+            if (!await DB.updateRouteElevationCorrection(route.id, normalized)) {
+                throw new Error('No se pudo guardar la corrección de elevación.');
+            }
+            route.elevationCorrection = normalized;
+            if (route.remoteId) route.dirty = true;
 
-        try {
-            if (typeof statsInvalidateRouteAnalysis === 'function') statsInvalidateRouteAnalysis(route);
-            if (typeof renderSavedRoutes === 'function') renderSavedRoutes();
-            if (typeof refreshStats === 'function') refreshStats();
-            if (typeof syncRoutes === 'function') syncRoutes();
-        } catch (error) {
-            console.warn(`La corrección de elevación de «${route.name || 'ruta'}» se guardó, pero no se pudo actualizar la vista o sincronización:`, error);
+            try {
+                if (typeof statsInvalidateRouteAnalysis === 'function') statsInvalidateRouteAnalysis(route);
+                if (typeof renderSavedRoutes === 'function') renderSavedRoutes();
+                if (typeof refreshStats === 'function') refreshStats();
+                if (typeof syncRoutes === 'function') syncRoutes();
+            } catch (error) {
+                console.warn(`La corrección de elevación de «${route.name || 'ruta'}» se guardó, pero no se pudo actualizar la vista o sincronización:`, error);
+            }
+            routeElevationCorrectionQueue.delete(routeKey);
+            routeElevationCorrectionRetryAttempt = 0;
         }
-        return true;
     } catch (error) {
         console.warn(`No se pudo calcular o guardar la corrección de elevación de «${route.name || 'ruta'}»:`, error);
-        scheduleRouteElevationCorrectionRetry();
-        return false;
-    } finally {
-        routeElevationCorrectionInFlight.delete(routeKey);
-    }
-}
-
-async function schedulePendingRouteElevationCorrections(routesSnapshot) {
-    if ((typeof navigator !== 'undefined' && navigator.onLine === false)
-        || routeElevationCorrectionQueueRunning
-        || typeof DB.all !== 'function') return 0;
-    routeElevationCorrectionQueueRunning = true;
-
-    try {
-        const routes = Array.isArray(routesSnapshot) ? routesSnapshot : await DB.all();
-        const pending = routes.filter(route => routeNeedsElevationCorrection(route)
-            && !routeElevationCorrectionInFlight.has(String(route.id)))
-            .slice(0, ROUTE_ELEVATION_CORRECTION_BATCH_SIZE);
-
-        for (const route of pending) {
-            await scheduleRouteElevationCorrection(route);
-        }
-
-        const hasMore = routes.some(route => routeNeedsElevationCorrection(route));
-        if (hasMore) {
-            scheduleRouteElevationCorrectionRetry();
-        } else {
-            routeElevationCorrectionRetryAttempt = 0;
-            if (routeElevationCorrectionRetryTimer) {
-                clearTimeout(routeElevationCorrectionRetryTimer);
-                routeElevationCorrectionRetryTimer = null;
-            }
-        }
-        return pending.length;
-    } catch (error) {
-        console.warn('No se pudieron revisar las rutas pendientes de corrección de elevación:', error);
+        routeElevationCorrectionQueue.delete(routeKey);
+        routeElevationCorrectionQueue.set(routeKey, route);
         scheduleRouteElevationCorrectionRetry();
         return 0;
     } finally {
         routeElevationCorrectionQueueRunning = false;
     }
+
+    if (routeElevationCorrectionQueue.size) {
+        scheduleRouteElevationCorrectionRetry();
+    } else {
+        routeElevationCorrectionRetryAttempt = 0;
+        if (routeElevationCorrectionRetryTimer) {
+            clearTimeout(routeElevationCorrectionRetryTimer);
+            routeElevationCorrectionRetryTimer = null;
+        }
+    }
+    return 1;
+}
+
+function scheduleRouteElevationCorrection(route) {
+    if (!routeNeedsElevationCorrection(route)) return false;
+    const routeKey = String(route.id);
+    if (!routeElevationCorrectionQueue.has(routeKey)
+        && routeElevationCorrectionQueue.size >= ROUTE_ELEVATION_CORRECTION_MAX_PENDING) {
+        console.warn('Hay demasiadas correcciones de elevación pendientes; se omitió añadir otra ruta a la cola.');
+        return false;
+    }
+    routeElevationCorrectionQueue.set(routeKey, route);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    if (routeElevationCorrectionQueueRunning || routeElevationCorrectionRetryTimer) return true;
+    void schedulePendingRouteElevationCorrections();
+    return true;
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -1433,33 +1431,6 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         }
         void schedulePendingRouteElevationCorrections();
     });
-}
-
-// --- Borrador: recuperar una ruta si la app se cierra durante la grabación ---
-function draftMovingMs() {
-    return Math.floor((movingMs + (segStart ? Date.now() - segStart : 0)) / 1000) * 1000;
-}
-
-function scheduleDraftSave(delay = DRAFT_SAVE_DEBOUNCE_MS) {
-    if (!isRecording) return;
-    draftStateVersion++;
-    clearTimeout(draftSaveTimer);
-    if (delay <= 0) {
-        clearTimeout(draftSaveMaxWaitTimer);
-        draftSaveMaxWaitTimer = null;
-        saveDraft();
-        return;
-    }
-    draftSaveTimer = setTimeout(() => {
-        draftSaveTimer = null;
-        saveDraft();
-    }, delay);
-    if (!draftSaveMaxWaitTimer) {
-        draftSaveMaxWaitTimer = setTimeout(() => {
-            draftSaveMaxWaitTimer = null;
-            saveDraft();
-        }, DRAFT_SAVE_MAX_WAIT_MS);
-    }
 }
 
 function saveDraft() {
