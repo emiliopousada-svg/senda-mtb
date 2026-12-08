@@ -300,16 +300,17 @@ async function cacheRemoteAccountAvatar(record) {
     }
     const remoteVersion = `${remoteName}:${String(record.updated || '')}`;
     if (localStorage.getItem(remoteKey) === remoteVersion && localStorage.getItem(accountAvatarKey(uid))) return;
-    const url = `${server}/api/files/users/${encodeURIComponent(uid)}/${encodeURIComponent(remoteName)}?thumb=256x256`;
+    const tokenResult = await cloudApi('/api/files/token', 'POST', null, { server });
+    if (!isCurrent()) return;
+    if (!tokenResult || typeof tokenResult.token !== 'string' || !tokenResult.token) {
+        throw new Error('El servidor no devolvió un token para descargar el avatar privado.');
+    }
+    const url = `${server}/api/files/users/${encodeURIComponent(uid)}/${encodeURIComponent(remoteName)}?thumb=256x256&token=${encodeURIComponent(tokenResult.token)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ACCOUNT_AVATAR_FETCH_TIMEOUT_MS);
     let blob;
     try {
-        const token = await Cloud.getSessionToken();
-        if (!token) throw new Error('No hay una sesión válida para descargar el avatar privado.');
-        if (!isCurrent()) return;
         const response = await fetch(url, {
-            headers: { Authorization: token },
             credentials: 'omit',
             cache: 'no-store',
             redirect: 'error',

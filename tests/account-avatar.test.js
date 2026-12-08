@@ -441,17 +441,17 @@ test('pending avatar signal is regenerated only for its active server and accoun
     assert.deepEqual(enqueued.map(item => item.key), [JSON.stringify(['server-a', 'user-1'])]);
 });
 
-test('private legacy avatar downloads authenticate with the owner token', async () => {
+test('private legacy avatar downloads use a PocketBase file token', async () => {
     const storage = new Map();
     let requestOptions;
     const requestUrls = [];
+    const tokenRequests = [];
     const context = vm.createContext({
         AbortController,
         Blob,
         Cloud: {
             uid: 'user-1',
             server: 'https://server.example',
-            async getSessionToken() { return 'owner-bearer'; }
         },
         FileReader: class {
             readAsDataURL() {
@@ -465,6 +465,10 @@ test('private legacy avatar downloads authenticate with the owner token', async 
             getItem(key) { return storage.get(key) || null; },
             setItem(key, value) { storage.set(key, String(value)); },
             removeItem(key) { storage.delete(key); }
+        },
+        async cloudApi(url, method, body, options) {
+            tokenRequests.push({ url, method, body, options });
+            return { token: `file-token-${tokenRequests.length}` };
         },
         async fetch(url, options) {
             requestUrls.push(url);
@@ -488,9 +492,15 @@ test('private legacy avatar downloads authenticate with the owner token', async 
     await context.cacheRemoteAccountAvatar({ avatar: 'private.jpg', updated: 'version-1' });
     await context.cacheRemoteAccountAvatar({ avatar: 'private.jpg', updated: 'version-2' });
 
-    assert.equal(requestOptions.headers.Authorization, 'owner-bearer');
+    assert.deepEqual(tokenRequests.map(request => [request.url, request.method, request.options.server]), [
+        ['/api/files/token', 'POST', 'https://server.example'],
+        ['/api/files/token', 'POST', 'https://server.example']
+    ]);
     assert.equal(requestUrls.length, 2);
-    assert.match(requestUrls[0], /thumb=256x256/);
+    assert.equal(new URL(requestUrls[0]).searchParams.get('thumb'), '256x256');
+    assert.equal(new URL(requestUrls[0]).searchParams.get('token'), 'file-token-1');
+    assert.equal(new URL(requestUrls[1]).searchParams.get('token'), 'file-token-2');
+    assert.equal(requestOptions.headers, undefined);
     assert.equal(storage.get('mtb_pro_avatar_remote_user-1'), 'private.jpg:version-2');
     assert.equal(storage.get('mtb_pro_avatar_user-1'), 'data:image/jpeg;base64,private-avatar');
 });

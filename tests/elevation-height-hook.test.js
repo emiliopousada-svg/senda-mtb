@@ -9,11 +9,22 @@ const vm = require('node:vm');
 function loadElevationHook({ valhallaUrl = 'http://valhalla:8002', heights } = {}) {
     let route;
     const calls = [];
-    const context = vm.createContext({
+    const globals = {
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) { route = { method, path: routePath, handler }; },
+        routerAdd(method, routePath, handler) {
+            const handlerSource = handler.toString();
+            route = {
+                method,
+                path: routePath,
+                handler(event) {
+                    const isolatedContext = vm.createContext({ ...globals, event });
+                    const isolatedHandler = vm.runInContext(`(${handlerSource})`, isolatedContext);
+                    return isolatedHandler(event);
+                }
+            };
+        },
         __hooks: 'hooks',
         require(name) {
             assert.equal(name, 'hooks/navigation-rate-limit.js');
@@ -27,7 +38,8 @@ function loadElevationHook({ valhallaUrl = 'http://valhalla:8002', heights } = {
             }
         },
         console: { error() {} }
-    });
+    };
+    const context = vm.createContext(globals);
     const file = path.join(__dirname, '..', 'pb_hooks', 'elevation-height.pb.js');
     vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
     return { route, calls };
@@ -41,7 +53,7 @@ function requestEvent(body) {
     };
 }
 
-test('elevation hook proxies bounded coordinates to Valhalla height', () => {
+test('elevation hook proxies bounded coordinates in an isolated handler context', () => {
     const { route, calls } = loadElevationHook();
     const response = route.handler(requestEvent({
         shape: [{ lat: 42.8782, lon: -8.5448 }, { lat: 42.8783, lon: -8.5447 }]

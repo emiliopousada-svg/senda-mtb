@@ -1,8 +1,8 @@
-const MAX_ELEVATION_POINTS = 1500
-const MIN_ALTITUDE_M = -500
-const MAX_ALTITUDE_M = 9000
-
 routerAdd("POST", "/api/mtb/elevation/height", (e) => {
+    const MAX_ELEVATION_POINTS = 1500
+    const MIN_ALTITUDE_M = -500
+    const MAX_ALTITUDE_M = 9000
+
     const fail = (status, message) => {
         const error = new Error(message)
         error.status = status

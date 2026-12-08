@@ -298,12 +298,13 @@ routerAdd("GET", "/api/mtb/groups/live", (e) => {
                 lat: location.getFloat("lat"),
                 lon: location.getFloat("lon"),
                 accuracy: location.getFloat("accuracy"),
-                updated: location.getString("updated")
+                updated: location.getString("updated"),
+                publicAvatar: ""
             };
             if (profile) {
                 item.nickname = profile.getString("nickname").trim();
                 if (item.nickname) item.name = item.nickname;
-                item.avatar = profile.getBool("avatarPublic")
+                item.publicAvatar = profile.getBool("avatarPublic")
                     ? profile.getString("publicAvatar")
                     : "";
             }

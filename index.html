@@ -661,6 +661,34 @@
                         <button id="community-favorites-show" class="btn secondary" type="button">Ver mis favoritas</button>
                     </section>
                 </section>
+            <section class="card route-planner-card" id="route-planner" aria-labelledby="route-planner-title">
+                <header class="routes-section-header">
+                    <div><span class="eyebrow">NUEVA FUNCIÓN · OFFLINE</span><h2 id="route-planner-title">Crear una ruta</h2></div>
+                </header>
+                <p class="hint">Calcula recorridos en el dispositivo usando el grafo regional descargado. Necesitas GPS para fijar el inicio.</p>
+                <p class="hint">Prioridad: pistas forestales, caminos y senderos; se penalizan las carreteras. Depende de cómo estén cartografiados en OpenStreetMap.</p>
+                <div class="routes-filters">
+                    <div><label for="route-planner-activity">Actividad</label>
+                        <select id="route-planner-activity"><option value="mtb">MTB</option><option value="hiking">Senderismo</option></select>
+                    </div>
+                    <div><label for="route-planner-kind">Recorrido</label>
+                        <select id="route-planner-kind"><option value="point">Punto a punto</option><option value="circular">Circular por kilómetros</option></select>
+                    </div>
+                </div>
+                <div id="route-planner-circular-fields" class="routes-filters" hidden>
+                    <div><label for="route-planner-distance">Distancia objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
+                </div>
+                <div id="route-planner-point-fields">
+                    <p class="hint">Destino: <strong id="route-planner-destination">Sin seleccionar</strong></p>
+                    <button class="btn secondary" id="route-planner-pick-destination" type="button">Elegir destino en el mapa</button>
+                </div>
+                <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
+                <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
+                <p id="route-planner-result" class="hint" hidden></p>
+                <p id="route-planner-difficulty" class="hint" role="status" aria-live="polite"></p>
+                <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. No mide la dificultad técnica del terreno.</p>
+                <button class="btn secondary" id="route-planner-follow" type="button" hidden>Seguir esta ruta</button>
+            </section>
                 <div class="routes-divider"></div>
                 <section class="routes-latest-section" id="routes-latest-section" aria-labelledby="routes-latest-title">
                     <header class="routes-section-header">

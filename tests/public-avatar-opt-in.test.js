@@ -7,6 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const migrationPath = path.join(__dirname, '..', 'pb_migrations', '1794837006_add_public_avatar_opt_in.js');
+const repairMigrationPath = path.join(__dirname, '..', 'pb_migrations', '1796400003_repair_public_avatar_permissions.js');
 const consentHookPath = path.join(__dirname, '..', 'pb_hooks', 'public_avatar_consent.pb.js');
 const groupsHookPath = path.join(__dirname, '..', 'pb_hooks', 'groups.pb.js');
 
@@ -88,14 +89,41 @@ test('avatar opt-in migration protects legacy avatars and adds a separate public
     assert.equal(migration.fields[0].protected, true);
 });
 
-test('avatar opt-in migration rejects incompatible legacy or public fields', () => {
+test('avatar opt-in migration rejects incompatible field types and repairs public field protection', () => {
     assert.throws(
         () => runMigration({ name: 'avatar', type() { return 'text'; } }),
         /users\.avatar must be a file field/
     );
     const migration = runMigration();
     migration.fields.find(field => field.name === 'publicAvatar').protected = true;
-    assert.throws(() => migration.runAgain(), /users\.publicAvatar must be a public JPEG file field/);
+    migration.runAgain();
+    assert.equal(migration.fields.find(field => field.name === 'publicAvatar').protected, false);
+});
+
+test('avatar permission repair protects the private field and makes the consented field public', () => {
+    const fields = [
+        { name: 'avatar', protected: false, type() { return 'file'; } },
+        { name: 'publicAvatar', protected: true, type() { return 'file'; } }
+    ];
+    let saveCount = 0;
+    let migrateUp;
+    const app = {
+        findCollectionByNameOrId(name) {
+            assert.equal(name, 'users');
+            return { fields: { getByName: name => fields.find(field => field.name === name) || null } };
+        },
+        save() { saveCount++; }
+    };
+    const context = vm.createContext({
+        migrate(up) { migrateUp = up; }
+    });
+
+    vm.runInContext(fs.readFileSync(repairMigrationPath, 'utf8'), context);
+    migrateUp(app);
+
+    assert.equal(fields[0].protected, true);
+    assert.equal(fields[1].protected, false);
+    assert.equal(saveCount, 1);
 });
 
 test('server clears public avatar files whenever the owner has not opted in', () => {
@@ -210,13 +238,15 @@ function runLiveGroupEndpoint(avatarPublic) {
     return response;
 }
 
-test('group live feed shares only avatars with recorded public consent', () => {
+test('group live feed returns only public avatars with recorded consent', () => {
     const publicResponse = runLiveGroupEndpoint(true);
     const privateResponse = runLiveGroupEndpoint(false);
 
     assert.equal(publicResponse.status, 200);
-    assert.equal(publicResponse.body.items[0].avatar, 'public-consented.jpg');
+    assert.equal(publicResponse.body.items[0].publicAvatar, 'public-consented.jpg');
+    assert.equal('avatar' in publicResponse.body.items[0], false);
     assert.equal(privateResponse.status, 200);
-    assert.equal(privateResponse.body.items[0].avatar, '');
-    assert.notEqual(privateResponse.body.items[0].avatar, 'legacy-private.jpg');
+    assert.equal(privateResponse.body.items[0].publicAvatar, '');
+    assert.equal('avatar' in privateResponse.body.items[0], false);
+    assert.notEqual(privateResponse.body.items[0].publicAvatar, 'legacy-private.jpg');
 });

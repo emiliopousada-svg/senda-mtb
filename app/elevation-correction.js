@@ -434,8 +434,11 @@
         const elevated = [];
         let requestCount = 0;
         for (const segment of segments) {
-            for (let offset = 0; offset < segment.length; offset += VALHALLA_SAMPLE_CHUNK_SIZE) {
-                const chunk = segment.slice(offset, offset + VALHALLA_SAMPLE_CHUNK_SIZE);
+            for (let offset = 0; offset < segment.length;) {
+                let chunkSize = Math.min(VALHALLA_SAMPLE_CHUNK_SIZE, segment.length - offset);
+                if (segment.length - offset - chunkSize === 1) chunkSize--;
+                const chunk = segment.slice(offset, offset + chunkSize);
+                if (chunk.length < 2) return null;
                 requestCount++;
                 if (requestCount > MAX_REQUESTS) return null;
                 const result = await apiImpl('/api/mtb/elevation/height', 'POST', {
@@ -448,6 +451,7 @@
                     ...sample,
                     elevationM: result.height[index]
                 }));
+                offset += chunk.length;
             }
         }
         if (elevated.length < 2) return null;

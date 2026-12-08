@@ -7,6 +7,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.115] - 2026-12-08
+
+### Corregido
+* **Avatares privados:** descarga el avatar de la cuenta con el token de archivos de PocketBase, manteniendo protegido el campo `avatar`.
+* **Desnivel MDT05:** ejecuta el proxy de elevación con sus constantes dentro del handler aislado y evita enviar lotes de una sola coordenada a Valhalla.
+
+### Seguridad y privacidad
+* **Avatares de grupo:** el endpoint expone explícitamente `publicAvatar` solo con consentimiento; la migración correctiva vuelve a proteger `avatar` y hacer público el campo consentido.
+
+### Validación
+* **Pruebas:** cubre handlers PocketBase aislados, descarga protegida y el límite de lotes con 1.501 muestras.
+
 ## [0.2.114] - 2026-12-07
 
 ### Mejorado
