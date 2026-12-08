@@ -458,7 +458,7 @@
         const corrected = calculateGain(elevated);
         return {
             version: 1,
-            source: 'Valhalla MDT05',
+            source: 'Valhalla DEM',
             status: 'complete',
             sampleSpacingMeters: SAMPLE_SPACING_M,
             sampleCount: elevated.length,
@@ -481,7 +481,7 @@
 
     function normalizeCorrection(value) {
         if (!value || typeof value !== 'object' || value.version !== 1
-            || !['IGN MDT05', 'Valhalla MDT05'].includes(value.source) || value.status !== 'complete'
+            || !['IGN MDT05', 'Valhalla MDT05', 'Valhalla DEM'].includes(value.source) || value.status !== 'complete'
             || !Number.isFinite(value.sampleSpacingMeters)
             || value.sampleSpacingMeters < 5 || value.sampleSpacingMeters > 1000
             || !Number.isInteger(value.sampleCount) || value.sampleCount < 2
@@ -491,7 +491,7 @@
             || !Number.isFinite(Date.parse(value.computedAt || ''))) return null;
         return {
             version: 1,
-            source: value.source,
+            source: value.source === 'IGN MDT05' ? 'IGN MDT05' : 'Valhalla DEM',
             status: 'complete',
             sampleSpacingMeters: value.sampleSpacingMeters,
             sampleCount: value.sampleCount,
