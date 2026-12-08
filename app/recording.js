@@ -1433,6 +1433,8 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     });
 }
 
+// --- Borrador:
+
 function saveDraft() {
     if (!isRecording) return Promise.resolve(true);
     const movingMsSnapshot = draftMovingMs();
