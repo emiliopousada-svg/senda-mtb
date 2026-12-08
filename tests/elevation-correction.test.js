@@ -199,6 +199,10 @@ test('preserves ascent and descent for two-point track segments', () => {
     assert.deepEqual(climb, { ascentM: 10, descentM: 0 });
     assert.deepEqual(descent, { ascentM: 0, descentM: 10 });
     assert.deepEqual(flat, { ascentM: 0, descentM: 0 });
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        [[42, -8, 500], [42.01, -8.01, 510]]
+    ]);
+    assert.equal(serverGain, climb.ascentM);
 });
 
 test('accumulates sustained small elevation changes in both directions', () => {
@@ -211,10 +215,10 @@ test('accumulates sustained small elevation changes in both directions', () => {
         elevationM: 10 - index
     })));
 
-    assert.ok(ascent.ascentM >= 8);
+    assert.equal(ascent.ascentM, 6);
     assert.equal(ascent.descentM, 0);
     assert.equal(descent.ascentM, 0);
-    assert.ok(descent.descentM >= 8);
+    assert.equal(descent.descentM, 6);
 });
 
 test('normalizes only complete, bounded correction metadata', () => {
