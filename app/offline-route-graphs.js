@@ -144,9 +144,10 @@ async function routingGraphCacheFile(cache, url, expectedSha256, signal) {
     if (!/^[a-f0-9]{64}$/.test(normalizedExpectedSha256)) {
         throw new Error('El manifiesto contiene un hash SHA-256 no válido.');
     }
-    if (await routingGraphCachedFileMatches(cache, url, normalizedExpectedSha256)) return false;
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    if (await routingGraphCachedFileMatches(cache, url, normalizedExpectedSha256, metaCache)) return false;
     if (await cache.match(url)) await cache.delete(url);
-    await routingGraphDeleteVerificationMarker(url);
+    await routingGraphDeleteVerificationMarker(url, metaCache);
 
     const response = await fetch(url, { signal, cache: 'no-store' });
     if (response.status !== 200 || response.type === 'opaque') {
@@ -157,24 +158,21 @@ async function routingGraphCacheFile(cache, url, expectedSha256, signal) {
     const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     if (actual !== normalizedExpectedSha256) throw new Error('Un archivo del grafo no superó la comprobación de integridad.');
     await cache.put(url, response);
-    await routingGraphSaveVerificationMarker(url, normalizedExpectedSha256);
+    await routingGraphSaveVerificationMarker(url, normalizedExpectedSha256, metaCache);
     return true;
 }
 
-async function routingGraphCachedFileMatches(cache, url, expectedSha256) {
+async function routingGraphCachedFileMatches(cache, url, expectedSha256, metaCache) {
     const expectedHash = typeof expectedSha256 === 'string'
         ? expectedSha256.toLowerCase()
         : '';
     if (!/^[a-f0-9]{64}$/.test(expectedHash)) return false;
     const cached = await cache.match(url);
-    if (!cached) {
-        await routingGraphDeleteVerificationMarker(url);
-        return false;
-    }
+    if (!cached) return false;
 
-    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    const markerCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
     const markerUrl = routingGraphVerificationMarkerUrl(url);
-    const markerResponse = await metaCache.match(markerUrl);
+    const markerResponse = await markerCache.match(markerUrl);
     if (markerResponse) {
         try {
             const marker = await markerResponse.json();
@@ -182,14 +180,14 @@ async function routingGraphCachedFileMatches(cache, url, expectedSha256) {
         } catch (error) {
             // A malformed marker is discarded and the cached bytes are checked again.
         }
-        await metaCache.delete(markerUrl);
+        await markerCache.delete(markerUrl);
     }
 
     const bytes = await cached.clone().arrayBuffer();
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const cachedHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     if (cachedHash !== expectedHash) return false;
-    await metaCache.put(markerUrl, new Response(JSON.stringify({ sha256: expectedHash }), {
+    await markerCache.put(markerUrl, new Response(JSON.stringify({ sha256: expectedHash }), {
         headers: { 'Content-Type': 'application/json' }
     }));
     return true;
@@ -197,11 +195,12 @@ async function routingGraphCachedFileMatches(cache, url, expectedSha256) {
 
 async function routingGraphFilesToFetch(cache, files) {
     const filesToFetch = [];
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
     let pendingBytes = 0;
     for (const file of files) {
-        if (await routingGraphCachedFileMatches(cache, file.url, file.sha256)) continue;
+        if (await routingGraphCachedFileMatches(cache, file.url, file.sha256, metaCache)) continue;
         if (await cache.match(file.url)) await cache.delete(file.url);
-        await routingGraphDeleteVerificationMarker(file.url);
+        await routingGraphDeleteVerificationMarker(file.url, metaCache);
         filesToFetch.push(file);
         pendingBytes += Number(file.size) || 0;
     }
@@ -214,23 +213,24 @@ function routingGraphVerificationMarkerUrl(url) {
     return markerUrl.href;
 }
 
-async function routingGraphSaveVerificationMarker(url, sha256) {
-    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
-    await metaCache.put(routingGraphVerificationMarkerUrl(url), new Response(JSON.stringify({
+async function routingGraphSaveVerificationMarker(url, sha256, metaCache) {
+    const targetCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    await targetCache.put(routingGraphVerificationMarkerUrl(url), new Response(JSON.stringify({
         sha256: String(sha256 || '').toLowerCase()
     }), { headers: { 'Content-Type': 'application/json' } }));
 }
 
-async function routingGraphDeleteVerificationMarker(url) {
-    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
-    await metaCache.delete(routingGraphVerificationMarkerUrl(url));
+async function routingGraphDeleteVerificationMarker(url, metaCache) {
+    const targetCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    await targetCache.delete(routingGraphVerificationMarkerUrl(url));
 }
 
 async function routingGraphCleanupFailedAttempt(cache, fileUrls, installed, manifestUrl) {
     if (installed && installed.manifestUrl === manifestUrl) return false;
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
     await Promise.all(fileUrls.map(async url => {
         await cache.delete(url);
-        await routingGraphDeleteVerificationMarker(url);
+        await routingGraphDeleteVerificationMarker(url, metaCache);
     }));
     return true;
 }
@@ -247,6 +247,7 @@ async function routingGraphCleanupOldReleases(cache, region, currentRelease) {
         location.origin
     ).pathname;
     const entries = await cache.keys();
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
     let removed = 0;
     for (const request of entries) {
         const url = new URL(request.url || request, location.origin);
@@ -255,7 +256,7 @@ async function routingGraphCleanupOldReleases(cache, region, currentRelease) {
         const release = relativePath.split('/')[0];
         if (release && release !== safeRelease && await cache.delete(request)) {
             removed++;
-            await routingGraphDeleteVerificationMarker(request.url || request);
+            await routingGraphDeleteVerificationMarker(request.url || request, metaCache);
         }
     }
     return removed;
