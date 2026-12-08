@@ -14,11 +14,12 @@ function loadHook({
     let route;
     const calls = [];
     const context = vm.createContext({
+        $apis: { bodyLimit(limit) { return { limit }; } },
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) {
-            route = { method, path: routePath, handler };
+        routerAdd(method, routePath, handler, middleware) {
+            route = { method, path: routePath, handler, bodyLimit: middleware };
         },
         __hooks: 'hooks',
         require() {
