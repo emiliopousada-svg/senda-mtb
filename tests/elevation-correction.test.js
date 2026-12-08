@@ -251,7 +251,7 @@ test('calculates elevation correction through the PocketBase Valhalla proxy', as
     });
 
     assert.equal(requests, 1);
-    assert.equal(correction.source, 'Valhalla MDT05');
+    assert.equal(correction.source, 'Valhalla DEM');
     assert.equal(correction.status, 'complete');
     assert.ok(correction.ascentM > 0);
     assert.deepEqual(normalizeCorrection(correction), correction);
@@ -286,4 +286,18 @@ test('falls back to the IGN MDT05 correction when Valhalla cannot provide height
 
     assert.equal(correction.source, 'IGN MDT05');
     assert.equal(correction.status, 'complete');
+});
+
+test('normalizes legacy Valhalla MDT05 metadata without retaining an unverified resolution claim', () => {
+    const legacy = {
+        version: 1,
+        source: 'Valhalla MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 125,
+        descentM: 99
+    };
+    assert.equal(normalizeCorrection(legacy).source, 'Valhalla DEM');
 });
