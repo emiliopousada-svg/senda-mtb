@@ -687,9 +687,9 @@ test('saved route detail displays corrected positive and negative MDT05 elevatio
     });
 
     assert.ok(detail[2].values.some(([label, value]) =>
-        label === 'Desnivel positivo (MDT05)' && value === '+143 m'));
+        label === 'Desnivel positivo (Valhalla DEM)' && value === '+143 m'));
     assert.ok(detail[2].values.some(([label, value]) =>
-        label === 'Desnivel negativo (MDT05)' && value === '-118 m'));
+        label === 'Desnivel negativo (Valhalla DEM)' && value === '-118 m'));
 });
 
 test('saved route details report when unusable geometry prevents opening', async () => {
