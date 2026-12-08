@@ -14,11 +14,12 @@ function loadNavigationHook({
     let route;
     const calls = [];
     const context = vm.createContext({
+        $apis: { bodyLimit(limit) { return { limit }; } },
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) {
-            route = { method, path: routePath, handler };
+        routerAdd(method, routePath, handler, middleware) {
+            route = { method, path: routePath, handler, bodyLimit: middleware };
         },
         __hooks: 'hooks',
         require(name) {
@@ -102,6 +103,7 @@ test('navigation hook proxies a bounded bicycle trace and returns localized mane
 
     assert.equal(route.method, 'POST');
     assert.equal(route.path, '/api/mtb/navigation/maneuvers');
+    assert.equal(route.bodyLimit.limit, 524288);
     assert.equal(response.status, 200);
     const maneuvers = JSON.parse(JSON.stringify(response.body.maneuvers));
     assert.equal(maneuvers.length, 1);
@@ -111,7 +113,7 @@ test('navigation hook proxies a bounded bicycle trace and returns localized mane
         'Gira a la derecha por Camino do Río.'
     ]);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].timeout, 2);
+    assert.equal(calls[0].timeout, 5);
     assert.equal(calls[0].url, 'http://valhalla:8002/trace_route');
     const payload = JSON.parse(calls[0].body);
     assert.equal(payload.costing, 'bicycle');

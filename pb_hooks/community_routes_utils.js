@@ -23,32 +23,47 @@ function communityRouteDistanceMeters(lines) {
 function communityRouteElevationGain(lines) {
     let gain = 0;
     for (const line of lines || []) {
-        let samples = [];
-        let reference = null;
+        let segment = [];
+        const flush = () => {
+            if (segment.length === 2) {
+                const delta = segment[1] - segment[0];
+                if (delta >= 3) gain += delta;
+                segment = [];
+                return;
+            }
+
+            let samples = [];
+            let reference = null;
+            for (const altitude of segment) {
+                samples.push(altitude);
+                if (samples.length > 5) samples.shift();
+                const sorted = samples.slice().sort((a, b) => a - b);
+                const middle = Math.floor(sorted.length / 2);
+                const smoothed = sorted.length % 2
+                    ? sorted[middle]
+                    : (sorted[middle - 1] + sorted[middle]) / 2;
+                if (reference === null) reference = smoothed;
+                else if (smoothed - reference >= 3) {
+                    gain += smoothed - reference;
+                    reference = smoothed;
+                } else if (reference - smoothed >= 3) {
+                    reference = smoothed;
+                }
+            }
+            segment = [];
+        };
+
         for (const point of line || []) {
             const altitude = Array.isArray(point) && point.length > 2 && point[2] != null && point[2] !== ''
                 ? Number(point[2])
                 : NaN;
             if (!Number.isFinite(altitude) || altitude < -500 || altitude > 9000) {
-                samples = [];
-                reference = null;
+                flush();
                 continue;
             }
-            samples.push(altitude);
-            if (samples.length > 5) samples.shift();
-            const sorted = samples.slice().sort((a, b) => a - b);
-            const middle = Math.floor(sorted.length / 2);
-            const smoothed = sorted.length % 2
-                ? sorted[middle]
-                : (sorted[middle - 1] + sorted[middle]) / 2;
-            if (reference === null) reference = smoothed;
-            else if (smoothed - reference >= 3) {
-                gain += smoothed - reference;
-                reference = smoothed;
-            } else if (reference - smoothed >= 3) {
-                reference = smoothed;
-            }
+            segment.push(altitude);
         }
+        flush();
     }
     return Math.round(gain);
 }

@@ -220,9 +220,11 @@ test('automatic scan is scheduled after routes are downloaded or synchronized', 
     assert.match(routeSync, /if \(\(pulled > 0 \|\| pushed > 0\) && typeof communityScheduleAutomaticSegmentEffortScan === 'function'\)\s*\{\s*communityScheduleAutomaticSegmentEffortScan\(\);/);
 });
 
-test('automatic scan is scheduled after local route history is restored', () => {
+test('restoring local route history does not launch a full elevation backfill', () => {
     const cloud = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud.js'), 'utf8');
-    assert.match(cloud, /savedRoutes = \(await DB\.all\(\)\)\.sort\(\(a, b\) => b\.id - a\.id\);\s*if \(typeof communityScheduleAutomaticSegmentEffortScan === 'function'\)\s*\{\s*communityScheduleAutomaticSegmentEffortScan\(\);/);
+    assert.match(cloud, /savedRoutes = \(await DB\.all\(\)\)\.sort\(\(a, b\) => b\.id - a\.id\);/);
+    assert.doesNotMatch(cloud, /schedulePendingRouteElevationCorrections\(savedRoutes\)/);
+    assert.match(cloud, /communityScheduleAutomaticSegmentEffortScan\(\);/);
 });
 
 test('hub restarts its catalog load rather than mixing pages after a server change', async () => {

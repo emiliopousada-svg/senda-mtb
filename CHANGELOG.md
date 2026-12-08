@@ -22,7 +22,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.114] - 2026-12-07
 
 ### Mejorado
-* **Desnivel de rutas:** calcula la corrección MDT05 primero a través del servicio Valhalla configurado en PocketBase y usa el MDT05 del IGN como alternativa si el servicio no está disponible o no cubre todo el trazado.
+* **Desnivel de rutas:** obtiene alturas del DEM configurado en Valhalla y usa el MDT05 del IGN como alternativa si el servicio no está disponible o no cubre todo el trazado; no atribuye resolución MDT05 a Valhalla sin verificar sus tiles.
 * **Proxy de elevación:** añade `/api/mtb/elevation/height` con validación de coordenadas, límites por solicitud, timeout, validación de cobertura y cuota por IP/trabajo.
 * **Grabación:** inicia la corrección preferida después de guardar la actividad, sin bloquear el guardado ni alterar los puntos GPS.
 

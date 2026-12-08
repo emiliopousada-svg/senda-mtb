@@ -134,8 +134,11 @@ async function routePlannerCalculateElevation(points) {
     const samples = MTBElevationCorrection.resampleRoute(points, 50);
     if (!Array.isArray(samples) || samples.length < 2) return null;
     const elevated = [];
-    for (let offset = 0; offset < samples.length; offset += 1500) {
-        const chunk = samples.slice(offset, offset + 1500);
+    for (let offset = 0; offset < samples.length;) {
+        let chunkSize = Math.min(1500, samples.length - offset);
+        if (samples.length - offset - chunkSize === 1) chunkSize--;
+        const chunk = samples.slice(offset, offset + chunkSize);
+        if (chunk.length < 2) return null;
         const response = await cloudApi('/api/mtb/elevation/height', 'POST', {
             shape: chunk.map(sample => ({ lat: sample.lat, lon: sample.lon }))
         }, { timeoutMs: 12000 });
@@ -149,6 +152,7 @@ async function routePlannerCalculateElevation(points) {
             ...sample,
             elevationM: response.height[index]
         }));
+        offset += chunk.length;
     }
     return MTBElevationCorrection.calculateGain(elevated);
 }

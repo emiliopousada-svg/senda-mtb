@@ -26,6 +26,9 @@ function memoryCacheStorage() {
                 },
                 async delete(request) {
                     return entries.delete(cacheKey(request));
+                },
+                async keys() {
+                    return Array.from(entries.keys()).map(url => ({ url }));
                 }
             };
         },
@@ -34,12 +37,12 @@ function memoryCacheStorage() {
     };
 }
 
-function graphContext({ fetch = async () => new Response('fresh'), caches = memoryCacheStorage() } = {}) {
+function graphContext({ fetch = async () => new Response('fresh'), caches = memoryCacheStorage(), cryptoApi = crypto.webcrypto } = {}) {
     const context = vm.createContext({
         URL,
         Response,
         Uint8Array,
-        crypto: crypto.webcrypto,
+        crypto: cryptoApi,
         location: { origin: 'https://example.test' },
         document: { baseURI: 'https://example.test/' },
         window: { caches },
@@ -49,7 +52,7 @@ function graphContext({ fetch = async () => new Response('fresh'), caches = memo
         fetch
     });
     vm.runInContext(source, context);
-    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
+    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphCleanupOldReleases, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
 }
 
 test('graph catalog reports a deployment-specific message when the endpoint is missing', async () => {
@@ -115,6 +118,25 @@ test('graph installer rejects a corrupt cached file and replaces it only with ma
     assert.equal(stored, true);
 });
 
+test('graph installer bypasses service-worker caching so it stores only SHA-verified bytes', async () => {
+    const bytes = 'trusted graph tile';
+    const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+    let fetchOptions;
+    const { routingGraphCacheFile } = graphContext({
+        fetch: async (_url, options) => {
+            fetchOptions = options;
+            return new Response(bytes);
+        }
+    });
+    const cache = {
+        async match() { return undefined; },
+        async put() {}
+    };
+
+    await routingGraphCacheFile(cache, 'https://example.test/tile.gph', hash, new AbortController().signal);
+    assert.equal(fetchOptions.cache, 'no-store');
+});
+
 test('graph installer accepts uppercase SHA-256 values for cached and downloaded files', async () => {
     const expectedBytes = 'trusted graph tile';
     const expectedHash = crypto.createHash('sha256').update(expectedBytes).digest('hex').toUpperCase();
@@ -147,6 +169,31 @@ test('graph installer accepts uppercase SHA-256 values for cached and downloaded
     ), true);
 });
 
+test('verified graph cache markers avoid recalculating SHA-256 on later resumes', async () => {
+    const caches = memoryCacheStorage();
+    const cache = await caches.open('mtbpro-routing-graphs-v1');
+    const url = 'https://example.test/api/mtb/navigation/graphs/galicia/r1/tiles/0/001/001.gph';
+    const bytes = 'verified tile bytes';
+    const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+    await cache.put(url, new Response(bytes));
+
+    let digestCalls = 0;
+    const cryptoApi = {
+        subtle: {
+            async digest(...args) {
+                digestCalls++;
+                return crypto.webcrypto.subtle.digest(...args);
+            }
+        }
+    };
+    const app = graphContext({ caches, cryptoApi });
+
+    assert.equal(await app.routingGraphCachedFileMatches(cache, url, hash), true);
+    assert.equal(digestCalls, 1);
+    assert.equal(await app.routingGraphCachedFileMatches(cache, url, hash), true);
+    assert.equal(digestCalls, 1);
+});
+
 test('graph download plans from valid cached hashes and the remaining byte count', async () => {
     const hashes = {
         valid: crypto.createHash('sha256').update('valid').digest('hex'),
@@ -156,7 +203,10 @@ test('graph download plans from valid cached hashes and the remaining byte count
         ['https://example.test/valid.gph', new Response('valid')],
         ['https://example.test/corrupt.gph', new Response('corrupt')]
     ]);
-    const cache = { async match(url) { return cachedFiles.get(url); } };
+    const cache = {
+        async match(url) { return cachedFiles.get(url); },
+        async delete(url) { return cachedFiles.delete(url); }
+    };
     const { routingGraphFilesToFetch } = graphContext();
     const plan = await routingGraphFilesToFetch(cache, [
         { url: 'https://example.test/valid.gph', sha256: hashes.valid, size: 100 },
@@ -330,4 +380,27 @@ test('legacy graph marker is upgraded when compatible routing assets are availab
     assert.equal(persisted.engineVersion, app.ROUTING_ENGINE_VERSION);
     assert.equal(persisted.engineCacheName, app.ROUTING_ENGINE_CACHE_NAME);
     assert.equal(persisted.engineCompatibility, app.ROUTING_ENGINE_COMPATIBILITY);
+});
+
+test('successful graph install cleanup removes only older releases for the selected region', async () => {
+    const caches = memoryCacheStorage();
+    const cache = await caches.open('mtbpro-routing-graphs-v1');
+    const urls = [
+        'https://example.test/api/mtb/navigation/graphs/galicia/old-release/manifest.json',
+        'https://example.test/api/mtb/navigation/graphs/galicia/old-release/tiles/0/001/001.gph',
+        'https://example.test/api/mtb/navigation/graphs/galicia/new-release/manifest.json',
+        'https://example.test/api/mtb/navigation/graphs/galicia/new-release/config.json',
+        'https://example.test/api/mtb/navigation/graphs/asturias/old-release/manifest.json'
+    ];
+    for (const url of urls) await cache.put(url, new Response(url));
+
+    const { routingGraphCleanupOldReleases } = graphContext();
+    const removed = await routingGraphCleanupOldReleases(cache, 'galicia', 'new-release');
+
+    assert.equal(removed, 2);
+    assert.equal(await cache.match(urls[0]), undefined);
+    assert.equal(await cache.match(urls[1]), undefined);
+    assert.ok(await cache.match(urls[2]), 'current manifest must be kept');
+    assert.ok(await cache.match(urls[3]), 'current release files must be kept');
+    assert.ok(await cache.match(urls[4]), 'other regions must be kept');
 });

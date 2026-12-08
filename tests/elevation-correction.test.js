@@ -199,6 +199,10 @@ test('preserves ascent and descent for two-point track segments', () => {
     assert.deepEqual(climb, { ascentM: 10, descentM: 0 });
     assert.deepEqual(descent, { ascentM: 0, descentM: 10 });
     assert.deepEqual(flat, { ascentM: 0, descentM: 0 });
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        [[42, -8, 500], [42.01, -8.01, 510]]
+    ]);
+    assert.equal(serverGain, climb.ascentM);
 });
 
 test('accumulates sustained small elevation changes in both directions', () => {
@@ -211,10 +215,10 @@ test('accumulates sustained small elevation changes in both directions', () => {
         elevationM: 10 - index
     })));
 
-    assert.ok(ascent.ascentM >= 8);
+    assert.equal(ascent.ascentM, 6);
     assert.equal(ascent.descentM, 0);
     assert.equal(descent.ascentM, 0);
-    assert.ok(descent.descentM >= 8);
+    assert.equal(descent.descentM, 6);
 });
 
 test('normalizes only complete, bounded correction metadata', () => {
@@ -251,7 +255,7 @@ test('calculates elevation correction through the PocketBase Valhalla proxy', as
     });
 
     assert.equal(requests, 1);
-    assert.equal(correction.source, 'Valhalla MDT05');
+    assert.equal(correction.source, 'Valhalla DEM');
     assert.equal(correction.status, 'complete');
     assert.ok(correction.ascentM > 0);
     assert.deepEqual(normalizeCorrection(correction), correction);
@@ -286,4 +290,43 @@ test('falls back to the IGN MDT05 correction when Valhalla cannot provide height
 
     assert.equal(correction.source, 'IGN MDT05');
     assert.equal(correction.status, 'complete');
+});
+
+test('normalizes legacy Valhalla MDT05 metadata without retaining an unverified resolution claim', () => {
+    const legacy = {
+        version: 1,
+        source: 'Valhalla MDT05',
+        status: 'complete',
+        sampleSpacingMeters: 10,
+        sampleCount: 20,
+        computedAt: '2026-12-06T12:00:00.000Z',
+        ascentM: 125,
+        descentM: 99
+    };
+    assert.equal(normalizeCorrection(legacy).source, 'Valhalla DEM');
+});
+
+test('corrected elevation ascent uses the same median-five and three-metre rule as community routes', () => {
+    const altitudes = [100, 101, 103, 104, 102, 105, 107, 106, 100, 98, 97, 101, 105];
+    const clientGain = calculateGain(altitudes.map(elevationM => ({ elevationM })));
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        altitudes.map((altitude, index) => [42 + index * 0.001, -8, altitude])
+    ]);
+
+    assert.equal(clientGain.ascentM, serverGain);
+});
+
+test('missing elevation samples reset the smoothing window instead of becoming zero metres', () => {
+    const samples = [
+        { elevationM: null },
+        { elevationM: 1000 },
+        { elevationM: 1004 }
+    ];
+    const clientGain = calculateGain(samples);
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        [[42, -8, null], [42.01, -8.01, 1000], [42.02, -8.02, 1004]]
+    ]);
+
+    assert.equal(clientGain.ascentM, serverGain);
+    assert.equal(clientGain.ascentM, 4);
 });

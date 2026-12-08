@@ -270,7 +270,7 @@ function requestRealRouteDirections(route) {
     const controller = new AbortController();
     route.directionsController = controller;
     Promise.resolve().then(() => cloudApi('/api/mtb/navigation/maneuvers', 'POST', { segments }, {
-        timeoutMs: 10000,
+        timeoutMs: 25000,
         signal: controller.signal
     })).then(result => {
         if (followedRoute !== route || controller.signal.aborted) return;

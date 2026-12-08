@@ -10,14 +10,16 @@ function loadElevationHook({ valhallaUrl = 'http://valhalla:8002', heights } = {
     let route;
     const calls = [];
     const globals = {
+        $apis: { bodyLimit(limit) { return { limit }; } },
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) {
+        routerAdd(method, routePath, handler, middleware) {
             const handlerSource = handler.toString();
             route = {
                 method,
                 path: routePath,
+                bodyLimit: middleware,
                 handler(event) {
                     const isolatedContext = vm.createContext({ ...globals, event });
                     const isolatedHandler = vm.runInContext(`(${handlerSource})`, isolatedContext);
@@ -61,6 +63,7 @@ test('elevation hook proxies bounded coordinates in an isolated handler context'
 
     assert.equal(route.method, 'POST');
     assert.equal(route.path, '/api/mtb/elevation/height');
+    assert.equal(route.bodyLimit.limit, 262144);
     assert.equal(response.status, 200);
     assert.deepEqual(JSON.parse(JSON.stringify(response.body.height)), [255, 260]);
     assert.equal(calls.length, 1);

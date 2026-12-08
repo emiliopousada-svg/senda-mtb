@@ -1138,6 +1138,8 @@ async function openSavedRouteDetail(route, options = {}) {
         ? sensorAverage('speedKmh')
         : null;
     const elevationCorrection = routeElevationCorrection(route);
+    const elevationCorrectionSource = elevationCorrection && elevationCorrection.source === 'IGN MDT05'
+        ? 'IGN MDT05' : 'Valhalla DEM';
     const values = route.indoor === true ? [
         ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
         ['Tiempo', routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
@@ -1160,8 +1162,8 @@ async function openSavedRouteDetail(route, options = {}) {
         ] : autonomousCommunity ? [['Comunidad autónoma', autonomousCommunity]] : []),
         ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
         ...(elevationCorrection ? [
-            ['Desnivel positivo (MDT05)', `+${elevationCorrection.ascentM} m`],
-            ['Desnivel negativo (MDT05)', `-${elevationCorrection.descentM} m`]
+            ['Desnivel positivo (' + elevationCorrectionSource + ')', `+${elevationCorrection.ascentM} m`],
+            ['Desnivel negativo (' + elevationCorrectionSource + ')', `-${elevationCorrection.descentM} m`]
         ] : [
             ['Desnivel', routeHasElevationData(route)
                 ? `+${Math.round(Number(route.elevationGain) || 0)} m` : 'No disponible']
@@ -1267,6 +1269,9 @@ $('btn-import-route').addEventListener('click', async () => {
     }
     if (!requireSignedIn('Inicia sesión o crea una cuenta para importar una ruta.')) return;
     if (await saveRoute(route)) {
+        if (typeof scheduleRouteElevationCorrection === 'function') {
+            void scheduleRouteElevationCorrection(route);
+        }
         input.value = '';
         toast('Track importado y almacenado.');
     }

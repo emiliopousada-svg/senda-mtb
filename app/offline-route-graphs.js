@@ -140,56 +140,132 @@ function routingGraphSetProgress(message, fraction = null) {
 async function routingGraphCacheFile(cache, url, expectedSha256, signal) {
     const normalizedExpectedSha256 = typeof expectedSha256 === 'string'
         ? expectedSha256.toLowerCase()
-        : expectedSha256;
-    const cached = await cache.match(url);
-    if (cached) {
-        const cachedBytes = await cached.clone().arrayBuffer();
-        const cachedDigest = await crypto.subtle.digest('SHA-256', cachedBytes);
-        const cachedHash = Array.from(new Uint8Array(cachedDigest), byte => byte.toString(16).padStart(2, '0')).join('');
-        if (cachedHash === normalizedExpectedSha256) return false;
-        await cache.delete(url);
+        : '';
+    if (!/^[a-f0-9]{64}$/.test(normalizedExpectedSha256)) {
+        throw new Error('El manifiesto contiene un hash SHA-256 no válido.');
     }
-    const response = await fetch(url, { signal, cache: 'reload' });
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    if (await routingGraphCachedFileMatches(cache, url, normalizedExpectedSha256, metaCache)) return false;
+    if (await cache.match(url)) await cache.delete(url);
+    await routingGraphDeleteVerificationMarker(url, metaCache);
+
+    const response = await fetch(url, { signal, cache: 'no-store' });
     if (response.status !== 200 || response.type === 'opaque') {
         throw new Error('El servidor no entregó un archivo de grafo completo.');
     }
-    if (expectedSha256) {
-        const bytes = await response.clone().arrayBuffer();
-        const digest = await crypto.subtle.digest('SHA-256', bytes);
-        const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-        if (actual !== normalizedExpectedSha256) throw new Error('Un archivo del grafo no superó la comprobación de integridad.');
-    }
+    const bytes = await response.clone().arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (actual !== normalizedExpectedSha256) throw new Error('Un archivo del grafo no superó la comprobación de integridad.');
     await cache.put(url, response);
+    await routingGraphSaveVerificationMarker(url, normalizedExpectedSha256, metaCache);
     return true;
 }
 
-async function routingGraphCachedFileMatches(cache, url, expectedSha256) {
-    const cached = await cache.match(url);
-    if (!cached) return false;
+async function routingGraphCachedFileMatches(cache, url, expectedSha256, metaCache) {
     const expectedHash = typeof expectedSha256 === 'string'
         ? expectedSha256.toLowerCase()
-        : expectedSha256;
+        : '';
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) return false;
+    const cached = await cache.match(url);
+    if (!cached) return false;
+
+    const markerCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    const markerUrl = routingGraphVerificationMarkerUrl(url);
+    const markerResponse = await markerCache.match(markerUrl);
+    if (markerResponse) {
+        try {
+            const marker = await markerResponse.json();
+            if (marker && marker.sha256 === expectedHash) return true;
+        } catch (error) {
+            // A malformed marker is discarded and the cached bytes are checked again.
+        }
+        await markerCache.delete(markerUrl);
+    }
+
     const bytes = await cached.clone().arrayBuffer();
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const cachedHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    return cachedHash === expectedHash;
+    if (cachedHash !== expectedHash) return false;
+    await markerCache.put(markerUrl, new Response(JSON.stringify({ sha256: expectedHash }), {
+        headers: { 'Content-Type': 'application/json' }
+    }));
+    return true;
 }
 
 async function routingGraphFilesToFetch(cache, files) {
     const filesToFetch = [];
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
     let pendingBytes = 0;
     for (const file of files) {
-        if (await routingGraphCachedFileMatches(cache, file.url, file.sha256)) continue;
+        if (await routingGraphCachedFileMatches(cache, file.url, file.sha256, metaCache)) continue;
+        if (await cache.match(file.url)) await cache.delete(file.url);
+        await routingGraphDeleteVerificationMarker(file.url, metaCache);
         filesToFetch.push(file);
         pendingBytes += Number(file.size) || 0;
     }
     return { filesToFetch, pendingBytes };
 }
 
+function routingGraphVerificationMarkerUrl(url) {
+    const markerUrl = new URL('api/mtb/navigation/graphs/.verified', location.origin);
+    markerUrl.searchParams.set('file', new URL(url, location.origin).href);
+    return markerUrl.href;
+}
+
+async function routingGraphSaveVerificationMarker(url, sha256, metaCache) {
+    const targetCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    await targetCache.put(routingGraphVerificationMarkerUrl(url), new Response(JSON.stringify({
+        sha256: String(sha256 || '').toLowerCase()
+    }), { headers: { 'Content-Type': 'application/json' } }));
+}
+
+async function routingGraphDeleteVerificationMarker(url, metaCache) {
+    const targetCache = metaCache || await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    await targetCache.delete(routingGraphVerificationMarkerUrl(url));
+}
+
 async function routingGraphCleanupFailedAttempt(cache, fileUrls, installed, manifestUrl) {
     if (installed && installed.manifestUrl === manifestUrl) return false;
-    await Promise.all(fileUrls.map(url => cache.delete(url)));
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    await Promise.all(fileUrls.map(async url => {
+        await cache.delete(url);
+        await routingGraphDeleteVerificationMarker(url, metaCache);
+    }));
     return true;
+}
+
+async function routingGraphCleanupOldReleases(cache, region, currentRelease) {
+    const safeRegion = String(region || '').trim();
+    const safeRelease = String(currentRelease || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/i.test(safeRegion)
+        || !/^[a-z0-9][a-z0-9._-]{0,80}$/i.test(safeRelease)
+        || !cache || typeof cache.keys !== 'function') return 0;
+
+    const regionPath = new URL(
+        `api/mtb/navigation/graphs/${safeRegion}/`,
+        location.origin
+    ).pathname;
+    const entries = await cache.keys();
+    const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
+    const obsoleteEntries = entries.filter(request => {
+        const url = new URL(request.url || request, location.origin);
+        if (url.origin !== location.origin || !url.pathname.startsWith(regionPath)) return false;
+        const relativePath = url.pathname.slice(regionPath.length);
+        const release = relativePath.split('/')[0];
+        return Boolean(release && release !== safeRelease);
+    });
+    let removed = 0;
+    for (let offset = 0; offset < obsoleteEntries.length; offset += 200) {
+        const batch = obsoleteEntries.slice(offset, offset + 200);
+        const results = await Promise.all(batch.map(async request => {
+            const deleted = await cache.delete(request);
+            if (deleted) await routingGraphDeleteVerificationMarker(request.url || request, metaCache);
+            return deleted;
+        }));
+        removed += results.filter(Boolean).length;
+    }
+    return removed;
 }
 
 async function routingGraphAwaitWorkers(workers, controller) {
@@ -320,6 +396,11 @@ async function downloadRoutingGraph() {
             headers: { 'Content-Type': 'application/json' }
         }));
         downloadSucceeded = true;
+        try {
+            await routingGraphCleanupOldReleases(cache, region, entry.release);
+        } catch (cleanupError) {
+            console.warn('No se pudieron eliminar las versiones antiguas del grafo:', cleanupError);
+        }
         routingGraphSetProgress(`Grafo offline listo (${formatOfflineBytes(totalBytes)}).`, null);
         toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
     } catch (error) {

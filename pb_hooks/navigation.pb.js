@@ -145,7 +145,7 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
         })
 
         const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
-        if (!isNavigationRequestAllowed(e.realIP(), Date.now(), validatedSegments.length)) {
+        if (!isNavigationRequestAllowed(e.realIP(), Date.now(), validatedSegments.length, "navigation")) {
             return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
         }
 
@@ -160,7 +160,7 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
                     shape_match: "map_snap",
                     directions_options: { units: "kilometers", language: "es-ES" }
                 }),
-                timeout: 2
+                timeout: 5
             })
             if (!response || response.statusCode < 200 || response.statusCode >= 300
                 || !response.json || !response.json.trip || !Array.isArray(response.json.trip.legs)
@@ -225,4 +225,4 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
                 : "El servicio de indicaciones reales no está disponible."
         })
     }
-})
+}, $apis.bodyLimit(524288))

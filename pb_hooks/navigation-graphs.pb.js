@@ -27,6 +27,13 @@ routerAdd("GET", "/api/mtb/navigation/graphs/{path...}", (e) => {
         }
     }
 
-    const routingGraphsRoot = $os.dirFS(`${__hooks}/../pb_public/routing-graphs`)
+    const configuredDir = String($os.getenv("MTB_GRAPHS_DIR") || "").trim()
+    const routingGraphsRoot = $os.dirFS(configuredDir || `${__hooks}/../pb_graphs`)
+    const responseHeaders = e.response.header()
+    if (relativePath === "catalog.json" || parts[parts.length - 1] === "manifest.json") {
+        responseHeaders.set("Cache-Control", "no-cache")
+    } else {
+        responseHeaders.set("Cache-Control", "public, max-age=31536000, immutable")
+    }
     return e.fileFS(routingGraphsRoot, relativePath)
 })

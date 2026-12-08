@@ -16,7 +16,7 @@
     const MAX_GAP_MS = 15000;
     const MIN_ALTITUDE_M = -500;
     const MAX_ALTITUDE_M = 9000;
-    const MIN_ELEVATION_STEP_M = 2;
+    const MIN_ELEVATION_STEP_M = 3;
     const MAINLAND_BOUNDS = {
         coverageId: 'Elevacion25830_5',
         minX: -19452.5,
@@ -311,36 +311,49 @@
         let ascentM = 0;
         let descentM = 0;
         let segment = [];
+
         const flush = () => {
-            if (segment.length < 2) {
+            if (segment.length === 2) {
+                const delta = segment[1] - segment[0];
+                if (delta >= MIN_ELEVATION_STEP_M) ascentM += delta;
+                else if (delta <= -MIN_ELEVATION_STEP_M) descentM -= delta;
                 segment = [];
                 return;
             }
-            const smoothed = segment.length === 2
-                ? segment.map(sample => sample.elevationM)
-                : segment.map((sample, index) => {
-                    const from = Math.max(0, index - 1);
-                    const to = Math.min(segment.length - 1, index + 1);
-                    const values = segment.slice(from, to + 1).map(item => item.elevationM);
-                    return values.reduce((sum, value) => sum + value, 0) / values.length;
-                });
-            let reference = smoothed[0];
-            for (let index = 1; index < smoothed.length; index++) {
-                const delta = smoothed[index] - reference;
-                if (delta >= MIN_ELEVATION_STEP_M) {
-                    ascentM += delta;
-                    reference = smoothed[index];
-                } else if (delta <= -MIN_ELEVATION_STEP_M) {
-                    descentM -= delta;
-                    reference = smoothed[index];
+
+            let window = [];
+            let reference = null;
+            for (const altitude of segment) {
+                window.push(altitude);
+                if (window.length > 5) window.shift();
+                const sorted = window.slice().sort((a, b) => a - b);
+                const middle = Math.floor(sorted.length / 2);
+                const smoothed = sorted.length % 2
+                    ? sorted[middle]
+                    : (sorted[middle - 1] + sorted[middle]) / 2;
+
+                if (reference === null) reference = smoothed;
+                else if (smoothed - reference >= MIN_ELEVATION_STEP_M) {
+                    ascentM += smoothed - reference;
+                    reference = smoothed;
+                } else if (reference - smoothed >= MIN_ELEVATION_STEP_M) {
+                    descentM += reference - smoothed;
+                    reference = smoothed;
                 }
             }
             segment = [];
         };
 
-        for (const sample of samples) {
-            if (sample.breakBefore) flush();
-            segment.push(sample);
+        for (const sample of samples || []) {
+            if (sample && sample.breakBefore) flush();
+            const rawAltitude = sample && typeof sample === 'object' ? sample.elevationM : null;
+            const altitude = rawAltitude === null || rawAltitude === undefined || rawAltitude === ''
+                ? NaN : Number(rawAltitude);
+            if (!Number.isFinite(altitude) || altitude < MIN_ALTITUDE_M || altitude > MAX_ALTITUDE_M) {
+                flush();
+                continue;
+            }
+            segment.push(altitude);
         }
         flush();
         return { ascentM: Math.round(ascentM), descentM: Math.round(descentM) };
@@ -458,7 +471,7 @@
         const corrected = calculateGain(elevated);
         return {
             version: 1,
-            source: 'Valhalla MDT05',
+            source: 'Valhalla DEM',
             status: 'complete',
             sampleSpacingMeters: SAMPLE_SPACING_M,
             sampleCount: elevated.length,
@@ -479,9 +492,10 @@
         return calculateIgnMdt05Correction(points, options);
     }
 
+
     function normalizeCorrection(value) {
         if (!value || typeof value !== 'object' || value.version !== 1
-            || !['IGN MDT05', 'Valhalla MDT05'].includes(value.source) || value.status !== 'complete'
+            || !['IGN MDT05', 'Valhalla MDT05', 'Valhalla DEM'].includes(value.source) || value.status !== 'complete'
             || !Number.isFinite(value.sampleSpacingMeters)
             || value.sampleSpacingMeters < 5 || value.sampleSpacingMeters > 1000
             || !Number.isInteger(value.sampleCount) || value.sampleCount < 2
@@ -491,7 +505,7 @@
             || !Number.isFinite(Date.parse(value.computedAt || ''))) return null;
         return {
             version: 1,
-            source: value.source,
+            source: value.source === 'IGN MDT05' ? 'IGN MDT05' : 'Valhalla DEM',
             status: 'complete',
             sampleSpacingMeters: value.sampleSpacingMeters,
             sampleCount: value.sampleCount,

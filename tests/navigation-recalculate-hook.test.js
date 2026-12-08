@@ -14,11 +14,12 @@ function loadHook({
     let route;
     const calls = [];
     const context = vm.createContext({
+        $apis: { bodyLimit(limit) { return { limit }; } },
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) {
-            route = { method, path: routePath, handler };
+        routerAdd(method, routePath, handler, middleware) {
+            route = { method, path: routePath, handler, bodyLimit: middleware };
         },
         __hooks: 'hooks',
         require() {
@@ -66,6 +67,7 @@ test('recalculation hook returns a bounded bicycle route and localized instructi
 
     assert.equal(route.method, 'POST');
     assert.equal(route.path, '/api/mtb/navigation/recalculate');
+    assert.equal(route.bodyLimit.limit, 4096);
     assert.equal(response.status, 200);
     assert.equal(response.body.source, 'valhalla');
     assert.equal(response.body.shape, 'encoded-route');

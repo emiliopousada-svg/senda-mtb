@@ -6,12 +6,15 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadHook() {
+function loadHook(graphsDir = '') {
     let route;
     const roots = [];
     const context = vm.createContext({
         __hooks: '/pb/pb_hooks',
-        $os: { dirFS(value) { roots.push(value); return { root: value }; } },
+        $os: {
+            getenv(name) { return name === 'MTB_GRAPHS_DIR' ? graphsDir : ''; },
+            dirFS(value) { roots.push(value); return { root: value }; }
+        },
         routerAdd(method, routePath, handler) {
             route = { method, path: routePath, handler };
         }
@@ -22,7 +25,16 @@ function loadHook() {
 }
 
 function request(pathValue) {
+    const responseHeaders = {};
     return {
+        responseHeaders,
+        response: {
+            header() {
+                return {
+                    set(name, value) { responseHeaders[name] = value; }
+                };
+            }
+        },
         request: { pathValue: () => pathValue },
         fileFS(root, filename) {
             return { status: 200, root: root.root, filename };
@@ -31,32 +43,38 @@ function request(pathValue) {
     };
 }
 
-test('graph hook serves only catalog and published graph file paths from its public data directory', () => {
+test('graph hook serves only catalog and published graph file paths from a private directory', () => {
     const { route, roots } = loadHook();
-    const root = '/pb/pb_hooks/../pb_public/routing-graphs';
+    const root = '/pb/pb_hooks/../pb_graphs';
 
     assert.equal(route.method, 'GET');
     assert.equal(route.path, '/api/mtb/navigation/graphs/{path...}');
-    assert.deepEqual(route.handler(request('catalog.json')), {
+    const catalogRequest = request('catalog.json');
+    assert.deepEqual(route.handler(catalogRequest), {
         status: 200,
         root,
         filename: 'catalog.json'
     });
-    assert.deepEqual(route.handler(request('galicia/2026-06/manifest.json')), {
+    assert.equal(catalogRequest.responseHeaders['Cache-Control'], 'no-cache');
+    const manifestRequest = request('galicia/2026-06/manifest.json');
+    assert.deepEqual(route.handler(manifestRequest), {
         status: 200,
         root,
         filename: 'galicia/2026-06/manifest.json'
     });
+    assert.equal(manifestRequest.responseHeaders['Cache-Control'], 'no-cache');
     assert.deepEqual(route.handler(request('galicia/2026-06/valhalla.json')), {
         status: 200,
         root,
         filename: 'galicia/2026-06/valhalla.json'
     });
-    assert.deepEqual(route.handler(request('galicia/2026-06/tiles/0/003/107.gph')), {
+    const tileRequest = request('galicia/2026-06/tiles/0/003/107.gph');
+    assert.deepEqual(route.handler(tileRequest), {
         status: 200,
         root,
         filename: 'galicia/2026-06/tiles/0/003/107.gph'
     });
+    assert.equal(tileRequest.responseHeaders['Cache-Control'], 'public, max-age=31536000, immutable');
     assert.deepEqual(roots, [root, root, root, root]);
 });
 
@@ -72,4 +90,14 @@ test('graph hook rejects traversal and unsupported files', () => {
         assert.equal(route.handler(request(pathValue)).status, 404, pathValue);
     }
     assert.deepEqual(roots, []);
+});
+
+test('graph hook supports an explicitly configured private graph directory', () => {
+    const { route, roots } = loadHook('/volume1/docker/mtbpro/pb_graphs');
+    assert.deepEqual(route.handler(request('catalog.json')), {
+        status: 200,
+        root: '/volume1/docker/mtbpro/pb_graphs',
+        filename: 'catalog.json'
+    });
+    assert.deepEqual(roots, ['/volume1/docker/mtbpro/pb_graphs']);
 });
