@@ -103,6 +103,7 @@ test('navigation hook proxies a bounded bicycle trace and returns localized mane
 
     assert.equal(route.method, 'POST');
     assert.equal(route.path, '/api/mtb/navigation/maneuvers');
+    assert.equal(route.bodyLimit.limit, 524288);
     assert.equal(response.status, 200);
     const maneuvers = JSON.parse(JSON.stringify(response.body.maneuvers));
     assert.equal(maneuvers.length, 1);
