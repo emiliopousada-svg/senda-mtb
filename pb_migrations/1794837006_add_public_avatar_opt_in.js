@@ -33,12 +33,14 @@ migrate((app) => {
         users.fields.add(publicAvatar)
         changed = true
     } else if (publicAvatar.type() !== "file"
-        || publicAvatar.protected === true
         || publicAvatar.maxSelect !== 1
         || publicAvatar.maxSize !== 262144
         || JSON.stringify(publicAvatar.mimeTypes) !== JSON.stringify(["image/jpeg"])
         || JSON.stringify(publicAvatar.thumbs) !== JSON.stringify(["96x96", "256x256"])) {
         throw new Error("users.publicAvatar must be a public JPEG file field with the expected limits")
+    } else if (publicAvatar.protected !== false) {
+        publicAvatar.protected = false
+        changed = true
     }
 
     if (changed) app.save(users)

@@ -6,6 +6,7 @@ require('../app/geo-distance.js');
 const {
     calculateGain,
     calculateIgnMdt05Correction,
+    calculateValhallaCorrection,
     normalizeCorrection,
     projectUtm,
     resampleRoute
@@ -254,6 +255,27 @@ test('calculates elevation correction through the PocketBase Valhalla proxy', as
     assert.equal(correction.status, 'complete');
     assert.ok(correction.ascentM > 0);
     assert.deepEqual(normalizeCorrection(correction), correction);
+});
+
+test('balances Valhalla chunks to avoid a single-coordinate final request', async () => {
+    const longitudeStep = 500 / 6371000 * 180 / Math.PI;
+    const points = Array.from({ length: 31 }, (_, index) =>
+        [0, longitudeStep * index, 0, index * 5000]);
+    const samples = resampleRoute(points);
+    const chunks = [];
+
+    assert.equal(samples.length, 1501);
+    const correction = await calculateValhallaCorrection(points, {
+        apiImpl: async (_path, _method, body) => {
+            chunks.push(body.shape);
+            return { height: body.shape.map(() => 300) };
+        }
+    });
+
+    assert.deepEqual(chunks.map(chunk => chunk.length), [1499, 2]);
+    assert.ok(chunks.every(chunk => chunk.length >= 2 && chunk.length <= 1500));
+    assert.deepEqual(chunks.flat(), samples.map(sample => ({ lat: sample.lat, lon: sample.lon })));
+    assert.equal(correction.sampleCount, 1501);
 });
 
 test('falls back to the IGN MDT05 correction when Valhalla cannot provide heights', async () => {

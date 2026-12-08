@@ -83,10 +83,14 @@ function groupsContext() {
 test('friends without an uploaded avatar use the app icon', () => {
     const { context } = groupsContext();
 
-    assert.equal(context.friendAvatarUrl({ owner: 'friend-1', avatar: '' }), 'icon-512.png');
+    assert.equal(context.friendAvatarUrl({ owner: 'friend-1', publicAvatar: '' }), 'icon-512.png');
     assert.equal(
-        context.friendAvatarUrl({ owner: 'friend-1', avatar: 'avatar.jpg' }),
+        context.friendAvatarUrl({ owner: 'friend-1', publicAvatar: 'avatar.jpg' }),
         'https://example.test/api/files/users/friend-1/avatar.jpg?thumb=96x96'
+    );
+    assert.equal(
+        context.friendAvatarUrl({ owner: 'friend-1', avatar: 'private.jpg' }),
+        'icon-512.png'
     );
 });
 
