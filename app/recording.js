@@ -1364,6 +1364,7 @@ async function schedulePendingRouteElevationCorrections() {
         if (!routeNeedsElevationCorrection(route)) {
             routeElevationCorrectionQueue.delete(routeKey);
         } else {
+            await Promise.resolve();
             const correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
             const normalized = MTBElevationCorrection.normalizeCorrection(correction);
             if (!normalized) throw new Error('No se obtuvo una corrección de elevación completa.');
