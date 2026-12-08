@@ -9,6 +9,10 @@ const NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK = {
 }
 const NAVIGATION_RATE_LIMIT_MAX_CLIENTS = 10000
 const navigationRequestBuckets = new Map()
+const navigationClientCounts = {
+    navigation: 0,
+    elevation: 0
+}
 const navigationGlobalWork = {
     navigation: [],
     elevation: []
@@ -28,6 +32,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1, servi
 
     const cutoff = nowMs - NAVIGATION_RATE_LIMIT_WINDOW_MS
     const bucketKey = service + ":" + clientIp
+    const hasBucket = navigationRequestBuckets.has(bucketKey)
     let timestamps = navigationRequestBuckets.get(bucketKey) || []
     timestamps = timestamps.filter(timestamp => timestamp > cutoff && timestamp <= nowMs)
     if (timestamps.length >= maxRequests) {
@@ -47,12 +52,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1, servi
     }
     if (activeGlobalWork + workUnits > maxGlobalWork) return false
 
-    let serviceClientCount = 0
-    for (const knownKey of navigationRequestBuckets.keys()) {
-        if (knownKey.startsWith(service + ":")) serviceClientCount++
-    }
-    if (!navigationRequestBuckets.has(bucketKey)
-        && serviceClientCount >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
+    if (!hasBucket && navigationClientCounts[service] >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
         if (nowMs < nextCapacitySweepAt[service]) return false
 
         let earliestActiveTimestamp = Infinity
@@ -61,6 +61,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1, servi
             const activeTimestamps = knownTimestamps.filter(timestamp => timestamp > cutoff && timestamp <= nowMs)
             if (!activeTimestamps.length) {
                 navigationRequestBuckets.delete(knownKey)
+                navigationClientCounts[service]--
                 continue
             }
             for (const timestamp of activeTimestamps) {
@@ -68,11 +69,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1, servi
             }
             navigationRequestBuckets.set(knownKey, activeTimestamps)
         }
-        let activeServiceClientCount = 0
-        for (const knownKey of navigationRequestBuckets.keys()) {
-            if (knownKey.startsWith(service + ":")) activeServiceClientCount++
-        }
-        if (activeServiceClientCount >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
+        if (navigationClientCounts[service] >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
             nextCapacitySweepAt[service] = earliestActiveTimestamp + NAVIGATION_RATE_LIMIT_WINDOW_MS + 1
             return false
         }
@@ -81,6 +78,7 @@ function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1, servi
 
     timestamps.push(nowMs)
     navigationRequestBuckets.set(bucketKey, timestamps)
+    if (!hasBucket) navigationClientCounts[service]++
     globalWork.push({ timestamp: nowMs, workUnits })
     return true
 }
