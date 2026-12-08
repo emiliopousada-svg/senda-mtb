@@ -1407,7 +1407,7 @@ async function schedulePendingRouteElevationCorrections() {
     return 1;
 }
 
-function scheduleRouteElevationCorrection(route) {
+async function scheduleRouteElevationCorrection(route) {
     if (!routeNeedsElevationCorrection(route)) return false;
     const routeKey = String(route.id);
     if (!routeElevationCorrectionQueue.has(routeKey)
@@ -1418,8 +1418,7 @@ function scheduleRouteElevationCorrection(route) {
     routeElevationCorrectionQueue.set(routeKey, route);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     if (routeElevationCorrectionQueueRunning || routeElevationCorrectionRetryTimer) return true;
-    void schedulePendingRouteElevationCorrections();
-    return true;
+    return (await schedulePendingRouteElevationCorrections()) > 0;
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
