@@ -225,4 +225,4 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
                 : "El servicio de indicaciones reales no está disponible."
         })
     }
-})
+}, $apis.bodyLimit(524288))
