@@ -1318,30 +1318,57 @@ async function saveRoute(r) {
     return true;
 }
 
-function scheduleRouteElevationCorrection(route) {
-    if (!route || route.kind !== 'recorded' || route.indoor === true
-        || !Array.isArray(route.points) || typeof MTBElevationCorrection === 'undefined'
-        || typeof DB.updateRouteElevationCorrection !== 'function') return;
+const ROUTE_ELEVATION_CORRECTION_BATCH_SIZE = 3;
+const ROUTE_ELEVATION_CORRECTION_RETRY_BASE_MS = 30 * 1000;
+const ROUTE_ELEVATION_CORRECTION_RETRY_MAX_MS = 15 * 60 * 1000;
+const routeElevationCorrectionInFlight = new Set();
+let routeElevationCorrectionRetryTimer = null;
+let routeElevationCorrectionQueueRunning = false;
+let routeElevationCorrectionRetryAttempt = 0;
 
-    Promise.resolve().then(async () => {
-        let correction;
-        try {
-            correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
-        } catch (error) {
-            console.warn(`No se pudo calcular la corrección de elevación de «${route.name || 'ruta'}»:`, error);
-            return;
-        }
+function routeNeedsElevationCorrection(route) {
+    if (!route || !['recorded', 'imported'].includes(route.kind) || route.indoor === true
+        || route.id === undefined || route.id === null
+        || !Array.isArray(route.points) || route.points.length < 2
+        || typeof MTBElevationCorrection === 'undefined'
+        || typeof MTBElevationCorrection.calculatePreferredCorrection !== 'function'
+        || typeof DB.updateRouteElevationCorrection !== 'function') return false;
+    const existing = typeof MTBElevationCorrection.normalizeCorrection === 'function'
+        ? MTBElevationCorrection.normalizeCorrection(route.elevationCorrection)
+        : route.elevationCorrection;
+    return !existing;
+}
+
+function scheduleRouteElevationCorrectionRetry() {
+    if (routeElevationCorrectionRetryTimer) return;
+    const exponent = Math.min(routeElevationCorrectionRetryAttempt, 5);
+    const delay = Math.min(
+        ROUTE_ELEVATION_CORRECTION_RETRY_MAX_MS,
+        ROUTE_ELEVATION_CORRECTION_RETRY_BASE_MS * (2 ** exponent)
+    );
+    routeElevationCorrectionRetryAttempt++;
+    routeElevationCorrectionRetryTimer = setTimeout(() => {
+        routeElevationCorrectionRetryTimer = null;
+        void schedulePendingRouteElevationCorrections();
+    }, delay);
+}
+
+async function scheduleRouteElevationCorrection(route) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (!routeNeedsElevationCorrection(route)) return false;
+    const routeKey = String(route.id);
+    if (routeElevationCorrectionInFlight.has(routeKey)) return false;
+    routeElevationCorrectionInFlight.add(routeKey);
+
+    try {
+        await Promise.resolve();
+        const correction = await MTBElevationCorrection.calculatePreferredCorrection(route.points);
         const normalized = MTBElevationCorrection.normalizeCorrection(correction);
-        if (!normalized) return;
+        if (!normalized) throw new Error('No se obtuvo una corrección de elevación completa.');
 
-        try {
-            if (!await DB.updateRouteElevationCorrection(route.id, normalized)) return;
-            route.elevationCorrection = normalized;
-            if (route.remoteId) route.dirty = true;
-        } catch (error) {
-            console.warn(`No se pudo guardar la corrección MDT05 de «${route.name || 'ruta'}»:`, error);
-            return;
-        }
+        if (!await DB.updateRouteElevationCorrection(route.id, normalized)) return false;
+        route.elevationCorrection = normalized;
+        if (route.remoteId) route.dirty = true;
 
         try {
             if (typeof statsInvalidateRouteAnalysis === 'function') statsInvalidateRouteAnalysis(route);
@@ -1349,8 +1376,62 @@ function scheduleRouteElevationCorrection(route) {
             if (typeof refreshStats === 'function') refreshStats();
             if (typeof syncRoutes === 'function') syncRoutes();
         } catch (error) {
-            console.warn(`La corrección MDT05 de «${route.name || 'ruta'}» se guardó, pero no se pudo actualizar la vista o sincronización:`, error);
+            console.warn(`La corrección de elevación de «${route.name || 'ruta'}» se guardó, pero no se pudo actualizar la vista o sincronización:`, error);
         }
+        return true;
+    } catch (error) {
+        console.warn(`No se pudo calcular o guardar la corrección de elevación de «${route.name || 'ruta'}»:`, error);
+        scheduleRouteElevationCorrectionRetry();
+        return false;
+    } finally {
+        routeElevationCorrectionInFlight.delete(routeKey);
+    }
+}
+
+async function schedulePendingRouteElevationCorrections(routesSnapshot) {
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false)
+        || routeElevationCorrectionQueueRunning
+        || typeof DB.all !== 'function') return 0;
+    routeElevationCorrectionQueueRunning = true;
+
+    try {
+        const routes = Array.isArray(routesSnapshot) ? routesSnapshot : await DB.all();
+        const pending = routes.filter(route => routeNeedsElevationCorrection(route)
+            && !routeElevationCorrectionInFlight.has(String(route.id)))
+            .slice(0, ROUTE_ELEVATION_CORRECTION_BATCH_SIZE);
+
+        for (const route of pending) {
+            await scheduleRouteElevationCorrection(route);
+        }
+
+        const hasMore = routes.some(route => routeNeedsElevationCorrection(route));
+        if (hasMore) {
+            scheduleRouteElevationCorrectionRetry();
+        } else {
+            routeElevationCorrectionRetryAttempt = 0;
+            if (routeElevationCorrectionRetryTimer) {
+                clearTimeout(routeElevationCorrectionRetryTimer);
+                routeElevationCorrectionRetryTimer = null;
+            }
+        }
+        return pending.length;
+    } catch (error) {
+        console.warn('No se pudieron revisar las rutas pendientes de corrección de elevación:', error);
+        scheduleRouteElevationCorrectionRetry();
+        return 0;
+    } finally {
+        routeElevationCorrectionQueueRunning = false;
+    }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', () => {
+        routeElevationCorrectionRetryAttempt = 0;
+        if (routeElevationCorrectionRetryTimer) {
+            clearTimeout(routeElevationCorrectionRetryTimer);
+            routeElevationCorrectionRetryTimer = null;
+        }
+        void schedulePendingRouteElevationCorrections();
     });
 }
 
