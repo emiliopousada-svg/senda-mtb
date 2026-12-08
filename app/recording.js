@@ -1327,7 +1327,7 @@ let routeElevationCorrectionQueueRunning = false;
 let routeElevationCorrectionRetryAttempt = 0;
 
 function routeNeedsElevationCorrection(route) {
-    if (!route || !['recorded', 'imported'].includes(route.kind) || route.indoor === true
+    if (!route || !['recorded', 'imported'].includes(route.kind || 'recorded') || route.indoor === true
         || route.id === undefined || route.id === null
         || !Array.isArray(route.points) || route.points.length < 2
         || typeof MTBElevationCorrection === 'undefined'
