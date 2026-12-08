@@ -1269,6 +1269,9 @@ $('btn-import-route').addEventListener('click', async () => {
     }
     if (!requireSignedIn('Inicia sesión o crea una cuenta para importar una ruta.')) return;
     if (await saveRoute(route)) {
+        if (typeof scheduleRouteElevationCorrection === 'function') {
+            void scheduleRouteElevationCorrection(route);
+        }
         input.value = '';
         toast('Track importado y almacenado.');
     }
