@@ -311,3 +311,18 @@ test('corrected elevation ascent uses the same median-five and three-metre rule 
 
     assert.equal(clientGain.ascentM, serverGain);
 });
+
+test('missing elevation samples reset the smoothing window instead of becoming zero metres', () => {
+    const samples = [
+        { elevationM: null },
+        { elevationM: 1000 },
+        { elevationM: 1004 }
+    ];
+    const clientGain = calculateGain(samples);
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        [[42, -8, null], [42.01, -8.01, 1000], [42.02, -8.02, 1004]]
+    ]);
+
+    assert.equal(clientGain.ascentM, serverGain);
+    assert.equal(clientGain.ascentM, 0);
+});
