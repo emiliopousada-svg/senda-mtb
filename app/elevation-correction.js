@@ -359,6 +359,32 @@
         return { ascentM: Math.round(ascentM), descentM: Math.round(descentM) };
     }
 
+    async function fetchChunk(chunk, fetchImpl) {
+        const url = new URL(WCS_URL);
+        url.searchParams.set('service', 'WCS');
+        url.searchParams.set('version', '2.0.1');
+        url.searchParams.set('request', 'GetCoverage');
+        url.searchParams.set('coverageId', chunk.coverageId);
+        url.searchParams.append('subset', `x(${chunk.bounds.minX},${chunk.bounds.maxX})`);
+        url.searchParams.append('subset', `y(${chunk.bounds.minY},${chunk.bounds.maxY})`);
+        url.searchParams.set('format', 'application/asc');
+
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+        try {
+            const response = await fetchImpl(url.href, {
+                headers: { Accept: 'application/asc' },
+                ...(controller ? { signal: controller.signal } : {})
+            });
+            if (!response.ok) throw new Error(`El servicio MDT05 respondió HTTP ${response.status}.`);
+            const text = await response.text();
+            if (text.length > 2_000_000) throw new Error('El servicio MDT05 superó el límite de tamaño de respuesta.');
+            return parseAsciiCoverage(text);
+        } finally {
+            if (timer !== null) clearTimeout(timer);
+        }
+    }
+
     async function calculateIgnMdt05Correction(points, options = {}) {
         const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
         if (typeof fetchImpl !== 'function') throw new Error('No está disponible la conexión al servicio MDT05.');
