@@ -67,6 +67,7 @@ test('recalculation hook returns a bounded bicycle route and localized instructi
 
     assert.equal(route.method, 'POST');
     assert.equal(route.path, '/api/mtb/navigation/recalculate');
+    assert.equal(route.bodyLimit.limit, 4096);
     assert.equal(response.status, 200);
     assert.equal(response.body.source, 'valhalla');
     assert.equal(response.body.shape, 'encoded-route');
