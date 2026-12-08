@@ -7,6 +7,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.116] - 2026-12-08
+
+### Corregido
+* **Navegación giro a giro:** carga los auxiliares de geometría dentro del handler de PocketBase para respetar su ámbito aislado y evitar errores al calcular maniobras con Valhalla.
+
+### Validación
+* **Pruebas:** actualiza el entorno aislado de tests para cargar `navigation-utils.js`; pasan la batería completa, la compilación Android de depuración y CodeQL.
+* **PocketBase:** hooks desplegados en producción y servidor reiniciado correctamente. Queda pendiente validar las instrucciones con una ruta GPX real desde la aplicación.
+
 ## [0.2.115] - 2026-12-08
 
 ### Corregido
