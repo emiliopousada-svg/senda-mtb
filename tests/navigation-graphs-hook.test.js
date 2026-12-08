@@ -6,12 +6,15 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadHook() {
+function loadHook(graphsDir = '') {
     let route;
     const roots = [];
     const context = vm.createContext({
         __hooks: '/pb/pb_hooks',
-        $os: { dirFS(value) { roots.push(value); return { root: value }; } },
+        $os: {
+            getenv(name) { return name === 'MTB_GRAPHS_DIR' ? graphsDir : ''; },
+            dirFS(value) { roots.push(value); return { root: value }; }
+        },
         routerAdd(method, routePath, handler) {
             route = { method, path: routePath, handler };
         }
@@ -31,9 +34,9 @@ function request(pathValue) {
     };
 }
 
-test('graph hook serves only catalog and published graph file paths from its public data directory', () => {
+test('graph hook serves only catalog and published graph file paths from a private directory', () => {
     const { route, roots } = loadHook();
-    const root = '/pb/pb_hooks/../pb_public/routing-graphs';
+    const root = '/pb/pb_hooks/../pb_graphs';
 
     assert.equal(route.method, 'GET');
     assert.equal(route.path, '/api/mtb/navigation/graphs/{path...}');
@@ -72,4 +75,14 @@ test('graph hook rejects traversal and unsupported files', () => {
         assert.equal(route.handler(request(pathValue)).status, 404, pathValue);
     }
     assert.deepEqual(roots, []);
+});
+
+test('graph hook supports an explicitly configured private graph directory', () => {
+    const { route, roots } = loadHook('/volume1/docker/mtbpro/pb_graphs');
+    assert.deepEqual(route.handler(request('catalog.json')), {
+        status: 200,
+        root: '/volume1/docker/mtbpro/pb_graphs',
+        filename: 'catalog.json'
+    });
+    assert.deepEqual(roots, ['/volume1/docker/mtbpro/pb_graphs']);
 });
