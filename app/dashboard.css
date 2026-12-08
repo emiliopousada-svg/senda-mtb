@@ -2548,3 +2548,55 @@ button:focus-visible {
         padding: 8px 3px;
     }
 }
+
+
+/* Selección de destino del planificador offline: deja el mapa libre para tocar. */
+#page-map.route-planner-picking-destination .map-live-banner,
+#page-map.route-planner-picking-destination #ride-status,
+#page-map.route-planner-picking-destination .map-bottom-panel,
+#page-map.route-planner-picking-destination .map-zoom-controls,
+#page-map.route-planner-picking-destination .side-controls,
+#page-map.route-planner-picking-destination #map-panel-toggle,
+#page-map.route-planner-picking-destination #gps-center-indicator {
+    display: none !important;
+}
+
+#route-planner-pick-prompt {
+    position: absolute;
+    z-index: 1100;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 11px 14px;
+    border: 1px solid rgba(255, 157, 34, .55);
+    border-radius: 14px;
+    color: #fff;
+    background: rgba(15, 19, 24, .96);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .38);
+    pointer-events: auto;
+}
+
+#route-planner-pick-prompt span {
+    min-width: 0;
+    font-size: .88rem;
+    font-weight: 750;
+}
+
+#route-planner-pick-prompt button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid rgba(255, 255, 255, .22);
+    border-radius: 999px;
+    color: #fff;
+    background: rgba(255, 255, 255, .1);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 750;
+}
