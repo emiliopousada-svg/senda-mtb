@@ -334,7 +334,7 @@ test('pending elevation correction scans recorded and imported routes in bounded
     assert.ok(savedRoutes[0].elevationCorrection);
     assert.ok(savedRoutes[1].elevationCorrection);
     assert.equal(savedRoutes[3].elevationCorrection, undefined);
-    assert.equal(context.needsCorrection(savedRoutes[6]), true);
+    assert.equal(context.needsCorrection(savedRoutes[4]), true);
     assert.deepEqual(timers.map(timer => timer.delay), [30_000]);
 });
 
