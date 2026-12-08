@@ -149,7 +149,7 @@ async function routingGraphCacheFile(cache, url, expectedSha256, signal) {
         if (cachedHash === normalizedExpectedSha256) return false;
         await cache.delete(url);
     }
-    const response = await fetch(url, { signal, cache: 'reload' });
+    const response = await fetch(url, { signal, cache: 'no-store' });
     if (response.status !== 200 || response.type === 'opaque') {
         throw new Error('El servidor no entregó un archivo de grafo completo.');
     }
@@ -190,6 +190,29 @@ async function routingGraphCleanupFailedAttempt(cache, fileUrls, installed, mani
     if (installed && installed.manifestUrl === manifestUrl) return false;
     await Promise.all(fileUrls.map(url => cache.delete(url)));
     return true;
+}
+
+async function routingGraphCleanupOldReleases(cache, region, currentRelease) {
+    const safeRegion = String(region || '').trim();
+    const safeRelease = String(currentRelease || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/i.test(safeRegion)
+        || !/^[a-z0-9][a-z0-9._-]{0,80}$/i.test(safeRelease)
+        || !cache || typeof cache.keys !== 'function') return 0;
+
+    const regionPath = new URL(
+        `api/mtb/navigation/graphs/${safeRegion}/`,
+        location.origin
+    ).pathname;
+    const entries = await cache.keys();
+    let removed = 0;
+    for (const request of entries) {
+        const url = new URL(request.url || request, location.origin);
+        if (url.origin !== location.origin || !url.pathname.startsWith(regionPath)) continue;
+        const relativePath = url.pathname.slice(regionPath.length);
+        const release = relativePath.split('/')[0];
+        if (release && release !== safeRelease && await cache.delete(request)) removed++;
+    }
+    return removed;
 }
 
 async function routingGraphAwaitWorkers(workers, controller) {
@@ -320,6 +343,11 @@ async function downloadRoutingGraph() {
             headers: { 'Content-Type': 'application/json' }
         }));
         downloadSucceeded = true;
+        try {
+            await routingGraphCleanupOldReleases(cache, region, entry.release);
+        } catch (cleanupError) {
+            console.warn('No se pudieron eliminar las versiones antiguas del grafo:', cleanupError);
+        }
         routingGraphSetProgress(`Grafo offline listo (${formatOfflineBytes(totalBytes)}).`, null);
         toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
     } catch (error) {
