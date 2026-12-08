@@ -13,11 +13,12 @@ function loadElevationHook({ valhallaUrl = 'http://valhalla:8002', heights } = {
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
         },
-        routerAdd(method, routePath, handler) {
+        routerAdd(method, routePath, handler, middleware) {
             const handlerSource = handler.toString();
             route = {
                 method,
                 path: routePath,
+                bodyLimit: middleware,
                 handler(event) {
                     const isolatedContext = vm.createContext({ ...globals, event });
                     const isolatedHandler = vm.runInContext(`(${handlerSource})`, isolatedContext);
