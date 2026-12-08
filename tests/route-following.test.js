@@ -223,6 +223,7 @@ test('real routing instructions replace geometric turns and include mapped stree
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], '/api/mtb/navigation/maneuvers');
     assert.equal(calls[0][1], 'POST');
+    assert.equal(calls[0][3].timeoutMs, 25000);
     assert.ok(calls[0][2].segments[0].points.length <= 2000);
     assert.equal(context.followedRoute.maneuvers[0].instruction, 'Gira a la derecha por Camino do Río.');
     assert.deepEqual(attribution, [false, true]);
