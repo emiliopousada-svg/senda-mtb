@@ -318,7 +318,9 @@
                 window = [];
                 reference = null;
             }
-            const altitude = sample && Number(sample.elevationM);
+            const rawAltitude = sample && sample.elevationM;
+            const altitude = rawAltitude === null || rawAltitude === undefined || rawAltitude === ''
+                ? NaN : Number(rawAltitude);
             if (!Number.isFinite(altitude) || altitude < MIN_ALTITUDE_M || altitude > MAX_ALTITUDE_M) {
                 window = [];
                 reference = null;
