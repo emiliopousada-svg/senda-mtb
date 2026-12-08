@@ -160,7 +160,7 @@ routerAdd("POST", "/api/mtb/navigation/maneuvers", (e) => {
                     shape_match: "map_snap",
                     directions_options: { units: "kilometers", language: "es-ES" }
                 }),
-                timeout: 2
+                timeout: 5
             })
             if (!response || response.statusCode < 200 || response.statusCode >= 300
                 || !response.json || !response.json.trip || !Array.isArray(response.json.trip.legs)
