@@ -5,6 +5,7 @@ let routePlannerPickingDestination = false;
 let routePlannerDestination = null;
 let routePlannerPreviewLayer = null;
 let routePlannerLastResult = null;
+let routePlannerDestinationMarker = null;
 
 function routePlannerElement(id) {
     return typeof $ === 'function' ? $(id) : document.getElementById(id);
@@ -15,12 +16,72 @@ function routePlannerStatus(message) {
     if (status) status.textContent = message;
 }
 
-function routePlannerSetDestination(point) {
-    routePlannerDestination = [Number(point.lat), Number(point.lng)];
+function routePlannerSetDestinationPicking(active) {
+    const page = routePlannerElement('page-map');
+    if (page && page.classList) {
+        page.classList.toggle('route-planner-picking-destination', active);
+    }
+
+    const existingPrompt = routePlannerElement('route-planner-pick-prompt');
+    if (active) {
+        if (existingPrompt || !page || typeof document.createElement !== 'function') return;
+        const prompt = document.createElement('div');
+        prompt.id = 'route-planner-pick-prompt';
+        prompt.className = 'route-planner-pick-prompt';
+        const message = document.createElement('span');
+        message.textContent = 'Toca en el mapa para elegir el destino';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = 'Cancelar';
+        cancel.setAttribute('aria-label', 'Cancelar selección del destino');
+        cancel.addEventListener('click', routePlannerCancelDestinationPicking);
+        prompt.append(message, cancel);
+        page.appendChild(prompt);
+    } else if (existingPrompt && typeof existingPrompt.remove === 'function') {
+        existingPrompt.remove();
+    }
+}
+
+function routePlannerCancelDestinationPicking() {
     routePlannerPickingDestination = false;
+    routePlannerSetDestinationPicking(false);
+    routePlannerStatus('Selección de destino cancelada.');
+    if (typeof goToPage === 'function') goToPage(3);
+}
+
+function routePlannerSetDestination(point) {
+    const latitude = Number(point && point.lat);
+    const longitude = Number(point && point.lng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+        || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return false;
+
+    routePlannerDestination = [latitude, longitude];
+    routePlannerPickingDestination = false;
+    routePlannerSetDestinationPicking(false);
+
+    if (typeof map !== 'undefined' && map && typeof L !== 'undefined'
+        && typeof L.circleMarker === 'function') {
+        if (routePlannerDestinationMarker && typeof map.removeLayer === 'function') {
+            map.removeLayer(routePlannerDestinationMarker);
+        }
+        routePlannerDestinationMarker = L.circleMarker(routePlannerDestination, {
+            radius: 9,
+            color: '#ffffff',
+            weight: 3,
+            fillColor: '#ff7a1a',
+            fillOpacity: 1
+        }).addTo(map);
+        if (routePlannerDestinationMarker && typeof routePlannerDestinationMarker.bindPopup === 'function') {
+            routePlannerDestinationMarker.bindPopup('Destino de la ruta');
+        }
+    }
+
     const label = routePlannerElement('route-planner-destination');
     if (label) label.textContent = `${routePlannerDestination[0].toFixed(5)}, ${routePlannerDestination[1].toFixed(5)}`;
     routePlannerStatus('Destino seleccionado. Ya puedes calcular la ruta.');
+    if (typeof toast === 'function') toast('Destino marcado en el mapa.', 3500);
+    if (typeof goToPage === 'function') goToPage(3);
+    return true;
 }
 
 function routePlannerHandleMapClick(event) {
@@ -30,8 +91,14 @@ function routePlannerHandleMapClick(event) {
 
 function routePlannerChooseDestination() {
     routePlannerPickingDestination = true;
+    routePlannerSetDestinationPicking(true);
     routePlannerStatus('Toca el punto de destino en el mapa.');
+    if (typeof following !== 'undefined') following = false;
+    if (typeof updateCenterBtn === 'function') updateCenterBtn();
     if (typeof goToPage === 'function') goToPage(0);
+    if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+        setTimeout(() => map.invalidateSize({ pan: false }), 180);
+    }
 }
 
 function routePlannerBuildCosting(activity) {
