@@ -44,10 +44,10 @@ function plannerApi() {
         };
         return element;
     };
-    const getElement = id => {
-        if (!elements.has(id)) elements.set(id, makeElement(id));
-        return elements.get(id);
-    };
+    for (const id of ['page-map', 'route-planner-status', 'route-planner-destination']) {
+        elements.set(id, makeElement(id));
+    }
+    const getElement = id => elements.get(id) || null;
     const pageCalls = [];
     const messages = [];
     const addedMarkers = [];
