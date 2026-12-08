@@ -27,6 +27,7 @@ routerAdd("GET", "/api/mtb/navigation/graphs/{path...}", (e) => {
         }
     }
 
-    const routingGraphsRoot = $os.dirFS(`${__hooks}/../pb_public/routing-graphs`)
+    const configuredDir = String($os.getenv("MTB_GRAPHS_DIR") || "").trim()
+    const routingGraphsRoot = $os.dirFS(configuredDir || `${__hooks}/../pb_graphs`)
     return e.fileFS(routingGraphsRoot, relativePath)
 })
