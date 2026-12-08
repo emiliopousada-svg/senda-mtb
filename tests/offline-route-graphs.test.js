@@ -203,7 +203,10 @@ test('graph download plans from valid cached hashes and the remaining byte count
         ['https://example.test/valid.gph', new Response('valid')],
         ['https://example.test/corrupt.gph', new Response('corrupt')]
     ]);
-    const cache = { async match(url) { return cachedFiles.get(url); } };
+    const cache = {
+        async match(url) { return cachedFiles.get(url); },
+        async delete(url) { return cachedFiles.delete(url); }
+    };
     const { routingGraphFilesToFetch } = graphContext();
     const plan = await routingGraphFilesToFetch(cache, [
         { url: 'https://example.test/valid.gph', sha256: hashes.valid, size: 100 },
