@@ -285,6 +285,7 @@ test('pending elevation correction scans recorded and imported routes in bounded
         { id: 2, kind: 'imported', points: [[42, -8], [42.01, -8.01]] },
         { id: 3, kind: 'recorded', points: [[42, -8], [42.01, -8.01]] },
         { id: 4, kind: 'imported', points: [[42, -8], [42.01, -8.01]] },
+        { id: 7, points: [[42, -8], [42.01, -8.01]] },
         { id: 5, kind: 'recorded', indoor: true, points: [[42, -8], [42.01, -8.01]] },
         {
             id: 6, kind: 'recorded', points: [[42, -8], [42.01, -8.01]],
@@ -324,7 +325,7 @@ test('pending elevation correction scans recorded and imported routes in bounded
     const start = recordingSource.indexOf('const ROUTE_ELEVATION_CORRECTION_BATCH_SIZE = 3;');
     const end = recordingSource.indexOf('\nfunction saveDraft()', start);
     vm.runInContext(
-        `${recordingSource.slice(start, end)}\nglobalThis.schedulePending = schedulePendingRouteElevationCorrections;`,
+        `${recordingSource.slice(start, end)}\nglobalThis.schedulePending = schedulePendingRouteElevationCorrections; globalThis.needsCorrection = routeNeedsElevationCorrection;`,
         context
     );
 
@@ -333,6 +334,7 @@ test('pending elevation correction scans recorded and imported routes in bounded
     assert.ok(savedRoutes[0].elevationCorrection);
     assert.ok(savedRoutes[1].elevationCorrection);
     assert.equal(savedRoutes[3].elevationCorrection, undefined);
+    assert.equal(context.needsCorrection(savedRoutes[6]), true);
     assert.deepEqual(timers.map(timer => timer.delay), [30_000]);
 });
 
