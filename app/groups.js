@@ -628,7 +628,14 @@ async function restoreGroup() {
             if (isRecording && !isPaused) {
                 publishMyLocation(true);
             } else {
-                await removeMyLiveLocation();
+                const removed = await removeMyLiveLocation({ waitForPendingPush: true, render: false });
+                if (!isCurrent()) return false;
+                if (isRecording && !isPaused) {
+                    publishMyLocation(true);
+                } else if (!removed) {
+                    $('group-status').textContent = 'No se pudo retirar la última posición compartida; se reintentará al restaurar el grupo o recuperar la conexión.';
+                    return false;
+                }
             }
             return rankingDeletesSynced === true;
         } catch (e) {
@@ -1023,7 +1030,7 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
     }
 }
 
-async function removeMyLiveLocation({ waitForPendingPush = false } = {}) {
+async function removeMyLiveLocation({ waitForPendingPush = false, render = true } = {}) {
     liveLocationConfirmedAt = 0;
     liveLocationConfirmedKey = '';
     updateGroupLiveSharingIndicator();
@@ -1073,7 +1080,7 @@ async function removeMyLiveLocation({ waitForPendingPush = false } = {}) {
             }
         }
     }
-    renderFriends();
+    if (render) renderFriends();
     return removed;
 }
 
