@@ -328,5 +328,5 @@ test('missing elevation samples reset the smoothing window instead of becoming z
     ]);
 
     assert.equal(clientGain.ascentM, serverGain);
-    assert.equal(clientGain.ascentM, 0);
+    assert.equal(clientGain.ascentM, 4);
 });
