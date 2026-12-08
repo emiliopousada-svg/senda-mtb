@@ -1352,9 +1352,6 @@ async function init() {
         await DB.open();
         if (typeof garageInitializeStorage === 'function') await garageInitializeStorage();
         savedRoutes = (await DB.all()).sort((a, b) => b.id - a.id);
-        if (typeof schedulePendingRouteElevationCorrections === 'function') {
-            void schedulePendingRouteElevationCorrections(savedRoutes);
-        }
         if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
             communityScheduleAutomaticSegmentEffortScan();
         }
