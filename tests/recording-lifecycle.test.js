@@ -243,7 +243,7 @@ test('elevation correction runs after recording without blocking or changing GPS
         syncRoutes() { calls.push(['sync']); },
         console: { warn() {} }
     });
-    const start = recordingSource.indexOf('const ROUTE_ELEVATION_CORRECTION_BATCH_SIZE = 3;');
+    const start = recordingSource.indexOf('const ROUTE_ELEVATION_CORRECTION_RETRY_BASE_MS = 30 * 1000;');
     const end = recordingSource.indexOf('\nfunction saveDraft()', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
