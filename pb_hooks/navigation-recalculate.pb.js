@@ -89,4 +89,4 @@ routerAdd("POST", "/api/mtb/navigation/recalculate", (e) => {
                 : "El servicio de recálculo no está disponible."
         })
     }
-})
+}, $apis.bodyLimit(4096))
