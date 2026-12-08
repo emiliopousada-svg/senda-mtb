@@ -248,16 +248,22 @@ async function routingGraphCleanupOldReleases(cache, region, currentRelease) {
     ).pathname;
     const entries = await cache.keys();
     const metaCache = await caches.open(ROUTING_GRAPH_META_CACHE_NAME);
-    let removed = 0;
-    for (const request of entries) {
+    const obsoleteEntries = entries.filter(request => {
         const url = new URL(request.url || request, location.origin);
-        if (url.origin !== location.origin || !url.pathname.startsWith(regionPath)) continue;
+        if (url.origin !== location.origin || !url.pathname.startsWith(regionPath)) return false;
         const relativePath = url.pathname.slice(regionPath.length);
         const release = relativePath.split('/')[0];
-        if (release && release !== safeRelease && await cache.delete(request)) {
-            removed++;
-            await routingGraphDeleteVerificationMarker(request.url || request, metaCache);
-        }
+        return Boolean(release && release !== safeRelease);
+    });
+    let removed = 0;
+    for (let offset = 0; offset < obsoleteEntries.length; offset += 200) {
+        const batch = obsoleteEntries.slice(offset, offset + 200);
+        const results = await Promise.all(batch.map(async request => {
+            const deleted = await cache.delete(request);
+            if (deleted) await routingGraphDeleteVerificationMarker(request.url || request, metaCache);
+            return deleted;
+        }));
+        removed += results.filter(Boolean).length;
     }
     return removed;
 }
