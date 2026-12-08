@@ -13,6 +13,23 @@ function loadNavigationHook({
 } = {}) {
     let route;
     const calls = [];
+    const navigationUtilsContext = vm.createContext({
+        __hooks: 'hooks',
+        module: { exports: {} },
+        require(name) {
+            if (name === 'hooks/geo_distance_utils.js') {
+                return require('../pb_hooks/geo_distance_utils.js');
+            }
+            throw new Error(`Unexpected navigation utility dependency: ${name}`);
+        }
+    });
+    const navigationUtilsFile = path.join(__dirname, '..', 'pb_hooks', 'navigation-utils.js');
+    vm.runInContext(
+        fs.readFileSync(navigationUtilsFile, 'utf8'),
+        navigationUtilsContext,
+        { filename: navigationUtilsFile }
+    );
+    const navigationUtils = navigationUtilsContext.module.exports;
     const context = vm.createContext({
         DynamicModel: class {
             constructor(defaults) { Object.assign(this, defaults); }
@@ -22,10 +39,14 @@ function loadNavigationHook({
         },
         __hooks: 'hooks',
         require(name) {
+            if (name === 'hooks/navigation-utils.js') return navigationUtils;
             if (name === 'hooks/geo_distance_utils.js') {
                 return require('../pb_hooks/geo_distance_utils.js');
             }
-            return { isNavigationRequestAllowed: () => navigationAllowed };
+            if (name === 'hooks/navigation-rate-limit.js') {
+                return { isNavigationRequestAllowed: () => navigationAllowed };
+            }
+            throw new Error(`Unexpected navigation hook dependency: ${name}`);
         },
         $os: { getenv: name => name === 'VALHALLA_URL' ? valhallaUrl : '' },
         $http: {
