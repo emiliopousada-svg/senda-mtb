@@ -66,4 +66,4 @@ routerAdd("POST", "/api/mtb/elevation/height", (e) => {
                 : "El servicio de elevación no está disponible."
         })
     }
-})
+}, $apis.bodyLimit(262144))
