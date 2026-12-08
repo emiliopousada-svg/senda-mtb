@@ -301,3 +301,13 @@ test('normalizes legacy Valhalla MDT05 metadata without retaining an unverified 
     };
     assert.equal(normalizeCorrection(legacy).source, 'Valhalla DEM');
 });
+
+test('corrected elevation ascent uses the same median-five and three-metre rule as community routes', () => {
+    const altitudes = [100, 101, 103, 104, 102, 105, 107, 106, 100, 98, 97, 101, 105];
+    const clientGain = calculateGain(altitudes.map(elevationM => ({ elevationM })));
+    const serverGain = require('../pb_hooks/community_routes_utils.js').communityRouteElevationGain([
+        altitudes.map((altitude, index) => [42 + index * 0.001, -8, altitude])
+    ]);
+
+    assert.equal(clientGain.ascentM, serverGain);
+});
