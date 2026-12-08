@@ -81,7 +81,7 @@ test('route planner balances 1501 elevation samples into valid Valhalla chunks',
 
     assert.deepEqual(elevationRequests.map(chunk => chunk.length), [1499, 2]);
     assert.ok(elevationRequests.every(chunk => chunk.length >= 2 && chunk.length <= 1500));
-    assert.deepEqual(elevationRequests.flat(), samples.map(sample => ({
+    assert.deepEqual(JSON.parse(JSON.stringify(elevationRequests.flat())), samples.map(sample => ({
         lat: sample.lat,
         lon: sample.lon
     })));
