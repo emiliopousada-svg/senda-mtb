@@ -37,12 +37,12 @@ function memoryCacheStorage() {
     };
 }
 
-function graphContext({ fetch = async () => new Response('fresh'), caches = memoryCacheStorage() } = {}) {
+function graphContext({ fetch = async () => new Response('fresh'), caches = memoryCacheStorage(), cryptoApi = crypto.webcrypto } = {}) {
     const context = vm.createContext({
         URL,
         Response,
         Uint8Array,
-        crypto: crypto.webcrypto,
+        crypto: cryptoApi,
         location: { origin: 'https://example.test' },
         document: { baseURI: 'https://example.test/' },
         window: { caches },
@@ -167,6 +167,31 @@ test('graph installer accepts uppercase SHA-256 values for cached and downloaded
         expectedHash,
         new AbortController().signal
     ), true);
+});
+
+test('verified graph cache markers avoid recalculating SHA-256 on later resumes', async () => {
+    const caches = memoryCacheStorage();
+    const cache = await caches.open('mtbpro-routing-graphs-v1');
+    const url = 'https://example.test/api/mtb/navigation/graphs/galicia/r1/tiles/0/001/001.gph';
+    const bytes = 'verified tile bytes';
+    const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+    await cache.put(url, new Response(bytes));
+
+    let digestCalls = 0;
+    const cryptoApi = {
+        subtle: {
+            async digest(...args) {
+                digestCalls++;
+                return crypto.webcrypto.subtle.digest(...args);
+            }
+        }
+    };
+    const app = graphContext({ caches, cryptoApi });
+
+    assert.equal(await app.routingGraphCachedFileMatches(cache, url, hash), true);
+    assert.equal(digestCalls, 1);
+    assert.equal(await app.routingGraphCachedFileMatches(cache, url, hash), true);
+    assert.equal(digestCalls, 1);
 });
 
 test('graph download plans from valid cached hashes and the remaining byte count', async () => {
