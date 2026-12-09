@@ -7,16 +7,17 @@ function isRetryableCloudStatus(status) {
 async function cloudApi(path, method = 'GET', body = null, options = {}) {
     const timeoutMs = typeof options === 'number' ? options : (options?.timeoutMs || CLOUD_TIMEOUT_MS);
     const server = typeof options === 'object' && options?.server ? options.server : Cloud.server;
-    const isPasswordRecoveryEndpoint = path === '/api/collections/users/request-password-reset'
+    const isPublicAuthEndpoint = path === '/api/collections/users/auth-refresh'
+        || path === '/api/collections/users/auth-with-password'
+        || path === '/api/collections/users/request-otp'
+        || path === '/api/collections/users/auth-with-otp'
+        || path === '/api/collections/users/request-password-reset'
         || path === '/api/collections/users/confirm-password-reset';
-    if (path !== '/api/collections/users/auth-refresh'
-        && path !== '/api/collections/users/auth-with-password'
-        && !isPasswordRecoveryEndpoint
-        && typeof Cloud.ensureFreshSession === 'function') {
+    if (!isPublicAuthEndpoint && typeof Cloud.ensureFreshSession === 'function') {
         await Cloud.ensureFreshSession();
     }
     const headers = {};
-    if (!isPasswordRecoveryEndpoint) {
+    if (!isPublicAuthEndpoint) {
         if (typeof options === 'object' && options?.authorization) {
             headers.Authorization = options.authorization;
         } else {
