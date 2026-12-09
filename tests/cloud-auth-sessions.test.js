@@ -2314,7 +2314,7 @@ test('logout clears only the local device session without calling the server', a
     context.renderAccount = () => {};
     context.toast = message => toasts.push(message);
     vm.runInContext(
-        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
@@ -2323,7 +2323,7 @@ test('logout clears only the local device session without calling the server', a
     assert.deepEqual(calls, []);
     assert.equal(context.Cloud.loggedIn(), false);
     assert.equal(context.Cloud.uid, '');
-    assert.match(toasts[0], /solo en este dispositivo/i);
+    assert.match(toasts[0], /cerrada en este dispositivo/i);
     assert.match(toasts[0], /datos siguen guardados/i);
 });
 
@@ -2337,7 +2337,7 @@ test('logout works offline because it does not depend on remote revocation', asy
     context.renderAccount = () => {};
     context.toast = () => {};
     vm.runInContext(
-        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
@@ -2407,7 +2407,7 @@ test('a failed group shutdown does not block device-local logout', async () => {
     context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
-        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
