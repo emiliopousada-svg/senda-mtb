@@ -800,6 +800,20 @@
                                         <button class="profile-auth-reset-link" id="acc-password-reset-request" type="button">¿Olvidaste la contraseña?</button>
                                         <p class="hint" id="acc-password-reset-request-status" role="status" aria-live="polite"></p>
                                     </form>
+                                    <form id="acc-otp-panel" class="profile-auth-form" hidden>
+                                        <h3>Verifica tu correo</h3>
+                                        <p class="hint">Hemos enviado un código de 6 cifras a <strong id="acc-otp-email"></strong>. Introdúcelo para activar tu cuenta.</p>
+                                        <div class="profile-auth-fields">
+                                            <label for="acc-otp-code">Código de verificación</label>
+                                            <input type="text" id="acc-otp-code" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                                        </div>
+                                        <p class="hint" id="acc-otp-message" role="status" aria-live="polite"></p>
+                                        <div class="profile-auth-actions">
+                                            <button class="btn" id="acc-otp-verify" type="submit">Verificar correo</button>
+                                            <button class="btn secondary" id="acc-otp-resend" type="button">Reenviar código</button>
+                                        </div>
+                                        <button class="profile-auth-reset-link" id="acc-otp-cancel" type="button">Volver al acceso</button>
+                                    </form>
                                     <form id="acc-password-reset-confirm" class="profile-auth-form" hidden>
                                         <h3>Restablecer contraseña</h3>
                                         <p class="hint">Elige una contraseña nueva para tu cuenta.</p>
@@ -1051,7 +1065,7 @@
                     <article class="dashboard-panel weekly-panel" id="dashboard-weekly-panel">
                         <div class="panel-heading"><div><span class="eyebrow">CONSTANCIA</span><h2>Tu actividad</h2></div><span class="panel-symbol blue-symbol">◉</span></div>
                         <div class="weekly-summary"><div class="weekly-ring"><span id="home-week-ride-count">0</span><small>salidas</small></div><div><strong id="home-week-activity-km">0 km</strong><span>recorridos en los últimos 7 días</span><button class="text-link" type="button" data-page="1">Ver estadísticas <span>↗</span></button></div></div>
-                        <div class="weekly-goal"><label for="home-week-goal-input">Objetivo de 7 días <span>km</span></label><input id="home-week-goal-input" type="number" min="5" max="1000" step="5" inputmode="numeric" aria-label="Objetivo de kilómetros en los últimos 7 días"><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo de 7 días"></progress><small id="home-week-goal-caption">0 de 100 km en los últimos 7 días</small></div>
+                        <div class="weekly-goal"><div class="weekly-goal-heading"><span>Objetivo semanal</span><strong id="home-week-goal-target">100 km</strong></div><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo semanal"></progress><small id="home-week-goal-caption">0 de 100 km en los últimos 7 días</small></div>
                     </article>
                 </section>
 

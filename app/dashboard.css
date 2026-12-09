@@ -479,9 +479,8 @@ body::before {
 .weekly-summary > div:last-child > span { color:#98a4b2; font-size:.65rem; }
 .weekly-summary .text-link { align-self:flex-start; margin-top:3px; font-size:.65rem; }
 .weekly-goal { display:grid; grid-template-columns:1fr auto; align-items:center; gap:5px 10px; margin:0 16px 15px; padding-top:11px; border-top:1px solid rgba(255,255,255,.07); }
-.weekly-goal label { color:#aab5c4; font-size:.67rem; font-weight:700; }
-.weekly-goal label span { color:#768496; }
-.weekly-goal input { width:70px; min-height:32px; padding:0 8px; border:1px solid rgba(255,255,255,.12); border-radius:8px; background:#10151c; color:#f1f5fa; font-size:.72rem; text-align:right; }
+.weekly-goal-heading { display:flex; align-items:center; justify-content:space-between; color:#aab5c4; font-size:.67rem; font-weight:700; }
+.weekly-goal-heading strong { color:#f1f5fa; font-size:.72rem; font-variant-numeric:tabular-nums; }
 .weekly-goal progress { grid-column:1/-1; width:100%; height:7px; overflow:hidden; border:0; border-radius:99px; background:#262f3a; accent-color:var(--mtb-orange); }
 .weekly-goal progress::-webkit-progress-bar { border-radius:99px; background:#262f3a; }
 .weekly-goal progress::-webkit-progress-value { border-radius:99px; background:linear-gradient(90deg,#ff761f,#ffad57); }

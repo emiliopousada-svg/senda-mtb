@@ -790,10 +790,10 @@ function statsRenderDashboard() {
     const moving = $('home-week-time');
     const speed = $('home-week-speed');
     if (distance) distance.textContent = `${summary.distanceKm.toFixed(1)} km`;
-    const goalInput = $('home-week-goal-input');
     let goal = Number(localStorage.getItem('mtb_pro_weekly_goal_km'));
     if (!Number.isFinite(goal) || goal < 5 || goal > 1000) goal = 100;
-    if (goalInput && document.activeElement !== goalInput) goalInput.value = String(goal);
+    const goalTarget = $('home-week-goal-target');
+    if (goalTarget) goalTarget.textContent = `${goal} km`;
     const goalProgress = $('home-week-goal-progress');
     const goalCaption = $('home-week-goal-caption');
     if (goalProgress) {
@@ -1473,13 +1473,6 @@ function initCharts() {
         button.addEventListener('click', () => setStatsSlide(button.dataset.statsSlide)));
     $('stats-power-ftp').addEventListener('change', statsSavePreferences);
     $('stats-hr-max-config').addEventListener('change', statsSaveHeartRateMax);
-    $('home-week-goal-input')?.addEventListener('change', event => {
-        const value = Math.max(5, Math.min(1000, Math.round(Number(event.target.value) || 100)));
-        event.target.value = String(value);
-        localStorage.setItem('mtb_pro_weekly_goal_km', String(value));
-        if (typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
-        statsRenderDashboard();
-    });
     $('stats-profile-route').addEventListener('change', () => {
         const route = savedRoutes.find(item => String(item.id) === $('stats-profile-route').value);
         statsRenderSelectedMtbRoute(route ? statsAnalyzeRoute(route) : null);

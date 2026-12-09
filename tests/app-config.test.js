@@ -253,3 +253,10 @@ test('Android release mantiene R8 habilitado', () => {
     const gradle = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
     assert.match(gradle, /release\s*\{[\s\S]*?minifyEnabled true/);
 });
+
+test('Android release se bloquea sin configuración de firma', () => {
+    const gradle = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
+    assert.match(gradle, /gradle\.taskGraph\.whenReady/);
+    assert.match(gradle, /hasReleaseTask\s*&&\s*!useReleaseSigning/);
+    assert.match(gradle, /Release builds require complete MTB_SIGNING_\* configuration/);
+});

@@ -522,7 +522,7 @@ test('home performance chart changes bucket labels and count for the selected pe
     const buttons = [periodButton('weekly'), periodButton('monthly')];
     const elements = new Map([
         'home-week-distance', 'home-week-ascent', 'home-week-time', 'home-week-speed',
-        'home-week-goal-input', 'home-week-goal-progress', 'home-week-goal-caption',
+        'home-week-goal-target', 'home-week-goal-progress', 'home-week-goal-caption',
         'home-week-rides', 'home-week-ride-count', 'home-week-activity-km',
         'home-performance-title', 'home-performance-foot-label', 'home-distance-chart'
     ].map(id => [id, {
@@ -574,6 +574,10 @@ test('home performance chart changes bucket labels and count for the selected pe
     assert.equal(chart.data.labels.length, 7);
     assert.equal(elements.get('home-performance-title').textContent, 'Rendimiento semanal');
     assert.equal(elements.get('home-performance-foot-label').textContent, 'Salidas en los últimos 7 días');
+    assert.equal(elements.get('home-week-goal-target').textContent, '100 km');
+    assert.equal(elements.get('home-week-goal-progress').max, 100);
+    assert.equal(elements.get('home-week-goal-progress').value, 8);
+    assert.match(elements.get('home-week-goal-caption').textContent, /8\.0 de 100 km en los últimos 7 días/);
     assert.equal(chart.data.datasets[0].data.reduce((sum, value) => sum + value, 0),
         context.statsDashboardWeeklyRides().reduce((sum, route) => sum + route.distanceKm, 0));
 
@@ -585,6 +589,19 @@ test('home performance chart changes bucket labels and count for the selected pe
     assert.equal(elements.get('home-performance-title').textContent, 'Rendimiento mensual');
     assert.equal(elements.get('home-performance-foot-label').textContent, 'Salidas este mes');
     assert.equal(elements.get('home-distance-chart')['aria-label'], 'Distancia recorrida por semana este mes');
+});
+
+test('home shows goal status as read-only and has no goal editor', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const home = html.slice(html.indexOf('<div class="page dashboard-page" id="page-home">'),
+        html.indexOf('<div class="page cockpit-page" id="page-cockpit">'));
+    const goalPanel = home.match(/<div class="weekly-goal">([\s\S]*?)<\/div>\s*<\/article>/);
+
+    assert.ok(goalPanel);
+    assert.match(goalPanel[1], /id="home-week-goal-target"/);
+    assert.match(goalPanel[1], /id="home-week-goal-progress"/);
+    assert.match(goalPanel[1], /id="home-week-goal-caption"/);
+    assert.doesNotMatch(goalPanel[1], /<input\b|<select\b|contenteditable/i);
 });
 
 test('dashboard weekly range includes recent rides from the prior calendar week', () => {
