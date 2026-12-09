@@ -670,17 +670,11 @@ async function accAuth(register) {
                 email, password: pass, passwordConfirm: pass
             }, { server });
             ensureAuthServer(server, authGeneration);
-            const otp = await cloudApi('/api/collections/users/request-otp', 'POST', { email }, { server });
-            ensureAuthServer(server, authGeneration);
-            savePendingAccountOtp({
-                email, otpId: otp?.otpId || '', server, homeLocation, createdAt: Date.now()
-            });
+            savePendingAccountOtp({ email, otpId: '', server, homeLocation, createdAt: Date.now() });
             $('acc-pass').value = '';
             renderAccount();
+            await requestAccountOtp();
             $('acc-otp-code')?.focus();
-            $('acc-otp-message').textContent = otp?.otpId
-                ? 'Hemos enviado un código a tu correo. Introdúcelo para verificar la cuenta.'
-                : 'La cuenta está creada. Pulsa «Reenviar código» para solicitar uno.';
             return;
         }
 
@@ -703,13 +697,14 @@ async function accAuth(register) {
 }
 
 async function completeAccountSession(auth, register, server, authGeneration, homeLocation) {
+    let syncOutboxUnavailable = false;
     if (!auth.token || !auth.record || !auth.record.id) {
         throw new Error('El servidor no devolvió una sesión válida.');
     }
     if (!await Cloud.setSession(auth.record, auth.token, authGeneration)) {
         throw new Error('La sesión cambió durante el inicio de sesión. Vuelve a intentarlo.');
     }
-        accountPasswordResetMode = false;
+    accountPasswordResetMode = false;
     const sessionGeneration = Cloud.authGeneration;
     if (homeLocation && typeof profileSetPendingAccountLocation === 'function') {
         profileSetPendingAccountLocation(auth.record.id, homeLocation);
@@ -763,11 +758,7 @@ async function completeAccountSession(auth, register, server, authGeneration, ho
     const poisSynced = await syncSharedPois(true);
     ensureAuthContext(server, sessionGeneration, auth.record.id);
     toast(register
-        ? auth.record.verified
-            ? '✅ Cuenta creada'
-            : verificationRequestError
-                ? 'Cuenta creada, pero no se pudo enviar el correo de verificación. Usa «Reenviar correo» o inténtalo más tarde.'
-                : 'Cuenta creada. Confirma tu correo para escribir en la comunidad.'
+        ? '✅ Cuenta creada y correo verificado'
         : auth.record.verified
             ? '✅ Sesión iniciada'
             : 'Sesión iniciada. Verifica tu correo para participar en la comunidad.');
@@ -862,7 +853,7 @@ async function verifyAccountOtp(event) {
         await completeAccountSession(auth, true, server, generation, pending.homeLocation || '');
     } catch (error) {
         console.warn('No se pudo verificar el código OTP:', error);
-        status.textContent = error.status === 400
+        status.textContent = error.status === 400 || error.status === 401
             ? 'El código no es válido o ha caducado. Solicita otro e inténtalo de nuevo.'
             : (error.message || 'No se pudo verificar el correo.');
     } finally {
