@@ -7,6 +7,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.118] - 2026-12-09
+
+### Corregido
+- Eliminado el limite artificial de 90 km/h en GPS y sensores Bluetooth; se mantienen los filtros de precision y los controles de discontinuidad de la grabacion.
+
 ## [0.2.117] - 2026-12-08
 
 ### Corregido
