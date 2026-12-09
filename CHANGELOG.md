@@ -7,6 +7,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.117] - 2026-12-08
+
+### Corregido
+- Corregida la selección del destino en el planificador de rutas.
+
+
 ## [0.2.116] - 2026-12-08
 
 ### Corregido
