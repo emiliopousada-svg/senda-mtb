@@ -154,3 +154,8 @@ Los tracks comunitarios son datos públicos. El hook de rutas comunitarias recor
 
 Antes de conectar un servidor nuevo, prueba las reglas con dos cuentas distintas, un usuario anónimo, un miembro y un no miembro de grupo, y un administrador de grupo. Confirma que un usuario no pueda leer/modificar datos privados de otro.
 
+
+
+### Verificación de cuentas nuevas mediante OTP
+
+El cliente crea la cuenta con correo y contraseña, solicita un código de un solo uso y no inicia sesión ni sincroniza datos hasta que PocketBase valida el código. En **Collections > users > Options**, activa **One-time password (OTP)** además de mantener habilitada la autenticación por contraseña. La configuración SMTP de **Settings > Mail settings** debe estar operativa y la plantilla OTP debe incluir el código. PocketBase usa por defecto códigos de 8 cifras con una validez de 3 minutos; la app solicita uno nuevo si caduca. La API utilizada es POST /api/collections/users/request-otp y POST /api/collections/users/auth-with-otp; la segunda devuelve el token y el registro autenticado y marca el correo como verificado. Mantén activados los límites de tasa de PocketBase para las solicitudes OTP y prueba envío, código incorrecto, caducidad, reenvío y login posterior con contraseña en staging antes de publicar.
