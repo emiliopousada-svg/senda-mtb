@@ -830,8 +830,8 @@ async function verifyAccountOtp(event) {
         status.textContent = 'Solicita primero un código nuevo.';
         return;
     }
-    if (!/^\d{6}$/.test(code)) {
-        status.textContent = 'Introduce el código de 6 cifras que recibiste por correo.';
+    if (!/^\d{8}$/.test(code)) {
+        status.textContent = 'Introduce el código de 8 cifras que recibiste por correo.';
         codeInput?.focus();
         return;
     }
