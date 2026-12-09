@@ -2530,3 +2530,68 @@ test('a failed group shutdown leaves the local session intact', async () => {
     assert.equal(context.Cloud.loggedIn(), true);
     assert.equal(context.localStorage.getItem('mtb_pro_group_joined'), 'group-a');
 });
+
+
+test('cloud API OTP endpoints do not refresh or attach an existing session', async () => {
+    const calls = [];
+    const requests = [];
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() { calls.push('refresh'); throw new Error('stale session'); },
+            async getSessionToken() { calls.push('token'); throw new Error('stale session'); }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        fetch: async (url, options) => {
+            requests.push({ path: new URL(url).pathname, authorization: options.headers.Authorization });
+            return { ok: true, status: 200, json: async () => ({ otpId: 'otp-id', token: 'auth-token', record: { id: 'user-1' } }) };
+        }
+    });
+    loadCloudApi(context);
+
+    await context.cloudApi('/api/collections/users/request-otp', 'POST', { email: 'rider@example.com' });
+    await context.cloudApi('/api/collections/users/auth-with-otp', 'POST', { otpId: 'otp-id', password: '12345678' });
+
+    assert.deepEqual(calls, []);
+    assert.deepEqual(requests, [
+        { path: '/api/collections/users/request-otp', authorization: undefined },
+        { path: '/api/collections/users/auth-with-otp', authorization: undefined }
+    ]);
+});
+
+test('auth-refresh keeps its bearer token while skipping recursive session refresh', async () => {
+    const calls = [];
+    let requestOptions;
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() { calls.push('refresh'); },
+            async getSessionToken() { calls.push('token'); return 'current-token'; }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        fetch: async (_url, options) => {
+            requestOptions = options;
+            return { ok: true, status: 200, json: async () => ({}) };
+        }
+    });
+    loadCloudApi(context);
+
+    await context.cloudApi('/api/collections/users/auth-refresh', 'POST');
+
+    assert.deepEqual(calls, ['token']);
+    assert.equal(requestOptions.headers.Authorization, 'current-token');
+});
