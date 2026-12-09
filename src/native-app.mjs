@@ -40,6 +40,10 @@ export function addBackButtonListener(listener) {
     return App.addListener('backButton', listener);
 }
 
+export function addAppUrlOpenListener(listener) {
+    return App.addListener('appUrlOpen', listener);
+}
+
 export function exitApp() {
     return App.exitApp();
 }

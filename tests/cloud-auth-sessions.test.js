@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+const root = path.join(__dirname, '..');
 const cloudSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud.js'), 'utf8');
 const cloudApiSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-api.js'), 'utf8');
 const routeSyncSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-routes-sync.js'), 'utf8');
@@ -1965,6 +1966,30 @@ test('password reset token is read from the URL fragment and removed from browse
     assert.deepEqual(replacedUrls, ['/profile?tab=account']);
     assert.deepEqual(visitedPages, [4]);
     assert.equal(vm.runInContext('accountPasswordResetToken', context), 'opaque-token');
+});
+
+test('Android password reset custom link opens the confirmation screen', () => {
+    const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
+
+    context.initializeAccountPasswordReset('sendamtb://password-reset?token=android-token');
+
+    assert.equal(elements.get('acc-password-reset-confirm').hidden, false);
+    assert.equal(elements.get('acc-form').hidden, true);
+    assert.deepEqual(replacedUrls, []);
+    assert.deepEqual(visitedPages, [4]);
+    assert.equal(vm.runInContext('accountPasswordResetToken', context), 'android-token');
+});
+
+test('Android manifest declares the password reset custom URL', () => {
+    const manifest = fs.readFileSync(
+        path.join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+        'utf8'
+    );
+
+    assert.match(manifest, /android\.intent\.action\.VIEW/);
+    assert.match(manifest, /android\.intent\.category\.BROWSABLE/);
+    assert.match(manifest, /android:scheme="sendamtb"/);
+    assert.match(manifest, /android:host="password-reset"/);
 });
 
 test('registration does not require profile or avatar controls', async () => {

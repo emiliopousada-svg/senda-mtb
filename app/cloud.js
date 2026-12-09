@@ -912,15 +912,35 @@ function leaveAccountPasswordResetMode() {
     $('acc-email').focus();
 }
 
-function initializeAccountPasswordReset() {
-    const url = new URL(window.location.href);
-    const token = new URLSearchParams(url.hash.slice(1)).get('password-reset');
+function extractAccountPasswordResetToken(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl) return '';
+    try {
+        const url = new URL(rawUrl);
+        const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+        return hashParams.get('password-reset')
+            || hashParams.get('token')
+            || url.searchParams.get('password-reset')
+            || url.searchParams.get('token')
+            || '';
+    } catch (error) {
+        return '';
+    }
+}
+
+function initializeAccountPasswordReset(rawUrl) {
+    const sourceUrl = typeof rawUrl === 'string' && rawUrl
+        ? rawUrl
+        : window.location.href;
+    const url = new URL(sourceUrl);
+    const token = extractAccountPasswordResetToken(sourceUrl);
     if (!token) return;
 
     accountPasswordResetToken = token;
     accountPasswordResetGeneration++;
     accountPasswordResetMode = true;
-    history.replaceState(history.state, '', `${url.pathname}${url.search}`);
+    if (!rawUrl || rawUrl === window.location.href) {
+        history.replaceState(history.state, '', `${url.pathname}${url.search}`);
+    }
     $('acc-form').hidden = true;
     $('acc-password-reset-confirm').hidden = false;
     goToPage(4);
@@ -1279,6 +1299,14 @@ function initAccount() {
     $('acc-password-reset-confirm').addEventListener('submit', confirmAccountPasswordReset);
     $('acc-password-reset-back').addEventListener('click', leaveAccountPasswordResetMode);
     initializeAccountPasswordReset();
+    if (typeof MTBNativeApp !== 'undefined'
+        && typeof MTBNativeApp.addAppUrlOpenListener === 'function') {
+        MTBNativeApp.addAppUrlOpenListener(event => {
+            if (event && typeof event.url === 'string') {
+                initializeAccountPasswordReset(event.url);
+            }
+        });
+    }
     $('acc-register').addEventListener('click', () => accAuthOnce(true));
     $('acc-resend-verification').addEventListener('click', resendAccountVerification);
     $('acc-check-verification').addEventListener('click', refreshAccountVerification);

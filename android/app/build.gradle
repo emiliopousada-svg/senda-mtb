@@ -40,6 +40,15 @@ if (configuredSigningValues != 0 && configuredSigningValues != signingEnv.size()
 
 def useReleaseSigning = configuredSigningValues == signingEnv.size()
 
+gradle.taskGraph.whenReady { taskGraph ->
+    def hasReleaseTask = taskGraph.allTasks.any { task ->
+        task.name.toLowerCase().contains('release')
+    }
+    if (hasReleaseTask && !useReleaseSigning) {
+        throw new GradleException('Release builds require complete MTB_SIGNING_* configuration')
+    }
+}
+
 android {
     namespace = "com.emiliopousada.sendamtb"
     compileSdk = rootProject.ext.compileSdkVersion
