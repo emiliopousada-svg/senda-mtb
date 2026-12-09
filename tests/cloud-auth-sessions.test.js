@@ -2397,7 +2397,7 @@ test('only one logout can wait for group shutdown at a time', async () => {
     await firstLogout;
 });
 
-test('a failed group shutdown leaves the local session intact', async () => {
+test('a failed group shutdown does not block device-local logout', async () => {
     const { context } = cloudContext();
     context.Cloud.setSession({ id: 'user-a', groupCode: 'group-a' });
     context.localStorage.setItem('mtb_pro_group_joined', 'group-a');
@@ -2407,14 +2407,13 @@ test('a failed group shutdown leaves the local session intact', async () => {
     context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
         context
     );
 
-    await assert.rejects(context.logoutCloudAccount(), /group unavailable/);
+    await context.logoutCloudAccount();
 
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.localStorage.getItem('mtb_pro_group_joined'), 'group-a');
+    assert.equal(context.Cloud.loggedIn(), false);
 });
 
 
