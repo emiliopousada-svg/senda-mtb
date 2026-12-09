@@ -1,6 +1,6 @@
 ﻿# PocketBase para senda-mtb
 
-La instancia independiente de senda-mtb está publicada en `https://mtbpro.ddns.net` y es el servidor por defecto de la aplicación. No importes bases de datos, cuentas, ubicaciones, rutas ni rankings del proyecto senda-mtb.
+La instancia PocketBase propia de senda-mtb está publicada en `https://mtbpro.ddns.net` y es el servidor por defecto de la aplicación. No reutilices bases de datos, cuentas, ubicaciones, rutas, rankings ni credenciales de instalaciones antiguas, otras aplicaciones o entornos de prueba.
 
 ### Duración de sesiones
 
@@ -159,3 +159,7 @@ Antes de conectar un servidor nuevo, prueba las reglas con dos cuentas distintas
 ### Verificación de cuentas nuevas mediante OTP
 
 El cliente crea la cuenta con correo y contraseña, solicita un código de un solo uso y no inicia sesión ni sincroniza datos hasta que PocketBase valida el código. En **Collections > users > Options**, activa **One-time password (OTP)** además de mantener habilitada la autenticación por contraseña. La configuración SMTP de **Settings > Mail settings** debe estar operativa y la plantilla OTP debe incluir el código. La instancia está configurada para enviar códigos de 6 cifras (no uses el valor predeterminado de 8); la app solicita uno nuevo si caduca. La API utilizada es POST /api/collections/users/request-otp y POST /api/collections/users/auth-with-otp; la segunda devuelve el token y el registro autenticado y marca el correo como verificado. Mantén activados los límites de tasa de PocketBase para las solicitudes OTP y prueba envío, código incorrecto, caducidad, reenvío y login posterior con contraseña en staging antes de publicar.
+
+### Cierre de sesión por dispositivo
+
+En la versión `0.2.119`, el botón de cerrar sesión borra la sesión únicamente en el dispositivo o pestaña actual mediante la limpieza local del cliente. El flujo intenta detener la compartición de ubicación del grupo, pero ese paso es de mejor esfuerzo y no bloquea el cierre si el teléfono está sin conexión. El cierre normal no llama al endpoint `/api/mtb/account/logout` ni rota el `tokenKey`; por tanto, otras sesiones siguen activas hasta su expiración o revocación independiente. Las rutas, el perfil y el resto de datos ya sincronizados no se borran de PocketBase. No confundas este cierre local con la eliminación de la cuenta.
