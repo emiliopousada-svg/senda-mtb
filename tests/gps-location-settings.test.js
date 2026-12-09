@@ -11,7 +11,6 @@ const {
     GPS_MAX_TRACK_GAP_MS,
     GPS_MAX_ACC_M,
     GPS_MIN_STEP_M,
-    GPS_MAX_SPEED_MS,
     resolveGpsSpeedKmh
 } = require('../app/gps.js');
 
@@ -283,10 +282,8 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
         const context = vm.createContext({
             MAX_ACC_M: 30,
             MIN_STEP_M: 4,
-            MAX_SPEED_MS: 25,
             GPS_MAX_ACC_M,
             GPS_MIN_STEP_M,
-            GPS_MAX_SPEED_MS,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
@@ -348,7 +345,6 @@ test('poor-accuracy GPS fixes do not update route progress or trigger deviation 
         MAX_ACC_M: 30,
         GPS_MAX_ACC_M,
         GPS_MIN_STEP_M,
-        GPS_MAX_SPEED_MS,
         GPS_MAX_TRACK_GAP_MS,
         isRecording: false,
         isPaused: false,
@@ -410,9 +406,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             MAX_ACC_M: 30,
             GPS_MAX_ACC_M,
             GPS_MIN_STEP_M,
-            GPS_MAX_SPEED_MS,
             MIN_STEP_M: 4,
-            MAX_SPEED_MS: 25,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
