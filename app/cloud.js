@@ -1078,7 +1078,12 @@ async function logoutCloudAccount() {
     const sameAuthContext = () => Cloud.server === server && Cloud.uid === uid
         && Cloud.authGeneration === generation;
     try {
-        await stopGroup();
+        try { await stopGroup(); }
+        catch (error) {
+            // Group sharing shutdown is best-effort; local logout must still work
+            // when the device is offline or the group endpoint is unavailable.
+            console.warn('No se pudo detener la compartición del grupo antes de cerrar sesión:', error);
+        }
         if (!sameAuthContext()) return;
         // Logout is deliberately device-local: do not revoke or refresh the
         // PocketBase token, so other devices remain signed in.
