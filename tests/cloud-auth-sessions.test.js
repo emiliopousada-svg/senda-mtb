@@ -1820,36 +1820,26 @@ test('a queued sync for the same account runs once after the current sync', asyn
     assert.equal(inventoryCalls, 2);
 });
 
-test('registration sends only email and password credentials', async () => {
+test('registration creates the account and requests a six-digit OTP without starting a session', async () => {
     const calls = [];
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
-        if (requestPath === '/api/collections/users/request-verification') return {};
-        if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: '' } };
-        }
+        if (requestPath === '/api/collections/users/request-otp') return { otpId: 'otp-1' };
         throw new Error(`Unexpected request: ${requestPath}`);
     });
     const fields = new Map([
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }]
+        ['acc-pass', { value: 'secure-password' }],
+        ['acc-otp-message', { textContent: '' }],
+        ['acc-otp-resend', { disabled: false }]
     ]);
     context.$ = id => fields.get(id) || null;
     context.Cloud.clearSession = function () {
         this.sessionActive = false;
         this.authGeneration++;
     };
-    context.renderAccountProfile = () => {};
-    context.syncPendingAccountAvatar = async () => {};
-    context.syncCloudPreferences = async () => {};
-    let nicknameSetupShown = false;
-    context.renderAccount = () => { nicknameSetupShown = !context.Cloud.nickname; };
-    context.restoreGroup = async () => {};
-    context.syncRoutes = () => {};
-    context.syncSharedPois = async () => true;
-    context.pendingSharedPoiCount = () => 0;
-    context.poiSyncPendingMessage = () => '';
+    context.renderAccount = () => {};
     context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
@@ -1859,16 +1849,16 @@ test('registration sends only email and password credentials', async () => {
 
     await context.accAuth(true);
 
-    assert.equal(calls.length, 3);
-    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls.length, 2);
     assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
         email: 'rider@example.com',
         password: 'secure-password',
         passwordConfirm: 'secure-password'
     });
-    assert.equal(calls[1].requestPath, '/api/collections/users/request-verification');
-    assert.equal(calls[1].body.email, 'rider@example.com');
-    assert.equal(nicknameSetupShown, true);
+    assert.equal(calls[1].requestPath, '/api/collections/users/request-otp');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), { email: 'rider@example.com' });
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.equal(fields.get('acc-otp-message').textContent, 'Código enviado. Revisa también la carpeta de spam.');
 });
 
 test('password reset request uses the standard endpoint without revealing whether the email exists', async () => {
@@ -2012,35 +2002,25 @@ test('registration does not require profile or avatar controls', async () => {
     });
 });
 
-test('registration remains usable when verification email delivery fails and reports the failure', async () => {
+test('registration remains pending and reports OTP delivery failure without logging in', async () => {
     const calls = [];
-    const toasts = [];
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
-        if (requestPath === '/api/collections/users/request-verification') {
+        if (requestPath === '/api/collections/users/request-otp') {
             throw Object.assign(new Error('SMTP unavailable'), { status: 500 });
-        }
-        if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider', verified: false } };
         }
         throw new Error(`Unexpected request: ${requestPath}`);
     });
     const fields = new Map([
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }]
+        ['acc-pass', { value: 'secure-password' }],
+        ['acc-otp-message', { textContent: '' }],
+        ['acc-otp-resend', { disabled: false }]
     ]);
     context.$ = id => fields.get(id) || null;
-    context.renderAccountProfile = () => {};
-    context.syncPendingAccountAvatar = async () => {};
-    context.syncCloudPreferences = async () => {};
     context.renderAccount = () => {};
-    context.restoreGroup = async () => {};
-    context.syncRoutes = () => {};
-    context.syncSharedPois = async () => true;
-    context.pendingSharedPoiCount = () => 0;
-    context.poiSyncPendingMessage = () => '';
-    context.toast = message => toasts.push(message);
+    context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
         sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
@@ -2051,12 +2031,10 @@ test('registration remains usable when verification email delivery fails and rep
 
     assert.deepEqual(calls.map(call => call.requestPath), [
         '/api/collections/users/records',
-        '/api/collections/users/request-verification',
-        '/api/collections/users/auth-with-password'
+        '/api/collections/users/request-otp'
     ]);
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.Cloud.emailVerified, false);
-    assert.match(toasts[0], /no se pudo enviar el correo de verificación/i);
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.match(fields.get('acc-otp-message').textContent, /no se pudo enviar el código/i);
 });
 
 test('login does not report success when the session changes during outbox flush', async () => {
