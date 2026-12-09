@@ -4,7 +4,7 @@
 // ============================================================
 const GPS_MAX_ACC_M = typeof MAX_ACC_M !== 'undefined' ? MAX_ACC_M : 30;
 const GPS_MIN_STEP_M = typeof MIN_STEP_M !== 'undefined' ? MIN_STEP_M : 4;
-const GPS_MAX_SPEED_MS = typeof MAX_SPEED_MS !== 'undefined' ? MAX_SPEED_MS : 25;
+
 const GPS_MAX_TRACK_GAP_MS = 120000;
 const GPS_SIGNAL_STALE_MS = 15000;
 const geoDist = typeof dist === 'function'
@@ -242,7 +242,7 @@ function gpsSpeedFromFix(position, timestamp, accuracy) {
 
     lastGpsSpeedFix = { position, timestamp };
     const speedMs = distance / elapsedSeconds;
-    if (!Number.isFinite(speedMs) || speedMs > GPS_MAX_SPEED_MS) {
+    if (!Number.isFinite(speedMs)) {
         gpsDerivedSpeedKmh = 0;
         gpsDerivedSpeedAt = Date.now();
         return 0;
@@ -254,9 +254,9 @@ function gpsSpeedFromFix(position, timestamp, accuracy) {
 
 function resolveGpsSpeedKmh(nativeSpeedMs, derivedSpeedKmh, nativeSpeedIsValid) {
     const nativeValid = nativeSpeedIsValid === true
-        && Number.isFinite(nativeSpeedMs) && nativeSpeedMs >= 0 && nativeSpeedMs <= GPS_MAX_SPEED_MS;
+        && Number.isFinite(nativeSpeedMs) && nativeSpeedMs >= 0;
     const derivedValid = Number.isFinite(derivedSpeedKmh)
-        && derivedSpeedKmh >= 0 && derivedSpeedKmh <= GPS_MAX_SPEED_MS * 3.6;
+        && derivedSpeedKmh >= 0;
     const nativeKmh = nativeValid ? nativeSpeedMs * 3.6 : null;
     if (derivedValid && (nativeKmh === null || (nativeKmh < 1.8 && derivedSpeedKmh >= 1.8))) {
         return derivedSpeedKmh;
@@ -435,7 +435,7 @@ function clearGpsWatch() {
 function preferredSpeedKmh(gpsSpeed, now = Date.now()) {
     const bleSpeed = typeof currentBleSpeed !== 'undefined' ? currentBleSpeed : null;
     const bleSpeedAt = typeof currentBleSpeedAt !== 'undefined' ? currentBleSpeedAt : 0;
-    const bleSpeedFresh = Number.isFinite(bleSpeed) && bleSpeed >= 0 && bleSpeed <= 90
+    const bleSpeedFresh = Number.isFinite(bleSpeed) && bleSpeed >= 0
         && now >= bleSpeedAt && now - bleSpeedAt <= 5000;
     return bleSpeedFresh
         ? bleSpeed
@@ -773,7 +773,7 @@ function onPos(pos) {
     const gpsTimestamp = t;
     const calculatedGpsSpeed = gpsSpeedFromFix(ll, gpsTimestamp, accuracy);
     const nativeSpeedIsValid = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= GPS_MAX_ACC_M
-        && Number.isFinite(speed) && speed >= 0 && speed <= GPS_MAX_SPEED_MS;
+        && Number.isFinite(speed) && speed >= 0;
     const gpsSpeed = resolveGpsSpeedKmh(speed, calculatedGpsSpeed, nativeSpeedIsValid);
     lastGpsSpeedKmh = Number.isFinite(gpsSpeed) ? gpsSpeed : 0;
     let kmh = preferredSpeedKmh(gpsSpeed, now);
@@ -783,9 +783,7 @@ function onPos(pos) {
     if (isRecording && !isPaused && !indoorRecording && typeof recordingObserveSpeed === 'function'
         && hasPreciseFix && Number.isFinite(t) && t <= now && now - t <= 5000) {
         const validNativeSpeed = nativeSpeedIsValid;
-        const validDerivedSpeed = Number.isFinite(calculatedGpsSpeed)
-            && calculatedGpsSpeed >= 0.5
-            && calculatedGpsSpeed <= GPS_MAX_SPEED_MS * 3.6;
+        const validDerivedSpeed = Number.isFinite(calculatedGpsSpeed) && calculatedGpsSpeed >= 0.5;
         recordingObserveSpeed('gps', validNativeSpeed || validDerivedSpeed ? gpsSpeed : null, now);
     }
     const hasReliableFixGap = reliableFixGapMs > GPS_MAX_TRACK_GAP_MS;
@@ -817,7 +815,7 @@ function onPos(pos) {
         const elapsedMs = t - lastAccepted.t;
         const dt = elapsedMs / 1000;
         if (!Number.isFinite(dt) || dt <= 0) return; // timestamps repetidos, invertidos o inválidos
-        if (d / dt > GPS_MAX_SPEED_MS) return; // salto imposible
+
         const unobservedJump = elapsedMs > 120000 && d > 100;
         if (pendingGpsTrackBreak || unobservedJump) {
             brk = true;
@@ -874,7 +872,7 @@ if (typeof module !== 'undefined' && module.exports) {
         GPS_LOW_POWER_OPTIONS,
         GPS_MAX_ACC_M,
         GPS_MIN_STEP_M,
-        GPS_MAX_SPEED_MS,
+
         GPS_MAX_TRACK_GAP_MS
     };
 }

@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.117'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.118'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -61,7 +61,7 @@ const DEFAULT_CLOUD_SERVER = APP_CONFIG.cloudServer;
 // ------------------------------------------------------------
 const MIN_STEP_M = 4;        // distancia mínima entre puntos grabados (filtra el ruido parado)
 const MAX_ACC_M = 30;        // se descartan fixes con peor precisión que esto
-const MAX_SPEED_MS = 25;     // 90 km/h: por encima es un salto de GPS
+
 const MAX_DOWNLOADED_IGN_BYTES = 256 * 1024 * 1024;
 const OFFLINE_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024;
 const AUTO_PAUSE_AFTER_MS = 20000;

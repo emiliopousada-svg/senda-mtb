@@ -15,7 +15,6 @@ const {
     GPS_LOW_POWER_OPTIONS,
     GPS_MAX_ACC_M,
     GPS_MIN_STEP_M,
-    GPS_MAX_SPEED_MS,
     GPS_MAX_TRACK_GAP_MS
 } = require('../app/gps.js');
 
@@ -1737,10 +1736,8 @@ test('deferred GPS rendering falls back to the raw GPS speed after Bluetooth exp
         pendingGpsTrackBreak: false,
         GPS_MAX_TRACK_GAP_MS,
         MAX_ACC_M: 50,
-        MAX_SPEED_MS: 40,
         GPS_MAX_ACC_M: 50,
         GPS_MIN_STEP_M: 4,
-        GPS_MAX_SPEED_MS: 40,
         dist: () => 0,
         gpsSpeedFromFix: () => null,
         resolveGpsSpeedKmh,
@@ -1920,10 +1917,8 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
         const context = vm.createContext({
             MAX_ACC_M: 30,
             MIN_STEP_M: 4,
-            MAX_SPEED_MS: 25,
             GPS_MAX_ACC_M: 30,
             GPS_MIN_STEP_M: 4,
-            GPS_MAX_SPEED_MS: 25,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
             isPaused: false,
@@ -2233,9 +2228,9 @@ test('gpsSpeedFromFix calculates realistic speeds and discards poor fixes', () =
     assert.ok(jitterSpeed > 30 && jitterSpeed < 40,
         `Velocidad conservada ~36 km/h, obtenida: ${jitterSpeed}`);
 
-    // Salto imposible de GPS (> 90 km/h = 25 m/s): 1000 metros en 1 segundo -> da 0 km/h
+    // Velocidad GPS superior a 90 km/h: no debe limitarse.
     const jumpSpeed = gpsSpeedFromFix([42.01000, -8.0], 5000, 8);
-    assert.equal(jumpSpeed, 0);
+    assert.ok(jumpSpeed > 90, `Velocidad sin l?mite artificial: ${jumpSpeed}`);
 
     // El salto rechazado se convierte en nueva referencia para que no contamine el siguiente cálculo.
     const speedAfterJump = gpsSpeedFromFix([42.01009, -8.0], 7000, 8);
