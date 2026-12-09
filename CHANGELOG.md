@@ -7,6 +7,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.119] - 2026-12-09
+
+### Añadido
+- Verificación de las cuentas nuevas mediante un código OTP de seis cifras enviado por correo. La sesión y la sincronización comienzan solo después de que PocketBase confirme el correo como verificado.
+
+### Cambiado
+- El cierre de sesión normal afecta únicamente al dispositivo actual. Detener la compartición de grupo es una operación de mejor esfuerzo; los datos en PocketBase y las sesiones de otros dispositivos no se eliminan ni se revocan.
+
+### Publicación
+- Release Android firmada publicada en GitHub Releases como `senda-mtb-v0.2.119.apk`, tras superar las comprobaciones de CI y CodeQL.
+
 ## [0.2.118] - 2026-12-09
 
 ### Corregido
