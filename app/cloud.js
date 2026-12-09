@@ -1077,36 +1077,11 @@ async function logoutCloudAccount() {
     const generation = Cloud.authGeneration;
     const sameAuthContext = () => Cloud.server === server && Cloud.uid === uid
         && Cloud.authGeneration === generation;
-    let remoteRevocationConfirmed = true;
     try {
         await stopGroup();
         if (!sameAuthContext()) return;
-        try {
-            await cloudApi('/api/mtb/account/logout', 'POST', null, { server });
-        } catch (error) {
-            if (error.status !== 401) {
-                if (!sameAuthContext()) return;
-                console.error('No se pudo revocar la sesión en PocketBase:', error);
-                Cloud.logoutInProgress = false;
-                if (typeof restoreGroup === 'function') {
-                    try { await restoreGroup(); }
-                    catch (restoreError) {
-                        console.error('No se pudo restablecer el estado del grupo tras el cierre de sesión fallido:', restoreError);
-                    }
-                }
-                if (!sameAuthContext()) {
-                    if (!Cloud.loggedIn()) {
-                        renderAccount();
-                        toast('La sesión ha caducado. Vuelve a iniciar sesión.', 5000);
-                    }
-                    return;
-                }
-                toast('No se pudo revocar la sesión. Sigues conectado; se ha intentado restablecer el estado del grupo. Inténtalo de nuevo cuando haya conexión.', 6000);
-                return;
-            }
-            remoteRevocationConfirmed = false;
-        }
-        if (!sameAuthContext()) return;
+        // Logout is deliberately device-local: do not revoke or refresh the
+        // PocketBase token, so other devices remain signed in.
         try { await Cloud.clearSession(); }
         catch (error) {
             console.error('No se pudo borrar la sesión segura al cerrar sesión:', error);
@@ -1115,10 +1090,7 @@ async function logoutCloudAccount() {
         }
         renderFriends();
         renderAccount();
-        toast(remoteRevocationConfirmed
-            ? 'Sesión cerrada en todos tus dispositivos. Vuelve a iniciar sesión en los demás.'
-            : 'La sesión actual ya no era válida en el servidor. Se cerró en este dispositivo; no se pudo confirmar el cierre en otros dispositivos.',
-        6000);
+        toast('Sesión cerrada en este dispositivo. Tus datos siguen guardados en la nube.', 6000);
     } finally {
         logoutInFlight = false;
         Cloud.logoutInProgress = false;
