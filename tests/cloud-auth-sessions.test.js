@@ -2557,7 +2557,7 @@ test('cloud API OTP endpoints do not refresh or attach an existing session', asy
     loadCloudApi(context);
 
     await context.cloudApi('/api/collections/users/request-otp', 'POST', { email: 'rider@example.com' });
-    await context.cloudApi('/api/collections/users/auth-with-otp', 'POST', { otpId: 'otp-id', password: '12345678' });
+    await context.cloudApi('/api/collections/users/auth-with-otp', 'POST', { otpId: 'otp-id', password: '123456' });
 
     assert.deepEqual(calls, []);
     assert.deepEqual(requests, [
