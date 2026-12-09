@@ -80,6 +80,22 @@ function groupsContext() {
     return { context, elements, cloud, storage };
 }
 
+function prepareGroupRestore(context, cloud, { onDelete } = {}) {
+    context.syncPendingGroupRankingDeletes = async () => true;
+    context.loadMyGroup = async () => {};
+    context.startFriendsTimer = () => {};
+    context.cloudApi = async (path, method) => {
+        if (path === '/api/mtb/auth/session') {
+            return { record: { id: cloud.uid, groupCode: cloud.groupCode } };
+        }
+        if (path.startsWith('/api/collections/live_locations/records?')) {
+            return { items: [{ id: 'own-live-location' }] };
+        }
+        if (method === 'DELETE') return onDelete ? onDelete() : null;
+        throw new Error(`Unexpected request: ${method || 'GET'} ${path}`);
+    };
+}
+
 test('friends without an uploaded avatar use the app icon', () => {
     const { context } = groupsContext();
 
@@ -601,4 +617,70 @@ test('a concurrent profile refresh reconciles a newly selected group', async () 
 
     assert.equal(refreshCount, 2);
     assert.equal(groupLoadCount, 1);
+});
+
+test('restoring a paused group keeps the friends rendered before own-location cleanup', async () => {
+    const { context, cloud } = groupsContext();
+    const friend = { id: 'friend-1', owner: 'friend-user', groupCode: 'group-1', lat: 42, lon: -8 };
+    const rendered = [];
+    const warnings = [];
+    context.console = { warn(...args) { warnings.push(args); } };
+    context.isRecording = false;
+    context.isPaused = false;
+    context.renderFriends = items => { rendered.push(items); };
+    context.refreshFriends = async () => context.renderFriends([friend]);
+    context.clearPendingLiveLocation = async () => {};
+    prepareGroupRestore(context, cloud);
+
+    assert.equal(await context.restoreGroup(), true, warnings.flat().join(' '));
+    assert.equal(rendered.length, 1);
+    assert.deepEqual(rendered[0], [friend]);
+});
+
+test('group restore republishes location if recording resumes during cleanup', async () => {
+    const { context, cloud } = groupsContext();
+    const calls = [];
+    const publishes = [];
+    let resolvePendingPush;
+    context.isRecording = true;
+    context.isPaused = true;
+    context.clearPendingLiveLocation = async () => {};
+    context.refreshFriends = async () => {};
+    context.pendingPush = new Promise(resolve => { resolvePendingPush = resolve; });
+    context.pendingPush = context.pendingPush.finally(() => {
+        vm.runInContext('livePushPromise = null;', context);
+        calls.push('publish-finished');
+    });
+    vm.runInContext('livePushPromise = pendingPush;', context);
+    context.publishMyLocation = async force => { publishes.push(force); calls.push('republish'); };
+    prepareGroupRestore(context, cloud, {
+        onDelete() {
+            calls.push('delete');
+            context.isPaused = false;
+            return null;
+        }
+    });
+
+    const restoring = context.restoreGroup();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.includes('delete'), false);
+    context.isPaused = false;
+    resolvePendingPush();
+    assert.equal(await restoring, true);
+    assert.deepEqual(publishes, [true]);
+    assert.deepEqual(calls, ['publish-finished', 'delete', 'republish']);
+});
+
+test('group restore reports an unsuccessful live-location removal', async () => {
+    const { context, cloud, elements } = groupsContext();
+    context.isRecording = false;
+    context.isPaused = false;
+    context.clearPendingLiveLocation = async () => {};
+    context.refreshFriends = async () => {};
+    prepareGroupRestore(context, cloud, {
+        onDelete() { throw new Error('delete failed'); }
+    });
+
+    assert.equal(await context.restoreGroup(), false);
+    assert.match(elements.get('group-status').textContent, /No se pudo retirar la última posición/);
 });
