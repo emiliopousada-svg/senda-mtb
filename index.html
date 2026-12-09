@@ -800,6 +800,20 @@
                                         <button class="profile-auth-reset-link" id="acc-password-reset-request" type="button">¿Olvidaste la contraseña?</button>
                                         <p class="hint" id="acc-password-reset-request-status" role="status" aria-live="polite"></p>
                                     </form>
+                                    <form id="acc-otp-panel" class="profile-auth-form" hidden>
+                                        <h3>Verifica tu correo</h3>
+                                        <p class="hint">Hemos enviado un código de 6 cifras a <strong id="acc-otp-email"></strong>. Introdúcelo para activar tu cuenta.</p>
+                                        <div class="profile-auth-fields">
+                                            <label for="acc-otp-code">Código de verificación</label>
+                                            <input type="text" id="acc-otp-code" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                                        </div>
+                                        <p class="hint" id="acc-otp-message" role="status" aria-live="polite"></p>
+                                        <div class="profile-auth-actions">
+                                            <button class="btn" id="acc-otp-verify" type="submit">Verificar correo</button>
+                                            <button class="btn secondary" id="acc-otp-resend" type="button">Reenviar código</button>
+                                        </div>
+                                        <button class="profile-auth-reset-link" id="acc-otp-cancel" type="button">Volver al acceso</button>
+                                    </form>
                                     <form id="acc-password-reset-confirm" class="profile-auth-form" hidden>
                                         <h3>Restablecer contraseña</h3>
                                         <p class="hint">Elige una contraseña nueva para tu cuenta.</p>
