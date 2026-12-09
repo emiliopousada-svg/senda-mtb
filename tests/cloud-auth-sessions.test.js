@@ -1821,36 +1821,26 @@ test('a queued sync for the same account runs once after the current sync', asyn
     assert.equal(inventoryCalls, 2);
 });
 
-test('registration sends only email and password credentials', async () => {
+test('registration creates the account and requests a six-digit OTP without starting a session', async () => {
     const calls = [];
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
-        if (requestPath === '/api/collections/users/request-verification') return {};
-        if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: '' } };
-        }
+        if (requestPath === '/api/collections/users/request-otp') return { otpId: 'otp-1' };
         throw new Error(`Unexpected request: ${requestPath}`);
     });
     const fields = new Map([
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }]
+        ['acc-pass', { value: 'secure-password' }],
+        ['acc-otp-message', { textContent: '' }],
+        ['acc-otp-resend', { disabled: false }]
     ]);
     context.$ = id => fields.get(id) || null;
     context.Cloud.clearSession = function () {
         this.sessionActive = false;
         this.authGeneration++;
     };
-    context.renderAccountProfile = () => {};
-    context.syncPendingAccountAvatar = async () => {};
-    context.syncCloudPreferences = async () => {};
-    let nicknameSetupShown = false;
-    context.renderAccount = () => { nicknameSetupShown = !context.Cloud.nickname; };
-    context.restoreGroup = async () => {};
-    context.syncRoutes = () => {};
-    context.syncSharedPois = async () => true;
-    context.pendingSharedPoiCount = () => 0;
-    context.poiSyncPendingMessage = () => '';
+    context.renderAccount = () => {};
     context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
@@ -1860,16 +1850,16 @@ test('registration sends only email and password credentials', async () => {
 
     await context.accAuth(true);
 
-    assert.equal(calls.length, 3);
-    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls.length, 2);
     assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
         email: 'rider@example.com',
         password: 'secure-password',
         passwordConfirm: 'secure-password'
     });
-    assert.equal(calls[1].requestPath, '/api/collections/users/request-verification');
-    assert.equal(calls[1].body.email, 'rider@example.com');
-    assert.equal(nicknameSetupShown, true);
+    assert.equal(calls[1].requestPath, '/api/collections/users/request-otp');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), { email: 'rider@example.com' });
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.equal(fields.get('acc-otp-message').textContent, 'Código enviado. Revisa también la carpeta de spam.');
 });
 
 test('password reset request uses the standard endpoint without revealing whether the email exists', async () => {
@@ -2037,35 +2027,25 @@ test('registration does not require profile or avatar controls', async () => {
     });
 });
 
-test('registration remains usable when verification email delivery fails and reports the failure', async () => {
+test('registration remains pending and reports OTP delivery failure without logging in', async () => {
     const calls = [];
-    const toasts = [];
     const { context } = cloudContext(async (requestPath, method, body) => {
         calls.push({ requestPath, method, body });
         if (requestPath === '/api/collections/users/records') return { id: 'user-1' };
-        if (requestPath === '/api/collections/users/request-verification') {
+        if (requestPath === '/api/collections/users/request-otp') {
             throw Object.assign(new Error('SMTP unavailable'), { status: 500 });
-        }
-        if (requestPath === '/api/collections/users/auth-with-password') {
-            return { token: 'bearer-token', record: { id: 'user-1', email: 'rider@example.com', nickname: 'Rider', verified: false } };
         }
         throw new Error(`Unexpected request: ${requestPath}`);
     });
     const fields = new Map([
         ['acc-email', { value: 'rider@example.com' }],
-        ['acc-pass', { value: 'secure-password' }]
+        ['acc-pass', { value: 'secure-password' }],
+        ['acc-otp-message', { textContent: '' }],
+        ['acc-otp-resend', { disabled: false }]
     ]);
     context.$ = id => fields.get(id) || null;
-    context.renderAccountProfile = () => {};
-    context.syncPendingAccountAvatar = async () => {};
-    context.syncCloudPreferences = async () => {};
     context.renderAccount = () => {};
-    context.restoreGroup = async () => {};
-    context.syncRoutes = () => {};
-    context.syncSharedPois = async () => true;
-    context.pendingSharedPoiCount = () => 0;
-    context.poiSyncPendingMessage = () => '';
-    context.toast = message => toasts.push(message);
+    context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
         sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
@@ -2076,12 +2056,10 @@ test('registration remains usable when verification email delivery fails and rep
 
     assert.deepEqual(calls.map(call => call.requestPath), [
         '/api/collections/users/records',
-        '/api/collections/users/request-verification',
-        '/api/collections/users/auth-with-password'
+        '/api/collections/users/request-otp'
     ]);
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.Cloud.emailVerified, false);
-    assert.match(toasts[0], /no se pudo enviar el correo de verificación/i);
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.match(fields.get('acc-otp-message').textContent, /no se pudo enviar el código/i);
 });
 
 test('login does not report success when the session changes during outbox flush', async () => {
@@ -2348,9 +2326,11 @@ test('reconnect does not restore a session while login is in progress', async ()
     assert.equal(restoreCount, 0);
 });
 
-test('logout clears local session state when the server already returned 401', async () => {
-    const { context } = cloudContext(async () => {
-        throw Object.assign(new Error('session expired'), { status: 401 });
+test('logout clears only the local device session without calling the server', async () => {
+    const calls = [];
+    const { context } = cloudContext(async (...args) => {
+        calls.push(args);
+        return { ok: true };
     });
     const toasts = [];
     context.Cloud.setSession({ id: 'user-1' });
@@ -2359,22 +2339,22 @@ test('logout clears local session state when the server already returned 401', a
     context.renderAccount = () => {};
     context.toast = message => toasts.push(message);
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
     await context.logoutCloudAccount();
+
+    assert.deepEqual(calls, []);
     assert.equal(context.Cloud.loggedIn(), false);
     assert.equal(context.Cloud.uid, '');
-    assert.match(toasts[0], /ya no era válida/i);
-    assert.doesNotMatch(toasts[0], /todos tus dispositivos/i);
+    assert.match(toasts[0], /cerrada en este dispositivo/i);
+    assert.match(toasts[0], /datos siguen guardados/i);
 });
 
-test('logout revokes the server session before clearing local credentials', async () => {
-    const calls = [];
-    const { context } = cloudContext(async (...args) => {
-        calls.push(args);
-        return { ok: true };
+test('logout works offline because it does not depend on remote revocation', async () => {
+    const { context } = cloudContext(async () => {
+        throw new Error('network unavailable');
     });
     context.Cloud.setSession({ id: 'user-1' });
     context.stopGroup = async () => {};
@@ -2382,106 +2362,12 @@ test('logout revokes the server session before clearing local credentials', asyn
     context.renderAccount = () => {};
     context.toast = () => {};
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
     await context.logoutCloudAccount();
-
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], '/api/mtb/account/logout');
-    assert.equal(calls[0][1], 'POST');
-    assert.equal(calls[0][3].server, 'https://server.example');
     assert.equal(context.Cloud.loggedIn(), false);
-});
-
-test('logout keeps local credentials and asks the user to retry when server revocation fails', async () => {
-    const { context } = cloudContext(async () => {
-        throw new Error('network unavailable');
-    });
-    const toasts = [];
-    let modalCalls = 0;
-    let restoredGroup = false;
-    context.Cloud.setSession({ id: 'user-1' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => {};
-    context.toast = message => toasts.push(message);
-    context.modal = async () => { modalCalls++; return true; };
-    context.console = { error() {} };
-    context.restoreGroup = async () => {
-        assert.equal(context.Cloud.logoutInProgress, false);
-        restoredGroup = true;
-    };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    await context.logoutCloudAccount();
-
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.Cloud.uid, 'user-1');
-    assert.equal(modalCalls, 0);
-    assert.equal(restoredGroup, true);
-    assert.match(toasts[0], /Sigues conectado/);
-});
-
-test('logout refresh failure renders the cleared session instead of claiming the user is still connected', async () => {
-    const { context } = cloudContext(async () => {
-        throw new Error('network unavailable');
-    });
-    const toasts = [];
-    let accountRenders = 0;
-    context.Cloud.setSession({ id: 'user-1' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => { accountRenders++; };
-    context.toast = message => toasts.push(message);
-    context.console = { error() {} };
-    context.restoreGroup = async () => { await context.Cloud.clearSession(); };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    await context.logoutCloudAccount();
-
-    assert.equal(context.Cloud.loggedIn(), false);
-    assert.equal(accountRenders, 1);
-    assert.match(toasts[0], /sesión ha caducado/i);
-    assert.doesNotMatch(toasts[0], /Sigues conectado/);
-});
-
-test('a late revocation failure cannot affect a different session', async () => {
-    let rejectRevocation;
-    const revocation = new Promise((resolve, reject) => { rejectRevocation = reject; });
-    const { context } = cloudContext(() => revocation);
-    const toasts = [];
-    let modalCalls = 0;
-    context.Cloud.setSession({ id: 'user-a' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => {};
-    context.toast = message => toasts.push(message);
-    context.modal = async () => { modalCalls++; return true; };
-    context.console = { error() {} };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    const logout = context.logoutCloudAccount();
-    await new Promise(resolve => setImmediate(resolve));
-    context.Cloud.clearSession();
-    context.Cloud.setSession({ id: 'user-b' });
-    rejectRevocation(new Error('network unavailable'));
-    await logout;
-
-    assert.equal(context.Cloud.uid, 'user-b');
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(modalCalls, 0);
-    assert.equal(toasts.length, 0);
 });
 
 test('a late group stop does not clear a session created on another server', async () => {
@@ -2536,7 +2422,7 @@ test('only one logout can wait for group shutdown at a time', async () => {
     await firstLogout;
 });
 
-test('a failed group shutdown leaves the local session intact', async () => {
+test('a failed group shutdown does not block device-local logout', async () => {
     const { context } = cloudContext();
     context.Cloud.setSession({ id: 'user-a', groupCode: 'group-a' });
     context.localStorage.setItem('mtb_pro_group_joined', 'group-a');
@@ -2546,12 +2432,76 @@ test('a failed group shutdown leaves the local session intact', async () => {
     context.toast = () => {};
     context.console = { warn() {} };
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', 'function toggleAccountDeleteForm(')}`,
         context
     );
 
-    await assert.rejects(context.logoutCloudAccount(), /group unavailable/);
+    await context.logoutCloudAccount();
 
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.localStorage.getItem('mtb_pro_group_joined'), 'group-a');
+    assert.equal(context.Cloud.loggedIn(), false);
+});
+
+
+test('cloud API OTP endpoints do not refresh or attach an existing session', async () => {
+    const calls = [];
+    const requests = [];
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() { calls.push('refresh'); throw new Error('stale session'); },
+            async getSessionToken() { calls.push('token'); throw new Error('stale session'); }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        fetch: async (url, options) => {
+            requests.push({ path: new URL(url).pathname, authorization: options.headers.Authorization });
+            return { ok: true, status: 200, json: async () => ({ otpId: 'otp-id', token: 'auth-token', record: { id: 'user-1' } }) };
+        }
+    });
+    loadCloudApi(context);
+
+    await context.cloudApi('/api/collections/users/request-otp', 'POST', { email: 'rider@example.com' });
+    await context.cloudApi('/api/collections/users/auth-with-otp', 'POST', { otpId: 'otp-id', password: '123456' });
+
+    assert.deepEqual(calls, []);
+    assert.deepEqual(requests, [
+        { path: '/api/collections/users/request-otp', authorization: undefined },
+        { path: '/api/collections/users/auth-with-otp', authorization: undefined }
+    ]);
+});
+
+test('auth-refresh keeps its bearer token while skipping recursive session refresh', async () => {
+    const calls = [];
+    let requestOptions;
+    const context = vm.createContext({
+        APP_CONFIG: {},
+        CLOUD_TIMEOUT_MS: 1000,
+        Cloud: {
+            server: 'https://server.example',
+            async ensureFreshSession() { calls.push('refresh'); },
+            async getSessionToken() { calls.push('token'); return 'current-token'; }
+        },
+        AbortController,
+        FormData,
+        URL,
+        clearTimeout,
+        localStorage: { getItem() { return null; } },
+        setTimeout,
+        fetch: async (_url, options) => {
+            requestOptions = options;
+            return { ok: true, status: 200, json: async () => ({}) };
+        }
+    });
+    loadCloudApi(context);
+
+    await context.cloudApi('/api/collections/users/auth-refresh', 'POST');
+
+    assert.deepEqual(calls, ['token']);
+    assert.equal(requestOptions.headers.Authorization, 'current-token');
 });

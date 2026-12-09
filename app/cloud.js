@@ -569,8 +569,12 @@ function renderAccount() {
         profileAccountDetailsSessionState = on;
     }
     const passwordResetMode = accountPasswordResetMode;
-    $('acc-form').style.display = on && !passwordResetMode ? 'none' : 'block';
+    const pendingOtp = getPendingAccountOtp();
+    const showOtp = !on && !passwordResetMode && Boolean(pendingOtp && pendingOtp.server === Cloud.server);
+    $('acc-form').style.display = on || passwordResetMode || showOtp ? 'none' : 'block';
+    $('acc-otp-panel').hidden = !showOtp;
     $('acc-logged').style.display = on && !passwordResetMode ? 'block' : 'none';
+    if (showOtp) $('acc-otp-email').textContent = pendingOtp.email;
     const hasNickname = Boolean(Cloud.nickname);
     $('acc-nickname-setup').hidden = !on || hasNickname;
     $('acc-ready').hidden = !on || !hasNickname;
@@ -657,104 +661,31 @@ async function accAuth(register) {
         ? profileNormalizeLocation($('profile-location-input')?.value || '')
         : String($('profile-location-input')?.value || '').trim().slice(0, 80);
     localStorage.setItem('mtb_pro_server', server);
-    let verificationRequestError = null;
-    let syncOutboxUnavailable = false;
     try {
         const clearing = Cloud.clearSession();
         if (clearing && typeof clearing.then === 'function') await clearing;
         const authGeneration = Cloud.authGeneration;
         if (register) {
-            const profile = {
-                email,
-                password: pass,
-                passwordConfirm: pass
-            };
-            await cloudApi('/api/collections/users/records', 'POST', profile);
-            try {
-                await cloudApi('/api/collections/users/request-verification', 'POST', { email }, { server });
-            } catch (error) {
-                ensureAuthServer(server, authGeneration);
-                verificationRequestError = error;
-                console.warn('No se pudo enviar el correo de verificación:', error);
-            }
+            await cloudApi('/api/collections/users/records', 'POST', {
+                email, password: pass, passwordConfirm: pass
+            }, { server });
             ensureAuthServer(server, authGeneration);
+            savePendingAccountOtp({ email, otpId: '', server, homeLocation, createdAt: Date.now() });
+            $('acc-pass').value = '';
+            renderAccount();
+            await requestAccountOtp();
+            $('acc-otp-code')?.focus();
+            return;
         }
-        const auth = await cloudApi('/api/collections/users/auth-with-password', 'POST', { identity: email, password: pass });
+
+        const auth = await cloudApi('/api/collections/users/auth-with-password', 'POST', {
+            identity: email, password: pass
+        }, { server });
         ensureAuthServer(server, authGeneration);
         if (!auth.token || !auth.record || !auth.record.id) {
             throw new Error('El servidor no devolvió una sesión válida.');
         }
-        if (!await Cloud.setSession(auth.record, auth.token, authGeneration)) {
-            throw new Error('La sesión cambió durante el inicio de sesión. Vuelve a intentarlo.');
-        }
-        accountPasswordResetMode = false;
-        const sessionGeneration = Cloud.authGeneration;
-        if (homeLocation && typeof profileSetPendingAccountLocation === 'function') {
-            profileSetPendingAccountLocation(auth.record.id, homeLocation);
-        }
-        renderAccountProfile(auth.record);
-        if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
-            syncOutboxEnqueue({
-                type: 'account-avatar',
-                key: JSON.stringify([Cloud.server, auth.record.id]),
-                priority: 10
-            });
-            if (typeof syncPendingGaragePhoto === 'function') {
-                syncOutboxEnqueue({ type: 'garage-photo', key: JSON.stringify([Cloud.server, Cloud.uid]), priority: 15 });
-            }
-            syncOutboxEnqueue({ type: 'preferences', key: 'auth', priority: 20 });
-            if (typeof syncGarageMaintenance === 'function') {
-                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'auth', priority: 40 });
-            }
-            syncOutboxEnqueue({ type: 'group-restore', key: 'auth', priority: 50 });
-            $('acc-pass').value = '';
-            renderAccount();
-            try {
-                await syncOutboxFlush({ manual: false, force: true, record: auth.record });
-            } catch (error) {
-                syncOutboxUnavailable = true;
-                console.warn('Sesión iniciada; las operaciones de sincronización quedan pendientes:', error);
-            }
-            ensureAuthContext(server, sessionGeneration, auth.record.id);
-        } else {
-            try { await syncPendingAccountAvatar(auth.record); }
-            catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
-            if (typeof syncPendingGaragePhoto === 'function') {
-                try { await syncPendingGaragePhoto(); }
-                catch (photoError) {
-                    if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
-                    else console.warn('No se pudo sincronizar la foto de la bici:', photoError);
-                }
-            }
-            await syncCloudPreferences();
-            if (typeof syncGarageMaintenance === 'function') {
-                try { await syncGarageMaintenance(); }
-                catch (garageError) { console.warn('No se pudo sincronizar el garaje:', garageError); }
-            }
-            ensureAuthContext(server, sessionGeneration, auth.record.id);
-            $('acc-pass').value = '';
-            renderAccount();
-            await restoreGroup();
-        }
-        ensureAuthContext(server, sessionGeneration, auth.record.id);
-        if (Cloud.nickname) syncRoutes(true);
-        const poisSynced = await syncSharedPois(true);
-        ensureAuthContext(server, sessionGeneration, auth.record.id);
-        toast(register
-            ? auth.record.verified
-                ? '✅ Cuenta creada'
-                : verificationRequestError
-                    ? 'Cuenta creada, pero no se pudo enviar el correo de verificación. Usa «Reenviar correo» o inténtalo más tarde.'
-                    : 'Cuenta creada. Confirma tu correo para escribir en la comunidad.'
-            : auth.record.verified
-                ? '✅ Sesión iniciada'
-                : 'Sesión iniciada. Verifica tu correo para participar en la comunidad.');
-        if (syncOutboxUnavailable) {
-            toast('Sesión iniciada; la sincronización queda pendiente y se reintentará más tarde.', 6000);
-        }
-        if (!poisSynced && pendingSharedPoiCount()) {
-            toast(`${pendingSharedPoiCount()} punto(s) del mapa siguen pendientes: ${poiSyncPendingMessage()}`, 8000);
-        }
+        await completeAccountSession(auth, false, server, authGeneration, homeLocation);
     } catch (e) {
         console.warn('Auth:', e);
         toast(e.code === 'CLOUD_AUTH_CONTEXT_CHANGED'
@@ -763,6 +694,178 @@ async function accAuth(register) {
                 ? 'No se pudo conectar; comprueba tu conexión.'
                 : (register ? 'No se pudo crear la cuenta: ' : 'No se pudo entrar: ') + e.message, 6000);
     }
+}
+
+async function completeAccountSession(auth, register, server, authGeneration, homeLocation) {
+    let syncOutboxUnavailable = false;
+    if (!auth.token || !auth.record || !auth.record.id) {
+        throw new Error('El servidor no devolvió una sesión válida.');
+    }
+    if (!await Cloud.setSession(auth.record, auth.token, authGeneration)) {
+        throw new Error('La sesión cambió durante el inicio de sesión. Vuelve a intentarlo.');
+    }
+    accountPasswordResetMode = false;
+    const sessionGeneration = Cloud.authGeneration;
+    if (homeLocation && typeof profileSetPendingAccountLocation === 'function') {
+        profileSetPendingAccountLocation(auth.record.id, homeLocation);
+    }
+    renderAccountProfile(auth.record);
+    if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
+        syncOutboxEnqueue({
+            type: 'account-avatar',
+            key: JSON.stringify([Cloud.server, auth.record.id]),
+            priority: 10
+        });
+        if (typeof syncPendingGaragePhoto === 'function') {
+            syncOutboxEnqueue({ type: 'garage-photo', key: JSON.stringify([Cloud.server, Cloud.uid]), priority: 15 });
+        }
+        syncOutboxEnqueue({ type: 'preferences', key: 'auth', priority: 20 });
+        if (typeof syncGarageMaintenance === 'function') {
+            syncOutboxEnqueue({ type: 'garage-maintenance', key: 'auth', priority: 40 });
+        }
+        syncOutboxEnqueue({ type: 'group-restore', key: 'auth', priority: 50 });
+        $('acc-pass').value = '';
+        renderAccount();
+        try {
+            await syncOutboxFlush({ manual: false, force: true, record: auth.record });
+        } catch (error) {
+            syncOutboxUnavailable = true;
+            console.warn('Sesión iniciada; las operaciones de sincronización quedan pendientes:', error);
+        }
+        ensureAuthContext(server, sessionGeneration, auth.record.id);
+    } else {
+        try { await syncPendingAccountAvatar(auth.record); }
+        catch (avatarError) { console.warn('No se pudo sincronizar el avatar pendiente:', avatarError); }
+        if (typeof syncPendingGaragePhoto === 'function') {
+            try { await syncPendingGaragePhoto(); }
+            catch (photoError) {
+                if (typeof garageReportPhotoSyncFailure === 'function') garageReportPhotoSyncFailure(photoError);
+                else console.warn('No se pudo sincronizar la foto de la bici:', photoError);
+            }
+        }
+        await syncCloudPreferences();
+        if (typeof syncGarageMaintenance === 'function') {
+            try { await syncGarageMaintenance(); }
+            catch (garageError) { console.warn('No se pudo sincronizar el garaje:', garageError); }
+        }
+        ensureAuthContext(server, sessionGeneration, auth.record.id);
+        $('acc-pass').value = '';
+        renderAccount();
+        await restoreGroup();
+    }
+    ensureAuthContext(server, sessionGeneration, auth.record.id);
+    if (Cloud.nickname) syncRoutes(true);
+    const poisSynced = await syncSharedPois(true);
+    ensureAuthContext(server, sessionGeneration, auth.record.id);
+    toast(register
+        ? '✅ Cuenta creada y correo verificado'
+        : auth.record.verified
+            ? '✅ Sesión iniciada'
+            : 'Sesión iniciada. Verifica tu correo para participar en la comunidad.');
+    if (syncOutboxUnavailable) {
+        toast('Sesión iniciada; la sincronización queda pendiente y se reintentará más tarde.', 6000);
+    }
+    if (!poisSynced && pendingSharedPoiCount()) {
+        toast(`${pendingSharedPoiCount()} punto(s) del mapa siguen pendientes: ${poiSyncPendingMessage()}`, 8000);
+    }
+}
+
+const ACCOUNT_PENDING_OTP_KEY = 'senda_pending_account_otp';
+
+function getPendingAccountOtp() {
+    try {
+        const pending = JSON.parse(localStorage.getItem(ACCOUNT_PENDING_OTP_KEY) || 'null');
+        return pending && typeof pending.email === 'string' && typeof pending.server === 'string'
+            ? pending : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function savePendingAccountOtp(pending) {
+    localStorage.setItem(ACCOUNT_PENDING_OTP_KEY, JSON.stringify(pending));
+}
+
+function clearPendingAccountOtp() {
+    localStorage.removeItem(ACCOUNT_PENDING_OTP_KEY);
+}
+
+async function requestAccountOtp() {
+    const pending = getPendingAccountOtp();
+    const status = $('acc-otp-message');
+    const button = $('acc-otp-resend');
+    if (!pending || pending.server !== Cloud.server || !status || !button) return;
+    button.disabled = true;
+    status.textContent = 'Solicitando un nuevo código…';
+    try {
+        const result = await cloudApi('/api/collections/users/request-otp', 'POST', {
+            email: pending.email
+        }, { server: pending.server });
+        pending.otpId = result?.otpId || '';
+        pending.createdAt = Date.now();
+        savePendingAccountOtp(pending);
+        status.textContent = pending.otpId
+            ? 'Código enviado. Revisa también la carpeta de spam.'
+            : 'No se recibió un identificador de código. Inténtalo de nuevo.';
+    } catch (error) {
+        console.warn('No se pudo solicitar el código OTP:', error);
+        status.textContent = 'No se pudo enviar el código. Comprueba el correo y vuelve a intentarlo.';
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function verifyAccountOtp(event) {
+    event?.preventDefault();
+    const pending = getPendingAccountOtp();
+    const codeInput = $('acc-otp-code');
+    const status = $('acc-otp-message');
+    const button = $('acc-otp-verify');
+    const code = String(codeInput?.value || '').trim();
+    if (!pending || pending.server !== Cloud.server) {
+        status.textContent = 'No hay una verificación pendiente para este servidor.';
+        return;
+    }
+    if (!pending.otpId) {
+        status.textContent = 'Solicita primero un código nuevo.';
+        return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+        status.textContent = 'Introduce el código de 6 cifras que recibiste por correo.';
+        codeInput?.focus();
+        return;
+    }
+    if (button.disabled) return;
+    button.disabled = true;
+    status.textContent = 'Comprobando el código…';
+    const server = pending.server;
+    const generation = Cloud.authGeneration;
+    try {
+        const auth = await cloudApi('/api/collections/users/auth-with-otp', 'POST', {
+            otpId: pending.otpId, password: code
+        }, { server });
+        ensureAuthServer(server, generation);
+        if (!auth?.record?.verified) {
+            throw new Error('PocketBase no ha confirmado la verificación del correo.');
+        }
+        clearPendingAccountOtp();
+        codeInput.value = '';
+        await completeAccountSession(auth, true, server, generation, pending.homeLocation || '');
+    } catch (error) {
+        console.warn('No se pudo verificar el código OTP:', error);
+        status.textContent = error.status === 400 || error.status === 401
+            ? 'El código no es válido o ha caducado. Solicita otro e inténtalo de nuevo.'
+            : (error.message || 'No se pudo verificar el correo.');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function cancelAccountOtp() {
+    clearPendingAccountOtp();
+    $('acc-otp-code').value = '';
+    $('acc-otp-message').textContent = '';
+    renderAccount();
 }
 
 async function resendAccountVerification() {
@@ -994,36 +1097,16 @@ async function logoutCloudAccount() {
     const generation = Cloud.authGeneration;
     const sameAuthContext = () => Cloud.server === server && Cloud.uid === uid
         && Cloud.authGeneration === generation;
-    let remoteRevocationConfirmed = true;
     try {
-        await stopGroup();
-        if (!sameAuthContext()) return;
-        try {
-            await cloudApi('/api/mtb/account/logout', 'POST', null, { server });
-        } catch (error) {
-            if (error.status !== 401) {
-                if (!sameAuthContext()) return;
-                console.error('No se pudo revocar la sesión en PocketBase:', error);
-                Cloud.logoutInProgress = false;
-                if (typeof restoreGroup === 'function') {
-                    try { await restoreGroup(); }
-                    catch (restoreError) {
-                        console.error('No se pudo restablecer el estado del grupo tras el cierre de sesión fallido:', restoreError);
-                    }
-                }
-                if (!sameAuthContext()) {
-                    if (!Cloud.loggedIn()) {
-                        renderAccount();
-                        toast('La sesión ha caducado. Vuelve a iniciar sesión.', 5000);
-                    }
-                    return;
-                }
-                toast('No se pudo revocar la sesión. Sigues conectado; se ha intentado restablecer el estado del grupo. Inténtalo de nuevo cuando haya conexión.', 6000);
-                return;
-            }
-            remoteRevocationConfirmed = false;
+        try { await stopGroup(); }
+        catch (error) {
+            // Group sharing shutdown is best-effort; local logout must still work
+            // when the device is offline or the group endpoint is unavailable.
+            console.warn('No se pudo detener la compartición del grupo antes de cerrar sesión:', error);
         }
         if (!sameAuthContext()) return;
+        // Logout is deliberately device-local: do not revoke or refresh the
+        // PocketBase token, so other devices remain signed in.
         try { await Cloud.clearSession(); }
         catch (error) {
             console.error('No se pudo borrar la sesión segura al cerrar sesión:', error);
@@ -1032,10 +1115,7 @@ async function logoutCloudAccount() {
         }
         renderFriends();
         renderAccount();
-        toast(remoteRevocationConfirmed
-            ? 'Sesión cerrada en todos tus dispositivos. Vuelve a iniciar sesión en los demás.'
-            : 'La sesión actual ya no era válida en el servidor. Se cerró en este dispositivo; no se pudo confirmar el cierre en otros dispositivos.',
-        6000);
+        toast('Sesión cerrada en este dispositivo. Tus datos siguen guardados en la nube.', 6000);
     } finally {
         logoutInFlight = false;
         Cloud.logoutInProgress = false;
@@ -1308,6 +1388,9 @@ function initAccount() {
         });
     }
     $('acc-register').addEventListener('click', () => accAuthOnce(true));
+    $('acc-otp-panel').addEventListener('submit', verifyAccountOtp);
+    $('acc-otp-resend').addEventListener('click', requestAccountOtp);
+    $('acc-otp-cancel').addEventListener('click', cancelAccountOtp);
     $('acc-resend-verification').addEventListener('click', resendAccountVerification);
     $('acc-check-verification').addEventListener('click', refreshAccountVerification);
     $('acc-nickname-save').addEventListener('click', saveAccountNickname);
