@@ -2301,9 +2301,11 @@ test('reconnect does not restore a session while login is in progress', async ()
     assert.equal(restoreCount, 0);
 });
 
-test('logout clears local session state when the server already returned 401', async () => {
-    const { context } = cloudContext(async () => {
-        throw Object.assign(new Error('session expired'), { status: 401 });
+test('logout clears only the local device session without calling the server', async () => {
+    const calls = [];
+    const { context } = cloudContext(async (...args) => {
+        calls.push(args);
+        return { ok: true };
     });
     const toasts = [];
     context.Cloud.setSession({ id: 'user-1' });
@@ -2312,22 +2314,22 @@ test('logout clears local session state when the server already returned 401', a
     context.renderAccount = () => {};
     context.toast = message => toasts.push(message);
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
         context
     );
 
     await context.logoutCloudAccount();
+
+    assert.deepEqual(calls, []);
     assert.equal(context.Cloud.loggedIn(), false);
     assert.equal(context.Cloud.uid, '');
-    assert.match(toasts[0], /ya no era válida/i);
-    assert.doesNotMatch(toasts[0], /todos tus dispositivos/i);
+    assert.match(toasts[0], /solo en este dispositivo/i);
+    assert.match(toasts[0], /datos siguen guardados/i);
 });
 
-test('logout revokes the server session before clearing local credentials', async () => {
-    const calls = [];
-    const { context } = cloudContext(async (...args) => {
-        calls.push(args);
-        return { ok: true };
+test('logout works offline because it does not depend on remote revocation', async () => {
+    const { context } = cloudContext(async () => {
+        throw new Error('network unavailable');
     });
     context.Cloud.setSession({ id: 'user-1' });
     context.stopGroup = async () => {};
@@ -2335,106 +2337,12 @@ test('logout revokes the server session before clearing local credentials', asyn
     context.renderAccount = () => {};
     context.toast = () => {};
     vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
+        `let logoutInFlight = false;\\n${sourceBetween('async function logoutCloudAccount()', '\\nfunction initSettings(')}`,
         context
     );
 
     await context.logoutCloudAccount();
-
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], '/api/mtb/account/logout');
-    assert.equal(calls[0][1], 'POST');
-    assert.equal(calls[0][3].server, 'https://server.example');
     assert.equal(context.Cloud.loggedIn(), false);
-});
-
-test('logout keeps local credentials and asks the user to retry when server revocation fails', async () => {
-    const { context } = cloudContext(async () => {
-        throw new Error('network unavailable');
-    });
-    const toasts = [];
-    let modalCalls = 0;
-    let restoredGroup = false;
-    context.Cloud.setSession({ id: 'user-1' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => {};
-    context.toast = message => toasts.push(message);
-    context.modal = async () => { modalCalls++; return true; };
-    context.console = { error() {} };
-    context.restoreGroup = async () => {
-        assert.equal(context.Cloud.logoutInProgress, false);
-        restoredGroup = true;
-    };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    await context.logoutCloudAccount();
-
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(context.Cloud.uid, 'user-1');
-    assert.equal(modalCalls, 0);
-    assert.equal(restoredGroup, true);
-    assert.match(toasts[0], /Sigues conectado/);
-});
-
-test('logout refresh failure renders the cleared session instead of claiming the user is still connected', async () => {
-    const { context } = cloudContext(async () => {
-        throw new Error('network unavailable');
-    });
-    const toasts = [];
-    let accountRenders = 0;
-    context.Cloud.setSession({ id: 'user-1' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => { accountRenders++; };
-    context.toast = message => toasts.push(message);
-    context.console = { error() {} };
-    context.restoreGroup = async () => { await context.Cloud.clearSession(); };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    await context.logoutCloudAccount();
-
-    assert.equal(context.Cloud.loggedIn(), false);
-    assert.equal(accountRenders, 1);
-    assert.match(toasts[0], /sesión ha caducado/i);
-    assert.doesNotMatch(toasts[0], /Sigues conectado/);
-});
-
-test('a late revocation failure cannot affect a different session', async () => {
-    let rejectRevocation;
-    const revocation = new Promise((resolve, reject) => { rejectRevocation = reject; });
-    const { context } = cloudContext(() => revocation);
-    const toasts = [];
-    let modalCalls = 0;
-    context.Cloud.setSession({ id: 'user-a' });
-    context.stopGroup = async () => {};
-    context.renderFriends = () => {};
-    context.renderAccount = () => {};
-    context.toast = message => toasts.push(message);
-    context.modal = async () => { modalCalls++; return true; };
-    context.console = { error() {} };
-    vm.runInContext(
-        `let logoutInFlight = false;\n${sourceBetween('async function logoutCloudAccount()', '\nfunction initSettings(')}`,
-        context
-    );
-
-    const logout = context.logoutCloudAccount();
-    await new Promise(resolve => setImmediate(resolve));
-    context.Cloud.clearSession();
-    context.Cloud.setSession({ id: 'user-b' });
-    rejectRevocation(new Error('network unavailable'));
-    await logout;
-
-    assert.equal(context.Cloud.uid, 'user-b');
-    assert.equal(context.Cloud.loggedIn(), true);
-    assert.equal(modalCalls, 0);
-    assert.equal(toasts.length, 0);
 });
 
 test('a late group stop does not clear a session created on another server', async () => {
