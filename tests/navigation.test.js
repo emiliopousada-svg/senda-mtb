@@ -582,6 +582,7 @@ test('closing tool workspaces restores the hub', () => {
         ['recording-settings-workspace', new FakeElement(false)],
         ['sensors-workspace', new FakeElement(false)],
         ['maps-workspace', new FakeElement(false)],
+        ['pois-workspace', new FakeElement(false)],
         ['misc-settings-workspace', new FakeElement(false)]
     ]);
     const context = vm.createContext({
@@ -618,7 +619,7 @@ test('opening a control-center workspace hides the hub and shows only the chosen
     const workspaceIds = [
         'safety-workspace', 'garage-workspace',
         'recording-settings-workspace', 'sensors-workspace',
-        'maps-workspace',
+        'maps-workspace', 'pois-workspace',
         'misc-settings-workspace'
     ];
     const elements = new Map([
@@ -637,12 +638,12 @@ test('opening a control-center workspace hides the hub and shows only the chosen
     });
     vm.runInContext(toolsSource, context);
 
-    context.toolsOpenWorkspace('sensors-workspace');
+    context.toolsOpenWorkspace('pois-workspace');
 
     assert.equal(elements.get('.tools-hub').hidden, true);
     assert.equal(elements.get('.tools-page-heading').hidden, true);
     for (const id of workspaceIds) {
-        assert.equal(elements.get(id).hidden, id !== 'sensors-workspace');
+        assert.equal(elements.get(id).hidden, id !== 'pois-workspace');
     }
     const [scrollCall] = elements.get('.tools-page').scrollCalls;
     assert.equal(scrollCall.top, 0);
