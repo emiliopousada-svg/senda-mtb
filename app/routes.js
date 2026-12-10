@@ -1138,6 +1138,9 @@ async function openSavedRouteDetail(route, options = {}) {
         ? sensorAverage('speedKmh')
         : null;
     const elevationCorrection = routeElevationCorrection(route);
+    const ascentMeters = typeof routeAscentMeters === 'function'
+        ? routeAscentMeters(route)
+        : Number(route.elevationGain);
     const values = route.indoor === true ? [
         ['Distancia', distanceKm != null ? `${distanceKm.toFixed(1)} km` : 'No disponible'],
         ['Tiempo', routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
@@ -1163,8 +1166,8 @@ async function openSavedRouteDetail(route, options = {}) {
             ['Desnivel positivo (MDT05)', `+${elevationCorrection.ascentM} m`],
             ['Desnivel negativo (MDT05)', `-${elevationCorrection.descentM} m`]
         ] : [
-            ['Desnivel', routeHasElevationData(route)
-                ? `+${Math.round(Number(route.elevationGain) || 0)} m` : 'No disponible']
+            ['Desnivel', routeHasElevationData(route) && Number.isFinite(ascentMeters)
+                ? `+${Math.round(ascentMeters)} m` : 'No disponible']
         ]),
         [routeMovingTimeLabel(route, 'Tiempo en movimiento'),
             routeMovingTime(route) > 0 ? fmtDur(routeMovingTime(route)) : 'No disponible'],
