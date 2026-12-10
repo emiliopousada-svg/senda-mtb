@@ -47,10 +47,10 @@ test('core bundle preserves critical script dependencies', () => {
         ['app/gps.js', 'app/gps-background.js'],
         ['app/gps-background.js', 'app/recording.js'],
         ['app/statistics-engine.js', 'app/stats.js'],
-        ['app/groups.js', 'app/cloud.js'],
-        ['app/cloud-api.js', 'app/cloud.js'],
-        ['app/cloud-routes-sync.js', 'app/cloud.js'],
-        ['app/cloud-preferences.js', 'app/cloud.js'],
+        ['app/groups.js', 'lib/cloud.js'],
+        ['app/cloud-api.js', 'lib/cloud.js'],
+        ['app/cloud-routes-sync.js', 'lib/cloud.js'],
+        ['app/cloud-preferences.js', 'lib/cloud.js'],
         ['app/garage.js', 'app/ui.js']
     ].forEach(([prerequisite, dependent]) => assertBefore(prerequisite, dependent));
 });

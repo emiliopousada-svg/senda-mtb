@@ -77,7 +77,8 @@ android {
     }
     buildTypes {
         debug {
-            // Firma automática de desarrollo Android.
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
         }
 
         release {
@@ -85,7 +86,7 @@ android {
             if (useReleaseSigning) {
                 signingConfig signingConfigs.release
             }
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

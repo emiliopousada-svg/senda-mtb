@@ -252,6 +252,35 @@ test('la fusión automática permanece desactivada hasta configurar checks oblig
 test('Android release mantiene R8 habilitado', () => {
     const gradle = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
     assert.match(gradle, /release\s*\{[\s\S]*?minifyEnabled true/);
+    assert.match(gradle, /getDefaultProguardFile\('proguard-android-optimize\.txt'\)/);
+});
+
+test('el bundle principal aísla cloud.js y conserva sus APIs globales', () => {
+    const prepareWeb = fs.readFileSync(path.join(root, 'scripts', 'prepare-web.js'), 'utf8');
+    assert.match(prepareWeb, /writeIsolatedScriptBundle\('cloud\.js', 'app\/cloud\.js'/);
+    assert.match(prepareWeb, /'Cloud',\r?\n\s*'renderAccount',\r?\n\s*'requireSignedIn'/);
+    assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'lib\/cloud\.js'/);
+    assert.doesNotMatch(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'app\/cloud\.js'/);
+});
+
+test('Android debug usa un applicationId separado de release', () => {
+    const gradle = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
+    assert.match(gradle, /debug\s*\{[\s\S]*?applicationIdSuffix\s+"\.debug"/);
+    assert.match(gradle, /debug\s*\{[\s\S]*?versionNameSuffix\s+"-debug"/);
+});
+
+test('Android App Links publica la huella del certificado de release', () => {
+    const assetLinks = JSON.parse(fs.readFileSync(path.join(root, 'assetlinks.json'), 'utf8'));
+    assert.deepEqual(assetLinks[0].target.package_name, 'com.emiliopousada.sendamtb');
+    assert.deepEqual(assetLinks[0].target.sha256_cert_fingerprints, [
+        'BB:AF:9F:E3:47:67:39:4C:81:F7:51:45:8E:54:1E:2F:FC:C0:38:03:EB:CE:59:3D:4F:98:20:75:9D:C7:81:F2'
+    ]);
+});
+
+test('IndexedDB reserva una tienda para avatares', () => {
+    const storage = fs.readFileSync(path.join(root, 'app', 'storage.js'), 'utf8');
+    assert.match(storage, /indexedDB\.open\('mtb_camboya_pro_db', 3\)/);
+    assert.match(storage, /objectStoreNames\.contains\('avatars'\)/);
 });
 
 test('Android release se bloquea sin configuración de firma', () => {

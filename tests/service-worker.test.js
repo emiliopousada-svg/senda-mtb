@@ -441,7 +441,7 @@ test('cloud API and route sync load before cloud startup', () => {
     const prepareWeb = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-web.js'), 'utf8');
     const apiIndex = prepareWeb.indexOf("'app/cloud-api.js'");
     const routeSyncIndex = prepareWeb.indexOf("'app/cloud-routes-sync.js'");
-    const cloudIndex = prepareWeb.indexOf("'app/cloud.js'");
+    const cloudIndex = prepareWeb.indexOf("'lib/cloud.js'");
 
     assert.ok(apiIndex >= 0 && routeSyncIndex >= 0 && cloudIndex >= 0);
     assert.ok(apiIndex < routeSyncIndex && routeSyncIndex < cloudIndex);

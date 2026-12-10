@@ -97,10 +97,14 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
                 throw abortErr;
             }
             const timeoutErr = new Error('Tiempo de espera agotado al conectar con el servidor');
+            timeoutErr.code = 'CLOUD_TIMEOUT';
             timeoutErr.retryable = true;
             throw timeoutErr;
         }
-        if (e.status === undefined && e.retryable === undefined) e.retryable = true;
+        if (e.status === undefined && e.retryable === undefined) {
+            e.retryable = true;
+            if (!e.code) e.code = 'CLOUD_NETWORK_ERROR';
+        }
         throw e;
     } finally {
         clearTimeout(timer);

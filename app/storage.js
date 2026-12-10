@@ -54,11 +54,12 @@ const DB = {
     open() {
         return new Promise((res, rej) => {
             if (!window.indexedDB) return rej(new Error('no-idb'));
-            const r = indexedDB.open('mtb_camboya_pro_db', 2);
+            const r = indexedDB.open('mtb_camboya_pro_db', 3);
             r.onupgradeneeded = event => {
                 const d = r.result;
                 if (!d.objectStoreNames.contains('routes')) d.createObjectStore('routes', { keyPath: 'id' });
                 if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+                if (!d.objectStoreNames.contains('avatars')) d.createObjectStore('avatars');
                 const photos = d.objectStoreNames.contains('routePhotos')
                     ? event.target.transaction.objectStore('routePhotos')
                     : d.createObjectStore('routePhotos', { keyPath: 'routeId' });

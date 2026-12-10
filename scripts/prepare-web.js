@@ -35,6 +35,8 @@ for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'estre
   const source = path.join(root, f);
   if (fs.existsSync(source)) fs.copyFileSync(source, path.join(www, f));
 }
+fs.mkdirSync(path.join(www, '.well-known'), { recursive: true });
+fs.copyFileSync(path.join(root, 'assetlinks.json'), path.join(www, '.well-known', 'assetlinks.json'));
 const appReadme = path.join(root, 'app', 'README.md');
 fs.cpSync(path.join(root, 'app'), path.join(www, 'app'), {
   recursive: true,
@@ -154,6 +156,34 @@ require('esbuild').buildSync({
   outfile: path.join(www, 'lib/sync-outbox.js')
 });
 
+function writeIsolatedScriptBundle(name, script, globals) {
+  const sourcePath = path.join(www, script);
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`No se puede aislar el script inexistente ${script} en ${name}`);
+  }
+  const source = fs.readFileSync(sourcePath, 'utf8');
+  const assignments = globals.map(globalName =>
+    `globalThis.${globalName} = ${globalName};`
+  ).join('\n');
+  require('esbuild').buildSync({
+    stdin: {
+      contents: `${source}\n${assignments}`,
+      resolveDir: path.dirname(sourcePath),
+      sourcefile: path.basename(sourcePath)
+    },
+    bundle: true,
+    format: 'iife',
+    target: 'es2019',
+    outfile: path.join(www, 'lib', name)
+  });
+}
+
+writeIsolatedScriptBundle('cloud.js', 'app/cloud.js', [
+  'Cloud',
+  'renderAccount',
+  'requireSignedIn'
+]);
+
 function writeScriptBundle(name, scripts) {
   const contents = `'use strict';\n${scripts.map(script => {
     const sourcePath = path.join(www, script);
@@ -209,7 +239,7 @@ writeScriptBundle('core.bundle.js', [
   'app/cloud-api.js',
   'app/cloud-routes-sync.js',
   'app/cloud-preferences.js',
-  'app/cloud.js',
+  'lib/cloud.js',
   'app/profile.js',
   'app/community-routes.js',
   'app/screen-activity.js',

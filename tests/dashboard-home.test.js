@@ -540,7 +540,9 @@ test('only bottom navigation asks to reset the destination scroll', () => {
 
 test('profile hides the synchronization server URL and shows the illuminated server status', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const cloud = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud.js'), 'utf8');
     assert.doesNotMatch(html, /id="acc-server"|Servidor de sincronización:/);
+    assert.doesNotMatch(cloud, /\$\(?'acc-server'|acc-server|renderAccountServer/);
     assert.match(html, /id="acc-server-status" class="account-server-status profile-server-status"[^>]*role="status"[^>]*aria-label="Estado del servidor"[\s\S]*<span>Servidor<\/span>/);
 });
 
@@ -610,6 +612,7 @@ test('home route preview labels describe the content without assuming satellite 
     context.dashboardRenderMapPreview({ id: 1, points: [[40, -3], [40.001, -3.001]] });
     assert.equal(container.attributes['aria-label'], 'Vista previa del recorrido: Ruta de prueba');
 
+    context.document.createElement = () => ({ className: '', append() {} });
     context.dashboardRenderMapPreview(null);
     assert.equal(container.attributes['aria-label'], 'Vista previa: todavía no hay recorridos guardados');
 });

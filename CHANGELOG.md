@@ -5,6 +5,32 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.121] - 2026-12-10
+
+### Corregido
+- Recuperación GPS en segundo plano: conserva el seguimiento de ubicación durante navegación giro a giro basada solo en ruta y recupera el watcher congelado sin bloquear la grabación.
+- Restablecimiento de contraseña: vuelve al formulario de acceso después de confirmar la nueva contraseña.
+- Sesiones offline: conserva una sesión local vigente cuando falla el auth-refresh por red o timeout, sin ejecutar sincronizaciones hasta validar de nuevo el token.
+- Recuperación de cuenta: distingue timeout, red/certificado y almacenamiento seguro en los mensajes de autenticación.
+- Registro OTP: explica claramente que la cuenta quedó creada cuando falla el envío inicial y mantiene disponible «Reenviar código».
+- Rutas y sesiones: conserva el contexto de servidor y cuenta ante respuestas tardías o cambios concurrentes.
+
+### Cambiado
+- Producción: ignora servidores staging/antiguos guardados y usa siempre el servidor predeterminado compilado.
+- Android debug: usa `com.emiliopousada.sendamtb.debug` y versión `-debug`, permitiendo coexistir con release.
+- Android release: usa `proguard-android-optimize.txt` para optimización R8 adicional.
+- Código crítico: `cloud.js` se empaqueta aislado con esbuild y conserva las APIs globales necesarias.
+- Avatares: almacena caché y avatar pendiente en IndexedDB, dejando solo metadatos ligeros en `localStorage`.
+
+### Seguridad y operación
+- Android App Links: añade verificación HTTPS para `mtbpro.ddns.net` y publica `assetlinks.json` con la huella del certificado de release.
+- PocketBase staging: amplía el smoke con solicitudes OTP y recuperación de contraseña, y documenta el checklist mensual de SMTP, SPF/DKIM/DMARC y rate limits.
+- Cuenta: elimina referencias muertas al selector de servidor que ya no existe en la interfaz.
+
+### Validación
+- Pruebas automatizadas completas, build/sync de Capacitor, smoke browser offline y compilación release firmada con keystore temporal pasan.
+- Las funciones nativas críticas quedan presentes en el mapping R8; la prueba física en dispositivo sigue pendiente.
+
 ## [0.2.120] - 2026-12-10
 
 ### Corregido

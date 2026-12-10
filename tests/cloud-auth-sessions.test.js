@@ -41,7 +41,7 @@ function cloudContext(cloudApi = async () => ({ record: { id: 'user-1' } }), sto
     const values = storage.values || new Map([['mtb_pro_server', 'https://server.example']]);
     const sessionValues = storage.sessionValues || new Map();
     const context = vm.createContext({
-        APP_CONFIG: {},
+        APP_CONFIG: storage.appConfig || {},
         DEFAULT_CLOUD_SERVER: 'https://server.example',
         ROUTE_NICKNAME_LIMIT: 32,
         TextDecoder,
@@ -243,13 +243,21 @@ function passwordResetContext({ online = true, cloudApi = async () => ({}) } = {
         'acc-password-reset-new',
         'acc-password-reset-confirmation',
         'acc-password-reset-back',
-        'acc-form'
+        'acc-form',
+        'acc-otp-panel',
+        'acc-logged',
+        'acc-nickname-setup',
+        'acc-ready',
+        'acc-account-nickname',
+        'acc-nickname-summary',
+        'acc-status'
     ]) {
         elements.set(id, {
             value: values.get(id) || '',
             hidden: id === 'acc-password-reset-confirm',
             disabled: false,
             textContent: '',
+            style: { display: '' },
             checkValidity() { return true; },
             focus() {},
             addEventListener(type, callback) { listeners.set(`${id}:${type}`, callback); }
@@ -259,7 +267,14 @@ function passwordResetContext({ online = true, cloudApi = async () => ({}) } = {
     const replacedUrls = [];
     const visitedPages = [];
     const context = vm.createContext({
-        Cloud: { server: 'https://server.example' },
+        Cloud: {
+            server: 'https://server.example',
+            nickname: '',
+            email: 'rider@example.com',
+            groupCode: '',
+            loggedIn() { return false; },
+            getSessionValue() { return null; }
+        },
         URL,
         URLSearchParams,
         cloudApi: async (...args) => {
@@ -273,11 +288,17 @@ function passwordResetContext({ online = true, cloudApi = async () => ({}) } = {
             replaceState(_state, _title, url) { replacedUrls.push(url); }
         },
         navigator: { onLine: online },
-        renderAccount() {},
+        document: { getElementById() { return null; } },
+        getPendingAccountOtp() { return null; },
+        renderAccountServer() {},
+        renderProfileManualSyncButton() {},
         window: { location: { href: 'https://app.example/' } },
         $: id => elements.get(id) || null
     });
     vm.runInContext(
+        `let profileAccountDetailsSessionState = null;\n` +
+        sourceBetween('function renderAccount()', '\nlet profileAccountDetailsSessionState') +
+        `\n` +
         `let accountPasswordResetInFlight = false;\n` +
         `let accountPasswordResetToken = '';\n` +
         `let accountPasswordResetMode = false;\n` +
@@ -337,6 +358,49 @@ test('stale session restoration cannot replace a newer login', async () => {
     assert.equal(await restoring, null);
     assert.equal(context.Cloud.loggedIn(), true);
     assert.equal(context.Cloud.uid, 'new-user');
+});
+
+test('restoreSession preserves a current local account when auth refresh is offline', async () => {
+    const networkError = Object.assign(new Error('offline'), {
+        code: 'CLOUD_NETWORK_ERROR',
+        retryable: true
+    });
+    const { context } = cloudContext(async () => { throw networkError; });
+    context.Cloud.setSession({
+        id: 'cached-user',
+        email: 'cached@example.com',
+        nickname: 'Cached rider',
+        groupCode: 'cached-group'
+    }, sessionToken(Date.now() + 60_000));
+    context.Cloud.sessionActive = false;
+    context.Cloud.sessionState = 'unknown';
+
+    const restored = await context.Cloud.restoreSession();
+
+    assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
+        id: 'cached-user',
+        email: 'cached@example.com',
+        nickname: 'Cached rider',
+        groupCode: 'cached-group'
+    });
+    assert.equal(context.Cloud.loggedIn(), true);
+    assert.equal(context.Cloud.sessionState, 'offline-cached');
+});
+
+test('restoreSession does not preserve an expired local account offline', async () => {
+    const networkError = Object.assign(new Error('offline'), {
+        code: 'CLOUD_NETWORK_ERROR',
+        retryable: true
+    });
+    const { context } = cloudContext(async () => { throw networkError; });
+    context.Cloud.setSession({ id: 'expired-user' }, sessionToken(Date.now() - 60_000));
+    context.Cloud.sessionActive = false;
+    context.Cloud.sessionState = 'unknown';
+
+    await assert.rejects(context.Cloud.restoreSession(), error => error === networkError);
+
+    assert.equal(context.Cloud.loggedIn(), false);
+    assert.equal(context.Cloud.sessionState, 'unknown');
 });
 
 test('native legacy session tokens are copied to secure storage before local removal', async () => {
@@ -445,6 +509,20 @@ test('a session keeps its PocketBase server when another tab changes the shared 
 
     assert.equal(firstTab.Cloud.server, 'https://server.example');
     assert.equal(secondTab.Cloud.server, 'https://server-b.example');
+});
+
+test('production ignores saved staging servers from local and session storage', () => {
+    const local = cloudContext(undefined, {
+        appConfig: { isProduction: true },
+        values: new Map([['mtb_pro_server', 'https://staging.example']])
+    });
+    const session = cloudContext(undefined, {
+        appConfig: { isProduction: true },
+        sessionValues: new Map([['mtb_pro_session_server', 'https://staging.example']])
+    });
+
+    assert.equal(local.context.Cloud.server, 'https://server.example');
+    assert.equal(session.context.Cloud.server, 'https://server.example');
 });
 
 test('native legacy token remains available when secure migration fails', async () => {
@@ -759,6 +837,25 @@ test('a server error marks the server offline instead of connected', async () =>
     loadCloudApi(context);
     await assert.rejects(context.cloudApi('/api/test'), /Bad Gateway/);
     assert.deepEqual(statuses, [['offline', 'https://server.example']]);
+});
+
+test('cloud API labels timeout and network failures', async () => {
+    for (const failure of [
+        { error: Object.assign(new Error('timeout'), { name: 'TimeoutError' }), code: 'CLOUD_TIMEOUT' },
+        { error: new TypeError('Failed to fetch'), code: 'CLOUD_NETWORK_ERROR' }
+    ]) {
+        const context = vm.createContext({
+            APP_CONFIG: {}, CLOUD_TIMEOUT_MS: 1000, AbortController, FormData, URL, clearTimeout, setTimeout,
+            Cloud: { server: 'https://server.example', async getSessionToken() { return null; } },
+            fetch: async () => { throw failure.error; }
+        });
+        loadCloudApi(context);
+
+        await assert.rejects(
+            context.cloudApi('/api/test'),
+            error => error.code === failure.code
+        );
+    }
 });
 
 test('cloud API refreshes active sessions before normal requests but not auth-refresh itself', async () => {
@@ -1938,6 +2035,66 @@ test('registration creates the account and requests a six-digit OTP without star
     assert.equal(fields.get('acc-otp-message').textContent, 'Código enviado. Revisa también la carpeta de spam.');
 });
 
+test('authentication reports timeout, network and secure-storage failures separately', async () => {
+    const cases = [
+        { code: 'CLOUD_TIMEOUT', message: /tardó demasiado/ },
+        { code: 'CLOUD_NETWORK_ERROR', message: /red.*certificado/ },
+        { code: 'CLOUD_SECURE_STORAGE_ERROR', message: /almacenamiento seguro/ }
+    ];
+
+    for (const failure of cases) {
+        const toasts = [];
+        const { context } = cloudContext(async () => {
+            const error = new Error('technical failure');
+            error.code = failure.code;
+            throw error;
+        });
+        context.$ = id => ({
+            'acc-email': { value: 'rider@example.com' },
+            'acc-pass': { value: 'secure-password' },
+            'profile-location-input': { value: '' }
+        })[id] || null;
+        context.Cloud.clearSession = function () {
+            this.sessionActive = false;
+            this.authGeneration++;
+        };
+        context.toast = message => toasts.push(message);
+        context.console = { warn() {} };
+        vm.runInContext(
+            sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
+            context
+        );
+
+        await context.accAuth(false);
+
+        assert.match(toasts[0], failure.message, failure.code);
+    }
+
+    const toasts = [];
+    const { context } = cloudContext(async () => {
+        throw new Error('cloud API should not be called');
+    });
+    context.MTBNativeApp = {
+        isNativePlatform: () => true,
+        async removeSecureItem() { throw new Error('keystore unavailable'); }
+    };
+    context.$ = id => ({
+        'acc-email': { value: 'rider@example.com' },
+        'acc-pass': { value: 'secure-password' },
+        'profile-location-input': { value: '' }
+    })[id] || null;
+    context.toast = message => toasts.push(message);
+    context.console = { warn() {} };
+    vm.runInContext(
+        sourceBetween('function ensureAuthServer(server, generation)', '\nasync function saveAccountNickname()'),
+        context
+    );
+
+    await context.accAuth(false);
+
+    assert.match(toasts[0], /almacenamiento seguro/);
+});
+
 test('password reset request uses the standard endpoint without revealing whether the email exists', async () => {
     const { context, calls, elements } = passwordResetContext();
 
@@ -1994,6 +2151,8 @@ test('password reset confirmation submits the token and replaces the login form 
     });
     assert.equal(elements.get('acc-password-reset-confirm').hidden, true);
     assert.equal(elements.get('acc-form').hidden, false);
+    assert.equal(elements.get('acc-form').style.display, 'block');
+    assert.equal(vm.runInContext('accountPasswordResetMode', context), false);
     assert.match(elements.get('acc-password-reset-request-status').textContent, /Contraseña actualizada/);
 });
 
@@ -2034,6 +2193,18 @@ test('password reset token is read from the URL fragment and removed from browse
     assert.equal(vm.runInContext('accountPasswordResetToken', context), 'opaque-token');
 });
 
+test('password reset initialization ignores malformed URLs', () => {
+    const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
+
+    assert.doesNotThrow(() => context.initializeAccountPasswordReset('not a valid URL'));
+
+    assert.equal(elements.get('acc-password-reset-confirm').hidden, true);
+    assert.equal(elements.get('acc-form').hidden, false);
+    assert.deepEqual(replacedUrls, []);
+    assert.deepEqual(visitedPages, []);
+    assert.equal(vm.runInContext('accountPasswordResetToken', context), '');
+});
+
 test('Android password reset custom link opens the confirmation screen', () => {
     const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
 
@@ -2046,6 +2217,18 @@ test('Android password reset custom link opens the confirmation screen', () => {
     assert.equal(vm.runInContext('accountPasswordResetToken', context), 'android-token');
 });
 
+test('Android App Link HTTPS URL opens the confirmation screen', () => {
+    const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
+
+    context.initializeAccountPasswordReset('https://mtbpro.ddns.net/#password-reset=app-link-token');
+
+    assert.equal(elements.get('acc-password-reset-confirm').hidden, false);
+    assert.equal(elements.get('acc-form').hidden, true);
+    assert.deepEqual(replacedUrls, []);
+    assert.deepEqual(visitedPages, [4]);
+    assert.equal(vm.runInContext('accountPasswordResetToken', context), 'app-link-token');
+});
+
 test('Android manifest declares the password reset custom URL', () => {
     const manifest = fs.readFileSync(
         path.join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
@@ -2056,6 +2239,9 @@ test('Android manifest declares the password reset custom URL', () => {
     assert.match(manifest, /android\.intent\.category\.BROWSABLE/);
     assert.match(manifest, /android:scheme="sendamtb"/);
     assert.match(manifest, /android:host="password-reset"/);
+    assert.match(manifest, /android:autoVerify="true"/);
+    assert.match(manifest, /android:scheme="https"/);
+    assert.match(manifest, /android:host="mtbpro\.ddns\.net"/);
 });
 
 test('registration does not require profile or avatar controls', async () => {
@@ -2135,7 +2321,10 @@ test('registration remains pending and reports OTP delivery failure without logg
         '/api/collections/users/request-otp'
     ]);
     assert.equal(context.Cloud.loggedIn(), false);
-    assert.match(fields.get('acc-otp-message').textContent, /no se pudo enviar el código/i);
+    assert.match(fields.get('acc-otp-message').textContent, /cuenta fue creada/i);
+    assert.match(fields.get('acc-otp-message').textContent, /Reenviar código/i);
+    assert.equal(fields.get('acc-otp-resend').disabled, false);
+    assert.ok(context.localStorage.getItem('senda_pending_account_otp'));
 });
 
 test('login does not report success when the session changes during outbox flush', async () => {
