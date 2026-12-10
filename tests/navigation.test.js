@@ -122,12 +122,14 @@ function navigationContext(offsets, widths) {
 function requestExitContext({
     recording = true,
     confirmed = true,
+    warningConfirmed = true,
     prepareAppExit = async () => {},
     cancelExit = () => {},
     exitError
 } = {}) {
     const calls = [];
     const toasts = [];
+    let modalCount = 0;
     const start = backButtonSource.indexOf('let exitPromptOpen = false;');
     const end = backButtonSource.indexOf('\nwindow.mtbRequestAppExit = requestAppExit;', start);
     assert.notEqual(start, -1);
@@ -135,8 +137,9 @@ function requestExitContext({
     const context = vm.createContext({
         isRecording: recording,
         async modal() {
-            calls.push('confirm');
-            return confirmed;
+            modalCount++;
+            calls.push(modalCount === 1 ? 'confirm' : 'warning');
+            return modalCount === 1 ? confirmed : warningConfirmed;
         },
         prepareAppExit() {
             calls.push('prepare');
@@ -185,6 +188,19 @@ test('exiting stays open when safe shutdown fails', async () => {
 
     assert.deepEqual(calls, ['confirm', 'prepare']);
     assert.match(toasts[toasts.length - 1], /seguirá abierta/);
+    assert.match(toasts[toasts.length - 1], /Motivo: GPS stop failed/);
+});
+
+test('exiting reports native app shutdown errors', async () => {
+    const { context, calls, toasts } = requestExitContext({
+        recording: false,
+        exitError: new Error('Native exit failed')
+    });
+
+    await context.requestAppExit();
+
+    assert.deepEqual(calls, ['confirm', 'prepare', 'exit']);
+    assert.match(toasts[toasts.length - 1], /Motivo: Native exit failed/);
 });
 
 test('exiting while idle also prepares native services before exit', async () => {
@@ -193,6 +209,33 @@ test('exiting while idle also prepares native services before exit', async () =>
     await context.requestAppExit();
 
     assert.deepEqual(calls, ['confirm', 'prepare', 'exit']);
+});
+
+test('exit warns and asks for confirmation before closing with incomplete cleanup', async () => {
+    const { context, calls, toasts } = requestExitContext({
+        recording: false,
+        prepareAppExit: async () => ['GPS cleanup is pending.']
+    });
+
+    await context.requestAppExit();
+
+    assert.deepEqual(calls, ['confirm', 'prepare', 'warning', 'exit']);
+    assert.deepEqual(toasts, []);
+});
+
+test('canceling the incomplete-cleanup warning restores app operation', async () => {
+    let canceled = false;
+    const { context, calls } = requestExitContext({
+        recording: false,
+        warningConfirmed: false,
+        prepareAppExit: async () => ['GPS cleanup is pending.'],
+        cancelExit: () => { canceled = true; }
+    });
+
+    await context.requestAppExit();
+
+    assert.deepEqual(calls, ['confirm', 'prepare', 'warning']);
+    assert.equal(canceled, true);
 });
 
 test('native exit confirmation skips the duplicate in-app prompt', async () => {

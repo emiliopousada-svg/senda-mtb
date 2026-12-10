@@ -126,7 +126,20 @@ async function requestAppExit(alreadyConfirmed = false) {
         if (!confirmed) return;
         if (typeof prepareAppExit !== 'function') throw new Error('No está disponible la preparación del cierre seguro.');
         if (recording) toast('Guardando el borrador y deteniendo el GPS antes de salir…', 10000);
-        await prepareAppExit();
+        const warnings = await prepareAppExit();
+        if (Array.isArray(warnings) && warnings.length) {
+            const closeAnyway = await modal({
+                title: 'Queda una limpieza pendiente',
+                message: `${warnings.join('\n\n')}\n\n¿Quieres cerrar igualmente?`,
+                ok: 'Cerrar igualmente',
+                cancel: 'Seguir en la app',
+                variant: 'exit'
+            });
+            if (!closeAnyway) {
+                if (typeof cancelAppExitPreparation === 'function') cancelAppExitPreparation();
+                return;
+            }
+        }
         if (!window.MTBNativeApp || typeof window.MTBNativeApp.exitApp !== 'function') {
             throw new Error('No está disponible el cierre de la aplicación.');
         }
@@ -134,7 +147,9 @@ async function requestAppExit(alreadyConfirmed = false) {
     } catch (error) {
         if (typeof cancelAppExitPreparation === 'function') cancelAppExitPreparation();
         console.warn('No se pudo preparar o cerrar la aplicación:', error);
-        toast('No se pudo completar el cierre seguro. La aplicación seguirá abierta; revisa el borrador, el GPS y la retirada de la ubicación compartida antes de reintentar.', 7000);
+        const reason = error && typeof error.message === 'string' ? error.message.trim().slice(0, 180) : '';
+        const detail = reason ? ` Motivo: ${reason}.` : '';
+        toast(`No se pudo completar el cierre seguro. La aplicación seguirá abierta.${detail} Revisa el borrador, el GPS y la retirada de la ubicación compartida antes de reintentar.`, 10000);
     } finally {
         exitPromptOpen = false;
     }
