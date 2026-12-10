@@ -973,3 +973,42 @@ test('completed route details hide watts when estimated-power data is unreliable
     assert.ok(detail[2].values.some(([label, value]) =>
         label === 'Potencia media estimada' && value === 'No fiable (datos insuficientes)'));
 });
+
+test('saved route details use calculated ascent when the stored value is missing', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('routesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        routesDisposePageResources() {},
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: { rawSegments: points => [points] },
+        activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: () => 'MTB',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 1,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => true,
+        routeAscentMeters: () => 123,
+        routeElevationCorrection: () => null,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 0,
+        routeAverageSpeed: () => NaN,
+        fmtDur: () => '',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 12,
+        name: 'Legacy route',
+        kind: 'recorded',
+        points: [[40, -3, 100, 1000], [40.01, -3.01, 123, 2000]]
+    });
+
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Desnivel' && value === '+123 m'));
+});

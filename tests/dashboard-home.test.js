@@ -176,7 +176,7 @@ test('home omits the recording CTA and adventure tagline but keeps its shortcuts
     assert.ok(latestRoutePanel);
     assert.match(latestRoutePanel[0], /id="home-latest-route-metrics"[\s\S]*id="home-latest-route-distance"[\s\S]*id="home-latest-route-ascent"[\s\S]*id="home-latest-route-heart-rate"[\s\S]*id="home-latest-route-time"[\s\S]*id="home-map"/);
     assert.match(latestRoutePanel[0], /id="home-latest-route-distance">— km<\/strong><span>Distancia recorrida<\/span>/);
-    assert.match(latestRoutePanel[0], /id="home-map" role="region" aria-label="Mapa satélite de tu última ruta"/);
+    assert.match(latestRoutePanel[0], /id="home-map" role="region" aria-label="Vista previa: todavía no hay recorridos guardados"/);
     assert.doesNotMatch(latestRoutePanel[0], /home-relief|route-relief|Relieve 3D/);
     assert.doesNotMatch(latestRoutePanel[0], /home-open-route|Ver ficha/);
     assert.doesNotMatch(dashboardSource, /home-open-route/);
@@ -540,7 +540,9 @@ test('only bottom navigation asks to reset the destination scroll', () => {
 
 test('profile hides the synchronization server URL and shows the illuminated server status', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const cloud = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud.js'), 'utf8');
     assert.doesNotMatch(html, /id="acc-server"|Servidor de sincronización:/);
+    assert.doesNotMatch(cloud, /\$\(?'acc-server'|acc-server|renderAccountServer/);
     assert.match(html, /id="acc-server-status" class="account-server-status profile-server-status"[^>]*role="status"[^>]*aria-label="Estado del servidor"[\s\S]*<span>Servidor<\/span>/);
 });
 
@@ -590,6 +592,55 @@ test('home hero summarizes how long ago the latest ride was', () => {
     assert.equal(context.dashboardLastRideAgo(daysAgo(3)), 'Última salida hace 3 días');
     assert.match(context.dashboardLastRideAgo(daysAgo(45)), /^Última salida el /);
     assert.equal(context.dashboardLastRideAgo(null), 'Última salida');
+});
+
+test('home route preview labels describe the content without assuming satellite imagery', () => {
+    const container = {
+        dataset: {},
+        attributes: {},
+        children: [],
+        setAttribute(name, value) { this.attributes[name] = value; },
+        replaceChildren(...children) { this.children = children; }
+    };
+    const { context } = dashboardContext('TrailRider');
+    context.$ = id => id === 'home-map' ? container : null;
+    context.navigator.onLine = false;
+    context.routeNameWithoutActivity = () => 'Ruta de prueba';
+    context.routeReliefKey = () => 'latest-route';
+    context.createRouteCardMap = () => ({ className: 'route-card-map' });
+
+    context.dashboardRenderMapPreview({ id: 1, points: [[40, -3], [40.001, -3.001]] });
+    assert.equal(container.attributes['aria-label'], 'Vista previa del recorrido: Ruta de prueba');
+
+    context.document.createElement = () => ({ className: '', append() {} });
+    context.dashboardRenderMapPreview(null);
+    assert.equal(container.attributes['aria-label'], 'Vista previa: todavía no hay recorridos guardados');
+});
+
+test('dashboard terrain preview preserves the final point of every route segment', () => {
+    const { context } = dashboardContext('TrailRider');
+    const firstSegment = Array.from({ length: 1802 }, (_, index) => [
+        40 + index * 0.00001,
+        -3 - index * 0.00001
+    ]);
+    const secondSegment = [
+        [41, -4, null, null, null, 1],
+        [41.0001, -4.0001]
+    ];
+    const thirdSegment = [
+        [42, -5],
+        [42.0001, -5.0001]
+    ];
+    const points = [...firstSegment, ...secondSegment, [null, -4], ...thirdSegment];
+    const segments = JSON.parse(JSON.stringify(context.dashboardTerrainRouteSegments({ points })));
+
+    assert.equal(segments.length, 3);
+    assert.deepEqual(segments[0][segments[0].length - 1], [
+        firstSegment[firstSegment.length - 1][1],
+        firstSegment[firstSegment.length - 1][0]
+    ]);
+    assert.deepEqual(segments[1][segments[1].length - 1], [-4.0001, 41.0001]);
+    assert.deepEqual(segments[2][segments[2].length - 1], [-5.0001, 42.0001]);
 });
 
 test('home shows a local route preview until the satellite map loads', () => {

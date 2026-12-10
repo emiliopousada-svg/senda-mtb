@@ -59,6 +59,15 @@ const Cloud = {
         }
         return false;
     },
+    markSecureStorageError(error) {
+        if (error && typeof error === 'object') {
+            if (!error.code) error.code = 'CLOUD_SECURE_STORAGE_ERROR';
+            return error;
+        }
+        const wrapped = new Error(String(error));
+        wrapped.code = 'CLOUD_SECURE_STORAGE_ERROR';
+        return wrapped;
+    },
     enqueueSecureTokenOperation(operation) {
         const result = this.secureTokenQueue.then(operation, operation);
         this.secureTokenQueue = result.then(() => undefined, () => undefined);
@@ -120,6 +129,10 @@ const Cloud = {
             ? sessionStorage.getItem(this.sessionServerKey)
             : '';
         const stored = sessionServer || localStorage.getItem('mtb_pro_server');
+        if (APP_CONFIG.isProduction) {
+            if (stored) normalizeServer(stored);
+            return normalizeServer(DEFAULT_CLOUD_SERVER);
+        }
         return normalizeServer(stored || DEFAULT_CLOUD_SERVER);
     },
     setServer(nextServer) {
@@ -309,7 +322,11 @@ const Cloud = {
             if (this.usesSecureTokenStorage()) {
                 return this.enqueueSecureTokenOperation(async () => {
                     if (expectedGeneration !== undefined && expectedGeneration !== this.authGeneration) return false;
-                    await MTBNativeApp.setSecureItem(this.secureTokenKey, token);
+                    try {
+                        await MTBNativeApp.setSecureItem(this.secureTokenKey, token);
+                    } catch (error) {
+                        throw this.markSecureStorageError(error);
+                    }
                     localStorage.removeItem('mtb_pro_token');
                     this.secureTokenCache = token;
                     this.secureTokenLoaded = true;
@@ -372,8 +389,9 @@ const Cloud = {
         const server = this.server;
         const generation = this.authGeneration;
         this.sessionState = 'pending';
+        let token;
         try {
-            let token = this.getSessionToken();
+            token = this.getSessionToken();
             if (token && typeof token.then === 'function') token = await token;
             if (generation !== this.authGeneration || server !== this.server) return null;
             if (!token) {
@@ -393,8 +411,28 @@ const Cloud = {
                 : null;
         } catch (error) {
             if (generation !== this.authGeneration || server !== this.server) return null;
-            if (error.status === 401) await this.clearSession();
-            else this.sessionState = 'unknown';
+            if (error.status === 401) {
+                await this.clearSession();
+                throw error;
+            }
+            const tokenExpiration = this.getSessionTokenExpiration(
+                typeof token === 'string' ? token : null
+            );
+            const cachedUid = this.uid;
+            const isNetworkFailure = error.code === 'CLOUD_TIMEOUT'
+                || error.code === 'CLOUD_NETWORK_ERROR'
+                || (error.status === undefined && error.retryable === true);
+            if (isNetworkFailure && cachedUid && tokenExpiration && tokenExpiration > Date.now()) {
+                this.sessionActive = true;
+                this.sessionState = 'offline-cached';
+                return {
+                    id: cachedUid,
+                    email: this.email,
+                    nickname: this.nickname,
+                    groupCode: this.groupCode
+                };
+            }
+            this.sessionState = 'unknown';
             throw error;
         }
     },
@@ -443,7 +481,11 @@ const Cloud = {
         if (typeof refreshRestrictedFeatureAccess === 'function') refreshRestrictedFeatureAccess();
         if (usesSecureStorage) {
             return this.enqueueSecureTokenOperation(async () => {
-                await MTBNativeApp.removeSecureItem(this.secureTokenKey);
+                try {
+                    await MTBNativeApp.removeSecureItem(this.secureTokenKey);
+                } catch (error) {
+                    throw this.markSecureStorageError(error);
+                }
                 this.secureTokenCache = null;
                 this.secureTokenLoaded = true;
             });
@@ -561,7 +603,6 @@ async function syncAccountManually() {
 }
 
 function renderAccount() {
-    renderAccountServer();
     const on = Cloud.loggedIn();
     const profileAccountDetails = document.getElementById('profile-account-details');
     if (profileAccountDetails && profileAccountDetailsSessionState !== on) {
@@ -598,14 +639,6 @@ function renderAccount() {
 }
 
 let profileAccountDetailsSessionState = null;
-
-function renderAccountServer() {
-    const serverInput = $('acc-server');
-    if (serverInput) {
-        try { serverInput.textContent = Cloud.server || 'Sin servidor configurado'; }
-        catch (error) { serverInput.textContent = 'Sin servidor configurado'; }
-    }
-}
 
 // Evita peticiones duplicadas si se pulsa varias veces mientras se autentica.
 let accAuthInFlight = false;
@@ -651,6 +684,20 @@ function ensureAuthContext(server, generation, uid) {
     throw error;
 }
 
+function accountAuthErrorMessage(error, register) {
+    if (error.code === 'CLOUD_AUTH_CONTEXT_CHANGED') return error.message;
+    if (error.code === 'CLOUD_TIMEOUT') {
+        return 'El servidor tardó demasiado en responder. Revisa tu conexión e inténtalo de nuevo.';
+    }
+    if (error.code === 'CLOUD_NETWORK_ERROR') {
+        return 'No se pudo conectar con el servidor. Comprueba la red, el certificado y la fecha del dispositivo.';
+    }
+    if (error.code === 'CLOUD_SECURE_STORAGE_ERROR') {
+        return 'No se pudo acceder al almacenamiento seguro del dispositivo. Comprueba la configuración de seguridad e inténtalo de nuevo.';
+    }
+    return (register ? 'No se pudo crear la cuenta: ' : 'No se pudo entrar: ') + error.message;
+}
+
 async function accAuth(register) {
     const server = Cloud.server;
     const email = $('acc-email')?.value.trim() || '';
@@ -688,11 +735,7 @@ async function accAuth(register) {
         await completeAccountSession(auth, false, server, authGeneration, homeLocation);
     } catch (e) {
         console.warn('Auth:', e);
-        toast(e.code === 'CLOUD_AUTH_CONTEXT_CHANGED'
-            ? e.message
-            : e.status === undefined
-                ? 'No se pudo conectar; comprueba tu conexión.'
-                : (register ? 'No se pudo crear la cuenta: ' : 'No se pudo entrar: ') + e.message, 6000);
+        toast(accountAuthErrorMessage(e, register), 6000);
     }
 }
 
@@ -809,7 +852,7 @@ async function requestAccountOtp() {
             : 'No se recibió un identificador de código. Inténtalo de nuevo.';
     } catch (error) {
         console.warn('No se pudo solicitar el código OTP:', error);
-        status.textContent = 'No se pudo enviar el código. Comprueba el correo y vuelve a intentarlo.';
+        status.textContent = 'La cuenta fue creada, pero no se pudo enviar el código. Usa «Reenviar código» para intentarlo de nuevo.';
     } finally {
         button.disabled = false;
     }
@@ -986,7 +1029,7 @@ async function confirmAccountPasswordReset(event) {
         $('acc-password-reset-confirmation').value = '';
         $('acc-password-reset-confirm').hidden = true;
         $('acc-form').hidden = false;
-        accountPasswordResetMode = true;
+        accountPasswordResetMode = false;
         renderAccount();
         $('acc-password-reset-request-status').textContent = 'Contraseña actualizada. Ya puedes iniciar sesión.';
     } catch (error) {
@@ -1034,7 +1077,12 @@ function initializeAccountPasswordReset(rawUrl) {
     const sourceUrl = typeof rawUrl === 'string' && rawUrl
         ? rawUrl
         : window.location.href;
-    const url = new URL(sourceUrl);
+    let url;
+    try {
+        url = new URL(sourceUrl);
+    } catch (error) {
+        return;
+    }
     const token = extractAccountPasswordResetToken(sourceUrl);
     if (!token) return;
 
@@ -1184,7 +1232,7 @@ async function deleteCloudAccount(event) {
 
         const cleanupErrors = [];
         try {
-            if (typeof clearDeletedAccountAvatar === 'function') clearDeletedAccountAvatar(uid);
+            if (typeof clearDeletedAccountAvatar === 'function') await clearDeletedAccountAvatar(uid);
         } catch (error) {
             cleanupErrors.push(error);
             console.error('La cuenta se eliminó, pero no se pudo borrar el avatar local:', error);
@@ -1270,7 +1318,8 @@ function initSettings() {
 
 async function syncWhenOnline() {
     let restoredSession = null;
-    if (!Cloud.loggedIn() && !accAuthInFlight && !Cloud.serverSwitchInFlight) {
+    if ((!Cloud.loggedIn() || Cloud.sessionState === 'offline-cached')
+        && !accAuthInFlight && !Cloud.serverSwitchInFlight) {
         try {
             restoredSession = await Cloud.restoreSession();
             if (restoredSession) {
@@ -1282,6 +1331,7 @@ async function syncWhenOnline() {
             if (error.status !== 401) console.warn('No se pudo restaurar la sesión al recuperar conexión:', error);
         }
     }
+    if (Cloud.sessionState === 'offline-cached') return;
     if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
         if (Cloud.loggedIn()) {
             if (typeof enqueueActiveAccountAvatarIfPending === 'function') {
@@ -1347,29 +1397,6 @@ function initAccount() {
         toast('La dirección de servidor guardada no era válida; se ha restaurado el servidor predeterminado.', 6000);
     }
 
-    const serverInput = $('acc-server');
-    if (serverInput) {
-        serverInput.value = Cloud.server;
-        serverInput.addEventListener('change', async () => {
-            const hadSession = Cloud.loggedIn();
-            let nextServer;
-            try { nextServer = await Cloud.switchServer(serverInput.value); }
-            catch (error) {
-                console.warn('Dirección de servidor no válida:', error);
-                toast(error.message, 6000);
-                serverInput.value = Cloud.server;
-                return;
-            }
-            serverInput.value = nextServer;
-            if (hadSession) {
-                toast('Servidor cambiado: vuelve a iniciar sesión.', 4000);
-            }
-            renderAccount();
-            dashboardSetServerStatus('checking');
-            void dashboardCheckServerStatus();
-        });
-    }
-
     // El formulario evita recargar la página: Intro y "Entrar" inician sesión.
     $('acc-form').addEventListener('submit', event => {
         event.preventDefault();
@@ -1413,6 +1440,7 @@ function initAccount() {
         if (!record) return;
         renderAccountProfile(record);
         renderAccount();
+        if (Cloud.sessionState === 'offline-cached') return;
         if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
             if (typeof enqueueActiveAccountAvatarIfPending === 'function') {
                 enqueueActiveAccountAvatarIfPending();
@@ -1450,7 +1478,6 @@ function initAccount() {
 }
 
 async function init() {
-    renderAccountServer();
     initMap();
     initCharts();
     initMetricPanel();

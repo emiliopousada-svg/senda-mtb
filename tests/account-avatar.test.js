@@ -10,6 +10,26 @@ function pendingAvatarKey(server, uid = 'user-1') {
     return `mtb_pro_avatar_pending_${JSON.stringify([server, uid])}`;
 }
 
+function pendingAvatarBlobKey(server, uid = 'user-1') {
+    return `mtb_pro_avatar_idb_pending_${JSON.stringify([server, uid])}`;
+}
+
+function avatarDbStub() {
+    const values = new Map();
+    return {
+        values,
+        DB: {
+            run(_store, _mode, operation) {
+                return Promise.resolve(operation({
+                    get(key) { return values.get(key); },
+                    put(value, key) { values.set(key, value); },
+                    delete(key) { values.delete(key); }
+                }));
+            }
+        }
+    };
+}
+
 function accountProfileContext({ pendingValue = null, warnings = [] } = {}) {
     const inputs = {
         'acc-profile-weight': { value: '' },
@@ -201,7 +221,7 @@ test('account avatar preview URLs are recreated and revoked with the account pag
     assert.deepEqual(created, ['blob:avatar-1', 'blob:avatar-2']);
 });
 
-test('deleting an account clears its local avatar cache without touching other accounts', () => {
+test('deleting an account clears its local avatar cache without touching other accounts', async () => {
     const storage = new Map([
         ['mtb_pro_avatar_last_uid', 'user-1'],
         ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,deleted'],
@@ -227,7 +247,7 @@ test('deleting an account clears its local avatar cache without touching other a
         context
     );
 
-    context.clearDeletedAccountAvatar('user-1');
+    await context.clearDeletedAccountAvatar('user-1');
 
     assert.equal(storage.has('mtb_pro_avatar_last_uid'), false);
     assert.equal(storage.has('mtb_pro_avatar_user-1'), false);
@@ -276,7 +296,7 @@ test('physical profile can still be saved when the avatar editor is absent', asy
     await save.onClick();
 
     const pending = JSON.parse(storage.get(pendingAvatarKey('server-1')));
-    assert.equal(pending.avatar, '');
+    assert.equal(pending.avatarStored, false);
     assert.equal(pending.weightKg, '72');
     assert.equal(pending.heightCm, '178');
     assert.equal(pending.age, '34');
@@ -289,6 +309,7 @@ test('profile save records explicit public-avatar consent and reuses the local i
         ['mtb_pro_avatar_user-1', 'data:image/jpeg;base64,private-avatar'],
         [pendingAvatarKey('server-a'), JSON.stringify({ server: 'server-a', avatar: 'other-server-avatar' })]
     ]);
+    const db = avatarDbStub();
     const save = {
         disabled: false,
         addEventListener(type, listener) {
@@ -304,6 +325,7 @@ test('profile save records explicit public-avatar consent and reuses the local i
     };
     const context = vm.createContext({
         Cloud: { uid: 'user-1', server: 'server-1' },
+        DB: db.DB,
         $: id => inputs[id] || null,
         document: { activeElement: null },
         localStorage: {
@@ -326,7 +348,10 @@ test('profile save records explicit public-avatar consent and reuses the local i
     await save.onClick();
 
     const pending = JSON.parse(storage.get(pendingAvatarKey('server-1')));
-    assert.equal(pending.avatar, 'data:image/jpeg;base64,private-avatar');
+    assert.equal(pending.avatarStored, true);
+    assert.equal(db.values.get(`avatar-pending:${JSON.stringify(['server-1', 'user-1'])}`),
+        'data:image/jpeg;base64,private-avatar');
+    assert.equal(storage.has(pendingAvatarBlobKey('server-1')), false);
     assert.equal(pending.avatarPublic, true);
     assert.equal(pending.server, 'server-1');
     assert.equal(storage.has(pendingAvatarKey('server-a')), true);
@@ -334,10 +359,13 @@ test('profile save records explicit public-avatar consent and reuses the local i
 
 test('avatar sync uploads public copies only with consent and removes them after opt-out', async () => {
     for (const avatarPublic of [true, false]) {
+        const db = avatarDbStub();
+        db.values.set(`avatar-pending:${JSON.stringify(['server-1', 'user-1'])}`,
+            'data:image/jpeg;base64,avatar');
         const storage = new Map([
             [
                 pendingAvatarKey('server-1'),
-                JSON.stringify({ server: 'server-1', avatar: 'data:image/jpeg;base64,avatar', avatarPublic })
+                JSON.stringify({ server: 'server-1', avatarStored: true, avatarPublic })
             ],
             [
                 pendingAvatarKey('server-a'),
@@ -348,6 +376,7 @@ test('avatar sync uploads public copies only with consent and removes them after
         const context = vm.createContext({
             Blob,
             Cloud: { uid: 'user-1', server: 'server-1' },
+            DB: db.DB,
             FormData,
             localStorage: {
                 getItem(key) { return storage.get(key) || null; },
@@ -379,6 +408,7 @@ test('avatar sync uploads public copies only with consent and removes them after
             assert.equal(upload.get('publicAvatar-'), '');
         }
         assert.equal(storage.has(pendingAvatarKey('server-1')), false);
+        assert.equal(db.values.has(`avatar-pending:${JSON.stringify(['server-1', 'user-1'])}`), false);
         assert.equal(storage.has(pendingAvatarKey('server-a')), true);
     }
 });
@@ -443,6 +473,7 @@ test('pending avatar signal is regenerated only for its active server and accoun
 
 test('private legacy avatar downloads use a PocketBase file token', async () => {
     const storage = new Map();
+    const db = avatarDbStub();
     let requestOptions;
     const requestUrls = [];
     const tokenRequests = [];
@@ -453,6 +484,7 @@ test('private legacy avatar downloads use a PocketBase file token', async () => 
             uid: 'user-1',
             server: 'https://server.example',
         },
+        DB: db.DB,
         FileReader: class {
             readAsDataURL() {
                 this.result = 'data:image/jpeg;base64,private-avatar';
@@ -502,5 +534,6 @@ test('private legacy avatar downloads use a PocketBase file token', async () => 
     assert.equal(new URL(requestUrls[1]).searchParams.get('token'), 'file-token-2');
     assert.equal(requestOptions.headers, undefined);
     assert.equal(storage.get('mtb_pro_avatar_remote_user-1'), 'private.jpg:version-2');
-    assert.equal(storage.get('mtb_pro_avatar_user-1'), 'data:image/jpeg;base64,private-avatar');
+    assert.equal(storage.has('mtb_pro_avatar_user-1'), false);
+    assert.equal(db.values.get('avatar-cache:user-1'), 'data:image/jpeg;base64,private-avatar');
 });

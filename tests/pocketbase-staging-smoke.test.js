@@ -14,6 +14,7 @@ const USERS = {
 };
 
 function response(body, status = 200, headers = { 'Content-Type': 'application/json' }) {
+    if (status === 204) return new Response(null, { status });
     return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 }
 
@@ -51,6 +52,12 @@ function mockStagingServer({ memberInitiallyJoined = false } = {}) {
         if (path === '/api/collections/users/auth-with-password') {
             const credentials = JSON.parse(options.body);
             return response(USERS[credentials.identity === 'owner@example.test' ? 'owner' : 'member']);
+        }
+        if (path === '/api/collections/users/request-otp' && method === 'POST') {
+            return response({ otpId: 'staging-otp-id' });
+        }
+        if (path === '/api/collections/users/request-password-reset' && method === 'POST') {
+            return response({}, 204);
         }
         if (path === '/api/mtb/groups/my') {
             return token === 'owner-token'
@@ -246,6 +253,7 @@ test('staging smoke exercises cross-account CRUD, membership, live locations and
     });
 
     assert.equal(result.collectionsChecked, COMMUNITY_COLLECTIONS.length);
+    assert.equal(result.mailEndpointsChecked, true);
     assert.equal(result.routeCrudChecked, true);
     assert.equal(result.mapPoiCrudChecked, true);
     assert.equal(result.memberAccessChecked, true);
@@ -269,6 +277,8 @@ test('staging smoke exercises cross-account CRUD, membership, live locations and
     assert.ok(hasAnonymousCall('/api/collections/map_pois/records/poi-id'));
     assert.ok(hasAnonymousCall('/api/collections/live_locations/records/location-id'));
     assert.ok(hasAnonymousCall('/api/collections/mtb_group_members/records'));
+    assert.ok(hasAnonymousCall('/api/collections/users/request-otp'));
+    assert.ok(hasAnonymousCall('/api/collections/users/request-password-reset'));
     assert.ok(mock.calls.some(call => call.path.startsWith('/api/files/routes/') && !call.search.includes('token=')));
     assert.ok(!mock.calls.some(call => call.path === '/api/mtb/groups/delete'));
     const liveLocationFields = mock.calls

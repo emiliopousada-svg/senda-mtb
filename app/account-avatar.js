@@ -8,7 +8,10 @@ const ACCOUNT_AVATAR_DEFAULT_URL = 'icon-512.png';
 const ACCOUNT_AVATAR_CACHE_PREFIX = 'mtb_pro_avatar_';
 const ACCOUNT_AVATAR_PENDING_PREFIX = 'mtb_pro_avatar_pending_';
 const ACCOUNT_AVATAR_REMOTE_PREFIX = 'mtb_pro_avatar_remote_';
+const ACCOUNT_AVATAR_IDB_CACHE_PREFIX = 'avatar-cache:';
+const ACCOUNT_AVATAR_IDB_PENDING_PREFIX = 'avatar-pending:';
 let accountAvatarPreviewUrl = '';
+const accountAvatarUrlCache = new Map();
 let accountProfileSnapshot = {
     uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
 };
@@ -19,15 +22,80 @@ function accountAvatarKey(uid) { return `${ACCOUNT_AVATAR_CACHE_PREFIX}${uid}`; 
 function accountAvatarPendingKey(uid, server = typeof Cloud !== 'undefined' ? Cloud.server : '') {
     return `${ACCOUNT_AVATAR_PENDING_PREFIX}${JSON.stringify([server, uid])}`;
 }
+function accountAvatarIdbCacheKey(uid) { return `${ACCOUNT_AVATAR_IDB_CACHE_PREFIX}${uid}`; }
+function accountAvatarIdbPendingKey(uid, server = typeof Cloud !== 'undefined' ? Cloud.server : '') {
+    return `${ACCOUNT_AVATAR_IDB_PENDING_PREFIX}${JSON.stringify([server, uid])}`;
+}
 function accountAvatarDefaultUrl() { return ACCOUNT_AVATAR_DEFAULT_URL; }
+
+async function accountAvatarStoreGet(key) {
+    if (typeof DB !== 'undefined' && DB && typeof DB.run === 'function') {
+        return DB.run('avatars', 'readonly', store => store.get(key));
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
+        return localStorage.getItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)));
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
+        return localStorage.getItem(`mtb_pro_avatar_idb_pending_${key.slice(ACCOUNT_AVATAR_IDB_PENDING_PREFIX.length)}`);
+    }
+    return null;
+}
+
+async function accountAvatarStorePut(key, value) {
+    if (typeof DB !== 'undefined' && DB && typeof DB.run === 'function') {
+        await DB.run('avatars', 'readwrite', store => store.put(value, key));
+        return;
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
+        localStorage.setItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)), value);
+        return;
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
+        localStorage.setItem(`mtb_pro_avatar_idb_pending_${key.slice(ACCOUNT_AVATAR_IDB_PENDING_PREFIX.length)}`, value);
+    }
+}
+
+async function accountAvatarStoreDelete(key) {
+    if (typeof DB !== 'undefined' && DB && typeof DB.run === 'function') {
+        await DB.run('avatars', 'readwrite', store => store.delete(key));
+        return;
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
+        localStorage.removeItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)));
+        return;
+    }
+    if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
+        localStorage.removeItem(`mtb_pro_avatar_idb_pending_${key.slice(ACCOUNT_AVATAR_IDB_PENDING_PREFIX.length)}`);
+    }
+}
+
+async function accountAvatarReadDataUrl(uid) {
+    const cacheKey = accountAvatarIdbCacheKey(uid);
+    let dataUrl = await accountAvatarStoreGet(cacheKey);
+    if (dataUrl) return dataUrl;
+    const legacyDataUrl = localStorage.getItem(accountAvatarKey(uid)) || '';
+    if (!legacyDataUrl.startsWith('data:image/jpeg')) return '';
+    await accountAvatarStorePut(cacheKey, legacyDataUrl);
+    localStorage.removeItem(accountAvatarKey(uid));
+    return legacyDataUrl;
+}
+
+async function accountAvatarLoadUrl(uid) {
+    const dataUrl = await accountAvatarReadDataUrl(uid);
+    if (dataUrl) accountAvatarUrlCache.set(uid, dataUrl);
+    else accountAvatarUrlCache.delete(uid);
+    return dataUrl || accountAvatarDefaultUrl();
+}
 function resetAccountProfileCache() {
     accountProfileSnapshot = {
         uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
     };
 }
 
-function clearDeletedAccountAvatar(uid) {
+async function clearDeletedAccountAvatar(uid) {
     if (!uid) return;
+    await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid));
+    await accountAvatarStoreDelete(accountAvatarIdbPendingKey(uid, typeof Cloud !== 'undefined' ? Cloud.server : ''));
     [
         accountAvatarKey(uid),
         accountAvatarPendingKey(uid, typeof Cloud !== 'undefined' ? Cloud.server : ''),
@@ -37,6 +105,7 @@ function clearDeletedAccountAvatar(uid) {
         localStorage.removeItem('mtb_pro_avatar_last_uid');
     }
     resetAccountProfileCache();
+    accountAvatarUrlCache.delete(uid);
     renderAccountAvatar();
 }
 
@@ -45,7 +114,8 @@ function hasPendingLocalAccountAvatar(uid) {
     if (!pendingValue) return false;
     try {
         const pending = JSON.parse(pendingValue);
-        return !!(pending && typeof pending === 'object' && pending.avatar);
+        return !!(pending && typeof pending === 'object'
+            && (pending.avatarStored || pending.avatar));
     } catch (_) { return true; }
 }
 
@@ -67,19 +137,28 @@ function getAccountAvatarUrl() {
     const sessionUid = typeof Cloud !== 'undefined' ? Cloud.uid : localStorage.getItem('mtb_pro_uid');
     const uid = sessionUid || localStorage.getItem('mtb_pro_avatar_last_uid') || '';
     if (!uid) return accountAvatarDefaultUrl();
+    if (accountAvatarUrlCache.has(uid)) return accountAvatarUrlCache.get(uid);
     try { return localStorage.getItem(accountAvatarKey(uid)) || accountAvatarDefaultUrl(); }
     catch (error) { return accountAvatarDefaultUrl(); }
 }
 
 function renderAccountAvatar() {
+    const sessionUid = typeof Cloud !== 'undefined' ? Cloud.uid : localStorage.getItem('mtb_pro_uid');
+    const uid = sessionUid || localStorage.getItem('mtb_pro_avatar_last_uid') || '';
     const image = $('acc-avatar-image');
     const placeholder = $('acc-avatar-placeholder');
-    if (image && placeholder) {
-        const src = getAccountAvatarUrl();
+    const applyAvatarUrl = src => {
+        if (!image || !placeholder) return;
         image.src = src || '';
         image.hidden = !src;
         placeholder.hidden = !!src;
-    }
+    };
+    if (uid) {
+        accountAvatarLoadUrl(uid).then(applyAvatarUrl).catch(error => {
+            console.warn('No se pudo leer el avatar local:', error);
+            applyAvatarUrl(accountAvatarDefaultUrl());
+        });
+    } else applyAvatarUrl(accountAvatarDefaultUrl());
     if (typeof updateGpsAvatarMarkers === 'function') updateGpsAvatarMarkers();
     if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
 }
@@ -156,8 +235,11 @@ async function syncPendingAccountAvatarNow(
     catch (error) { pending = { avatar: pendingValue }; }
     if (pending.server !== server) return false;
     const form = new FormData();
-    if (pending.avatar) {
-        const blob = await (await fetch(pending.avatar)).blob();
+    const pendingAvatar = pending.avatarStored
+        ? await accountAvatarStoreGet(accountAvatarIdbPendingKey(uid, server))
+        : pending.avatar;
+    if (pendingAvatar) {
+        const blob = await (await fetch(pendingAvatar)).blob();
         form.append('avatar', blob, 'avatar.jpg');
         if (pending.avatarPublic === true) form.append('publicAvatar', blob, 'avatar.jpg');
     }
@@ -177,6 +259,7 @@ async function syncPendingAccountAvatarNow(
     accountAvatarUploadGenerations.set(uid, (accountAvatarUploadGenerations.get(uid) || 0) + 1);
     if (localStorage.getItem(key) !== pendingValue || pending.server !== Cloud.server) return false;
     localStorage.removeItem(key);
+    await accountAvatarStoreDelete(accountAvatarIdbPendingKey(uid, server));
     if (updated && updated.avatar) localStorage.setItem(`${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`, updated.avatar);
     if (updated) renderAccountProfile(updated, true, pending);
     return true;
@@ -295,11 +378,14 @@ async function cacheRemoteAccountAvatar(record) {
     if (!remoteName) {
         if (localStorage.getItem(remoteKey)) localStorage.removeItem(accountAvatarKey(uid));
         localStorage.removeItem(remoteKey);
+        await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid));
+        accountAvatarUrlCache.delete(uid);
         renderAccountAvatar();
         return;
     }
     const remoteVersion = `${remoteName}:${String(record.updated || '')}`;
-    if (localStorage.getItem(remoteKey) === remoteVersion && localStorage.getItem(accountAvatarKey(uid))) return;
+    if (localStorage.getItem(remoteKey) === remoteVersion
+        && await accountAvatarStoreGet(accountAvatarIdbCacheKey(uid))) return;
     const tokenResult = await cloudApi('/api/files/token', 'POST', null, { server });
     if (!isCurrent()) return;
     if (!tokenResult || typeof tokenResult.token !== 'string' || !tokenResult.token) {
@@ -335,7 +421,8 @@ async function cacheRemoteAccountAvatar(record) {
         renderAccountAvatar();
         return;
     }
-    localStorage.setItem(accountAvatarKey(uid), dataUrl);
+    await accountAvatarStorePut(accountAvatarIdbCacheKey(uid), dataUrl);
+    accountAvatarUrlCache.set(uid, dataUrl);
     localStorage.setItem(remoteKey, remoteVersion);
     renderAccountAvatar();
 }
@@ -414,11 +501,12 @@ function initAccountAvatar() {
                 || Cloud.authGeneration !== authGeneration) {
                 throw new Error('La cuenta cambió mientras se preparaba el avatar. Vuelve a guardar.');
             }
-            if (!dataUrl && avatarPublic) {
-                const cachedAvatar = localStorage.getItem(accountAvatarKey(uid)) || '';
-                if (cachedAvatar.startsWith('data:image/jpeg')) dataUrl = cachedAvatar;
+            if (!dataUrl && avatarPublic) dataUrl = await accountAvatarReadDataUrl(uid);
+            if (dataUrl) {
+                await accountAvatarStorePut(accountAvatarIdbCacheKey(uid), dataUrl);
+                await accountAvatarStorePut(accountAvatarIdbPendingKey(uid, server), dataUrl);
+                accountAvatarUrlCache.set(uid, dataUrl);
             }
-            if (dataUrl) localStorage.setItem(accountAvatarKey(uid), dataUrl);
             localStorage.setItem('mtb_pro_avatar_last_uid', uid);
             const pendingKey = accountAvatarPendingKey(uid, server);
             let previousPending = {};
@@ -436,7 +524,7 @@ function initAccountAvatar() {
             if (age === '' && (hadValue(previousProfileValue('age')) || hadValue(previousPending.age) || wasPendingClear('age'))) clearedFields.push('age');
             localStorage.setItem(pendingKey, JSON.stringify({
                 server,
-                avatar: dataUrl,
+                avatarStored: Boolean(dataUrl),
                 avatarPublic,
                 weightKg: weight,
                 heightCm: height,

@@ -106,6 +106,23 @@ async function login(fetchImpl, baseUrl, email, password, description) {
     return auth;
 }
 
+async function checkMailEndpoints(fetchImpl, baseUrl, email) {
+    const otpResponse = await api(fetchImpl, baseUrl, '/api/collections/users/request-otp', {
+        method: 'POST',
+        body: { email }
+    });
+    const otp = await expectSuccess(otpResponse, 'La solicitud de OTP de staging');
+    if (!otp || !String(otp.otpId || '').trim()) {
+        throw new Error('La solicitud de OTP no devolvió un identificador de código.');
+    }
+
+    const resetResponse = await api(fetchImpl, baseUrl, '/api/collections/users/request-password-reset', {
+        method: 'POST',
+        body: { email }
+    });
+    await expectSuccess(resetResponse, 'La solicitud de recuperación de contraseña de staging');
+}
+
 async function runStagingSmoke({ server, email, password, memberEmail, memberPassword, fetchImpl = fetch }) {
     const baseUrl = validateStagingServer(server);
     if (!String(email || '').trim() || !String(password || '')
@@ -127,6 +144,7 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
     if (owner.record.id === member.record.id) {
         throw new Error('Las credenciales de smoke test deben pertenecer a dos cuentas distintas.');
     }
+    await checkMailEndpoints(fetchImpl, baseUrl, memberEmail);
 
     const ownerGroupsResponse = await api(fetchImpl, baseUrl, '/api/mtb/groups/my', { token: owner.token });
     const ownerGroups = await expectSuccess(ownerGroupsResponse, 'La comprobación del grupo de smoke test');
@@ -664,6 +682,7 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
 
         result = {
             collectionsChecked: COMMUNITY_COLLECTIONS.length,
+            mailEndpointsChecked: true,
             routeCrudChecked: true,
             mapPoiCrudChecked: true,
             memberAccessChecked: true,
@@ -743,7 +762,7 @@ async function main() {
         });
         console.log(
             `PocketBase staging smoke OK: health, auth de 2 cuentas, ${result.collectionsChecked} colecciones, `
-            + 'CRUD privado/puntos, membresías, live locations y archivos privados.'
+            + 'flujos OTP/reset, CRUD privado/puntos, membresías, live locations y archivos privados.'
         );
     } catch (error) {
         console.error(`PocketBase staging smoke failed: ${error.message}`);

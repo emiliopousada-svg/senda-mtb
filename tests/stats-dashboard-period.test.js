@@ -173,6 +173,86 @@ test('native heart-rate maximum preserves legacy values when secure migration fa
     }
 });
 
+test('period comparisons show missing ascent and descent as unavailable', () => {
+    const start = statsSource.indexOf('function statsRenderComparisons() {');
+    const end = statsSource.indexOf('\nfunction statsRenderEvolutionSummary', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const makeElement = () => ({
+        children: [],
+        className: '',
+        textContent: '',
+        replaceChildren(...children) { this.children = children; },
+        appendChild(child) { this.children.push(child); }
+    });
+    const container = makeElement();
+    const summaries = {
+        current: {
+            distanceKm: 12, movingTimeSec: 3600, ascentM: 0, descentM: 0,
+            ascentSampleCount: 0, descentSampleCount: 0,
+            averageSpeed: 12, rideCount: 1, averageDuration: 3600, vam: null
+        },
+        previous: {
+            distanceKm: 10, movingTimeSec: 3000, ascentM: 0, descentM: 0,
+            ascentSampleCount: 0, descentSampleCount: 0,
+            averageSpeed: 12, rideCount: 1, averageDuration: 3000, vam: null
+        }
+    };
+    const context = vm.createContext({
+        $: id => id === 'stats-comparisons' ? container : null,
+        document: { createElement: makeElement },
+        statsPreviousRanges: () => [{ label: 'Semana', current: [{ id: 'current' }], previous: [{ id: 'previous' }] }],
+        statsMetricSummary: items => summaries[items[0].id],
+        fmtDur: seconds => `${seconds}s`
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+    context.statsRenderComparisons();
+
+    const rows = container.children[0].children.slice(1).map(row => row.textContent);
+    assert.ok(rows.includes('Desnivel positivo: Sin datos'));
+    assert.ok(rows.includes('Desnivel negativo: Sin datos'));
+    assert.ok(!rows.some(row => /Desnivel (positivo|negativo): 0 m/.test(row)));
+});
+
+test('period comparisons retain valid ascent and descent values and percentages', () => {
+    const start = statsSource.indexOf('function statsRenderComparisons() {');
+    const end = statsSource.indexOf('\nfunction statsRenderEvolutionSummary', start);
+    const makeElement = () => ({
+        children: [],
+        className: '',
+        textContent: '',
+        replaceChildren(...children) { this.children = children; },
+        appendChild(child) { this.children.push(child); }
+    });
+    const container = makeElement();
+    const summaries = {
+        current: {
+            distanceKm: 12, movingTimeSec: 3600, ascentM: 600, descentM: 500,
+            ascentSampleCount: 1, descentSampleCount: 1,
+            averageSpeed: 12, rideCount: 1, averageDuration: 3600, vam: 600
+        },
+        previous: {
+            distanceKm: 10, movingTimeSec: 3000, ascentM: 400, descentM: 250,
+            ascentSampleCount: 1, descentSampleCount: 1,
+            averageSpeed: 10, rideCount: 1, averageDuration: 3000, vam: 500
+        }
+    };
+    const context = vm.createContext({
+        $: id => id === 'stats-comparisons' ? container : null,
+        document: { createElement: makeElement },
+        statsPreviousRanges: () => [{ label: 'Semana', current: [{ id: 'current' }], previous: [{ id: 'previous' }] }],
+        statsMetricSummary: items => summaries[items[0].id],
+        fmtDur: seconds => `${seconds}s`
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+    context.statsRenderComparisons();
+
+    const rows = container.children[0].children.slice(1).map(row => row.textContent);
+    assert.ok(rows.includes('Desnivel positivo: 600 m (+50%)'));
+    assert.ok(rows.includes('Desnivel negativo: 500 m (+100%)'));
+});
+
 test('statistics evolution omits the route comparison block', () => {
     assert.doesNotMatch(indexSource, /stats-route-compare|Comparación de rutas/);
     assert.doesNotMatch(statsSource, /statsRouteComparisonChart|statsRenderRouteComparison/);

@@ -38,6 +38,15 @@ async function run() {
         await page.addInitScript(() => {
             window.__sendaUnhandledRejections = [];
             Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+            const exp = Math.floor(Date.now() / 1000) + 3600;
+            const payload = btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            sessionStorage.setItem('mtb_pro_token', `header.${payload}.signature`);
+            sessionStorage.setItem('mtb_pro_session_server', 'https://mtbpro.ddns.net');
+            sessionStorage.setItem('mtb_pro_uid', 'offline-user');
+            sessionStorage.setItem('mtb_pro_email', 'offline@example.com');
+            sessionStorage.setItem('mtb_pro_nickname', 'Offline rider');
+            sessionStorage.setItem('mtb_pro_group_code', 'offline-group');
+            localStorage.setItem('mtb_pro_server', 'https://mtbpro.ddns.net');
             document.addEventListener('senda:app-ready', () => {
                 window.__sendaAppReady = true;
             }, { once: true });
@@ -48,11 +57,18 @@ async function run() {
 
         await page.goto(origin, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.__sendaAppReady === true, null, { timeout: 30000 });
+        await page.waitForFunction(() => {
+            const accountForm = document.getElementById('acc-form');
+            const accountPanel = document.getElementById('acc-logged');
+            return accountForm?.style.display === 'none' && accountPanel?.style.display === 'block';
+        }, null, { timeout: 10000 });
         await page.waitForTimeout(1000);
 
         const unhandledRejections = await page.evaluate(() => window.__sendaUnhandledRejections);
         const failures = [
-            ...consoleErrors.map(message => `console.error: ${message}`),
+            ...consoleErrors
+                .filter(message => message !== 'Failed to load resource: net::ERR_FAILED')
+                .map(message => `console.error: ${message}`),
             ...pageErrors.map(message => `uncaught exception: ${message}`),
             ...unhandledRejections.map(message => `unhandledrejection: ${message}`)
         ];

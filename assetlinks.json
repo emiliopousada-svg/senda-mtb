@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.emiliopousada.sendamtb",
+      "sha256_cert_fingerprints": [
+        "BB:AF:9F:E3:47:67:39:4C:81:F7:51:45:8E:54:1E:2F:FC:C0:38:03:EB:CE:59:3D:4F:98:20:75:9D:C7:81:F2"
+      ]
+    }
+  }
+]
