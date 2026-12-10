@@ -99,9 +99,9 @@
 .profile-stat-label,.profile-stat-card strong { display:block; width:100%; max-width:100%; overflow-wrap:anywhere; text-align:center; }
 .profile-stat-label { color:#aeb8c2; font-size:.62rem; font-weight:700; line-height:1.25; }
 .profile-stat-card strong { color:#f4f6fa; font-size:.94rem; font-variant-numeric:tabular-nums; font-weight:760; line-height:1.15; }
-.profile-stat-distance { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("routes-hero-mountains.png"); background-position:center,right center; }
-.profile-stat-ascent { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.58)),url("profile-hero.png"); background-position:center,center; }
-.profile-stat-time { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("stats-hero.png"); background-position:center,right center; }
+.profile-stat-distance { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("routes-hero-mountains.webp"); background-position:center,right center; }
+.profile-stat-ascent { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.58)),url("profile-hero.webp"); background-position:center,center; }
+.profile-stat-time { background-image:linear-gradient(90deg,rgba(16,23,27,.96),rgba(16,23,27,.62)),url("stats-hero.webp"); background-position:center,right center; }
 .profile-ride-count { grid-column:1/-1; margin:0; color:#8591a0; font-size:.64rem; text-align:right; }
 .profile-bike-card,.profile-panel { padding:14px; }
 .profile-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -224,7 +224,7 @@ body::before {
         linear-gradient(90deg,rgba(7,12,18,.82) 0%,rgba(7,12,18,.58) 52%,rgba(7,12,18,.28) 100%),
         radial-gradient(ellipse at 80% 5%,rgba(22,140,255,.18),transparent 34%),
         radial-gradient(ellipse at 40% 110%,rgba(255,118,31,.12),transparent 42%),
-        url("home-hero.png") center 52% / cover no-repeat,
+        url("home-hero.webp") center 52% / cover no-repeat,
         linear-gradient(115deg,#171d26,#10141a 66%,#151b24);
 }
 .hero-copy { position: relative; z-index: 2; width:100%; }
@@ -617,7 +617,7 @@ body { background:var(--mtb-graphite); color:var(--text); }
     border-radius:0 0 18px 18px;
     background:
         linear-gradient(90deg,rgba(8,12,18,.9) 0%,rgba(8,12,18,.64) 38%,rgba(8,12,18,.18) 100%),
-        url("community-hero.png") center 52% / cover no-repeat,
+        url("community-hero.webp") center 52% / cover no-repeat,
         linear-gradient(145deg,#29354c,#111727);
     box-shadow:0 12px 24px rgba(0,0,0,.35);
 }
@@ -630,7 +630,7 @@ body { background:var(--mtb-graphite); color:var(--text); }
     border-radius:18px;
     background:
         linear-gradient(180deg,rgba(5,12,20,.42) 0%,rgba(5,12,20,.63) 42%,rgba(5,12,20,.82) 100%),
-        url("profile-hero.png") center 50% / cover no-repeat,
+        url("profile-hero.webp") center 50% / cover no-repeat,
         linear-gradient(145deg,#29354c,#111727);
     box-shadow:0 12px 24px rgba(0,0,0,.35);
 }
@@ -1854,7 +1854,7 @@ body > nav {
 .stats-header {
     background:
         linear-gradient(90deg,rgba(8,12,18,.84) 0%,rgba(8,12,18,.68) 48%,rgba(8,12,18,.3) 100%),
-        url("stats-hero.png") center top / 100% auto no-repeat,
+        url("stats-hero.webp") center top / 100% auto no-repeat,
         var(--bg);
     border-bottom-color: rgba(230, 235, 240, .1);
 }

@@ -148,7 +148,7 @@ function dashboardSetServerStatus(state, server) {
 let dashboardServerHealthCheckId = 0;
 let dashboardServerHealthRequest = null;
 let dashboardServerHealthPoll = null;
-const DASHBOARD_SERVER_HEALTH_INTERVAL_MS = 30000;
+const DASHBOARD_SERVER_HEALTH_INTERVAL_MS = 120000;
 
 function dashboardCancelServerHealthRequest() {
     const request = dashboardServerHealthRequest;

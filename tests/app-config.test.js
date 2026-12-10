@@ -257,10 +257,23 @@ test('Android release mantiene R8 habilitado', () => {
 
 test('el bundle principal aísla cloud.js y conserva sus APIs globales', () => {
     const prepareWeb = fs.readFileSync(path.join(root, 'scripts', 'prepare-web.js'), 'utf8');
+    const coreScripts = prepareWeb.match(/const CORE_BUNDLE_SCRIPTS = \[([\s\S]*?)\];/);
+    assert.ok(coreScripts);
     assert.match(prepareWeb, /writeIsolatedScriptBundle\('cloud\.js', 'app\/cloud\.js'/);
     assert.match(prepareWeb, /'Cloud',\r?\n\s*'renderAccount',\r?\n\s*'requireSignedIn',\r?\n\s*'clearCloudSyncRetryTimer',\r?\n\s*'scheduleCloudSyncRetry',\r?\n\s*'resetCloudSyncRetryDelay',\r?\n\s*'getCloudSyncRetryGeneration',\r?\n\s*'ROUTE_NICKNAME_LIMIT',\r?\n\s*'renderProfileManualSyncButton'/);
-    assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'lib\/cloud\.js'/);
-    assert.doesNotMatch(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'app\/cloud\.js'/);
+    assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', CORE_BUNDLE_SCRIPTS, CORE_BUNDLE_GLOBALS/);
+    assert.match(coreScripts[1], /'lib\/cloud\.js'/);
+    assert.doesNotMatch(coreScripts[1], /'app\/cloud\.js'/);
+    assert.match(prepareWeb, /mutableGlobals\.map[\s\S]*?Object\.defineProperty/);
+    assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', CORE_BUNDLE_SCRIPTS, CORE_BUNDLE_GLOBALS,[\s\S]*?'communityDetailLines',[\s\S]*?'communityDetailRecord',[\s\S]*?'groupJoined',[\s\S]*?'savedRoutes'/);
+});
+
+test('el build minifica bundles y CSS y elimina fuentes JS duplicadas', () => {
+    const prepareWeb = fs.readFileSync(path.join(root, 'scripts', 'prepare-web.js'), 'utf8');
+    assert.match(prepareWeb, /writeScriptBundle[\s\S]*?minify:\s*true/);
+    assert.match(prepareWeb, /transformSync[\s\S]*?loader:\s*'css',[\s\S]*?minify:\s*true/);
+    assert.match(prepareWeb, /fileName === 'route-files-worker\.js'/);
+    assert.match(prepareWeb, /fileName === 'route-files\.js'/);
 });
 
 test('Android debug usa un applicationId separado de release', () => {

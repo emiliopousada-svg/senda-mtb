@@ -1516,7 +1516,6 @@ async function init() {
         toast('⚠️ Sin almacenamiento persistente: las rutas se perderán al cerrar la app.', 6000);
     }
     renderSavedRoutes();
-    dashboardRender();
     initAccount();
     initSettings();
 

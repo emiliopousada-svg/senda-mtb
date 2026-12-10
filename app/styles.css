@@ -1745,7 +1745,7 @@ body {
     border-radius: 0 0 18px 18px;
     background:
         linear-gradient(90deg,rgba(14,18,27,.94) 0%,rgba(14,18,27,.68) 38%,rgba(14,18,27,.12) 68%,rgba(14,18,27,.18) 100%),
-        url("routes-hero-mountains.png") center 58% / cover no-repeat,
+        url("routes-hero-mountains.webp") center 58% / cover no-repeat,
         linear-gradient(145deg,#29354c,#111727);
     box-shadow: 0 12px 24px rgba(0,0,0,.42);
 }

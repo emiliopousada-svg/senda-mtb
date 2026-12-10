@@ -504,7 +504,7 @@ test('visibility, online and periodic health checks share the in-flight request'
     intervalCallbacks[0].callback();
 
     assert.equal(requestCount, 1);
-    assert.equal(intervalCallbacks[0].delay, 30000);
+    assert.equal(intervalCallbacks[0].delay, 120000);
     resolveHealth({ ok: true });
     assert.equal(await healthRequest, true);
 });
@@ -544,6 +544,14 @@ test('profile hides the synchronization server URL and shows the illuminated ser
     assert.doesNotMatch(html, /id="acc-server"|Servidor de sincronización:/);
     assert.doesNotMatch(cloud, /\$\(?'acc-server'|acc-server|renderAccountServer/);
     assert.match(html, /id="acc-server-status" class="account-server-status profile-server-status"[^>]*role="status"[^>]*aria-label="Estado del servidor"[\s\S]*<span>Servidor<\/span>/);
+});
+
+test('startup renders the dashboard once before the deferred statistics refresh', () => {
+    const cloud = fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud.js'), 'utf8');
+    const start = cloud.indexOf('async function init()');
+    const end = cloud.indexOf("\ndocument.addEventListener('DOMContentLoaded'", start);
+    const initSource = cloud.slice(start, end);
+    assert.equal((initSource.match(/dashboardRender\(\)/g) || []).length, 1);
 });
 
 test('dashboard loads before cloud.js without errors and keeps network listeners', () => {

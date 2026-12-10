@@ -190,18 +190,7 @@ writeIsolatedScriptBundle('cloud.js', 'app/cloud.js', [
   'renderProfileManualSyncButton'
 ]);
 
-function writeScriptBundle(name, scripts) {
-  const contents = `'use strict';\n${scripts.map(script => {
-    const sourcePath = path.join(www, script);
-    if (!fs.existsSync(sourcePath)) {
-      throw new Error(`No se puede incluir el script inexistente ${script} en ${name}`);
-    }
-    return `\n;\n${fs.readFileSync(sourcePath, 'utf8')}\n`;
-  }).join('')}`;
-  fs.writeFileSync(path.join(www, 'app', name), contents);
-}
-
-writeScriptBundle('core.bundle.js', [
+const CORE_BUNDLE_SCRIPTS = [
   'app/geo-distance.js',
   'app/config.js',
   'app/global-error-handler.js',
@@ -250,17 +239,137 @@ writeScriptBundle('core.bundle.js', [
   'app/community-routes.js',
   'app/screen-activity.js',
   'app/back-button.js'
-]);
-writeScriptBundle('community.bundle.js', [
+];
+const COMMUNITY_BUNDLE_SCRIPTS = [
   'app/community-social.js',
   'app/community-performance-ui.js',
   'app/community-segments.js',
   'app/community-league.js',
   'app/community-hub.js'
-]);
-writeScriptBundle('tools.bundle.js', [
+];
+const TOOLS_BUNDLE_SCRIPTS = [
   'app/tools.js'
+];
+const CORE_BUNDLE_GLOBALS = [
+  '$',
+  'CommunityRouteGeometry',
+  'cloudApi',
+  'dashboardUpdateNetworkStatus',
+  'communityDetailLines',
+  'communityDetailRecord',
+  'communityPreviewMap',
+  'communityRenderGroupDuelControls',
+  'communitySegmentDraftLayer',
+  'communitySegmentGeometry',
+  'communitySegmentMarkers',
+  'communitySegmentSelecting',
+  'communitySegmentStart',
+  'communitySetStatus',
+  'currentPage',
+  'fmtDur',
+  'garageOpenWorkspace',
+  'groupDuelLoadRoster',
+  'groupJoined',
+  'groupName',
+  'lastLat',
+  'lastLon',
+  'loadGroupRankings',
+  'map',
+  'modal',
+  'openCommunitySegmentMap',
+  'openOfflineMaps',
+  'points',
+  'renderCommunityCompetitionStatus',
+  'requestCurrentGpsFix',
+  'safetyOpenWorkspace',
+  'savedRoutes',
+  'syncRoutes',
+  'toast'
+];
+const COMMUNITY_BUNDLE_GLOBALS = [
+  'clearCommunityLeagueForGroupChange',
+  'communityBeginSegmentCreation',
+  'communityCancelSegmentCreation',
+  'communityLoadSegments',
+  'communityLoadSocial',
+  'communityPickSegmentPoint',
+  'communityScheduleAutomaticSegmentEffortScan',
+  'communitySetSection',
+  'communitySocialError',
+  'communitySubmitSegment',
+  'refreshCommunityLeague'
+];
+const TOOLS_BUNDLE_GLOBALS = [
+  'toolsCloseWorkspaces',
+  'toolsHandleBackButton',
+  'toolsOpenWorkspace',
+  'toolsScrollToTop'
+];
+
+function writeScriptBundle(name, scripts, globals, mutableGlobals = []) {
+  const contents = `'use strict';\n${scripts.map(script => {
+    const sourcePath = path.join(www, script);
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error(`No se puede incluir el script inexistente ${script} en ${name}`);
+    }
+    return `\n;\n${fs.readFileSync(sourcePath, 'utf8')}\n`;
+  }).join('')}`;
+  const assignments = globals.map(globalName =>
+    `globalThis.${globalName} = ${globalName};`
+  ).join('\n');
+  const mutableAssignments = mutableGlobals.map(globalName =>
+    `Object.defineProperty(globalThis, '${globalName}', { configurable: true, enumerable: true, get: () => ${globalName}, set: value => { ${globalName} = value; } });`
+  ).join('\n');
+  const result = require('esbuild').buildSync({
+    stdin: {
+      contents: `${contents}\n${assignments}\n${mutableAssignments}`,
+      resolveDir: www,
+      sourcefile: name
+    },
+    bundle: false,
+    minify: true,
+    format: 'iife',
+    target: 'es2019',
+    write: false
+  });
+  fs.writeFileSync(path.join(www, 'app', name), result.outputFiles[0].text);
+}
+
+writeScriptBundle('core.bundle.js', CORE_BUNDLE_SCRIPTS, CORE_BUNDLE_GLOBALS, [
+  'communityDetailLines',
+  'communityDetailRecord',
+  'communityPreviewMap',
+  'communitySegmentDraftLayer',
+  'communitySegmentGeometry',
+  'communitySegmentMarkers',
+  'communitySegmentSelecting',
+  'communitySegmentStart',
+  'currentPage',
+  'groupJoined',
+  'lastLat',
+  'lastLon',
+  'map',
+  'points',
+  'savedRoutes'
 ]);
+writeScriptBundle('community.bundle.js', COMMUNITY_BUNDLE_SCRIPTS, COMMUNITY_BUNDLE_GLOBALS);
+writeScriptBundle('tools.bundle.js', TOOLS_BUNDLE_SCRIPTS, TOOLS_BUNDLE_GLOBALS);
+
+for (const cssName of ['styles.css', 'dashboard.css']) {
+  const cssPath = path.join(www, 'app', cssName);
+  const result = require('esbuild').transformSync(fs.readFileSync(cssPath, 'utf8'), {
+    loader: 'css',
+    minify: true
+  });
+  fs.writeFileSync(cssPath, result.code);
+}
+
+for (const fileName of fs.readdirSync(path.join(www, 'app'))) {
+  if (!fileName.endsWith('.js') || fileName === 'route-files-worker.js'
+    || fileName === 'core.bundle.js' || fileName === 'community.bundle.js'
+    || fileName === 'tools.bundle.js' || fileName === 'route-files.js') continue;
+  fs.rmSync(path.join(www, 'app', fileName), { force: true });
+}
 
 const file = path.join(www, 'index.html');
 let html = fs.readFileSync(file, 'utf8');
