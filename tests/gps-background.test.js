@@ -142,6 +142,7 @@ test('background GPS service registers one watcher and converts native fixes', a
 
 test('background GPS uses route-following distance when not recording', async () => {
     const fixture = backgroundGpsFixture();
+    fixture.state.followingRoute = true;
 
     assert.equal(await fixture.service.start(), true);
     assert.equal(
@@ -152,6 +153,7 @@ test('background GPS uses route-following distance when not recording', async ()
 
 test('background GPS watcher changes mode when route following starts or recording pauses', async () => {
     const fixture = backgroundGpsFixture();
+    fixture.state.followingRoute = true;
     assert.equal(await fixture.service.start(), true);
     fixture.state.recording = true;
     assert.equal(await fixture.service.start(), true);
@@ -169,6 +171,7 @@ test('background GPS watcher changes mode when route following starts or recordi
 
 test('background GPS falls back to callback time if the native fix has no timestamp', async () => {
     const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
     await fixture.service.start();
     fixture.callbacks.get('watcher-1')({
         latitude: 42,
@@ -179,6 +182,14 @@ test('background GPS falls back to callback time if the native fix has no timest
     const position = fixture.calls.find(([name]) => name === 'position')[1];
     assert.ok(Number.isFinite(position.timestamp));
     assert.ok(position.timestamp > 0);
+});
+
+test('background GPS does not start when the app is idle without a followed route', async () => {
+    const fixture = backgroundGpsFixture();
+
+    assert.equal(await fixture.service.start(), false);
+    assert.equal(fixture.service.isActive(), false);
+    assert.equal(fixture.calls.some(([name]) => name === 'addWatcher'), false);
 });
 
 test('background watcher start is blocked during safe app exit', async () => {
@@ -196,6 +207,7 @@ test('failed watcher removal retains it for a later cleanup attempt', async () =
             if (++removeAttempts === 1) throw new Error('native removal failed');
         }
     });
+    fixture.state.recording = true;
     await fixture.service.start();
 
     await assert.rejects(
@@ -220,6 +232,7 @@ test('stale watcher cleanup completes before a replacement starts', async () => 
             if (++removeAttempts === 1) throw new Error('native removal failed');
         }
     });
+    fixture.state.recording = true;
     await fixture.service.start();
     await fixture.service.stop({ resumeForegroundGps: false });
 
@@ -433,6 +446,7 @@ test('stopping during watcher startup removes the watcher before resolving', asy
     });
     const addStarted = new Promise(resolve => { signalAddStarted = resolve; });
 
+    fixture.state.recording = true;
     const starting = fixture.service.start();
     await addStarted;
     let stopped = false;
