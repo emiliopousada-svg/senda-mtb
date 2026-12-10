@@ -977,7 +977,7 @@ test('completed route details hide watts when estimated-power data is unreliable
 test('saved route details use calculated ascent when the stored value is missing', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
     const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
-    const end = source.indexOf('\\nroutesFillActivityFilter(', start);
+    const end = source.indexOf('routesFillActivityFilter(', start);
     let detail;
     const context = vm.createContext({
         routesTab: 'done',
