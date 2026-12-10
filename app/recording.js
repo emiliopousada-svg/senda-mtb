@@ -331,7 +331,13 @@ async function prepareAppExit() {
                 throw new Error('No se pudo retirar la ubicación en directo del grupo.');
             }
         }
-        await stopBgWatcher({ resumeForegroundGps: false, throwOnError: true });
+        try {
+            await stopBgWatcher({ resumeForegroundGps: false, throwOnError: true });
+        } catch (error) {
+            console.warn('No se pudo detener el GPS en segundo plano antes de salir:', error);
+            const detail = error && typeof error.message === 'string' ? `: ${error.message}` : '';
+            throw new Error(`No se pudo detener el GPS en segundo plano${detail}`);
+        }
     } catch (error) {
         cancelAppExitPreparation();
         throw error;

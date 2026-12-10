@@ -185,6 +185,19 @@ test('exiting stays open when safe shutdown fails', async () => {
 
     assert.deepEqual(calls, ['confirm', 'prepare']);
     assert.match(toasts[toasts.length - 1], /seguirá abierta/);
+    assert.match(toasts[toasts.length - 1], /Motivo: GPS stop failed/);
+});
+
+test('exiting reports native app shutdown errors', async () => {
+    const { context, calls, toasts } = requestExitContext({
+        recording: false,
+        exitError: new Error('Native exit failed')
+    });
+
+    await context.requestAppExit();
+
+    assert.deepEqual(calls, ['confirm', 'prepare', 'exit']);
+    assert.match(toasts[toasts.length - 1], /Motivo: Native exit failed/);
 });
 
 test('exiting while idle also prepares native services before exit', async () => {

@@ -134,7 +134,9 @@ async function requestAppExit(alreadyConfirmed = false) {
     } catch (error) {
         if (typeof cancelAppExitPreparation === 'function') cancelAppExitPreparation();
         console.warn('No se pudo preparar o cerrar la aplicación:', error);
-        toast('No se pudo completar el cierre seguro. La aplicación seguirá abierta; revisa el borrador, el GPS y la retirada de la ubicación compartida antes de reintentar.', 7000);
+        const reason = error && typeof error.message === 'string' ? error.message.trim().slice(0, 180) : '';
+        const detail = reason ? ` Motivo: ${reason}.` : '';
+        toast(`No se pudo completar el cierre seguro. La aplicación seguirá abierta.${detail} Revisa el borrador, el GPS y la retirada de la ubicación compartida antes de reintentar.`, 10000);
     } finally {
         exitPromptOpen = false;
     }

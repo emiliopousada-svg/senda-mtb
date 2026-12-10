@@ -521,7 +521,10 @@ test('app exit stops stale GPS services even when no recording is active', async
 test('a failed background shutdown releases the exit gate', async () => {
     const { context } = appExitPreparationContext({ stopError: new Error('native removal failed') });
 
-    await assert.rejects(context.prepareAppExit(), /native removal failed/);
+    await assert.rejects(
+        context.prepareAppExit(),
+        /No se pudo detener el GPS en segundo plano: native removal failed/
+    );
 
     assert.equal(context.appExitInProgress, false);
 });
