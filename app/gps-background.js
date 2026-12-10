@@ -237,7 +237,7 @@ function createGpsBackgroundService(dependencies) {
     }
 
     async function start() {
-        if (isAppExiting()) return false;
+        if (isAppExiting() || !trackingNeedsGps()) return false;
         const plugin = getPlugin();
         if (!plugin) return false;
         const recordingMode = currentRecordingMode();
