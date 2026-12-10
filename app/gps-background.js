@@ -220,11 +220,11 @@ function createGpsBackgroundService(dependencies) {
                 warn('No se pudo detener el watcher GPS en segundo plano:', removeError);
             });
         }
-        const trackingNeedsGps = trackingNeedsGps();
+        const needsTrackingRecovery = trackingNeedsGps();
         if (error && error.code === 'NOT_AUTHORIZED') {
             if (isVisible()) showLocationPermissionPrompt(plugin);
             else if (isHidden()) notifyInterrupted();
-        } else if (trackingNeedsGps) {
+        } else if (needsTrackingRecovery) {
             if (isHidden()) notifyInterrupted();
             else if (isVisible()) {
                 startForegroundGps();
