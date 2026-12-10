@@ -8,6 +8,7 @@ function createGpsBackgroundService(dependencies) {
         isRecording,
         isPaused,
         isIndoor,
+        isFollowingRoute = () => false,
         maxAccuracy = 30,
         isVisible,
         isHidden,
@@ -48,6 +49,10 @@ function createGpsBackgroundService(dependencies) {
 
     function currentRecordingMode() {
         return Boolean(isRecording() && !isPaused());
+    }
+
+    function trackingNeedsGps() {
+        return Boolean(isFollowingRoute() || (isRecording() && !isPaused() && !isIndoor()));
     }
 
     function removeWatcher(plugin, id) {
@@ -99,12 +104,11 @@ function createGpsBackgroundService(dependencies) {
 
     function scheduleWatchdog(myToken, plugin) {
         cancelWatchdog();
-        if (!active || !isRecording() || isPaused() || isIndoor()
-            || watcherLastPositionAt === null) return;
+        if (!active || !trackingNeedsGps() || watcherLastPositionAt === null) return;
         const remainingMs = watcherSilenceTimeoutMs - (now() - watcherLastPositionAt);
         watchdogTimer = setWatchdogTimeout(() => {
             watchdogTimer = null;
-            if (myToken !== token || !active || !isRecording() || isPaused() || isIndoor()) return;
+            if (myToken !== token || !active || !trackingNeedsGps()) return;
             if (now() - watcherLastPositionAt < watcherSilenceTimeoutMs) {
                 scheduleWatchdog(myToken, plugin);
                 return;
@@ -114,7 +118,7 @@ function createGpsBackgroundService(dependencies) {
     }
 
     function handleWatcherSilence(myToken, plugin) {
-        if (myToken !== token || !active || !isRecording() || isPaused() || isIndoor()) return;
+        if (myToken !== token || !active || !trackingNeedsGps()) return;
         warn('El watcher GPS en segundo plano no entrega coordenadas válidas; intentando recuperarlo.');
         const failedWatcherId = watcherId;
         token++;
@@ -137,7 +141,7 @@ function createGpsBackgroundService(dependencies) {
     }
 
     function notifyInterrupted() {
-        if (!isHidden() || !isRecording() || isPaused()) return;
+        if (!isHidden() || !trackingNeedsGps()) return;
         const notificationToken = token;
         if (failureNotificationToken === notificationToken) return;
         failureNotificationToken = notificationToken;
@@ -173,13 +177,13 @@ function createGpsBackgroundService(dependencies) {
     }
 
     function scheduleRecovery() {
-        if (isAppExiting() || !isRecording() || isPaused() || isIndoor() || !getPlugin()
+        if (isAppExiting() || !trackingNeedsGps() || !getPlugin()
             || active || starting || recoveryTimer !== null) return;
         if (recoveryAttempts >= recoveryDelaysMs.length) {
             if (isHidden()) notifyInterrupted();
             else {
                 startForegroundGps();
-                toast('No se pudo recuperar el GPS en segundo plano. Mantén la app abierta para continuar grabando.', 7000);
+                toast('No se pudo recuperar el GPS en segundo plano. Mantén la app abierta para continuar con el seguimiento.', 7000);
             }
             return;
         }
@@ -187,7 +191,7 @@ function createGpsBackgroundService(dependencies) {
         const delay = recoveryDelaysMs[recoveryAttempts++];
         recoveryTimer = scheduleTimeout(async () => {
             recoveryTimer = null;
-            if (isAppExiting() || !isRecording() || isPaused() || isIndoor()) {
+            if (isAppExiting() || !trackingNeedsGps()) {
                 clearRecovery();
                 return;
             }
@@ -216,11 +220,11 @@ function createGpsBackgroundService(dependencies) {
                 warn('No se pudo detener el watcher GPS en segundo plano:', removeError);
             });
         }
-        const recordingNeedsGps = isRecording() && !isPaused() && !isIndoor();
+        const trackingNeedsGps = trackingNeedsGps();
         if (error && error.code === 'NOT_AUTHORIZED') {
             if (isVisible()) showLocationPermissionPrompt(plugin);
             else if (isHidden()) notifyInterrupted();
-        } else if (recordingNeedsGps) {
+        } else if (trackingNeedsGps) {
             if (isHidden()) notifyInterrupted();
             else if (isVisible()) {
                 startForegroundGps();
