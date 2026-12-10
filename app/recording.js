@@ -98,6 +98,7 @@ if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'func
         isAppExiting: () => appExitInProgress,
         isRecording: () => isRecording,
         isPaused: () => isPaused,
+        isFollowingRoute: () => Boolean(followedRoute),
         maxAccuracy: GPS_MAX_ACC_M,
         isIndoor: () => recordingIndoor,
         isVisible: () => document.visibilityState === 'visible',
