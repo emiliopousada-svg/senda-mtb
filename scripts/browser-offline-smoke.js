@@ -62,6 +62,39 @@ async function run() {
             const accountPanel = document.getElementById('acc-logged');
             return accountForm?.style.display === 'none' && accountPanel?.style.display === 'block';
         }, null, { timeout: 10000 });
+        const isolatedCloudResult = await page.evaluate(async () => {
+            Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+            Cloud.setSession({
+                id: 'offline-user',
+                email: 'offline@example.com',
+                nickname: 'Offline rider'
+            }, 'header.payload.signature');
+            const sharedGlobals = {
+                clearCloudSyncRetryTimer: typeof globalThis.clearCloudSyncRetryTimer,
+                scheduleCloudSyncRetry: typeof globalThis.scheduleCloudSyncRetry,
+                resetCloudSyncRetryDelay: typeof globalThis.resetCloudSyncRetryDelay,
+                getCloudSyncRetryGeneration: typeof globalThis.getCloudSyncRetryGeneration,
+                ROUTE_NICKNAME_LIMIT: typeof globalThis.ROUTE_NICKNAME_LIMIT,
+                renderProfileManualSyncButton: typeof globalThis.renderProfileManualSyncButton
+            };
+            try {
+                dashboardUpdateNetworkStatus();
+                await syncRoutes(true);
+                return { sharedGlobals, error: '' };
+            } catch (error) {
+                return {
+                    sharedGlobals,
+                    error: `${error.name}: ${error.message}`
+                };
+            }
+        });
+        if (Object.values(isolatedCloudResult.sharedGlobals).some(type => type !== 'function'
+            && type !== 'number')) {
+            throw new Error(`El bundle aislado no expuso los símbolos compartidos: ${JSON.stringify(isolatedCloudResult.sharedGlobals)}`);
+        }
+        if (isolatedCloudResult.error) {
+            throw new Error(`El bundle aislado falló al sincronizar rutas: ${isolatedCloudResult.error}`);
+        }
         await page.waitForTimeout(1000);
 
         const unhandledRejections = await page.evaluate(() => window.__sendaUnhandledRejections);

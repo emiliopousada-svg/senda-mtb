@@ -181,7 +181,13 @@ function writeIsolatedScriptBundle(name, script, globals) {
 writeIsolatedScriptBundle('cloud.js', 'app/cloud.js', [
   'Cloud',
   'renderAccount',
-  'requireSignedIn'
+  'requireSignedIn',
+  'clearCloudSyncRetryTimer',
+  'scheduleCloudSyncRetry',
+  'resetCloudSyncRetryDelay',
+  'getCloudSyncRetryGeneration',
+  'ROUTE_NICKNAME_LIMIT',
+  'renderProfileManualSyncButton'
 ]);
 
 function writeScriptBundle(name, scripts) {
