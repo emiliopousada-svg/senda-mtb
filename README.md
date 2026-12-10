@@ -2,7 +2,7 @@
 
 App de ciclismo de montaña con GPS, registro de actividades, mapas offline, importación de rutas GPX/KML/GeoJSON/FIT, exportación GPX/TCX, estadísticas, sensores Bluetooth y funciones sociales.
 
-Versión indicada en el proyecto: **0.2.121**
+Versión indicada en el proyecto: **0.2.122**
 
 ## Identidad y alcance
 
@@ -45,9 +45,9 @@ gradle -p android assembleDebug
 
 Para desarrollar en navegador, ejecuta `npm run dev`. El comando prepara `www/` con el entorno `development` y sirve la app en `http://127.0.0.1:4173`; abre esa dirección, no el `index.html` del repositorio. El servidor escucha solo en loopback y desactiva la caché. Inicia PocketBase local aparte con `pocketbase serve` (puerto predeterminado `8090`). Puedes cambiar el puerto web con `MTB_DEV_PORT` o indicar otro servidor con `MTB_CLOUD_SERVER`.
 
-### APK en GitHub Actions y Releases
+### APK y AAB en GitHub Actions y Releases
 
-Cada subida a `main` ejecuta **senda-mtb checks** y publica el APK de pruebas como artefacto `senda-mtb-debug-apk`. Para generar un APK firmado de distribución y adjuntarlo a una GitHub Release, crea y sube una etiqueta `vX.Y.Z` que coincida con la versión de `package.json`. La versión siguiente se prepara mediante un pull request a `main` (incluyendo `package.json`, `package-lock.json`, `README.md`, `app/config.js` y `CHANGELOG.md`); el workflow no intenta escribir directamente en la rama protegida. El workflow conserva el APK firmado como artefacto de Actions y puede ejecutarse manualmente para generar el artefacto sin publicar una Release.
+Cada subida a `main` ejecuta **senda-mtb checks** y publica el APK de pruebas como artefacto `senda-mtb-debug-apk`. Para generar un APK firmado de distribución y un Android App Bundle (AAB) firmado para Play Store, y adjuntarlos a una GitHub Release, crea y sube una etiqueta `vX.Y.Z` que coincida con la versión de `package.json`. La versión siguiente se prepara mediante un pull request a `main` (incluyendo `package.json`, `package-lock.json`, `README.md`, `app/config.js` y `CHANGELOG.md`); el workflow no intenta escribir directamente en la rama protegida. El workflow conserva el APK y el AAB firmados como artefactos de Actions y puede ejecutarse manualmente para generar los artefactos sin publicar una Release. La subida del AAB a Google Play Console y su publicación siguen siendo manuales.
 
 El APK firmado requiere estos secretos del repositorio en **Settings > Secrets and variables > Actions**:
 

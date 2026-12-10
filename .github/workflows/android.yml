@@ -1,4 +1,4 @@
-﻿name: Android signed APK
+﻿name: Android signed APK and AAB
 
 on:
   workflow_dispatch:
@@ -100,35 +100,40 @@ jobs:
             exit 1
           fi
           echo "Verified release signing certificate fingerprint."
-      - name: Assemble signed release APK
+      - name: Assemble signed release APK and Play bundle
         env:
           MTB_SIGNING_STORE_PASSWORD: ${{ secrets.MTB_SIGNING_STORE_PASSWORD }}
           MTB_SIGNING_KEY_ALIAS: ${{ secrets.MTB_SIGNING_KEY_ALIAS }}
           MTB_SIGNING_KEY_PASSWORD: ${{ secrets.MTB_SIGNING_KEY_PASSWORD }}
-        run: gradle -p android assembleRelease -PandroidBuildNumber=${{ github.run_number }}
-      - name: Prepare APK artifact
+        run: gradle -p android assembleRelease bundleRelease -PandroidBuildNumber=${{ github.run_number }}
+      - name: Prepare release artifacts
         run: |
           APP_VERSION="$(node -p "require('./package.json').version")"
           APK_PATH="$RUNNER_TEMP/senda-mtb-v$APP_VERSION.apk"
+          AAB_PATH="$RUNNER_TEMP/senda-mtb-v$APP_VERSION.aab"
           cp android/app/build/outputs/apk/release/app-release.apk "$APK_PATH"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$AAB_PATH"
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
-      - name: Upload signed APK artifact
+          echo "AAB_PATH=$AAB_PATH" >> "$GITHUB_ENV"
+      - name: Upload signed APK and AAB artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: senda-mtb-release-apk-${{ github.run_number }}
-          path: ${{ runner.temp }}/senda-mtb-v*.apk
+          name: senda-mtb-release-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/senda-mtb-v*.apk
+            ${{ runner.temp }}/senda-mtb-v*.aab
           retention-days: 30
-      - name: Publish APK to GitHub Release
+      - name: Publish APK and AAB to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+            gh release upload "$RELEASE_TAG" "$APK_PATH" "$AAB_PATH" --clobber
           else
-            gh release create "$RELEASE_TAG" "$APK_PATH" \
+            gh release create "$RELEASE_TAG" "$APK_PATH" "$AAB_PATH" \
               --title "senda-mtb $APP_VERSION" \
               --generate-notes \
               --verify-tag
