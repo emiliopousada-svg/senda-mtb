@@ -154,6 +154,8 @@ function appExitPreparationContext({
     paused = false,
     saveResult = true,
     liveLocationResult = true,
+    routeFollowing = false,
+    liveSharing = false,
     stopError
 } = {}) {
     const calls = [];
@@ -162,6 +164,8 @@ function appExitPreparationContext({
         appExitInProgress: false,
         isRecording: recording,
         isPaused: paused,
+        followedRoute: routeFollowing ? {} : null,
+        safetyGroupTrackingEnabled: () => liveSharing,
         points,
         draftStateVersion: 0,
         autoPaused: false,
@@ -338,12 +342,13 @@ test('preparing app exit pauses and saves a recording before stopping both GPS w
         'stopRideAdvisories',
         'setBtnState',
         'releaseWake',
-        'removeMyLiveLocation',
         'saveDraft',
+        'removeMyLiveLocation',
         'stopBgWatcher'
     ]);
     assert.deepEqual(calls[5], ['setBtnState', 'paused']);
-    assert.deepEqual(calls[7], ['removeMyLiveLocation', true]);
+    assert.deepEqual(calls[7], 'saveDraft');
+    assert.deepEqual(calls[8], ['removeMyLiveLocation', true]);
     assert.deepEqual(calls[9], ['stopBgWatcher', false, true]);
     assert.equal(context.appExitInProgress, true);
 });
@@ -492,18 +497,20 @@ test('app exit does not stop GPS or close with an unsaved recording draft', asyn
 
     assert.ok(calls.includes('saveDraft'));
     assert.ok(calls.includes('stopGpsForAppExit'));
+    assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'removeMyLiveLocation'), false);
     assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'stopBgWatcher'), false);
     assert.equal(context.appExitInProgress, false);
 });
 
-test('a live-location removal failure saves the draft but keeps the app open', async () => {
+test('a live-location removal failure is reported after the draft is saved and does not block exit preparation', async () => {
     const { context, calls } = appExitPreparationContext({ liveLocationResult: false });
 
-    await assert.rejects(context.prepareAppExit(), /ubicación en directo/);
+    const warnings = await context.prepareAppExit();
 
-    assert.ok(calls.includes('saveDraft'));
-    assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'stopBgWatcher'), false);
-    assert.equal(context.appExitInProgress, false);
+    assert.match(warnings.join(' '), /ubicación compartida/);
+    assert.ok(calls.indexOf('saveDraft') < calls.findIndex(call => Array.isArray(call) && call[0] === 'removeMyLiveLocation'));
+    assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'stopBgWatcher'), true);
+    assert.equal(context.appExitInProgress, true);
 });
 
 test('app exit stops stale GPS services even when no recording is active', async () => {
@@ -518,16 +525,38 @@ test('app exit stops stale GPS services even when no recording is active', async
     ]);
 });
 
-test('a failed background shutdown releases the exit gate', async () => {
-    const { context } = appExitPreparationContext({ stopError: new Error('native removal failed') });
+test('an idle background shutdown failure is reported as a warning', async () => {
+    const { context } = appExitPreparationContext({
+        recording: false,
+        stopError: new Error('native removal failed')
+    });
 
-    await assert.rejects(
-        context.prepareAppExit(),
-        /No se pudo detener el GPS en segundo plano: native removal failed/
-    );
+    const warnings = await context.prepareAppExit();
 
-    assert.equal(context.appExitInProgress, false);
+    assert.match(warnings.join(' '), /native removal failed/);
+    assert.match(warnings.join(' '), /podría seguir activo/);
+    assert.equal(context.appExitInProgress, true);
 });
+
+for (const trackingState of [
+    { name: 'recording', recording: true },
+    { name: 'following a route', recording: false, routeFollowing: true },
+    { name: 'sharing location', recording: false, liveSharing: true }
+]) {
+    test(`a background shutdown failure blocks exit while ${trackingState.name}`, async () => {
+        const { context } = appExitPreparationContext({
+            ...trackingState,
+            stopError: new Error('native removal failed')
+        });
+
+        await assert.rejects(
+            context.prepareAppExit(),
+            /No se pudo detener el GPS en segundo plano: native removal failed/
+        );
+
+        assert.equal(context.appExitInProgress, false);
+    });
+}
 
 test('recording cannot start or resume while app exit is in progress', async () => {
     const context = vm.createContext({
@@ -1022,6 +1051,34 @@ test('a cleanup error does not prevent clearing the draft after saving', async (
     assert.ok(calls.some(([name]) => name === 'clearDraft'));
     assert.ok(calls.some(([name, value]) => name === 'button' && value === 'idle'));
     assert.ok(calls.some(([name]) => name === 'warn'));
+});
+
+test('clears the saved draft before waiting for live-location cleanup', async () => {
+    const { context, calls } = recordingFinishContext();
+    let liveLocationCleanupCount = 0;
+    let releaseLiveLocationCleanup;
+    let liveLocationCleanupStarted;
+    const liveLocationCleanupPending = new Promise(resolve => {
+        liveLocationCleanupStarted = resolve;
+    });
+    context.removeMyLiveLocation = () => {
+        calls.push(['removeLiveLocation']);
+        liveLocationCleanupCount++;
+        if (liveLocationCleanupCount === 2) {
+            liveLocationCleanupStarted();
+            return new Promise(resolve => { releaseLiveLocationCleanup = resolve; });
+        }
+        return Promise.resolve();
+    };
+
+    const finishing = context.finishRecording();
+    try {
+        await liveLocationCleanupPending;
+        assert.ok(calls.some(([name]) => name === 'clearDraft'));
+    } finally {
+        releaseLiveLocationCleanup();
+        await finishing;
+    }
 });
 
 test('finishing a saved recording disconnects its sensors after recording stops', async () => {

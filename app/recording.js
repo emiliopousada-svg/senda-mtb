@@ -299,6 +299,7 @@ function appendRecordingBreak() {
 async function prepareAppExit() {
     if (appExitInProgress) throw new Error('El cierre seguro ya está en curso.');
     appExitInProgress = true;
+    const warnings = [];
     try {
         if (typeof stopGpsForAppExit === 'function') stopGpsForAppExit();
         if (isRecording) {
@@ -317,6 +318,7 @@ async function prepareAppExit() {
             $('m-speed').textContent = '0.0';
             try { await releaseWake(); }
             catch (error) { console.warn('No se pudo liberar el bloqueo de pantalla al salir:', error); }
+            if (!await saveDraft()) throw new Error('No se pudo guardar el borrador de la ruta.');
             let liveLocationRemovalFailed = false;
             if (typeof removeMyLiveLocation === 'function') {
                 try {
@@ -326,9 +328,8 @@ async function prepareAppExit() {
                     liveLocationRemovalFailed = true;
                 }
             }
-            if (!await saveDraft()) throw new Error('No se pudo guardar el borrador de la ruta.');
             if (liveLocationRemovalFailed) {
-                throw new Error('No se pudo retirar la ubicación en directo del grupo.');
+                warnings.push('No se pudo confirmar la retirada de la ubicación compartida; podría seguir visible temporalmente.');
             }
         }
         try {
@@ -336,8 +337,16 @@ async function prepareAppExit() {
         } catch (error) {
             console.warn('No se pudo detener el GPS en segundo plano antes de salir:', error);
             const detail = error && typeof error.message === 'string' ? `: ${error.message}` : '';
-            throw new Error(`No se pudo detener el GPS en segundo plano${detail}`);
+            const message = `No se pudo detener el GPS en segundo plano${detail}.`;
+            const groupSharingEnabled = typeof safetyGroupTrackingEnabled === 'function'
+                ? safetyGroupTrackingEnabled() : true;
+            const trackingActive = isRecording
+                || Boolean(typeof followedRoute !== 'undefined' && followedRoute)
+                || groupSharingEnabled;
+            if (trackingActive) throw new Error(message);
+            warnings.push(`${message} El servicio podría seguir activo.`);
         }
+        return warnings;
     } catch (error) {
         cancelAppExitPreparation();
         throw error;
@@ -1232,6 +1241,7 @@ async function finishRecording() {
             isRecording = false;
             isPaused = false;
             recordingIndoor = false;
+            await runCleanup('borrar el borrador', clearDraft);
             await runCleanup('desconectar los sensores Bluetooth', async () => {
                 if (typeof sensorsDisconnectForIdle === 'function') await sensorsDisconnectForIdle();
             });
@@ -1259,7 +1269,6 @@ async function finishRecording() {
                 setBtnState('idle');
                 $('m-speed').textContent = '0.0';
             });
-            await runCleanup('borrar el borrador', clearDraft);
             if (cleanupFailures.length) {
                 try {
                     toast(`La actividad se ${hasRoute ? 'guardó' : 'descartó'}, pero hubo errores al finalizar: ${cleanupFailures.join(', ')}.`, 6000);
