@@ -231,6 +231,8 @@ async function statsLoadSecureHeartRateMax(generation, legacyValue, legacyCustom
                 refreshStats();
                 if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
             }
+            localStorage.removeItem('mtb_pro_stats_hr_max');
+            localStorage.removeItem('mtb_pro_stats_hr_max_custom');
             return;
         }
         let storedValue = await nativeApp.getSecureItem('statsHeartRateMax');
@@ -245,6 +247,8 @@ async function statsLoadSecureHeartRateMax(generation, legacyValue, legacyCustom
             }
         }
         if (generation !== statsHeartRatePreferenceGeneration) return;
+        localStorage.removeItem('mtb_pro_stats_hr_max');
+        localStorage.removeItem('mtb_pro_stats_hr_max_custom');
         statsHeartRateMaxCustom = heartRateMax !== null;
         statsHeartRateMax = heartRateMax ?? (statsAge !== null ? 220 - statsAge : null);
         $('stats-hr-max-config').value = statsHeartRateMax ?? '';
@@ -297,8 +301,6 @@ function statsLoadPreferences() {
         if (!Number.isInteger(statsHeightCm) || statsHeightCm < 120 || statsHeightCm > 230) statsHeightCm = null;
         legacyHeartRateMax = localStorage.getItem('mtb_pro_stats_hr_max');
         legacyHeartRateMaxCustom = localStorage.getItem('mtb_pro_stats_hr_max_custom') === '1';
-        localStorage.removeItem('mtb_pro_stats_hr_max');
-        localStorage.removeItem('mtb_pro_stats_hr_max_custom');
         statsHeartRateMaxCustom = false;
         statsHeartRateMax = statsAge !== null ? 220 - statsAge : null;
         statsPowerFtp = Number(localStorage.getItem('mtb_pro_stats_ftp'));

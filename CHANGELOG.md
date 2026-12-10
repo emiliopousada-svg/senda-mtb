@@ -5,7 +5,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
-## [Unreleased]
+## [0.2.120] - 2026-12-10
+
+### Corregido
+- Recuperación manual de rutas heredadas sin servidor de origen: solicita confirmación antes de desvincularlas y volver a subirlas como nuevas, sin borrar copias remotas desconocidas.
+- Restauración de grupos: vuelve a retirar la posición compartida al restaurar una sesión sin grabación activa y reintenta la limpieza si falla.
+- Migración de pulso máximo: conserva los valores heredados locales si falla la lectura o escritura de SecureStorage.
+
+### Validación
+- La batería completa de pruebas automatizadas pasa con los cambios de la release.
 
 ## [0.2.119] - 2026-12-09
 

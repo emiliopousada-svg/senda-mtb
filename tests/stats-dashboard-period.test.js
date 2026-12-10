@@ -118,6 +118,61 @@ test('native personal heart-rate maximum migrates to secure storage and never en
     assert.equal(values.has('mtb_pro_stats_hr_max_custom'), false);
 });
 
+test('native heart-rate maximum preserves legacy values when secure migration fails', async () => {
+    for (const failure of ['read', 'write']) {
+        const start = statsSource.indexOf('let statsWeightKg = null;');
+        const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
+        const values = new Map([
+            ['mtb_pro_stats_age', '34'],
+            ['mtb_pro_stats_hr_max', '203'],
+            ['mtb_pro_stats_hr_max_custom', '1']
+        ]);
+        const warnings = [];
+        const elements = new Map([
+            ['stats-weight', { textContent: '' }],
+            ['stats-age', { textContent: '' }],
+            ['stats-hr-max-config', { value: '' }],
+            ['stats-power-ftp', { value: '', placeholder: '' }]
+        ]);
+        const context = vm.createContext({
+            $: id => elements.get(id),
+            statsHeartRatePreferenceGeneration: 0,
+            statsAnalysisCache: new WeakMap(),
+            window: {
+                MTBNativeApp: {
+                    isNativePlatform: () => true,
+                    async getSecureItem() {
+                        if (failure === 'read') throw new Error('SecureStorage read failed');
+                        return null;
+                    },
+                    async setSecureItem() {
+                        throw new Error('SecureStorage write failed');
+                    },
+                    async removeSecureItem() {}
+                }
+            },
+            localStorage: {
+                getItem(key) { return values.has(key) ? values.get(key) : null; },
+                setItem(key, value) { values.set(key, String(value)); },
+                removeItem(key) { values.delete(key); }
+            },
+            console: { warn(...args) { warnings.push(args.map(String).join(' ')); } },
+            toast() {},
+            refreshStats() {},
+            queueCloudPreferencesSync() {}
+        });
+
+        vm.runInContext(statsSource.slice(start, end), context);
+        context.statsLoadPreferences();
+        await vm.runInContext('statsHeartRateStorageReady', context);
+
+        assert.equal(values.get('mtb_pro_stats_hr_max'), '203', failure);
+        assert.equal(values.get('mtb_pro_stats_hr_max_custom'), '1', failure);
+        assert.equal(vm.runInContext('statsHeartRateMax', context), 203, failure);
+        assert.ok(warnings.length > 0, failure);
+    }
+});
+
 test('statistics evolution omits the route comparison block', () => {
     assert.doesNotMatch(indexSource, /stats-route-compare|Comparación de rutas/);
     assert.doesNotMatch(statsSource, /statsRouteComparisonChart|statsRenderRouteComparison/);

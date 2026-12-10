@@ -797,6 +797,62 @@ async function syncRoutes(manual = false) {
         const byClient = new Map(remote.map(x => [Number(x.clientId), x]));
         const byRemoteId = new Map(remote.map(x => [x.id, x]));
         const blockedIds = new Set();
+        const unresolvedLegacyRoutes = fullAudit ? savedRoutes.filter(route => route.remoteId
+            && !route.remoteServer
+            && !byRemoteId.has(route.remoteId)
+            && !byClient.has(Number(route.id))) : [];
+        if (unresolvedLegacyRoutes.length && manual) {
+            const names = unresolvedLegacyRoutes.slice(0, 3)
+                .map(route => `«${route.name || 'ruta'}»`).join(', ');
+            const more = unresolvedLegacyRoutes.length > 3
+                ? ` y ${unresolvedLegacyRoutes.length - 3} más`
+                : '';
+            const shouldPrompt = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+            const confirmed = shouldPrompt && typeof modal === 'function'
+                ? await modal({
+                    title: 'Servidor de origen desconocido',
+                    message: `${names}${more} conservan un identificador remoto sin servidor de origen y no aparecen en la cuenta actual. Si las vuelvo a sincronizar, se subirán como rutas nuevas a ${retryServer}; no borraré nada del servidor desconocido y allí podrían quedar copias antiguas. ¿Continuar?`,
+                    ok: 'Volver a sincronizar',
+                    cancel: 'Conservar sin sincronizar'
+                })
+                : false;
+            if (!isCurrentSync()) return;
+            if (confirmed) {
+                for (const route of unresolvedLegacyRoutes) {
+                    if (!isCurrentSync()) return;
+                    const previousRemoteState = {
+                        remoteId: route.remoteId,
+                        remoteServer: route.remoteServer,
+                        remoteOwnerId: route.remoteOwnerId,
+                        remoteUpdated: route.remoteUpdated,
+                        remoteDeletionPending: route.remoteDeletionPending,
+                        dirty: route.dirty
+                    };
+                    route.remoteId = null;
+                    delete route.remoteServer;
+                    delete route.remoteOwnerId;
+                    delete route.remoteUpdated;
+                    delete route.remoteDeletionPending;
+                    route.dirty = true;
+                    try {
+                        await putLocal(route);
+                    } catch (error) {
+                        Object.entries(previousRemoteState).forEach(([key, value]) => {
+                            if (value === undefined) delete route[key];
+                            else route[key] = value;
+                        });
+                        blockedIds.add(route.id);
+                        noteSyncFailure(`No se pudo preparar «${route.name || 'ruta'}» para volver a sincronizar: ${error.message}`, error);
+                        continue;
+                    }
+                    if (!isCurrentSync()) return;
+                }
+                noteSyncWarning(`Se desvincularon ${unresolvedLegacyRoutes.length} ruta(s) local(es) sin servidor de origen; se intentarán subir como nuevas sin borrar las copias remotas desconocidas.`);
+            } else {
+                unresolvedLegacyRoutes.forEach(route => blockedIds.add(route.id));
+                noteSyncFailure(`Se conservaron ${unresolvedLegacyRoutes.length} ruta(s) con servidor de origen desconocido; confirma manualmente si quieres volver a subirlas.`);
+            }
+        }
         const rankingDeletionFor = route => {
             const ownerId = route.kind === 'recorded' ? (route.groupRankingOwnerId || retryUid) : '';
             const rankingServer = route.groupRankingServer || retryServer;
