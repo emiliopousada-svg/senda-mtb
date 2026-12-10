@@ -306,33 +306,34 @@ function dashboardTerrainRouteSegments(route) {
     const points = Array.isArray(route && route.points) ? route.points : [];
     const segments = [];
     let segment = [];
+    let lastPoint = null;
+    let segmentIndex = 0;
     const finish = () => {
+        if (lastPoint && segment.length && segment[segment.length - 1] !== lastPoint) {
+            segment.push(lastPoint);
+        }
         if (segment.length > 1) segments.push(segment);
         segment = [];
+        lastPoint = null;
+        segmentIndex = 0;
     };
     const step = Math.max(1, Math.ceil(points.length / 1800));
-    let segmentIndex = 0;
-    points.forEach((point, index) => {
+    points.forEach(point => {
         if (!Array.isArray(point) || point[0] == null || point[1] == null
             || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1]))
             || Math.abs(Number(point[0])) > 90 || Math.abs(Number(point[1])) > 180) {
             finish();
-            segmentIndex = 0;
             return;
         }
-        if (point[5] === 1) {
-            finish();
-            segmentIndex = 0;
-        }
-        if (segmentIndex % step === 0 || index === points.length - 1) {
-            segment.push([Number(point[1]), Number(point[0])]);
-        }
+        if (point[5] === 1) finish();
+        const coordinate = [Number(point[1]), Number(point[0])];
+        lastPoint = coordinate;
+        if (segmentIndex % step === 0) segment.push(coordinate);
         segmentIndex++;
     });
     finish();
     return segments;
 }
-
 function dashboardCreateTerrainMap(route, container) {
     if (!window.maplibregl || !navigator.onLine) return false;
     const segments = dashboardTerrainRouteSegments(route);
