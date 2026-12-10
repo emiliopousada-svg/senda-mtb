@@ -463,8 +463,8 @@ function dashboardRenderMapPreview(route) {
     container.tabIndex = route ? 0 : -1;
     container.setAttribute('role', 'region');
     container.setAttribute('aria-label', route
-        ? `Mapa satélite de ${routeNameWithoutActivity(route) || 'la última ruta'}. Toca o pulsa para ver sus datos`
-        : 'Mapa satélite de tu última ruta');
+        ? `Vista previa del recorrido: ${routeNameWithoutActivity(route) || 'última ruta'}`
+        : 'Vista previa: todavía no hay recorridos guardados');
     const routeKey = route && typeof routeReliefKey === 'function'
         ? routeReliefKey(route)
         : route ? [route.id, route.points && route.points.length].join('|') : 'empty';
