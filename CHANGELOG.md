@@ -5,6 +5,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.124] - 2026-12-10
+
+### Corregido
+- Cierre Android: expone el puente nativo antes del bundle principal para que las APIs de Capacitor estén disponibles al inicializar la aplicación.
+
+### Pruebas
+- Añade una regresión para verificar el orden de carga y que el puente no se incluya dentro del bundle principal.
+
 ## [0.2.123] - 2026-12-10
 
 ### Corregido
