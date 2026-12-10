@@ -892,22 +892,33 @@ function statsRenderComparisons() {
         [
             ['Distancia', current.distanceKm, previous.distanceKm, ' km'],
             ['Tiempo en movimiento', current.movingTimeSec, previous.movingTimeSec, ' s'],
-            ['Desnivel positivo', current.ascentM, previous.ascentM, ' m'],
+            ['Desnivel positivo', current.ascentM, previous.ascentM, ' m',
+                current.ascentSampleCount > 0, previous.ascentSampleCount > 0],
+            ['Desnivel negativo', current.descentM, previous.descentM, ' m',
+                current.descentSampleCount > 0, previous.descentSampleCount > 0],
             ['Velocidad media', current.averageSpeed, previous.averageSpeed, ' km/h'],
             ['Salidas', current.rideCount, previous.rideCount, ' salidas'],
             ['Duración media', current.averageDuration, previous.averageDuration, ' s'],
             ['VAM', current.vam, previous.vam, ' m/h']
-        ].forEach(([label, currentValue, previousValue, unit]) => {
+        ].forEach(([label, currentValue, previousValue, unit, currentAvailable = true, previousAvailable = true]) => {
             const row = document.createElement('span');
-            let change = 'sin periodo anterior';
-            if (Number.isFinite(currentValue) && previousValue > 0) {
-                const percent = (currentValue - previousValue) / previousValue * 100;
-                change = `${percent >= 0 ? '+' : ''}${percent.toFixed(0)}%`;
-            } else if (Number.isFinite(currentValue) && currentValue > 0) change = 'nuevo';
-            const renderedCurrent = !Number.isFinite(currentValue)
+            const hasCurrentData = currentAvailable && Number.isFinite(currentValue);
+            const hasPreviousData = previousAvailable && Number.isFinite(previousValue);
+            let change = '';
+            if (hasCurrentData) {
+                if (!hasPreviousData) change = 'sin datos comparables en el periodo anterior';
+                else if (previousValue > 0) {
+                    const percent = (currentValue - previousValue) / previousValue * 100;
+                    change = `${percent >= 0 ? '+' : ''}${percent.toFixed(0)}%`;
+                } else if (currentValue > 0) change = 'nuevo';
+                else change = '0%';
+            }
+            const renderedCurrent = !hasCurrentData
                 ? 'Sin datos'
                 : unit === ' s' ? fmtDur(currentValue) : `${currentValue.toFixed(unit === ' km' || unit === ' km/h' ? 1 : 0)}${unit}`;
-            row.textContent = `${label}: ${renderedCurrent} (${change})`;
+            row.textContent = change
+                ? `${label}: ${renderedCurrent} (${change})`
+                : `${label}: ${renderedCurrent}`;
             card.appendChild(row);
         });
         container.appendChild(card);
