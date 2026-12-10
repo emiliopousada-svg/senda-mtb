@@ -2034,6 +2034,19 @@ test('password reset token is read from the URL fragment and removed from browse
     assert.equal(vm.runInContext('accountPasswordResetToken', context), 'opaque-token');
 });
 
+test('password reset query token is removed while unrelated query parameters are preserved', () => {
+    const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
+    context.window.location.href = 'https://app.example/profile?tab=account&token=query-token';
+
+    context.initializeAccountPasswordReset();
+
+    assert.equal(elements.get('acc-password-reset-confirm').hidden, false);
+    assert.equal(elements.get('acc-form').hidden, true);
+    assert.deepEqual(replacedUrls, ['/profile?tab=account']);
+    assert.deepEqual(visitedPages, [4]);
+    assert.equal(vm.runInContext('accountPasswordResetToken', context), 'query-token');
+});
+
 test('Android password reset custom link opens the confirmation screen', () => {
     const { context, elements, replacedUrls, visitedPages } = passwordResetContext();
 
