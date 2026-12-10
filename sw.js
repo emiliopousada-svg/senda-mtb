@@ -52,6 +52,7 @@ const SHELL_URLS = [
   'app/activity-icons/horse.png',
   'app/activity-icons/running.png',
   'app/activity-icons/indoor.png',
+  'lib/native-app.js',
   'app/core.bundle.js',
   ...DEFERRED_APP_URLS,
   'lib/ble.js',

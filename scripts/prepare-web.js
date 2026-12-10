@@ -230,7 +230,6 @@ const CORE_BUNDLE_SCRIPTS = [
   'app/safety.js',
   'app/garage.js',
   'app/ui.js',
-  'lib/native-app.js',
   'app/cloud-api.js',
   'app/cloud-routes-sync.js',
   'app/cloud-preferences.js',

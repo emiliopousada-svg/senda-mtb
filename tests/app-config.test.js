@@ -264,6 +264,12 @@ test('el bundle principal aísla cloud.js y conserva sus APIs globales', () => {
     assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', CORE_BUNDLE_SCRIPTS, CORE_BUNDLE_GLOBALS/);
     assert.match(coreScripts[1], /'lib\/cloud\.js'/);
     assert.doesNotMatch(coreScripts[1], /'app\/cloud\.js'/);
+    assert.doesNotMatch(coreScripts[1], /'lib\/native-app\.js'/);
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const nativeBridgeScript = html.indexOf('src="lib/native-app.js"');
+    const coreBundleScript = html.indexOf('src="app/core.bundle.js"');
+    assert.notEqual(nativeBridgeScript, -1);
+    assert.ok(coreBundleScript > nativeBridgeScript);
     assert.match(prepareWeb, /mutableGlobals\.map[\s\S]*?Object\.defineProperty/);
     assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', CORE_BUNDLE_SCRIPTS, CORE_BUNDLE_GLOBALS,[\s\S]*?'communityDetailLines',[\s\S]*?'communityDetailRecord',[\s\S]*?'groupJoined',[\s\S]*?'savedRoutes'/);
 });
