@@ -1042,6 +1042,8 @@ function initializeAccountPasswordReset(rawUrl) {
     accountPasswordResetGeneration++;
     accountPasswordResetMode = true;
     if (!rawUrl || rawUrl === window.location.href) {
+        url.searchParams.delete('password-reset');
+        url.searchParams.delete('token');
         history.replaceState(history.state, '', `${url.pathname}${url.search}`);
     }
     $('acc-form').hidden = true;
