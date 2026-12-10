@@ -47,7 +47,7 @@ Las colecciones de PocketBase gestionan usuarios, sincronización y vida social 
 
 | Colección | Tipo | Regla de Acceso | Finalidad |
 | :--- | :--- | :--- | :--- |
-| `users` | Auth | Registro privado (`id = @request.auth.id`; el cliente no puede cambiar `groupCode`) | Datos de perfil del titular; avatar personal y foto de bici son campos separados. `bikePhoto` es JPEG, máximo 450 KiB, y está protegido para el propietario. |
+| `users` | Auth | Registro privado (`id = @request.auth.id`; el cliente no puede cambiar `groupCode`) | Cuenta y perfil del titular. Las altas nuevas verifican el correo mediante OTP de seis cifras antes de crear la sesión autenticada; avatar personal y foto de bici son campos separados. `bikePhoto` es JPEG, máximo 450 KiB, y está protegido para el propietario. |
 | `mtb_user_preferences` | Base | Propietario autenticado (`owner = @request.auth.id`) | Preferencias JSON de la cuenta; un registro por propietario. |
 | `mtb_garages` | Base | Sin acceso directo; hooks autenticados `/api/mtb/garage` | Bicicletas y mantenimientos privados, con revisión por cuenta para detectar conflictos. |
 | `routes` | Base | Propietario (`owner = @request.auth.id`) | Copia de seguridad en la nube de rutas privadas. |

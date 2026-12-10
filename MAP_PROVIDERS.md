@@ -1,14 +1,15 @@
 ﻿# senda-mtb — Proveedores de Mapas y Política Offline (MAP_PROVIDERS.md)
 
-**Versión:** 1.0  
-**Fecha:** 25 de noviembre de 2026<br>
-**Referencia:** Documento Maestro del Proyecto senda-mtb  
+**Versión del documento:** 1.0  
+**Fecha de revisión de fuentes:** 25 de noviembre de 2026  
+**Última revisión de implementación:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---
 
 ## 1. Alcance Cartográfico
 
-senda-mtb proporciona **cobertura cartográfica global**, adaptada a las necesidades específicas de la práctica del ciclismo de montaña (curvas de nivel, sendas, pistas forestales, altimetría y orografía).
+senda-mtb ofrece capas cartográficas globales para visualización online. Las descargas offline son más limitadas y dependen de la cobertura geográfica y las condiciones del proveedor; no debe interpretarse la disponibilidad de un área seleccionable en la app como garantía de cobertura de teselas.
 
 ---
 
@@ -29,12 +30,13 @@ senda-mtb proporciona **cobertura cartográfica global**, adaptada a las necesid
 > [!CAUTION]
 > **Las condiciones dependen del proveedor y del servicio concreto.** Una licencia de datos (por ejemplo, CC-BY u ODbL) no equivale por sí sola a permiso para descargar masivamente desde cualquier servidor de teselas.
 
-### 3.1. Reglas de Implementación en MTBPro:
+### 3.1. Reglas de implementación en senda-mtb:
 1. **OpenStreetMap Estándar (`tile.openstreetmap.org`):**
    * Se usa para visualización online; la app no ofrece descargas offline ni precarga de este proveedor.
    * La política prohíbe descarga masiva y uso offline, exige atribución visible, identificación de la aplicación y respeto de las cabeceras de caché HTTP.
    * La app nativa añade `senda-mtb` al User-Agent mediante `appendUserAgent` en `capacitor.config.json`; en web se usa el User-Agent normal del navegador.
 2. **Descargas offline IGN España:**
+   * La app define límites de descarga para las comunidades españolas y Portugal continental, pero el servicio IGN documentado cubre España. Por tanto, disponer de un área seleccionable para Portugal no garantiza que el proveedor entregue teselas con cobertura allí; comprueba el resultado de la descarga antes de depender de él en una ruta.
    * IGN publica una licencia de uso compatible con CC-BY 4.0 y su política de datos remite a la Orden FOM/2807/2015. No se ha verificado una tasa máxima ni un permiso específico de descarga masiva para el endpoint TMS usado por la app. Los límites de la app son salvaguardas locales, no una autorización del proveedor.
    * Límite de seguridad de almacenamiento: **256 MB** (`MAX_DOWNLOADED_IGN_BYTES = 256 * 1024 * 1024`).
    * Reserva mínima de almacenamiento en el dispositivo: **128 MB** (`OFFLINE_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024`).

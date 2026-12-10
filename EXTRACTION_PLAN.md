@@ -1,8 +1,10 @@
-﻿# Plan de extracción selectiva — senda-mtb
+﻿# Plan inicial de extracción selectiva — senda-mtb (documento histórico)
 
-## Decisiones de proyecto
+> Este archivo conserva el plan y la matriz de trabajo de la fase inicial de extracción. Sus estados «pendiente», decisiones y referencias de repositorio son una fotografía histórica, no el inventario actual del producto. Para el estado vigente consulta `README.md`, `FEATURES_PRO.md`, `ARCHITECTURE.md` y `CHANGELOG.md`.
 
-- Repositorio destino: `emiliopousada-svg/senda-mtb` (privado, rama `main`, ya creado).
+## Decisiones originales del proyecto
+
+- Repositorio destino: `emiliopousada-svg/senda-mtb` (rama `main`; visibilidad pública verificada el 9 de diciembre de 2026).
 - El repositorio original `senda-mtb` se consulta en modo solo lectura y no recibe cambios.
 - Plataformas: web y Android.
 - Actividad: exclusivamente MTB.
@@ -12,7 +14,7 @@
 
 ## Trazabilidad inicial
 
-El repositorio MTBPro existente partió de una base funcional previa. Esta tabla registra el destino y el trabajo pendiente; no afirma que todos los módulos ya hayan pasado una auditoría exhaustiva.
+El repositorio MTBPro existente partió de una base funcional previa. Esta tabla registra únicamente el destino y las decisiones de aquella extracción; no describe el estado técnico de la versión actual ni afirma que los módulos señalados como pendientes sigan pendientes.
 
 | Área / origen candidato | Destino actual en PRO | Decisión | Estado |
 | --- | --- | --- | --- |

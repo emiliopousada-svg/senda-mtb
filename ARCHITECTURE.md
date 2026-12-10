@@ -1,6 +1,8 @@
 ﻿# senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
 
-**Versión:** 1.0 · **Fecha:** 24 de noviembre de 2026 · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
+**Última revisión:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Referencia:** Arquitectura del sistema senda-mtb
 
 ---
 
@@ -102,8 +104,9 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
 ### 2.5. Capa de Backend y Sincronización
 * **PocketBase (`https://mtbpro.ddns.net`):**
   * Instancia independiente dedicada en exclusiva a senda-mtb.
-  * Autenticación basada en Bearer Token, con almacenamiento seguro nativo cuando está disponible.
-  * Arquitectura de hooks de servidor (`pb_hooks/`) para validación de reglas de negocio en grupos, apodos, clasificación y limpieza de ubicaciones en directo (`live_cleanup.pb.js`).
+  * Autenticación basada en Bearer Token: las altas nuevas validan un OTP de seis cifras y el correo verificado antes de establecer sesión o sincronizar datos.
+  * Los tokens se almacenan en `SecureStorage` en Android y en `sessionStorage` por pestaña en web/PWA; el cierre normal limpia solo el dispositivo actual y no revoca los otros dispositivos.
+  * Arquitectura de hooks de servidor (`pb_hooks/`) para validación de reglas de negocio en grupos, apodos, clasificación, navegación, corrección de elevación y limpieza de ubicaciones en directo (`live_cleanup.pb.js`).
 * **Cliente y sincronización en la app:** `cloud-api.js` construye las peticiones HTTP; `cloud.js`, `cloud-routes-sync.js` y `cloud-preferences.js` coordinan autenticación, cuenta y sincronización. Los módulos de funcionalidad pueden invocar estas APIs directamente; no hay una única capa de casos de uso que los aísle a todos del backend.
 
 ---

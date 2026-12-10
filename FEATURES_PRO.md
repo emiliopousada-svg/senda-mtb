@@ -1,6 +1,8 @@
-﻿# MTB PRO — estado de las funciones premium
+﻿# senda-mtb — inventario de funciones y roadmap
 
-Este inventario separa lo que ya funciona en esta versión de lo que depende de servicios, permisos o trabajo posterior.
+**Estado revisado:** 9 de diciembre de 2026 · aplicación `0.2.119`.
+
+Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 
 ## Decisiones técnicas
 
@@ -8,7 +10,7 @@ Este inventario separa lo que ya funciona en esta versión de lo que depende de 
 - Separar presentación, lógica de dominio y acceso a datos. Reducir dependencias cruzadas entre módulos y documentar sus interfaces.
 - Consolidar servicios comunes para GPS, archivos, permisos, conectividad y sincronización en iteraciones compatibles con la aplicación actual.
 - Mantener las actividades locales disponibles sin conexión y sincronizarlas cuando la red vuelva, sin perder cambios locales.
-- Usar únicamente backend e identidad propios de MTBPro, sin compartir PocketBase, credenciales o datos con senda-mtb.
+- Usar el PocketBase propio de senda-mtb (`https://mtbpro.ddns.net`) y mantener sus credenciales, cuentas y datos separados de cualquier instalación heredada u otros proyectos.
 
 ## Cockpit MTB de grabación
 
@@ -24,9 +26,9 @@ Este inventario separa lo que ya funciona en esta versión de lo que depende de 
 | Perfil de elevación durante la grabación | Implementado: perfil SVG en directo y altitud reciente cuando hay lecturas GPS válidas. |
 | Objetivo semanal del inicio | Implementado: objetivo de distancia editable y barra de progreso local. |
 | Perfil de elevación interactivo | Disponible: el perfil de ruta permite seleccionar puntos y el mapa sincroniza la posición. |
-| Navegación por voz | Implementadas indicaciones habladas al desviarse y al volver a la ruta mediante síntesis de voz del dispositivo. Aún no ofrece instrucciones giro a giro. |
+| Navegación por voz | Con conexión y servicio Valhalla disponible: instrucciones giro a giro con nombres de vías/sendas mediante map matching, anunciadas antes del giro. Sin servicio o sin conexión: conserva la guía geométrica y los avisos de desvío y reincorporación; no equivale a instrucciones cartográficas completas. |
 | Capas globales del mapa | Disponibles online: topográfica, ciclismo, callejero y satélite; selector del mapa en el Centro de control y acceso rápido dentro del mapa. |
-| Mapas offline por regiones | Disponible desde el Centro de control para regiones de España y Portugal mediante el proveedor IGN compatible. La cobertura mundial depende de proveedores que autoricen descarga y uso offline. |
+| Mapas offline por regiones | El Centro de control ofrece áreas de descarga para las comunidades de España y Portugal continental mediante la capa IGN. Los límites de una región en la app no garantizan cobertura del proveedor: la cartografía IGN documentada cubre España; no se debe prometer cobertura offline en Portugal. Los grafos de navegación se descargan por separado. |
 | Comparación de rutas | Implementada: compara perfiles de altitud y métricas de dos rutas guardadas. |
 | Récords y logros | Ya disponible para récords personales y medallas. |
 | Perfil deportivo | Totales desde Stats, bicicleta y kilómetros desde Garaje, logros por hitos verificables y parámetros de entrenamiento. La localidad es local; las rutas compartidas se consultan con sesión y conexión. |
@@ -35,7 +37,7 @@ Este inventario separa lo que ya funciona en esta versión de lo que depende de 
 | Clasificaciones de grupos | Ya disponible cuando se configura un backend PocketBase propio y la cuenta tiene acceso. |
 | Menú Comunidad | Implementado con seis pestañas: Ranking, Segmentos, Desafíos, Mi grupo, Logros y Actividad. |
 | Navegación principal | Seis accesos inferiores (Inicio, Rutas, Mapa, Comunidad, Stats y Perfil); el Centro de control reúne Seguridad, Garaje, Calendario, panel de grabación, sensores Bluetooth, mapas sin conexión, cartografía y ajustes varios. |
-| Liga privada de cuatro semanas | Diseño y puntuación base documentados; requiere desplegar colecciones, validadores, temporadas e historial del módulo competitivo en PocketBase antes de habilitar escrituras. |
+| Liga privada de cuatro semanas | Implementada en el cliente, hooks y migraciones: temporadas de cuatro semanas, clasificación, títulos, palmarés y desafíos por grupo. Para funcionar en una instalación debe desplegarse `pb_hooks/group_league.pb.js`, `pb_hooks/groups_utils.js` y la migración de `mtb_group_challenges`, además del resto de requisitos de PocketBase. |
 | Modo nocturno automático | Pendiente de programación horaria; la interfaz actual mantiene el tema oscuro. |
 | Transiciones entre pantallas | Disponibles en el carrusel de páginas, con soporte de movimiento reducido del sistema. |
 | Vibración de grabación | Implementada al iniciar, pausar, reanudar y finalizar cuando el dispositivo ofrece vibración y la preferencia está activa. |
@@ -92,7 +94,7 @@ Estas propuestas forman parte del alcance de producto. No se deben mostrar como 
 - Integración con sensores de potencia, pulso y cadencia según perfiles Bluetooth compatibles, indicando conexión y calidad/disponibilidad de lecturas.
 - Sincronización multidispositivo móvil/web con cuenta y almacenamiento propios; resolver conflictos sin sobrescribir silenciosamente actividades.
 - Panel web para análisis ampliado en ordenador, con las mismas reglas de privacidad y métricas verificables que la aplicación móvil.
-- Eventos, mensajería, sincronización y clubes requieren servicios de backend MTBPro, controles de acceso, retención definida y mecanismos para exportar o borrar los datos del usuario.
+- Eventos, mensajería y clubes ampliados requieren endpoints y colecciones adicionales en el PocketBase propio, controles de acceso, retención definida y mecanismos para exportar o borrar los datos del usuario.
 
 ## Límites de mapas
 

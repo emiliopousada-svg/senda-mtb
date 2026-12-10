@@ -1,6 +1,8 @@
 ﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
-**Versión:** 1.0 · **Fecha:** 24 de noviembre de 2026 · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
+**Última revisión:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Referencia:** Plan de pruebas de senda-mtb
 
 ---
 
@@ -21,7 +23,7 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
-* Filtrado de saltos de GPS imposibles (> 90 km/h) sin conectar puntos a través de la discontinuidad.
+* Exclusión de velocidades fuera de rango (`maxRecordedSpeedKmh = 90`) de las métricas estadísticas derivadas, sin confundir ese filtro con el almacenamiento del track GPS original.
 * Exclusión de saltos temporales y paradas de grabación en el cálculo de distancia y tiempo transcurrido.
 * Suavizado de ruido barométrico y altimétrico para cálculo de desnivel positivo/negativo acumulado y VAM (Velocidad Ascensional Media).
 * Clasificación de descensos sostenidos y prevención de invención de VAM sin tiempo de subida real.
@@ -31,12 +33,12 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 ### 2.2. Grabación GPS, Ciclo de Vida y Recuperación ante Cierre (`tests/recording-lifecycle.test.js`)
 * Validación de borradores recuperables (`isDraftRecoverable`) tras cierre forzado de la app.
 * Reconstrucción exacta de tramos (`buildSegments`) garantizando que una pausa manual o caída no dibuje líneas rectas erróneas entre los puntos de corte.
-* Cálculo de velocidad geodésica (`gpsSpeedFromFix`) y filtrado de ruido parado (< 4 m) o saltos imposibles (> 25 m/s).
+* Cálculo de velocidad geodésica (`gpsSpeedFromFix`) y admisión de velocidades altas cuando el fix, la precisión y las marcas de tiempo son válidos; la grabación no aplica un corte fijo de 25 m/s.
 * Separación offline de saltos de más de 100 m tras más de dos minutos sin puntos guardados, incluso si llegan posiciones repetidas; no se suma la distancia desconocida y una parada normal no divide el tramo. Es una heurística, no recupera el recorrido omitido.
 * Filtrado de altitud barométrica/vertical (`isUsableAltitude`) descartando lecturas con precisión deficiente (> 15 m) o variaciones irreales (> 5 m/s).
 * Las altitudes que el dispositivo no proporcione o que se descarten quedan sin dato; los mapas offline no aportan por sí mismos un modelo de elevación para rellenarlas.
 * Cálculo de rumbo geodésico (`bearingBetween`) en los 4 cuadrantes cardinales.
-* Grabación continua sin pausa automática en todas las actividades; la pausa manual sigue disponible y se suma al tiempo de parada o pausa.
+* Auto-pausa tras 20 segundos sin movimiento confirmado (`AUTO_PAUSE_AFTER_MS = 20000`), con umbrales de pausa y reanudación adaptados a la precisión GPS; la pausa manual sigue disponible.
 * Tiempo total, movimiento, parada o pausa y tiempo sin datos: GPS o rueda deben aportar lecturas recientes; la falta de señal y el tiempo entre un borrador y su recuperación quedan como desconocidos. Las rutas antiguas no convierten sus huecos en paradas confirmadas.
 * Configuración de alta precisión GPS en marcha y bajo consumo en parada.
 
@@ -72,6 +74,12 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 * Comprobación automática de que la versión declarada en `package.json` coincide exactamente con `app/config.js` y `README.md`.
 
 ---
+
+### 2.7. Cuenta, verificación y sesión local (`tests/cloud-auth-sessions.test.js`)
+* El alta solicita un OTP de seis cifras y no crea una sesión autenticada ni sincroniza hasta que `auth-with-otp` devuelve el usuario con `verified = true`.
+* Las llamadas OTP no adjuntan ni renuevan una sesión anterior.
+* El cierre de sesión limpia solo la sesión del dispositivo actual y no depende de la disponibilidad del servidor de revocación.
+* Un fallo al detener la compartición del grupo no impide cerrar la sesión local; los datos remotos y otras sesiones permanecen intactos.
 
 ## 3. Matriz de Pruebas por Fase del Roadmap
 

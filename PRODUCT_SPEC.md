@@ -1,8 +1,9 @@
 ﻿# senda-mtb — Especificación de Producto (PRODUCT_SPEC.md)
 
-**Versión:** 1.0  
-**Fecha:** 16 de noviembre de 2026  
-**Referencia:** Documento Maestro del Proyecto senda-mtb  
+**Versión del documento:** 1.0  
+**Fecha de creación:** 16 de noviembre de 2026  
+**Última revisión funcional:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Referencia:** Especificación de producto de senda-mtb  
 
 ---
 
@@ -38,7 +39,7 @@ La interfaz está optimizada para lectura en exteriores con alta luminosidad y m
 
 ## 3. Arquitectura de Pantallas y Navegación
 
-La aplicación se articula sobre una barra de navegación inferior de 5 accesos principales, con paneles secundarios accesibles mediante navegación contextual:
+La aplicación se articula sobre seis accesos principales en la navegación inferior (Inicio, Rutas, Mapa, Comunidad, Stats y Perfil), con paneles y herramientas secundarios accesibles mediante navegación contextual:
 
 ### 3.1. Pestañas Principales
 
@@ -75,8 +76,12 @@ La aplicación se articula sobre una barra de navegación inferior de 5 accesos 
    * Evolución cronológica de volumen y desnivel.
    * Métricas de ascenso: VAM (Velocidad Ascensional Media en m/h) y clasificación de subidas.
    * Zonas de Frecuencia Cardíaca (Z1–Z5) configurables según Frecuencia Cardíaca Máxima o de Reserva.
-   * Zonas de Potencia Coggan (Z1–Z7) calculadas a partir del FTP del ciclista.
+   * Zonas de Potencia Coggan (Z1–Z7) calculadas a partir del FTP del ciclista, diferenciando muestras medidas y estimaciones cuando estas superan los controles de calidad.
    * Historial de récords personales (mayor distancia, mayor desnivel, mejor VAM, potencia máxima en intervalos).
+
+6. **Perfil (Cuenta y configuración personal):**
+   * Datos y estado de la cuenta, verificación del correo, preferencias y sincronización.
+   * Acceso a las herramientas personales y de configuración agrupadas en el Centro de control.
 
 ### 3.2. Secciones y Paneles Secundarios
 
@@ -91,8 +96,8 @@ La aplicación se articula sobre una barra de navegación inferior de 5 accesos 
 ### 4.1. Grabación GPS y Navegación
 * **Filtrado de señal:** Descarte automático de fixes con precisión peor a 30 metros (`MAX_ACC_M = 30`).
 * **Filtro de rebote:** Distancia mínima entre puntos de 4 metros (`MIN_STEP_M = 4`) para evitar dispersión en paradas.
-* **Corte por velocidad inverosímil:** Descarte de saltos superiores a 90 km/h (`MAX_SPEED_MS = 25`).
-* **Auto-pausa inteligente:** Detección de parada tras 20 segundos sin avance con precisión GPS adecuada.
+* **Continuidad del track:** la grabación no aplica un límite fijo de velocidad máxima a los puntos GPS. Exige precisión de hasta 30 m (`MAX_ACC_M = 30`) y filtra desplazamientos pequeños con un umbral adaptado a la precisión (mínimo 4 m). Si transcurren más de 120 segundos y el siguiente punto está a más de 100 m, inicia un tramo nuevo y no suma la distancia desconocida. El motor estadístico sí limita a 90 km/h las velocidades usadas para métricas derivadas; ese límite no elimina puntos del track.
+* **Auto-pausa inteligente:** pausa tras 20 segundos sin movimiento confirmado. Los umbrales de movimiento y reanudación se adaptan a la precisión GPS; la reanudación exige más desplazamiento y confirmación temporal para reducir oscilaciones.
 * **Avisos de navegación:** Detección de fuera de ruta a 60 metros (`OFFROUTE_M = 60`) y reincorporación a 30 metros (`BACKONROUTE_M = 30`).
 * **Giro a giro:** Indicaciones con nombres de vías mediante map matching de Valhalla cuando hay conexión; detección geométrica local como respaldo offline.
 

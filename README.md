@@ -8,6 +8,10 @@ Versión indicada en el proyecto: **0.2.119**
 
 senda-mtb es un proyecto independiente y dedicado a MTB. Usa negro grafito y naranja deportivo, con azul eléctrico para navegación y trazados del mapa. El almacenamiento local usa `mtb_camboya_pro_db` y claves `mtb_pro_*`; no importa ni limpia datos de otras apps.
 
+## Cuenta y sesiones
+
+El alta de una cuenta nueva requiere correo y contraseña y, después, un código OTP de seis cifras enviado por PocketBase. La aplicación no abre la sesión ni inicia la sincronización hasta que el servidor confirma que el correo está verificado. El cierre de sesión normal es local al dispositivo: borra la sesión del móvil o pestaña actual, no elimina los datos guardados en PocketBase y no cierra automáticamente las sesiones de otros dispositivos.
+
 ## Documentación del proyecto
 
 El proyecto cuenta con especificaciones completas para cada área técnica y de producto:
