@@ -12,7 +12,7 @@ const prepareWeb = fs.readFileSync(
 
 test('core bundle preserves critical script dependencies', () => {
     const bundleDefinition = prepareWeb.match(
-        /writeScriptBundle\('core\.bundle\.js',\s*\[([\s\S]*?)\]\);/
+        /const CORE_BUNDLE_SCRIPTS = \[([\s\S]*?)\];/
     );
     assert.ok(bundleDefinition, 'core bundle definition should exist');
 

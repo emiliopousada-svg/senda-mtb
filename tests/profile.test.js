@@ -353,7 +353,7 @@ test('profile renders account identity without external social placeholders', ()
     assert.match(dashboardStyles, /\.profile-stat-grid \{[^}]*width:min\(100%,520px\);/);
     assert.match(dashboardStyles, /\.profile-stat-card \{[^}]*min-height:78px;[^}]*border-radius:6px/);
     assert.match(dashboardStyles, /\.profile-stat-label,\.profile-stat-card strong \{[^}]*text-align:center/);
-    for (const [metric, image] of [['distance', 'routes-hero-mountains.png'], ['ascent', 'profile-hero.png'], ['time', 'stats-hero.png']]) {
+    for (const [metric, image] of [['distance', 'routes-hero-mountains.webp'], ['ascent', 'profile-hero.webp'], ['time', 'stats-hero.webp']]) {
         assert.ok(dashboardStyles.includes(`.profile-stat-${metric} { background-image:linear-gradient`));
         assert.ok(dashboardStyles.includes(`url("${image}")`));
     }

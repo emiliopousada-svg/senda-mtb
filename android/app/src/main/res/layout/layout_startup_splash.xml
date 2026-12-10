@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:contentDescription="@string/app_name"
         android:scaleType="fitCenter"
-        android:src="@drawable/pantalla_carga_senda_mtb" />
+        android:src="@drawable/pantalla_carga_senda_mtb_webp" />
 
     <FrameLayout
         android:id="@+id/startup_splash_indicator"

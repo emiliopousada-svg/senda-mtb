@@ -411,14 +411,11 @@ test('service worker precaches page hero and metric artwork', () => {
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
     const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
     const heroImages = [
-        'app/routes-hero-mountains.png',
-        'app/community-hero.png',
-        'app/stats-hero.png',
-        'app/home-hero.png',
-        'app/profile-hero.png',
-        'app/profile-distance-card.png',
-        'app/profile-ascent-card.png',
-        'app/profile-time-card.png'
+        'app/routes-hero-mountains.webp',
+        'app/community-hero.webp',
+        'app/stats-hero.webp',
+        'app/home-hero.webp',
+        'app/profile-hero.webp'
     ];
     for (const hero of heroImages) {
         assert.equal(shellUrls.has(hero), true);

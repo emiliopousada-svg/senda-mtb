@@ -77,23 +77,140 @@ async function run() {
                 ROUTE_NICKNAME_LIMIT: typeof globalThis.ROUTE_NICKNAME_LIMIT,
                 renderProfileManualSyncButton: typeof globalThis.renderProfileManualSyncButton
             };
+            const coreSharedGlobals = {
+                '$': typeof globalThis.$,
+                CommunityRouteGeometry: typeof globalThis.CommunityRouteGeometry,
+                cloudApi: typeof globalThis.cloudApi,
+                dashboardUpdateNetworkStatus: typeof globalThis.dashboardUpdateNetworkStatus,
+                syncRoutes: typeof globalThis.syncRoutes,
+                communityDetailLines: typeof globalThis.communityDetailLines,
+                communityDetailRecord: typeof globalThis.communityDetailRecord,
+                communityPreviewMap: typeof globalThis.communityPreviewMap,
+                communityRenderGroupDuelControls: typeof globalThis.communityRenderGroupDuelControls,
+                communitySegmentDraftLayer: typeof globalThis.communitySegmentDraftLayer,
+                communitySegmentGeometry: typeof globalThis.communitySegmentGeometry,
+                communitySegmentMarkers: typeof globalThis.communitySegmentMarkers,
+                communitySegmentSelecting: typeof globalThis.communitySegmentSelecting,
+                communitySegmentStart: typeof globalThis.communitySegmentStart,
+                communitySetStatus: typeof globalThis.communitySetStatus,
+                currentPage: typeof globalThis.currentPage,
+                fmtDur: typeof globalThis.fmtDur,
+                garageOpenWorkspace: typeof globalThis.garageOpenWorkspace,
+                groupDuelLoadRoster: typeof globalThis.groupDuelLoadRoster,
+                groupJoined: typeof globalThis.groupJoined,
+                groupName: typeof globalThis.groupName,
+                lastLat: typeof globalThis.lastLat,
+                lastLon: typeof globalThis.lastLon,
+                loadGroupRankings: typeof globalThis.loadGroupRankings,
+                map: typeof globalThis.map,
+                modal: typeof globalThis.modal,
+                openCommunitySegmentMap: typeof globalThis.openCommunitySegmentMap,
+                openOfflineMaps: typeof globalThis.openOfflineMaps,
+                points: typeof globalThis.points,
+                renderCommunityCompetitionStatus: typeof globalThis.renderCommunityCompetitionStatus,
+                requestCurrentGpsFix: typeof globalThis.requestCurrentGpsFix,
+                safetyOpenWorkspace: typeof globalThis.safetyOpenWorkspace,
+                savedRoutes: typeof globalThis.savedRoutes,
+                toast: typeof globalThis.toast
+            };
+            const mutableSharedGlobals = {
+                communityDetailLines: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'communityDetailLines');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })(),
+                communityDetailRecord: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'communityDetailRecord');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })(),
+                communityPreviewMap: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'communityPreviewMap');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })(),
+                savedRoutes: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'savedRoutes');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })(),
+                groupJoined: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'groupJoined');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })(),
+                points: (() => {
+                    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'points');
+                    return Boolean(descriptor?.get && descriptor?.set);
+                })()
+            };
+            const deferredGlobals = {
+                clearCommunityLeagueForGroupChange: typeof globalThis.clearCommunityLeagueForGroupChange,
+                communityBeginSegmentCreation: typeof globalThis.communityBeginSegmentCreation,
+                communityCancelSegmentCreation: typeof globalThis.communityCancelSegmentCreation,
+                communityLoadSegments: typeof globalThis.communityLoadSegments,
+                communityLoadSocial: typeof globalThis.communityLoadSocial,
+                communityPickSegmentPoint: typeof globalThis.communityPickSegmentPoint,
+                communityScheduleAutomaticSegmentEffortScan: typeof globalThis.communityScheduleAutomaticSegmentEffortScan,
+                communitySetSection: typeof globalThis.communitySetSection,
+                communitySocialError: typeof globalThis.communitySocialError,
+                communitySubmitSegment: typeof globalThis.communitySubmitSegment,
+                refreshCommunityLeague: typeof globalThis.refreshCommunityLeague,
+                toolsCloseWorkspaces: typeof globalThis.toolsCloseWorkspaces,
+                toolsHandleBackButton: typeof globalThis.toolsHandleBackButton,
+                toolsOpenWorkspace: typeof globalThis.toolsOpenWorkspace,
+                toolsScrollToTop: typeof globalThis.toolsScrollToTop
+            };
             try {
                 dashboardUpdateNetworkStatus();
                 await syncRoutes(true);
-                return { sharedGlobals, error: '' };
+                const loadBundle = source => new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = source;
+                    script.onload = resolve;
+                    script.onerror = () => reject(new Error(`No se pudo cargar el bundle diferido ${source}.`));
+                    document.head.appendChild(script);
+                });
+                await loadBundle('app/community.bundle.js');
+                await loadBundle('app/tools.bundle.js');
+                Object.assign(deferredGlobals, {
+                    clearCommunityLeagueForGroupChange: typeof globalThis.clearCommunityLeagueForGroupChange,
+                    communityBeginSegmentCreation: typeof globalThis.communityBeginSegmentCreation,
+                    communityCancelSegmentCreation: typeof globalThis.communityCancelSegmentCreation,
+                    communityLoadSegments: typeof globalThis.communityLoadSegments,
+                    communityLoadSocial: typeof globalThis.communityLoadSocial,
+                    communityPickSegmentPoint: typeof globalThis.communityPickSegmentPoint,
+                    communityScheduleAutomaticSegmentEffortScan: typeof globalThis.communityScheduleAutomaticSegmentEffortScan,
+                    communitySetSection: typeof globalThis.communitySetSection,
+                    communitySocialError: typeof globalThis.communitySocialError,
+                    communitySubmitSegment: typeof globalThis.communitySubmitSegment,
+                    refreshCommunityLeague: typeof globalThis.refreshCommunityLeague,
+                    toolsCloseWorkspaces: typeof globalThis.toolsCloseWorkspaces,
+                    toolsHandleBackButton: typeof globalThis.toolsHandleBackButton,
+                    toolsOpenWorkspace: typeof globalThis.toolsOpenWorkspace,
+                    toolsScrollToTop: typeof globalThis.toolsScrollToTop
+                });
+                return { sharedGlobals, coreSharedGlobals, mutableSharedGlobals, deferredGlobals, error: '' };
             } catch (error) {
                 return {
                     sharedGlobals,
+                    coreSharedGlobals,
+                    mutableSharedGlobals,
+                    deferredGlobals,
                     error: `${error.name}: ${error.message}`
                 };
             }
         });
+        if (isolatedCloudResult.error) {
+            throw new Error(`El bundle aislado falló al cargar o sincronizar: ${isolatedCloudResult.error}`);
+        }
         if (Object.values(isolatedCloudResult.sharedGlobals).some(type => type !== 'function'
             && type !== 'number')) {
             throw new Error(`El bundle aislado no expuso los símbolos compartidos: ${JSON.stringify(isolatedCloudResult.sharedGlobals)}`);
         }
-        if (isolatedCloudResult.error) {
-            throw new Error(`El bundle aislado falló al sincronizar rutas: ${isolatedCloudResult.error}`);
+        if (Object.values(isolatedCloudResult.coreSharedGlobals).some(type => type === 'undefined')) {
+            throw new Error(`El core no expuso símbolos compartidos: ${JSON.stringify(isolatedCloudResult.coreSharedGlobals)}`);
+        }
+        if (Object.values(isolatedCloudResult.mutableSharedGlobals).some(hasAccessors => hasAccessors !== true)) {
+            throw new Error(`El core no expuso accesores mutables compartidos: ${JSON.stringify(isolatedCloudResult.mutableSharedGlobals)}`);
+        }
+        if (Object.values(isolatedCloudResult.deferredGlobals).some(type => type === 'undefined')) {
+            throw new Error(`Los bundles diferidos no expusieron sus APIs: ${JSON.stringify(isolatedCloudResult.deferredGlobals)}`);
         }
         await page.waitForTimeout(1000);
 
