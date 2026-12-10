@@ -35,8 +35,14 @@ test('the home greeting uses the signed-in nickname once Cloud exists', () => {
 
 test('the account avatar lookup works before cloud.js has defined Cloud', () => {
     const storage = new Map([['mtb_pro_uid', 'user1'], ['mtb_pro_avatar_user1', 'data:image/jpeg;base64,AA']]);
-    const context = vm.createContext({ localStorage: { getItem: key => storage.has(key) ? storage.get(key) : null } });
     const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'account-avatar.js'), 'utf8');
-    vm.runInContext(source.slice(0, source.indexOf('function renderAccountAvatar')), context);
+    const lookup = source.match(/function getAccountAvatarUrl\(\) \{[\s\S]*?\n\}/);
+    assert.ok(lookup, 'getAccountAvatarUrl is present');
+    const context = vm.createContext({
+        localStorage: { getItem: key => storage.has(key) ? storage.get(key) : null },
+        accountAvatarDefaultUrl: () => 'icon-512.png',
+        accountAvatarKey: uid => `mtb_pro_avatar_${uid}`
+    });
+    vm.runInContext(lookup[0], context);
     assert.equal(context.getAccountAvatarUrl(), 'data:image/jpeg;base64,AA');
 });
