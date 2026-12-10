@@ -153,7 +153,7 @@ function createGpsBackgroundService(dependencies) {
         Promise.resolve()
             .then(() => notifications.checkPermissions())
             .then(permission => {
-                if (notificationToken !== token || !isRecording() || isPaused() || !isHidden()) {
+                if (notificationToken !== token || !trackingNeedsGps() || !isHidden()) {
                     if (failureNotificationToken === notificationToken) failureNotificationToken = null;
                     return null;
                 }
