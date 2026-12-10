@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.122] - 2026-12-10
+
+### Mejorado
+- Imágenes principales: convierte los fondos de cabecera y el splash Android a WebP, reduciendo el tamaño de descarga y del paquete.
+- Carga web: minifica bundles JavaScript y CSS y evita incluir en el paquete las fuentes JavaScript ya empaquetadas, conservando los archivos requeridos por el worker GPX.
+- Inicio: elimina un render redundante del dashboard y reduce las consultas periódicas de salud del servidor de 30 a 120 segundos.
+
+### Publicación
+- Android: genera el APK firmado y el Android App Bundle (AAB) firmado como artefactos y los adjunta a la GitHub Release; la carga a Play Console sigue siendo manual.
+
 ## [0.2.121] - 2026-12-10
 
 ### Corregido
