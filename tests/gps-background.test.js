@@ -15,6 +15,7 @@ function backgroundGpsFixture(options = {}) {
         recording: false,
         paused: false,
         indoor: false,
+        followingRoute: false,
         hidden: true,
         notifications: null,
         now: Date.now()
@@ -43,6 +44,7 @@ function backgroundGpsFixture(options = {}) {
         isRecording: () => state.recording,
         isPaused: () => state.paused,
         isIndoor: () => state.indoor,
+        isFollowingRoute: () => state.followingRoute,
         isVisible: () => !state.hidden,
         isHidden: () => state.hidden,
         async ensureNotificationPermission() { calls.push(['ensureNotificationPermission']); },
@@ -446,4 +448,58 @@ test('stopping during watcher startup removes the watcher before resolving', asy
     assert.equal(await starting, false);
     await stopping;
     assert.equal(stopped, true);
+});
+
+
+test('silent route-following watcher is restarted even without an active recording', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.followingRoute = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+
+    assert.equal(fixture.watchdogTimers.size, 1);
+    fixture.state.now += 45000;
+    await fixture.runWatchdog();
+
+    assert.equal(fixture.service.isActive(), false);
+    assert.equal(fixture.timerDelays[0], 2000);
+    assert.ok(fixture.calls.some(([name]) => name === 'startForegroundGps'));
+
+    await fixture.runNextTimer();
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(fixture.calls.filter(([name]) => name === 'addWatcher').length, 2);
+});
+
+test('route-only background watcher errors retain foreground GPS and retry', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.followingRoute = true;
+    fixture.state.hidden = false;
+    await fixture.service.start();
+
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    assert.ok(fixture.calls.some(([name]) => name === 'startForegroundGps'));
+    assert.equal(fixture.timerDelays[0], 2000);
+    await fixture.runNextTimer();
+
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(fixture.calls.filter(([name]) => name === 'addWatcher').length, 2);
+});
+
+test('hidden route-only GPS interruption is reported by local notification', async () => {
+    const fixture = backgroundGpsFixture();
+    const notifications = [];
+    fixture.state.followingRoute = true;
+    fixture.state.hidden = true;
+    fixture.state.notifications = {
+        async checkPermissions() { return { display: 'granted' }; },
+        async schedule(value) { notifications.push(value); }
+    };
+    await fixture.service.start();
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+    await fixture.flush();
+
+    assert.equal(notifications.length, 1);
+    assert.match(notifications[0].notifications[0].body, /GPS en segundo plano ha fallado/);
+    assert.equal(fixture.timerDelays[0], 2000);
 });
