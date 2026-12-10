@@ -5,6 +5,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.123] - 2026-12-10
+
+### Corregido
+- Cierre seguro de la aplicación: guarda el borrador antes de retirar la ubicación compartida y ofrece información y confirmación cuando falla la limpieza de recursos.
+- GPS en segundo plano: evita iniciar el watcher cuando no hay grabación ni navegación que necesite ubicación.
+
+### Pruebas
+- Añade cobertura de regresión para el cierre seguro, los fallos de limpieza y el comportamiento del GPS en reposo.
+
 ## [0.2.122] - 2026-12-10
 
 ### Mejorado
