@@ -15,8 +15,16 @@ function clearCloudSyncRetryTimer() {
 
 function cancelCloudSyncRetry() {
     clearCloudSyncRetryTimer();
-    cloudSyncRetryDelayMs = CLOUD_SYNC_RETRY_INITIAL_MS;
+    resetCloudSyncRetryDelay();
     cloudSyncRetryGeneration++;
+}
+
+function resetCloudSyncRetryDelay() {
+    cloudSyncRetryDelayMs = CLOUD_SYNC_RETRY_INITIAL_MS;
+}
+
+function getCloudSyncRetryGeneration() {
+    return cloudSyncRetryGeneration;
 }
 
 function scheduleCloudSyncRetry(uid, server, generation) {

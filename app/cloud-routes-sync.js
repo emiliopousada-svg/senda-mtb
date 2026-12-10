@@ -653,10 +653,10 @@ async function syncRoutes(manual = false) {
     }
     if (!navigator.onLine) { if (manual) toast('Sin conexión: se sincronizará cuando vuelva internet'); return false; }
     clearCloudSyncRetryTimer();
-    if (manual) cloudSyncRetryDelayMs = CLOUD_SYNC_RETRY_INITIAL_MS;
+    if (manual) resetCloudSyncRetryDelay();
     const retryUid = Cloud.uid;
     const retryServer = Cloud.server;
-    const retryGeneration = cloudSyncRetryGeneration;
+    const retryGeneration = getCloudSyncRetryGeneration();
     const retryAuthGeneration = Cloud.authGeneration;
     const isCurrentSync = () => Cloud.loggedIn() && Cloud.uid === retryUid
         && Cloud.server === retryServer && Cloud.authGeneration === retryAuthGeneration;
@@ -1195,12 +1195,12 @@ async function syncRoutes(manual = false) {
         syncQueuedAuthGeneration = -1;
         syncing = false;
         renderAccount();
-        const sameSession = retryGeneration === cloudSyncRetryGeneration
+        const sameSession = retryGeneration === getCloudSyncRetryGeneration()
             && isCurrentSync();
         if (retryableSyncFailure && sameSession && navigator.onLine) {
             scheduleCloudSyncRetry(retryUid, retryServer, retryGeneration);
         } else if (!retryableSyncFailure) {
-            cloudSyncRetryDelayMs = CLOUD_SYNC_RETRY_INITIAL_MS;
+            resetCloudSyncRetryDelay();
         }
         const queuedForDifferentSession = queuedUid !== retryUid || queuedServer !== retryServer
             || queuedAuthGeneration !== retryAuthGeneration;

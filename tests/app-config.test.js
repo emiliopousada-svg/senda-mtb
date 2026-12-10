@@ -258,7 +258,7 @@ test('Android release mantiene R8 habilitado', () => {
 test('el bundle principal aísla cloud.js y conserva sus APIs globales', () => {
     const prepareWeb = fs.readFileSync(path.join(root, 'scripts', 'prepare-web.js'), 'utf8');
     assert.match(prepareWeb, /writeIsolatedScriptBundle\('cloud\.js', 'app\/cloud\.js'/);
-    assert.match(prepareWeb, /'Cloud',\r?\n\s*'renderAccount',\r?\n\s*'requireSignedIn'/);
+    assert.match(prepareWeb, /'Cloud',\r?\n\s*'renderAccount',\r?\n\s*'requireSignedIn',\r?\n\s*'clearCloudSyncRetryTimer',\r?\n\s*'scheduleCloudSyncRetry',\r?\n\s*'resetCloudSyncRetryDelay',\r?\n\s*'getCloudSyncRetryGeneration',\r?\n\s*'ROUTE_NICKNAME_LIMIT',\r?\n\s*'renderProfileManualSyncButton'/);
     assert.match(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'lib\/cloud\.js'/);
     assert.doesNotMatch(prepareWeb, /writeScriptBundle\('core\.bundle\.js', \[[\s\S]*?'app\/cloud\.js'/);
 });

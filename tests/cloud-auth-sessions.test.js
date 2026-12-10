@@ -139,6 +139,8 @@ function routeSyncContext({
         ROUTE_FULL_AUDIT_INTERVAL_MS: 24 * 60 * 60 * 1000,
         ROUTE_NICKNAME_LIMIT: 32,
         clearCloudSyncRetryTimer() {},
+        resetCloudSyncRetryDelay() {},
+        getCloudSyncRetryGeneration() { return 0; },
         cloudSyncStorageKey(name) { return `sync-state-${name}`; },
         newestRemoteUpdate() { return '2026-11-26T19:00:00.000Z'; },
         cloudApi: cloudApi || (async () => ({ token: 'file-token' })),
