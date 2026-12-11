@@ -43,6 +43,7 @@ internal class SendaLocationStore(context: Context) :
                 paused INTEGER NOT NULL DEFAULT 0,
                 active INTEGER NOT NULL DEFAULT 0,
                 last_fix_at INTEGER NOT NULL DEFAULT 0,
+                last_sequence INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT,
                 updated_at INTEGER NOT NULL
             )"""
@@ -75,17 +76,20 @@ internal class SendaLocationStore(context: Context) :
             if (active != null && active.sessionId != sessionId) {
                 throw IllegalStateException("Ya existe otra sesión GPS activa.")
             }
+            val existing = getSession(sessionId)
             val values = ContentValues().apply {
-                put("session_id", sessionId)
                 put("mode", mode)
                 put("paused", 0)
                 put("active", 1)
                 put("updated_at", System.currentTimeMillis())
                 putNull("last_error")
             }
-            writableDatabase.insertWithOnConflict(
-                "sessions", null, values, SQLiteDatabase.CONFLICT_REPLACE
-            )
+            if (existing == null) {
+                values.put("session_id", sessionId)
+                writableDatabase.insertOrThrow("sessions", null, values)
+            } else {
+                writableDatabase.update("sessions", values, "session_id = ?", arrayOf(sessionId))
+            }
             writableDatabase.setTransactionSuccessful()
         } finally {
             writableDatabase.endTransaction()
@@ -183,6 +187,7 @@ internal class SendaLocationStore(context: Context) :
         }
         val update = ContentValues().apply {
             put("last_fix_at", location.time)
+            put("last_sequence", inserted)
             putNull("last_error")
             put("updated_at", System.currentTimeMillis())
         }
@@ -228,7 +233,7 @@ internal class SendaLocationStore(context: Context) :
     @Synchronized
     fun lastSequence(sessionId: String): Long {
         readableDatabase.rawQuery(
-            "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE session_id = ?",
+            "SELECT last_sequence FROM sessions WHERE session_id = ?",
             arrayOf(sessionId)
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
