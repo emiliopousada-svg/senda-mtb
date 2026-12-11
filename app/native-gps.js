@@ -254,6 +254,9 @@ function createNativeGpsBridge(dependencies = {}) {
             const session = currentSession();
             if (!session) throw new Error('No existe una sesión de grabación para iniciar el GPS nativo.');
             const sessionId = session.sessionId;
+            // onPos() may trigger automatic resume while this bridge is draining
+            // the very fix that detected movement. Do not await that same drain.
+            const drainAlreadyRunning = Boolean(drainPromise && drainSessionId === sessionId);
             const mode = options.mode === 'following' ? 'following' : 'recording';
             const paused = options.paused === true;
             const replayTransition = options.recordWhilePaused === true;
@@ -322,7 +325,7 @@ function createNativeGpsBridge(dependencies = {}) {
 
             lastError = null;
             recoveryAttempt = 0;
-            await drain({ all: true, sessionId });
+            if (!drainAlreadyRunning) await drain({ all: true, sessionId });
             if (paused) clearPoll();
             else schedulePoll();
             return true;
