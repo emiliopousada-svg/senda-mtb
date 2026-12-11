@@ -310,6 +310,7 @@ function createNativeGpsBridge(dependencies = {}) {
             activeMode = mode;
             serviceActive = true;
             servicePaused = paused;
+            pauseTransition = false;
             durableSessionId = sessionId;
             durableSequence = Math.max(durableSequence, session.lastSequence);
             if (appliedSessionId !== sessionId) {
