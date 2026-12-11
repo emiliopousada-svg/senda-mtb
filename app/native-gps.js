@@ -479,7 +479,11 @@ function createNativeGpsBridge(dependencies = {}) {
     }
 
     async function flush(options = {}) {
-        return drain({ all: true, sessionId: options.sessionId });
+        return drain({
+            all: true,
+            sessionId: options.sessionId,
+            recordWhilePaused: options.recordWhilePaused === true
+        });
     }
 
     async function getStatus() {
