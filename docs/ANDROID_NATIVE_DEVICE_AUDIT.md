@@ -52,9 +52,10 @@ La rama se creó desde `main` y la comparación GitHub confirmó inicialmente `i
 ### 2.4 Configuración Android
 
 - `minSdkVersion = 24`, `compileSdkVersion = 36`, `targetSdkVersion = 36`.
-- El manifiesto declara ubicación coarse/fine, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, notificaciones, `WAKE_LOCK`, permisos Bluetooth legacy hasta API 30, `BLUETOOTH_SCAN` con `neverForLocation` y `BLUETOOTH_CONNECT`.
-- El manifiesto de la aplicación no declara `FOREGROUND_SERVICE_CONNECTED_DEVICE`. Si el nuevo gestor BLE necesita un servicio foreground de tipo `connectedDevice`, habrá que estudiar y declarar el permiso/tipo correspondiente, respetando las restricciones de Android 14+ y el uso real.
+- El manifiesto fuente de la aplicación declara ubicación coarse/fine, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, notificaciones, `WAKE_LOCK`, permisos Bluetooth legacy hasta API 30, `BLUETOOTH_SCAN` con `neverForLocation` y `BLUETOOTH_CONNECT`.
+- El manifiesto fuente de la aplicación no declara `FOREGROUND_SERVICE_CONNECTED_DEVICE`. Si el nuevo gestor BLE necesita un servicio foreground de tipo `connectedDevice`, habrá que estudiar y declarar el permiso/tipo correspondiente, respetando las restricciones de Android 14+ y el uso real.
 - No se debe añadir automáticamente `ACCESS_BACKGROUND_LOCATION`: el flujo actual inicia el watcher desde la actividad visible y usa un foreground service. Cualquier cambio de permiso requiere revisar el flujo real, las versiones Android y la política de Google Play; no es un cambio cosmético.
+- **No se ha podido verificar todavía el manifiesto fusionado de la APK.** Los archivos `android/app/capacitor.build.gradle`, `android/capacitor.settings.gradle`, `android/capacitor-cordova-android-plugins/` y resultados de compilación están excluidos por `.gitignore`; no existen en el árbol versionado que se puede inspeccionar en GitHub. El manifiesto fuente no permite afirmar qué permisos/servicios aportan todos los plugins después de `cap sync` y de la fusión de Gradle. Se debe obtener el `processDebugMainManifest`/Merged Manifest desde Android Studio o una compilación local antes de cerrar esta parte de la auditoría.
 
 ## 3. Riesgos y decisiones de diseño
 
@@ -133,4 +134,14 @@ La cobertura existente es especialmente útil para preservar el comportamiento d
 
 La base híbrida es aprovechable y no requiere reescritura completa. El cambio importante no consiste en sustituir un plugin por otro, sino en sacar la propiedad de las sesiones GPS/BLE y la cola de eventos del ciclo de vida del WebView.
 
-**No se ha cambiado ningún archivo funcional, dependencia, permiso, configuración, migración, backend ni dato.** La siguiente autorización necesaria será para comenzar la implementación del módulo nativo en esta rama, una vez cerrada la revisión de los manifiestos fusionados y del comportamiento exacto de las versiones instaladas.
+**No se ha cambiado ningún archivo funcional, dependencia, permiso, configuración, migración, backend ni dato.** La auditoría estática se ha ampliado, pero no puede darse por cerrada hasta obtener el manifiesto fusionado y ejecutar la batería de referencia.
+
+## 9. Revisión complementaria de versiones y ciclo de vida
+
+- `package-lock.json` fija `@capacitor-community/background-geolocation` en **1.3.1** y `@capacitor-community/bluetooth-le` en **8.3.0**. Las declaraciones con caret de `package.json` no cambian lo que instala una ejecución reproducible de `npm ci`: manda la versión resuelta en el lockfile.
+- La publicación 1.3.1 del plugin GPS declara compatibilidad con Capacitor 8 y mantiene la configuración `android.useLegacyBridge: true` y la notificación persistente para el uso Android en segundo plano. La inspección del servicio Android muestra que `onUnbind()` elimina los callbacks de ubicación y llama a `stopSelf()`; el diagnóstico de dependencia de la actividad sigue siendo aplicable a esa implementación.
+- La versión BLE fijada, 8.3.0, tiene un riesgo documentado de estado GATT obsoleto cuando el Bluetooth se apaga o el subsistema Bluetooth pierde el proceso: pueden faltar eventos de desconexión y el plugin conservar un dispositivo como conectado. La versión 8.4.0, publicada posteriormente, incorpora en su changelog una corrección para descartar conexiones cuando Bluetooth se apaga y emitir la desconexión una sola vez. **No se ha actualizado la dependencia**; antes de escribir un gestor BLE propio, conviene probar en una rama aislada la actualización 8.4.0 y sus efectos en Wahoo, reconexión, varios sensores y pruebas existentes. Es una alternativa de menor alcance que puede corregir parte del problema sin reescribir todo el transporte.
+- `MainActivity.onDestroy()` limpia recursos de interfaz/listeners y llama a `super.onDestroy()`; no existe actualmente un coordinador nativo propio que persista y recupere las sesiones GPS/BLE. `ScreenControlPlugin` mantiene la pantalla encendida, no sustituye un mecanismo de mantener CPU despierta para un servicio.
+- La revisión GitHub no contiene el manifiesto fusionado ni los Gradle generados porque están ignorados. Por tanto, no es correcto declarar auditados los permisos finales de todos los plugins solo a partir de `android/app/src/main/AndroidManifest.xml`. Se requiere una salida local de Gradle para cerrar este punto.
+
+**Siguiente orden técnico:** (1) recoger manifiesto fusionado y baseline real de tests/build; (2) evaluar el parche de versión BLE 8.4.0 de forma aislada; (3) definir y probar el contrato del servicio GPS nativo con cola duradera; (4) migrar BLE solo con evidencia de que actualizar el plugin no basta. Todo permanece en esta rama y sin tocar `main`.
