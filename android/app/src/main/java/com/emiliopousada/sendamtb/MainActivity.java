@@ -45,6 +45,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BatteryInfoPlugin.class);
         registerPlugin(LocationSettingsPlugin.class);
         registerPlugin(ScreenControlPlugin.class);
+        registerPlugin(SendaLocationPlugin.class);
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
