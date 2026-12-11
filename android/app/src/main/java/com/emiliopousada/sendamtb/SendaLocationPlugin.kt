@@ -109,14 +109,14 @@ class SendaLocationPlugin : Plugin() {
         val store = SendaLocationStore(context)
         val session = store.getActiveSession() ?: store.getLatestSession()
         val response = JSObject()
-            .put("active", session?.active ?: false)
-            .put("sessionId", session?.sessionId ?: JSONObject.NULL)
-            .put("mode", session?.mode ?: JSONObject.NULL)
-            .put("paused", session?.paused ?: false)
-            .put("lastFixAt", session?.lastFixAt ?: 0L)
-            .put("lastError", session?.lastError ?: JSONObject.NULL)
-            .put("pendingCount", session?.let { store.pendingCount(it.sessionId) } ?: 0)
-            .put("lastSequence", session?.let { store.lastSequence(it.sessionId) } ?: 0L)
+        response.put("active", session?.active ?: false)
+        response.put("sessionId", session?.sessionId ?: JSONObject.NULL)
+        response.put("mode", session?.mode ?: JSONObject.NULL)
+        response.put("paused", session?.paused ?: false)
+        response.put("lastFixAt", session?.lastFixAt ?: 0L)
+        response.put("lastError", session?.lastError ?: JSONObject.NULL)
+        response.put("pendingCount", session?.let { store.pendingCount(it.sessionId) } ?: 0)
+        response.put("lastSequence", session?.let { store.lastSequence(it.sessionId) } ?: 0L)
         call.resolve(response)
     }
 
@@ -138,27 +138,27 @@ class SendaLocationPlugin : Plugin() {
         val array = JSArray()
         events.forEach { event ->
             val coords = JSObject()
-                .put("latitude", event.latitude)
-                .put("longitude", event.longitude)
-                .put("accuracy", event.accuracy ?: JSONObject.NULL)
-                .put("altitude", event.altitude ?: JSONObject.NULL)
-                .put("altitudeAccuracy", event.altitudeAccuracy ?: JSONObject.NULL)
-                .put("speed", event.speed ?: JSONObject.NULL)
-                .put("heading", event.heading ?: JSONObject.NULL)
-            array.put(
-                JSObject()
-                    .put("sequence", event.sequence)
-                    .put("sessionId", event.sessionId)
-                    .put("timestamp", event.timestamp)
-                    .put("coords", coords)
-            )
+            coords.put("latitude", event.latitude)
+            coords.put("longitude", event.longitude)
+            coords.put("accuracy", event.accuracy ?: JSONObject.NULL)
+            coords.put("altitude", event.altitude ?: JSONObject.NULL)
+            coords.put("altitudeAccuracy", event.altitudeAccuracy ?: JSONObject.NULL)
+            coords.put("speed", event.speed ?: JSONObject.NULL)
+            coords.put("heading", event.heading ?: JSONObject.NULL)
+            val item = JSObject()
+            item.put("sequence", event.sequence)
+            item.put("sessionId", event.sessionId)
+            item.put("timestamp", event.timestamp)
+            item.put("coords", coords)
+            array.put(item)
         }
-        call.resolve(
-            JSObject()
-                .put("sessionId", sessionId)
-                .put("events", array)
-                .put("hasMore", store.pendingEvents(sessionId, events.lastOrNull()?.sequence ?: afterSequence, 1).isNotEmpty())
-        )
+        val response = JSObject()
+        response.put("sessionId", sessionId)
+        response.put("events", array)
+        response.put("hasMore", store.pendingEvents(
+            sessionId, events.lastOrNull()?.sequence ?: afterSequence, 1
+        ).isNotEmpty())
+        call.resolve(response)
     }
 
     @PluginMethod
@@ -182,11 +182,9 @@ class SendaLocationPlugin : Plugin() {
     }
 
     private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        return fine || coarse
+        return ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun isLocationEnabled(): Boolean {
