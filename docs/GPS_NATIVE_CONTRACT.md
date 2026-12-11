@@ -155,21 +155,20 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 
 ## 8. Estrategia de validación
 
-**Pruebas automatizadas añadidas, pendientes de ejecución en dispositivo/emulador:**
-1. La cola sobrevive a recrear la instancia del almacenamiento.
-2. Leer dos veces sin ACK devuelve los mismos eventos.
-3. ACK elimina solo los eventos confirmados y repetirlo no produce efectos adicionales.
-4. La secuencia de sesión se conserva después del ACK.
-5. SQLite impide dos sesiones activas simultáneas.
-6. Una sesión pausada no acepta posiciones.
+**Pruebas automatizadas y validación CI — 11 de diciembre de 2026:**
+1. La suite completa `npm test`: **1135 pruebas aprobadas, 0 fallidas**.
+2. `npm run build`: preparación web y sincronización Capacitor correctas.
+3. `npm run test:browser`: smoke de navegador offline correcto.
+4. `assembleDebug`: compilación APK Android correcta.
+5. El APK debug se publicó como artefacto `senda-mtb-debug-apk` en la ejecución [GitHub Actions #48826125899](https://github.com/emiliopousada-svg/senda-mtb/actions/runs/48826125899).
 
-**Pruebas todavía pendientes:**
-1. Compilar y ejecutar `connectedDebugAndroidTest`.
-2. Probar inicio, estado, pausa, reanudación, parada y errores de permisos.
-3. Forzar recreación del WebView y comprobar que la cola permanece.
-4. Probar en móvil real con pantalla bloqueada, pérdida/restauración de señal, GPS desactivado, permiso revocado y proceso recreado.
-5. Solo entonces crear el adaptador JS detrás de una activación de desarrollo. No mantener dos proveedores GPS activos en paralelo.
-6. Comparar distancia, timestamps, precisión, tramos, altitud, pausa automática, velocidad y borradores antes de permitir que el servicio nuevo sea el proveedor único.
+**Validación todavía pendiente:**
+1. Ejecutar `connectedDebugAndroidTest`; los tests instrumentados SQLite están en el repositorio, pero el workflow CI actual no los ejecuta.
+2. Probar en móvil real la continuidad con pantalla bloqueada, silencio GPS de 45 segundos y recuperación, pausa/reanudación, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
+3. Comparar distancia, timestamps, precisión, tramos, altitud y borrador restaurado frente al flujo anterior.
+4. Revisar el manifiesto release y las restricciones de los fabricantes. `START_STICKY` no garantiza continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
+
+La CI valida la compilación y el comportamiento automatizado, pero no sustituye las pruebas físicas de GPS ni certifica la continuidad bajo todas las políticas de batería de Android.
 
 ## 9. Criterios para retirar el proveedor antiguo
 
