@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
 
 def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
 def versionMatcher = (appVersion =~ /^(\d+)\.(\d+)\.(\d+)$/)
@@ -74,6 +75,13 @@ android {
                 keyPassword signingEnv.keyPassword
             }
         }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions {
+        jvmTarget = '21'
     }
     buildTypes {
         debug {
