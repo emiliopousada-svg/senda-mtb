@@ -163,3 +163,19 @@ Este baseline demuestra que el estado de la rama compila. No demuestra todavía 
 - La auditoría del manifiesto fusionado de debug confirma el servicio de ubicación y los permisos indicados en §2.4. El resultado corresponde a la variante debug generada localmente; conviene repetir la inspección sobre release si se cambia la configuración o se prepara una publicación.
 
 **Siguiente orden técnico:** (1) definir el contrato de eventos y persistencia GPS; (2) implementar el servicio GPS nativo de forma aislada y con activación de desarrollo, sin retirar aún el proveedor actual; (3) comparar en dispositivo real y ejecutar pruebas de cierre/recuperación; (4) evaluar por separado la actualización BLE 8.4.0 antes de decidir si hace falta un gestor BLE propio. Todo permanece en esta rama y sin tocar `main`.
+
+
+## 10. Primera implementación aislada del GPS nativo
+
+Se ha añadido en esta rama una primera base Kotlin, todavía **sin conexión con el flujo de grabación JavaScript**:
+
+- `SendaLocationPlugin.kt`: API Capacitor `SendaLocation` con `start`, `setMode`, `stop`, `getStatus`, `getPendingEvents` y `acknowledgeEvents`.
+- `SendaLocationService.kt`: servicio foreground Android de tipo `location`, con Fused Location Provider y notificación persistente.
+- `SendaLocationStore.kt`: SQLite local para sesión y cola de posiciones con secuencia creciente, timestamp original y confirmación explícita.
+- Registro del plugin en `MainActivity`, declaración del servicio en el manifiesto y configuración Kotlin del módulo Android.
+
+**Seguridad de esta primera entrega:** el código nuevo no se invoca desde `app/recording.js` ni desde `app/gps.js`; por tanto, el proveedor GPS actual sigue siendo el único activo en SENDA. El servicio nuevo solo se inicia si se llama expresamente a la API nativa. No se ha eliminado ni cambiado el plugin antiguo, no se ha alterado el flujo de permisos existente y no se ha añadido permiso Android nuevo.
+
+**Validación pendiente:** esta implementación aún no se ha compilado ni probado en el worktree local. Antes de integrarla con la grabación hay que ejecutar `npm run build` y `.gradlew.bat assembleDebug`, corregir cualquier error de compilación y probar el ciclo del plugin. La cola, el reinicio del servicio y la entrega/ACK necesitan pruebas específicas; no se consideran validados por el baseline anterior.
+
+El siguiente paso es compilar esta base en el worktree del usuario. Solo después se prepararán pruebas nativas de cola y ciclo de vida; la integración con `onPos()` queda aplazada hasta que estas pruebas pasen.
