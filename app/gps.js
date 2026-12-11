@@ -570,7 +570,9 @@ function startGps(force = false) {
 function refreshGpsMode() {
     if (typeof startBgWatcher === 'function'
         && (followedRoute || (isRecording && !isPaused))) {
-        void startBgWatcher();
+        Promise.resolve(startBgWatcher()).catch(error => {
+            console.error('No se pudo activar el servicio GPS de seguimiento:', error);
+        });
     }
     if (document.visibilityState === 'hidden') {
         if (gpsBackgroundIsActive() || (!isRecording && !followedRoute)) clearGpsWatch();
