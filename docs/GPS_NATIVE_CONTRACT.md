@@ -182,3 +182,27 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 - Aprobación explícita antes de cualquier retirada o integración en `main`.
 
 **Resultado actual:** base GPS nativa aislada, endurecimiento transaccional y pruebas instrumentadas añadidas. No se ha conectado a la grabación ni se ha modificado la lógica GPS actual.
+
+## 11. Integración de GPS nativo y robustez de grabación — 11 de diciembre de 2026
+
+La rama `feature/native-device-architecture` incorpora la primera integración entre `SendaLocation` y la grabación habitual:
+
+- En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA, indoor y los estados Android que no pertenecen a la grabación outdoor.
+- El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.
+- El borrador IndexedDB guarda `nativeGpsSessionId` y `nativeGpsLastSequence`. Cada evento se procesa, se guarda con su checkpoint en el borrador y solo después recibe ACK en SQLite. Si la escritura del borrador falla, el evento permanece pendiente.
+- Si Android o el WebView se recrean después de persistir el borrador pero antes del ACK SQLite, el puente reenvía el ACK a partir del cursor duradero antes de volver a leer la cola. Así evita añadir otra vez un punto ya guardado.
+- El inicio, pausa, seguimiento y parada se serializan. Al pausar manualmente, el servicio deja de recibir nuevas posiciones y vacía las que llegaron antes de la pausa. El seguimiento de una ruta puede continuar mientras la grabación está pausada, sin añadir esos fixes al track grabado.
+- Al restaurar un borrador, el servicio se pausa antes de mostrar la decisión de recuperación. Si se recupera, se reproducen las posiciones pendientes; si se descarta, se detiene y elimina la sesión local. También se limpian sesiones huérfanas cuando no existe borrador.
+- Los métodos operativos del plugin `SendaLocation` funcionan en APK release; el panel de diagnóstico conserva su restricción a builds debug.
+- Si el servicio nativo no consigue iniciarse, la aplicación no arranca simultáneamente el watcher antiguo: mantiene el borrador y pausa la grabación para evitar una falsa sensación de seguimiento.
+
+### Validación pendiente antes de considerar estable la integración
+
+- Suite completa `npm test`, smoke de navegador offline, `npm run build` y `assembleDebug`.
+- Pruebas instrumentadas SQLite: persistencia, límites de ACK, bloqueo de sesiones concurrentes y eliminación segura.
+- En APK real: pantalla bloqueada, pérdida/restauración de señal, pausa/reanudación manual y automática, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
+- Comparar distancia, timestamps, precisión, tramos, altitud y borrador restaurado frente al flujo anterior.
+- Revisar el manifiesto release y las restricciones del fabricante. `START_STICKY` no permite garantizar continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
+
+La integración permanece en esta rama. No se ha eliminado el proveedor anterior ni se ha modificado `main`.
+
