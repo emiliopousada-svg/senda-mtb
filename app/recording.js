@@ -1848,7 +1848,9 @@ async function maybeRestoreDraft() {
             const nativeStatus = typeof window !== 'undefined' && window.MtbNativeGps
                 && window.MtbNativeGps.isAvailable()
                 ? await window.MtbNativeGps.getStatus() : null;
-            if (nativeStatus && nativeStatus.active && nativeStatus.sessionId) {
+            if (nativeStatus && nativeStatus.sessionId) {
+                // Remove stale inactive queues too: without an IndexedDB draft they
+                // have no owner and must not remain indefinitely on the device.
                 await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
             }
             return;
