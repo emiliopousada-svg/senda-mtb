@@ -239,7 +239,12 @@ function createNativeGpsBridge(dependencies = {}) {
             const delays = [2000, 5000, 15000];
             const delay = delays[Math.min(recoveryAttempt, delays.length - 1)];
             recoveryAttempt++;
-            await api.start({ sessionId: activeSessionId, mode: activeMode });
+            try {
+                await api.start({ sessionId: activeSessionId, mode: activeMode });
+                lastError = null;
+            } catch (error) {
+                reportError(error);
+            }
             schedulePoll(delay);
         } else if (status && status.active === true) {
             recoveryAttempt = 0;
