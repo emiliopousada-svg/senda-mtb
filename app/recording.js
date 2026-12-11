@@ -157,7 +157,7 @@ function startBgWatcher() {
             window.MtbNativeGps.start({
                 mode: followOnly ? 'following' : 'recording',
                 paused: false,
-                recordWhilePaused: followOnly
+                recordWhilePaused: false
             })
         );
         nativeGpsLifecyclePromise = operation;
