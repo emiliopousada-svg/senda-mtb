@@ -127,7 +127,7 @@ test('foreground resume restarts a silent background watcher when its last fix i
     const context = vm.createContext({
         gpsAppExitPrepared: false,
         gpsResumeCheckPending: false,
-        gpsNativeRecordingShouldOwnLocation: () => false,
+        gpsNativeShouldOwnLocation: () => false,
         gpsPermissionDenied: false,
         gpsPermissionNoticeShown: true,
         GPS_SIGNAL_STALE_MS: 15000,
@@ -164,7 +164,7 @@ test('foreground resume falls back to foreground GPS if a silent watcher cannot 
     const context = vm.createContext({
         gpsAppExitPrepared: false,
         gpsResumeCheckPending: false,
-        gpsNativeRecordingShouldOwnLocation: () => false,
+        gpsNativeShouldOwnLocation: () => false,
         gpsPermissionDenied: false,
         gpsPermissionNoticeShown: false,
         GPS_SIGNAL_STALE_MS: 15000,
@@ -246,6 +246,8 @@ test('manual pause does not start a route-guidance watcher without a followed ro
         followedRoute: null,
         isRecording: true,
         isPaused: true,
+        autoPaused: false,
+        recordingIndoor: false,
         gpsBackgroundIsActive: () => false,
         gpsRecenterPending: false,
         pendingGpsVisualState: null,

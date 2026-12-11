@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.125] - 2026-12-11
+
+### Mejorado
+- Android: comparte el proveedor GPS nativo entre grabación y seguimiento de rutas, con sesiones y modos independientes.
+- Grabación: reactiva la pausa automática tras 20 segundos sin movimiento y la reanudación tras confirmar movimiento con señal GPS fresca.
+- Pausa manual: mantiene la navegación activa cuando se sigue una ruta, sin añadir puntos a la grabación.
+
+### Pruebas
+- Amplía la cobertura de sesiones GPS nativas compartidas, recuperación durante pausa automática y selección de proveedor.
+- Suite automatizada completa y sincronización Capacitor Android correctas.
+
 ## [0.2.124] - 2026-12-10
 
 ### Corregido

@@ -9,7 +9,7 @@ const MAX_ROUTE_RENDER_POINTS = 250;
 let activeMapStyle = null, mapStyleLayers = {};
 let isRecording = false, isPaused = false;
 let autoPaused = false, autoPauseInterval = null;
-let autoPauseAnchor = null, autoPauseLastPosition = null, autoPauseLastMovementAt = null;
+let autoPauseAnchor = null, autoPauseLastPosition = null, autoPauseLastMovementAt = null, autoPauseLastSignalAt = null;
 let autoPauseResumeCandidate = null;
 let recordingActivityType = 'mtb';
 let recordingIndoor = false;

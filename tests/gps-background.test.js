@@ -14,6 +14,7 @@ function backgroundGpsFixture(options = {}) {
         appExiting: false,
         recording: false,
         paused: false,
+        autoPaused: false,
         indoor: false,
         followingRoute: false,
         hidden: true,
@@ -43,6 +44,7 @@ function backgroundGpsFixture(options = {}) {
         isAppExiting: () => state.appExiting,
         isRecording: () => state.recording,
         isPaused: () => state.paused,
+        isAutoPaused: () => state.autoPaused,
         isIndoor: () => state.indoor,
         isFollowingRoute: () => state.followingRoute,
         isVisible: () => !state.hidden,
@@ -125,6 +127,7 @@ test('background GPS service registers one watcher and converts native fixes', a
         heading: 90,
         time: 1234
     });
+
     const position = fixture.calls.find(([name]) => name === 'position')[1];
     assert.deepEqual(JSON.parse(JSON.stringify(position)), {
         coords: {
@@ -138,6 +141,19 @@ test('background GPS service registers one watcher and converts native fixes', a
         },
         timestamp: 1234
     });
+});
+
+test('background GPS remains active and uses recording settings during automatic pause', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    fixture.state.paused = true;
+    fixture.state.autoPaused = true;
+
+    assert.equal(await fixture.service.start(), true);
+    assert.equal(fixture.service.isActive(), true);
+    const settings = fixture.calls.find(([name]) => name === 'addWatcher')[1];
+    assert.equal(settings.distanceFilter, 0);
+    assert.equal(settings.backgroundMessage, 'Grabando tu ruta…');
 });
 
 test('background GPS uses route-following distance when not recording', async () => {

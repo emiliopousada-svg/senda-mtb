@@ -962,9 +962,10 @@ function unfollowRoute() {
         followedRoute.recalculationController.abort();
     }
     followedRoute = null;
-    if (!isRecording && typeof stopBgWatcher === 'function') {
-        void stopBgWatcher({ resumeForegroundGps: false });
-    }
+    const recordingStillNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
+    const stoppingGps = !recordingStillNeedsGps && typeof stopBgWatcher === 'function'
+        ? stopBgWatcher({ resumeForegroundGps: false })
+        : null;
     showRoutePoisOnMap(isRecording ? recordingPois : []);
     routeProfileCoords = [];
     routeProfilePointCount = 0;
@@ -973,6 +974,16 @@ function unfollowRoute() {
     $('map-route-profile').classList.remove('show');
     if (typeof mapPanelSyncActions === 'function') mapPanelSyncActions();
     if (!isRecording) $('m-elevation').textContent = '0';
-    refreshGpsMode();
+    if (stoppingGps && typeof stoppingGps.then === 'function') {
+        stoppingGps.then(
+            () => refreshGpsMode(),
+            error => {
+                console.warn('No se pudo detener el GPS al dejar de seguir la ruta:', error);
+                refreshGpsMode();
+            }
+        );
+    } else {
+        refreshGpsMode();
+    }
 }
 // ============================================================

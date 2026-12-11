@@ -6,7 +6,10 @@ let wakeLock = null;
 let recordingNativeGpsSessionId = null;
 let recordingNativeGpsLastSequence = 0;
 let recordingNativeGpsPendingSequence = null;
+let navigationNativeGpsSessionId = null;
+let navigationNativeGpsLastSequence = 0;
 let nativeGpsLifecyclePromise = Promise.resolve();
+const NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY = 'mtb_native_gps_navigation_checkpoint';
 let recordingPois = [];
 let recordingSensorSamples = [];
 let routePhotoCapturePosition = null;
@@ -102,6 +105,7 @@ if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'func
         isAppExiting: () => appExitInProgress,
         isRecording: () => isRecording,
         isPaused: () => isPaused,
+        isAutoPaused: () => autoPaused,
         isFollowingRoute: () => Boolean(followedRoute),
         maxAccuracy: GPS_MAX_ACC_M,
         isIndoor: () => recordingIndoor,
@@ -139,6 +143,38 @@ function nativeGpsRecordingSessionAvailable() {
         && window.MtbNativeGps.isAvailable());
 }
 
+function nativeGpsTrackingSessionAvailable() {
+    const sessionId = recordingNativeGpsSessionId || navigationNativeGpsSessionId;
+    return Boolean(sessionId
+        && typeof window !== 'undefined'
+        && window.MtbNativeGps
+        && window.MtbNativeGps.isAvailable());
+}
+
+function ensureNavigationNativeGpsSession() {
+    if (!navigationNativeGpsSessionId) {
+        navigationNativeGpsSessionId = createNativeGpsRecordingSessionId();
+        navigationNativeGpsLastSequence = 0;
+        try {
+            localStorage.removeItem(NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY);
+        } catch (error) {
+            console.warn('No se pudo reiniciar el checkpoint de navegación GPS:', error);
+        }
+    }
+    return navigationNativeGpsSessionId;
+}
+
+function clearNavigationNativeGpsSession(sessionId = null) {
+    if (sessionId && navigationNativeGpsSessionId !== sessionId) return;
+    navigationNativeGpsSessionId = null;
+    navigationNativeGpsLastSequence = 0;
+    try {
+        localStorage.removeItem(NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY);
+    } catch (error) {
+        console.warn('No se pudo borrar el checkpoint de navegación GPS:', error);
+    }
+}
+
 function createNativeGpsRecordingSessionId() {
     const cryptoApi = typeof crypto !== 'undefined' ? crypto : null;
     if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
@@ -151,15 +187,59 @@ function createNativeGpsRecordingSessionId() {
 }
 
 function startBgWatcher() {
-    if (nativeGpsRecordingSessionAvailable() && isRecording && !recordingIndoor) {
-        const followOnly = isPaused && !autoPaused && Boolean(followedRoute);
-        const operation = nativeGpsLifecyclePromise.catch(() => {}).then(() =>
-            window.MtbNativeGps.start({
-                mode: followOnly ? 'following' : 'recording',
+    const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
+    const recordingNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
+    const hasRecording = isRecording && !recordingIndoor;
+    if (hasRecording && !recordingNativeGpsSessionId) {
+        recordingNativeGpsSessionId = createNativeGpsRecordingSessionId();
+        recordingNativeGpsLastSequence = 0;
+        recordingNativeGpsPendingSequence = null;
+    }
+    const hasRecordingGpsSession = hasRecording && recordingNativeGpsSessionId;
+    const navigationNeedsGps = Boolean(followedRoute);
+    if (nativeGps && nativeGps.isAvailable() && (recordingNeedsGps || navigationNeedsGps)) {
+        const sessionId = hasRecordingGpsSession
+            ? recordingNativeGpsSessionId
+            : ensureNavigationNativeGpsSession();
+        if (!sessionId) throw new Error('No se pudo crear una sesión GPS nativa.');
+        const mode = recordingNeedsGps ? 'recording' : 'following';
+        if (typeof gpsNativeStartPending !== 'undefined') gpsNativeStartPending = true;
+        const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
+            if (gpsBackgroundService) {
+                await gpsBackgroundService.stop({
+                    resumeForegroundGps: false,
+                    throwOnError: true
+                });
+            }
+            const status = await nativeGps.getStatus();
+            const previousSessionId = nativeGps.getSessionId()
+                || (status && status.active ? status.sessionId : navigationNativeGpsSessionId);
+            if (previousSessionId && previousSessionId !== sessionId) {
+                if (previousSessionId !== navigationNativeGpsSessionId
+                    || previousSessionId === recordingNativeGpsSessionId) {
+                    throw new Error('Android mantiene otra sesión GPS que debe recuperarse antes de iniciar un seguimiento.');
+                }
+                await nativeGps.discardSession(previousSessionId);
+                clearNavigationNativeGpsSession(previousSessionId);
+            }
+            const started = await nativeGps.start({
+                mode,
                 paused: false,
-                recordWhilePaused: false
-            })
-        );
+                recordWhilePaused: isRecording && isPaused && !autoPaused
+                    && Boolean(followedRoute)
+            });
+            if (!started) throw new Error('Android no confirmó que el GPS nativo esté activo.');
+            return true;
+        }).catch(error => {
+            if (!recordingNeedsGps && navigationNeedsGps
+                && document.visibilityState === 'visible' && typeof startGps === 'function') {
+                if (typeof gpsNativeStartPending !== 'undefined') gpsNativeStartPending = false;
+                startGps(true);
+            }
+            throw error;
+        }).finally(() => {
+            if (typeof gpsNativeStartPending !== 'undefined') gpsNativeStartPending = false;
+        });
         nativeGpsLifecyclePromise = operation;
         return operation;
     }
@@ -167,12 +247,26 @@ function startBgWatcher() {
 }
 
 function stopBgWatcher(options = {}) {
-    if (nativeGpsRecordingSessionAvailable()) {
+    if (nativeGpsTrackingSessionAvailable()) {
         const nativeGps = window.MtbNativeGps;
-        const sessionId = recordingNativeGpsSessionId;
+        const sessionId = recordingNativeGpsSessionId || navigationNativeGpsSessionId;
+        const navigationOnly = sessionId === navigationNativeGpsSessionId
+            && sessionId !== recordingNativeGpsSessionId;
         const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
             if (appExitInProgress || !isRecording) {
+                if (navigationOnly) {
+                    const discarded = await nativeGps.discardSession(sessionId);
+                    if (discarded) clearNavigationNativeGpsSession(sessionId);
+                    return discarded;
+                }
                 return nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+            }
+            if (isPaused && autoPaused) {
+                return nativeGps.start({
+                    mode: 'recording',
+                    paused: false,
+                    recordWhilePaused: false
+                });
             }
             if (followedRoute && isPaused && !autoPaused) {
                 return nativeGps.start({
@@ -188,6 +282,10 @@ function stopBgWatcher(options = {}) {
                 recordWhilePaused: true
             });
             await nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+            if (navigationOnly) {
+                const discarded = await nativeGps.discardSession(sessionId);
+                if (discarded) clearNavigationNativeGpsSession(sessionId);
+            }
             if (options.resumeForegroundGps !== false && document.visibilityState === 'visible') {
                 startGps(true);
             }
@@ -618,6 +716,7 @@ function recordingRegisterIndoorWheelMovement(at = Date.now()) {
     }
     if (isPaused) return false;
     autoPauseLastMovementAt = at;
+    autoPauseLastSignalAt = at;
     return true;
 }
 
@@ -675,42 +774,77 @@ function autoResumeMovementThreshold(accuracy) {
     return Math.max(20, Math.min(35, accuracy * 1.5));
 }
 
-function updateAutoPauseMovement(position, accuracy) {
+function updateAutoPauseMovement(position, accuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) {
     const now = Date.now();
-    if (!autoPauseAnchor) {
+    if (!Number.isFinite(timestamp) || timestamp > now
+        || now - timestamp > AUTO_PAUSE_SIGNAL_STALE_MS
+        || (autoPauseLastSignalAt !== null && timestamp <= autoPauseLastSignalAt)) return;
+    if (!autoPauseAnchor || autoPauseLastSignalAt === null
+        || timestamp - autoPauseLastSignalAt > AUTO_PAUSE_SIGNAL_STALE_MS) {
         autoPauseAnchor = position;
-        autoPauseLastMovementAt = now;
-    } else if (dist(autoPauseAnchor, position) >= autoPauseMovementThreshold(accuracy)) {
-        autoPauseAnchor = position;
-        autoPauseLastMovementAt = now;
+        autoPauseLastMovementAt = timestamp;
+    } else {
+        const moved = dist(autoPauseAnchor, position) >= autoPauseMovementThreshold(accuracy);
+        const speedIndicatesMovement = nativeSpeedIsValid === true
+            && Number.isFinite(nativeSpeedMs)
+            && nativeSpeedMs * 3.6 >= AUTO_PAUSE_MOVEMENT_SPEED_KMH;
+        if (!moved && !speedIndicatesMovement) {
+            autoPauseLastPosition = position;
+            autoPauseLastSignalAt = timestamp;
+            return;
+        }
+        if (moved) autoPauseAnchor = position;
+        autoPauseLastMovementAt = timestamp;
     }
     autoPauseLastPosition = position;
+    autoPauseLastSignalAt = timestamp;
 }
 
-function updateAutoPauseResume(position, accuracy) {
+function updateAutoPauseResume(position, accuracy, timestamp) {
     const now = Date.now();
+    if (!Number.isFinite(timestamp) || timestamp > now
+        || now - timestamp > AUTO_PAUSE_SIGNAL_STALE_MS
+        || (autoPauseLastSignalAt !== null && timestamp <= autoPauseLastSignalAt)) return;
+    if (autoPauseLastSignalAt !== null
+        && timestamp - autoPauseLastSignalAt > AUTO_PAUSE_SIGNAL_STALE_MS) {
+        autoPauseResumeCandidate = null;
+    }
     const fromPauseAnchor = autoPauseAnchor ? dist(autoPauseAnchor, position) : 0;
     if (!autoPauseResumeCandidate) {
         if (fromPauseAnchor >= autoResumeMovementThreshold(accuracy)) {
-            autoPauseResumeCandidate = { distance: fromPauseAnchor, startedAt: now };
+            autoPauseResumeCandidate = { distance: fromPauseAnchor, startedAt: timestamp };
         }
+        autoPauseLastSignalAt = timestamp;
         return;
     }
 
     const confirmedTravel = Math.max(6, Math.min(10, accuracy * 0.4));
-    const confirmed = now - autoPauseResumeCandidate.startedAt >= AUTO_RESUME_CONFIRM_MS &&
+    const confirmed = timestamp - autoPauseResumeCandidate.startedAt >= AUTO_RESUME_CONFIRM_MS &&
         fromPauseAnchor >= autoResumeMovementThreshold(accuracy) &&
         fromPauseAnchor >= autoPauseResumeCandidate.distance + confirmedTravel;
+    autoPauseLastSignalAt = timestamp;
     if (confirmed) {
-        resumeRecording(true, position);
-    } else if (now - autoPauseResumeCandidate.startedAt >= AUTO_RESUME_CONFIRM_MS * 6) {
+        resumeRecording(true, position, timestamp);
+    } else if (timestamp - autoPauseResumeCandidate.startedAt >= AUTO_RESUME_CONFIRM_MS * 6) {
         autoPauseResumeCandidate = null;
     }
 }
 
 function startAutoPauseMonitor() {
     clearInterval(autoPauseInterval);
-    autoPauseInterval = null;
+    autoPauseInterval = setInterval(() => {
+        const now = Date.now();
+        const hasFreshSignal = recordingIndoor
+            ? typeof sensorStates !== 'undefined'
+                && sensorStates.speed && sensorStates.speed.connected
+            : autoPauseLastSignalAt !== null
+                && now >= autoPauseLastSignalAt
+                && now - autoPauseLastSignalAt <= AUTO_PAUSE_SIGNAL_STALE_MS;
+        if (hasFreshSignal && isRecording && !isPaused && autoPauseLastMovementAt !== null
+            && now - autoPauseLastMovementAt >= AUTO_PAUSE_AFTER_MS) {
+            pauseRecording(true);
+        }
+    }, 1000);
 }
 
 function stopAutoPauseMonitor() {
@@ -724,6 +858,7 @@ function resetAutoPauseState() {
     autoPauseAnchor = null;
     autoPauseLastPosition = null;
     autoPauseLastMovementAt = null;
+    autoPauseLastSignalAt = null;
     autoPauseResumeCandidate = null;
 }
 
@@ -857,7 +992,10 @@ function startRecording(activityType, indoor = false) {
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
     isPaused = false;
-    if (recordingIndoor) autoPauseLastMovementAt = Date.now();
+    if (recordingIndoor) {
+        autoPauseLastMovementAt = Date.now();
+        autoPauseLastSignalAt = autoPauseLastMovementAt;
+    }
     startedAt = new Date().toISOString();
     segStart = Date.now();
     if (typeof createRecordingTimeTracker === 'function') recordingTimeTracker = createRecordingTimeTracker(null, Date.parse(startedAt));
@@ -869,6 +1007,7 @@ function startRecording(activityType, indoor = false) {
     clearLastRideMapPreview();
     setBtnState('recording');
     startTimers();
+    startAutoPauseMonitor();
     startRideAdvisories();
     following = true;
     updateCenterBtn();
@@ -925,7 +1064,7 @@ function pauseRecording(automatic = false) {
     if (automatic) toast(`Pausa automática: sin movimiento durante ${AUTO_PAUSE_AFTER_MS / 1000} segundos.`);
 }
 
-function resumeRecording(automatic = false, position = null) {
+function resumeRecording(automatic = false, position = null, signalTimestamp = null) {
     if (appExitInProgress) return false;
     unlockOffRouteSound();
     isPaused = false;
@@ -936,7 +1075,11 @@ function resumeRecording(automatic = false, position = null) {
     resumeBreak = !automatic; // la pausa automática mantiene el track unido; la manual inicia otro tramo
     autoPauseAnchor = position;
     autoPauseLastPosition = position;
-    autoPauseLastMovementAt = recordingIndoor || position ? Date.now() : null;
+    const activityTimestamp = recordingIndoor || position
+        ? (Number.isFinite(signalTimestamp) ? signalTimestamp : Date.now())
+        : null;
+    autoPauseLastMovementAt = activityTimestamp;
+    autoPauseLastSignalAt = activityTimestamp;
     autoPauseResumeCandidate = null;
     setBtnState('recording');
     if (!automatic && navigator.vibrate && localStorage.getItem('mtb_pro_recording_haptics') !== '0') navigator.vibrate([40, 30, 55]);
@@ -1519,8 +1662,22 @@ function scheduleDraftSave(delay = DRAFT_SAVE_DEBOUNCE_MS) {
 }
 
 async function recordingCommitNativeGpsCheckpoint(sessionId, sequence) {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) return false;
+    if (!isRecording && sessionId === navigationNativeGpsSessionId) {
+        if (sequence < navigationNativeGpsLastSequence) return false;
+        try {
+            localStorage.setItem(NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY, JSON.stringify({
+                sessionId,
+                sequence
+            }));
+        } catch (error) {
+            console.warn('No se pudo guardar el checkpoint de navegación GPS:', error);
+            return false;
+        }
+        navigationNativeGpsLastSequence = sequence;
+        return true;
+    }
     if (!isRecording || sessionId !== recordingNativeGpsSessionId
-        || !Number.isSafeInteger(sequence) || sequence < 0
         || sequence < recordingNativeGpsLastSequence) return false;
 
     recordingNativeGpsPendingSequence = Math.max(
@@ -1853,6 +2010,7 @@ async function maybeRestoreDraft() {
                 // have no owner and must not remain indefinitely on the device.
                 await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
             }
+            clearNavigationNativeGpsSession();
             return;
         }
         recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'
