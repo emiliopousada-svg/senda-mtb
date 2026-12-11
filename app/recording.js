@@ -885,7 +885,13 @@ function pauseRecording(automatic = false) {
     stopRideAdvisories();
     releaseWake();
     if (!automatic && !followedRoute) {
-        stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
+        const stoppingGps = stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
+        if (stoppingGps && typeof stoppingGps.catch === 'function') {
+            stoppingGps.catch(error => {
+                console.warn('No se pudo pausar el GPS al detener la grabación:', error);
+                toast('No se pudo detener correctamente el GPS. La grabación permanece guardada.', 7000);
+            });
+        }
     } else if (autoPauseLastPosition) {
         autoPauseAnchor = autoPauseLastPosition;
         autoPauseResumeCandidate = null;
