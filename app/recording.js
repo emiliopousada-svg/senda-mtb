@@ -438,11 +438,21 @@ async function beginTracking(showToast, useGps = true) {
     catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
     if (ok) {
         if (showToast) {
-            toast(gpsBackgroundService && gpsBackgroundService.isActive()
-                ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
-                : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
+            const nativeActive = nativeGpsRecordingSessionAvailable()
+                && window.MtbNativeGps.isActive();
+            toast(nativeActive
+                ? 'GPS Android nativo activo: puedes bloquear la pantalla.'
+                : gpsBackgroundService && gpsBackgroundService.isActive()
+                    ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
+                    : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
         }
         return true;
+    }
+    if (nativeGpsRecordingSessionAvailable()) {
+        if (showToast) {
+            toast('No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+        }
+        return false;
     }
     if (showToast) {
         toast('wakeLock' in navigator
@@ -454,8 +464,13 @@ async function beginTracking(showToast, useGps = true) {
 
 function startTrackingSafely(showToast, useGps, operation) {
     beginTracking(showToast, useGps).then(started => {
-        if (!started && useGps && isRecording && !isPaused && !appExitInProgress
-            && !(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
+        if (started || !useGps || !isRecording || isPaused || appExitInProgress) return;
+        if (nativeGpsRecordingSessionAvailable()) {
+            // No arrancar el watcher antiguo en paralelo si falla el servicio nativo.
+            pauseRecording();
+            return;
+        }
+        if (!(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
             scheduleBgWatcherRecovery();
             notifyBgTrackingInterrupted();
         }
@@ -463,6 +478,11 @@ function startTrackingSafely(showToast, useGps, operation) {
         console.error(`No se pudo ${operation} el seguimiento GPS:`, error);
         if (!useGps || !isRecording || isPaused || appExitInProgress
             || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
+        if (nativeGpsRecordingSessionAvailable()) {
+            toast(`No se pudo iniciar el GPS nativo: ${error.message || 'error del servicio'}.`, 7000);
+            pauseRecording();
+            return;
+        }
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
         scheduleBgWatcherRecovery();
         notifyBgTrackingInterrupted();
