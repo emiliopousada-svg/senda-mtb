@@ -914,12 +914,8 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
             };
         },
         onPosition(position) {
-            const nativeGps = window.MtbNativeGps;
-            if (nativeGps && nativeGps.isPauseTransition()
-                && typeof isRecording !== 'undefined' && isRecording
-                && isPaused && !autoPaused) {
-                position.nativeReplayDuringPause = true;
-            }
+            // The bridge tags only queued fixes that the caller explicitly asked
+            // to replay into a manually paused recording.
             onPos(position);
         },
         onCheckpoint(sessionId, sequence) {
