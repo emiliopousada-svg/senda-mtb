@@ -1821,6 +1821,7 @@ async function hydrateDraft(d) {
 
 async function maybeRestoreDraft() {
     let d;
+    let nativeGpsRecoveryMode = null;
     try {
         d = await DB.kvGet('draft');
         if (!d) {
@@ -1839,6 +1840,10 @@ async function maybeRestoreDraft() {
         recordingNativeGpsPendingSequence = null;
         if (recordingNativeGpsSessionId && typeof window !== 'undefined'
             && window.MtbNativeGps && window.MtbNativeGps.isAvailable()) {
+            const nativeStatus = await window.MtbNativeGps.getStatus();
+            if (nativeStatus && nativeStatus.sessionId === recordingNativeGpsSessionId) {
+                nativeGpsRecoveryMode = nativeStatus.mode;
+            }
             await window.MtbNativeGps.pauseSession(recordingNativeGpsSessionId);
         }
         d = await hydrateDraft(d);
@@ -1878,7 +1883,7 @@ async function maybeRestoreDraft() {
             try {
                 await window.MtbNativeGps.flush({
                     sessionId: recordingNativeGpsSessionId,
-                    recordWhilePaused: true
+                    recordWhilePaused: nativeGpsRecoveryMode !== 'following'
                 });
                 if (!await saveDraft()) throw new Error('No se pudo guardar la cola GPS recuperada.');
             } catch (error) {
