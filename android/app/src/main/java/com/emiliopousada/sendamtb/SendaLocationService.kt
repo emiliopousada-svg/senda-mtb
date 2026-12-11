@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
@@ -32,14 +34,18 @@ class SendaLocationService : Service() {
     }
 
     private lateinit var store: SendaLocationStore
+    private lateinit var locationThread: HandlerThread
+    private lateinit var locationHandler: Handler
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
-    private var activeSessionId: String? = null
+    @Volatile private var activeSessionId: String? = null
     private var locationCallback: LocationCallback? = null
     private var foregroundStarted = false
 
     override fun onCreate() {
         super.onCreate()
         store = SendaLocationStore(applicationContext)
+        locationThread = HandlerThread("SendaGpsStorage").apply { start() }
+        locationHandler = Handler(locationThread.looper)
         createNotificationChannel()
     }
 
@@ -161,7 +167,7 @@ class SendaLocationService : Service() {
         }
         locationCallback = callback
         try {
-            fused.requestLocationUpdates(request, callback, mainLooper)
+            fused.requestLocationUpdates(request, callback, locationHandler)
                 .addOnFailureListener { error ->
                     val id = activeSessionId ?: return@addOnFailureListener
                     failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
@@ -221,6 +227,7 @@ class SendaLocationService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             foregroundStarted = false
         }
+        if (::locationThread.isInitialized) locationThread.quitSafely()
         super.onDestroy()
     }
 
