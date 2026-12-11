@@ -39,10 +39,10 @@ class SendaLocationPlugin : Plugin() {
             return
         }
 
-        val store = SendaLocationStore(context)
+        val store = SendaLocationStore(getContext())
         try {
             store.activateSession(sessionId, mode)
-            val intent = Intent(context, SendaLocationService::class.java).apply {
+            val intent = Intent(getContext(), SendaLocationService::class.java).apply {
                 action = SendaLocationService.ACTION_START
                 putExtra(SendaLocationService.EXTRA_SESSION_ID, sessionId)
                 putExtra(SendaLocationService.EXTRA_MODE, mode)
@@ -65,7 +65,7 @@ class SendaLocationPlugin : Plugin() {
             call.reject("Los datos del modo GPS no son válidos.")
             return
         }
-        val store = SendaLocationStore(context)
+        val store = SendaLocationStore(getContext())
         val active = store.getActiveSession()
         if (active?.sessionId != sessionId) {
             call.reject("La sesión GPS indicada no está activa.")
@@ -73,7 +73,7 @@ class SendaLocationPlugin : Plugin() {
         }
         try {
             store.updateSession(sessionId, mode, paused)
-            val intent = Intent(context, SendaLocationService::class.java).apply {
+            val intent = Intent(getContext(), SendaLocationService::class.java).apply {
                 action = SendaLocationService.ACTION_UPDATE
                 putExtra(SendaLocationService.EXTRA_SESSION_ID, sessionId)
                 putExtra(SendaLocationService.EXTRA_MODE, mode)
@@ -93,20 +93,20 @@ class SendaLocationPlugin : Plugin() {
             call.reject("Falta el identificador de sesión GPS.")
             return
         }
-        val store = SendaLocationStore(context)
+        val store = SendaLocationStore(getContext())
         val active = store.getActiveSession()
         if (active != null && active.sessionId != sessionId) {
             call.reject("La sesión GPS activa no coincide con la solicitada.")
             return
         }
         store.markInactive(sessionId)
-        val stopped = context.stopService(Intent(context, SendaLocationService::class.java))
+        val stopped = getContext().stopService(Intent(getContext(), SendaLocationService::class.java))
         call.resolve(JSObject().put("stopped", true).put("serviceWasRunning", stopped))
     }
 
     @PluginMethod
     fun getStatus(call: PluginCall) {
-        val store = SendaLocationStore(context)
+        val store = SendaLocationStore(getContext())
         val session = store.getActiveSession() ?: store.getLatestSession()
         val response = JSObject()
         response.put("active", session?.active ?: false)
@@ -127,13 +127,13 @@ class SendaLocationPlugin : Plugin() {
             call.reject("Falta el identificador de sesión GPS.")
             return
         }
-        val afterSequence = call.getLong("afterSequence") ?: 0L
+        val afterSequence = (call.data.opt("afterSequence") as? Number)?.toLong() ?: 0L
         if (afterSequence < 0L) {
             call.reject("La secuencia solicitada no es válida.")
             return
         }
         val limit = (call.getInt("limit") ?: 250).coerceIn(1, 1000)
-        val store = SendaLocationStore(context)
+        val store = SendaLocationStore(getContext())
         val events = store.pendingEvents(sessionId, afterSequence, limit)
         val array = JSArray()
         events.forEach { event ->
@@ -164,31 +164,31 @@ class SendaLocationPlugin : Plugin() {
     @PluginMethod
     fun acknowledgeEvents(call: PluginCall) {
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
-        val throughSequence = call.getLong("throughSequence")
+        val throughSequence = (call.data.opt("throughSequence") as? Number)?.toLong()
         if (sessionId.isBlank() || throughSequence == null || throughSequence < 0L) {
             call.reject("La confirmación de posiciones no es válida.")
             return
         }
-        val deleted = SendaLocationStore(context).acknowledge(sessionId, throughSequence)
+        val deleted = SendaLocationStore(getContext()).acknowledge(sessionId, throughSequence)
         call.resolve(JSObject().put("acknowledged", deleted).put("throughSequence", throughSequence))
     }
 
     private fun startService(intent: Intent) {
         if (Build.VERSION.SDK_INT >= 26) {
-            ContextCompat.startForegroundService(context, intent)
+            ContextCompat.startForegroundService(getContext(), intent)
         } else {
-            context.startService(intent)
+            getContext().startService(intent)
         }
     }
 
     private fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
+            getContext(), Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun isLocationEnabled(): Boolean {
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        val manager = getContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
         return try {
             if (Build.VERSION.SDK_INT >= 28) manager.isLocationEnabled
             else manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
