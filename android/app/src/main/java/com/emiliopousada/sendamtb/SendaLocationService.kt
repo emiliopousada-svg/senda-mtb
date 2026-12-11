@@ -127,9 +127,7 @@ class SendaLocationService : Service() {
         if (locationCallback != null) return
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
+        if (!fine) {
             failSession(session.sessionId, "Falta el permiso de ubicación.")
             return
         }
@@ -153,8 +151,7 @@ class SendaLocationService : Service() {
                     if (!saved) {
                         val current = store.getSession(id)
                         if (current?.lastError != null) {
-                            stopLocationUpdates()
-                            updateNotification("GPS detenido: " + current.lastError)
+                            failSession(id, current.lastError)
                         }
                         return
                     }
