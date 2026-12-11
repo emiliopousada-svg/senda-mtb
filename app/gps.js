@@ -25,6 +25,7 @@ const GPS_ROUTE_RENDER_BATCH_SIZE = 1000;
 function gpsNativeRecordingShouldOwnLocation() {
     const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
     return Boolean(nativeGps && nativeGps.isAvailable()
+        && typeof recordingNativeGpsSessionId === 'string' && recordingNativeGpsSessionId
         && typeof isRecording !== 'undefined' && isRecording
         && !(typeof recordingIndoor !== 'undefined' && recordingIndoor)
         && (!isPaused || autoPaused || followedRoute));
@@ -534,6 +535,10 @@ function requestCurrentGpsFix() {
 
 function startGps(force = false) {
     if (gpsAppExitPrepared) return;
+    if (gpsNativeRecordingShouldOwnLocation()) {
+        clearGpsWatch();
+        return;
+    }
     if (!navigator.geolocation) { toast('Este dispositivo no tiene geolocalización'); return; }
     if (gpsBackgroundIsActive()) {
         clearGpsWatch();
