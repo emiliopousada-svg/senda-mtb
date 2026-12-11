@@ -36,6 +36,16 @@ if (panel && Capacitor.getPlatform() === 'android') {
         return Number.isFinite(number) ? number.toFixed(digits) : '—';
     };
 
+    function createDiagnosticSessionId() {
+        const cryptoApi = globalThis.crypto;
+        if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+            throw new Error('El navegador no dispone de un generador criptográfico para crear la sesión GPS de diagnóstico.');
+        }
+        const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+        const token = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+        return `gps-debug-${Date.now()}-${token}`;
+    }
+
     function updateControls() {
         const active = Boolean(state?.active);
         startButton.hidden = active;
@@ -120,7 +130,7 @@ if (panel && Capacitor.getPlatform() === 'android') {
 
     startButton.addEventListener('click', () => runAction(async () => {
         if (state?.active) return;
-        sessionId = `gps-debug-${Date.now()}-${Math.floor(Math.random() * 1_000_000_000)}`;
+        sessionId = createDiagnosticSessionId();
         const result = await NativeGps.start({ sessionId, mode: 'recording' });
         if (!result?.accepted) throw new Error('Android no ha aceptado el inicio del GPS nativo.');
         showMessage('Inicio solicitado. Comprobando el servicio y la recepción de posiciones…');
