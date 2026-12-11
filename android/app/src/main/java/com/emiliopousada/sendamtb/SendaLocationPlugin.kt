@@ -185,8 +185,8 @@ class SendaLocationPlugin : Plugin() {
     }
 
     private fun isDebuggableBuild(): Boolean {
-        return getContext().applicationInfo.flags and
-            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        return (getContext().applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
     private fun requireDebugBuild(call: PluginCall): Boolean {
