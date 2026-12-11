@@ -217,6 +217,7 @@ const CORE_BUNDLE_SCRIPTS = [
   'app/offline-route-graphs.js',
   'app/map.js',
   'app/recording-panel.js',
+  'app/native-gps.js',
   'app/route-photos.js',
   'app/account-avatar.js',
   'app/gps.js',
