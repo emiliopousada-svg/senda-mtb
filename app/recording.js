@@ -1192,8 +1192,7 @@ async function finishRecording() {
     if (nativeGpsRecordingSessionAvailable()) {
         await nativeGpsLifecyclePromise;
         await window.MtbNativeGps.flush({
-            sessionId: recordingNativeGpsSessionId,
-            recordWhilePaused: !wasPaused
+            sessionId: recordingNativeGpsSessionId
         });
         if (!await saveDraft()) throw new Error('No se pudo guardar la última posición GPS antes de finalizar.');
     }
