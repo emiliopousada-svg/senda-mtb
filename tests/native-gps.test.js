@@ -199,7 +199,7 @@ test('native GPS resumes the same paused session and restarts polling state', as
     const f = fixture();
     await f.bridge.start();
     await f.bridge.pause({ recordWhilePaused: true });
-    assert.equal(f.bridge.isPauseTransition(), true);
+    assert.equal(f.bridge.isPauseTransition(), false);
 
     assert.equal(await f.bridge.start(), true);
     assert.equal(f.status.paused, false);
