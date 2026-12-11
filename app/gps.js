@@ -22,9 +22,19 @@ const GPS_FOLLOW_OPTIONS = { enableHighAccuracy: true, maximumAge: 1000, timeout
 const GPS_RECENTER_ACCURACY_M = 100;
 const GPS_VISUAL_UPDATE_INTERVAL_MS = 1000;
 const GPS_ROUTE_RENDER_BATCH_SIZE = 1000;
+function gpsNativeRecordingShouldOwnLocation() {
+    const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
+    return Boolean(nativeGps && nativeGps.isAvailable()
+        && typeof isRecording !== 'undefined' && isRecording
+        && !(typeof recordingIndoor !== 'undefined' && recordingIndoor)
+        && (!isPaused || autoPaused || followedRoute));
+}
+
 function gpsBackgroundIsActive() {
     const service = typeof window !== 'undefined' && window.MtbGpsBackground;
-    return !!(service && service.isActive());
+    const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
+    return Boolean(service && service.isActive())
+        || Boolean(nativeGps && nativeGps.isActive() && !nativeGps.isPaused());
 }
 
 let gpsWatchId = null, gpsRetryTimer = null, gpsRetryDelay = 2000;
@@ -75,6 +85,16 @@ function gpsCheckLocationServices() {
 }
 
 async function gpsInitializeAtStartup() {
+    const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+    if (nativeGps && nativeGps.isAvailable()) {
+        try {
+            // Si Android restauró un servicio tras reiniciar el proceso, se pausa
+            // hasta que el borrador local se recupere explícitamente.
+            await nativeGps.pauseExisting();
+        } catch (error) {
+            console.warn('No se pudo pausar la sesión GPS nativa recuperada:', error);
+        }
+    }
     if (!gpsLocationSettingsPlugin()) {
         startGps();
         return;
@@ -558,6 +578,15 @@ async function resumeGpsAfterForeground() {
     if (gpsAppExitPrepared || document.visibilityState === 'hidden' || gpsResumeCheckPending) return;
     gpsResumeCheckPending = true;
     try {
+        if (gpsNativeRecordingShouldOwnLocation()) {
+            const nativeGps = window.MtbNativeGps;
+            await nativeGps.start({
+                mode: followedRoute && isPaused ? 'following' : 'recording',
+                paused: false
+            });
+            await nativeGps.flush();
+            return;
+        }
         if (navigator.permissions && navigator.permissions.query) {
             const permission = await navigator.permissions.query({ name: 'geolocation' });
             if (gpsAppExitPrepared) return;
@@ -777,7 +806,9 @@ function onPos(pos) {
     const gpsSpeed = resolveGpsSpeedKmh(speed, calculatedGpsSpeed, nativeSpeedIsValid);
     lastGpsSpeedKmh = Number.isFinite(gpsSpeed) ? gpsSpeed : 0;
     let kmh = preferredSpeedKmh(gpsSpeed, now);
-    if (isPaused || kmh < 0.5) kmh = 0;
+    const nativeReplayDuringPause = pos.nativeReplayDuringPause === true
+        && isRecording && isPaused && !autoPaused;
+    if ((isPaused && !nativeReplayDuringPause) || kmh < 0.5) kmh = 0;
 
     const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
     if (isRecording && !isPaused && !indoorRecording && typeof recordingObserveSpeed === 'function'
@@ -799,7 +830,7 @@ function onPos(pos) {
     const visualState = { ll, speedKmh: lastGpsSpeedKmh, heading: visualHeading, followedMatch, accuracy };
     scheduleGpsVisualUpdate(visualState);
 
-    if (!isRecording || isPaused || indoorRecording) return;
+    if (!isRecording || (isPaused && !nativeReplayDuringPause) || indoorRecording) return;
 
     if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > GPS_MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
     publishMyLocation();
@@ -852,6 +883,52 @@ function onPos(pos) {
     lastAccepted = { ll, t };
     scheduleDraftSave();
 
+}
+
+// En Android, una grabación outdoor usa SendaLocation como único proveedor GPS.
+// La lógica de puntos, filtros, navegación y métricas permanece en onPos().
+if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function') {
+    window.MtbNativeGps = createNativeGpsBridge({
+        getPlugin() {
+            const capacitor = window.Capacitor;
+            if (!capacitor || typeof capacitor.isNativePlatform !== 'function'
+                || !capacitor.isNativePlatform()) return null;
+            const platform = typeof capacitor.getPlatform === 'function'
+                ? capacitor.getPlatform() : capacitor.platform;
+            if (platform !== 'android') return null;
+            return capacitor.Plugins && capacitor.Plugins.SendaLocation || null;
+        },
+        getSession() {
+            if (typeof recordingNativeGpsSessionId !== 'string' || !recordingNativeGpsSessionId) return null;
+            return {
+                sessionId: recordingNativeGpsSessionId,
+                lastSequence: Number.isSafeInteger(recordingNativeGpsLastSequence)
+                    ? recordingNativeGpsLastSequence : 0
+            };
+        },
+        onPosition(position) {
+            const nativeGps = window.MtbNativeGps;
+            if (nativeGps && nativeGps.isPauseTransition()
+                && typeof isRecording !== 'undefined' && isRecording
+                && isPaused && !autoPaused) {
+                position.nativeReplayDuringPause = true;
+            }
+            onPos(position);
+        },
+        onCheckpoint(sessionId, sequence) {
+            if (typeof recordingCommitNativeGpsCheckpoint !== 'function') return false;
+            return recordingCommitNativeGpsCheckpoint(sessionId, sequence);
+        },
+        isVisible() {
+            return typeof document === 'undefined' || document.visibilityState === 'visible';
+        },
+        onError(error) {
+            console.warn('GPS nativo SENDA:', error);
+            if (typeof toast === 'function') {
+                toast('El GPS nativo necesita recuperarse. Las posiciones pendientes permanecen guardadas.', 6000);
+            }
+        }
+    });
 }
 
 // ============================================================
