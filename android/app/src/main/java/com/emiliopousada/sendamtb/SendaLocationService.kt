@@ -210,9 +210,13 @@ class SendaLocationService : Service() {
                         false
                     }
                     if (!saved) {
-                        val current = store.getSession(id)
-                        if (current?.lastError != null) {
-                            failSession(id, current.lastError)
+                        val errorMessage = store.getSession(id)?.lastError
+                        if (!errorMessage.isNullOrBlank()) {
+                            mainHandler.post {
+                                if (!stopping && activeSessionId == id) {
+                                    failSession(id, errorMessage)
+                                }
+                            }
                         }
                         return
                     }
