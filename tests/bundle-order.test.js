@@ -44,6 +44,7 @@ test('core bundle preserves critical script dependencies', () => {
         ['lib/app-state.js', 'app/state.js'],
         ['lib/sync-outbox.js', 'app/sync-outbox.js'],
         ['app/storage.js', 'app/gps.js'],
+        ['app/native-gps.js', 'app/gps.js'],
         ['app/gps.js', 'app/gps-background.js'],
         ['app/gps-background.js', 'app/recording.js'],
         ['app/statistics-engine.js', 'app/stats.js'],
