@@ -162,6 +162,8 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 4. `assembleDebug`: compilación APK Android correcta.
 5. El APK debug se publicó como artefacto `senda-mtb-debug-apk` en la ejecución [GitHub Actions #48826125899](https://github.com/emiliopousada-svg/senda-mtb/actions/runs/48826125899).
 
+El artefacto generado es una APK **debug** de `0.2.124-debug`, con identificador Android diferenciado (`.debug`) y configuración del workflow apuntando a *staging*. No es una APK release firmada ni debe sustituir la versión de producción.
+
 **Validación todavía pendiente:**
 1. Ejecutar `connectedDebugAndroidTest`; los tests instrumentados SQLite están en el repositorio, pero el workflow CI actual no los ejecuta.
 2. Probar en móvil real la continuidad con pantalla bloqueada, silencio GPS de 45 segundos y recuperación, pausa/reanudación, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
