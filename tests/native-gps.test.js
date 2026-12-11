@@ -236,6 +236,22 @@ test('native GPS automatic resume from onPosition does not deadlock an active dr
     assert.equal(f.saved.get('ride-1'), 1);
 });
 
+test('native GPS route following while a recording is manually paused does not tag fixes as recording points', async () => {
+    const f = fixture();
+    await f.bridge.start();
+    await f.bridge.pause({ recordWhilePaused: false });
+    f.addEvent(1);
+
+    assert.equal(await f.bridge.start({
+        mode: 'following',
+        recordWhilePaused: false
+    }), true);
+
+    const position = f.calls.find(call => call[0] === 'position' && call[1] === 1);
+    assert.ok(position);
+    assert.equal(position[2].nativeReplayDuringPause, undefined);
+});
+
 test('native GPS discards a session only after stopping its service and without replaying queued points', async () => {
     const f = fixture();
     await f.bridge.start();
