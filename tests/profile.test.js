@@ -40,18 +40,26 @@ test('opening the garage from profile waits for its lazy-loaded tools domain', a
         currentPage: 4,
         loadAppDomain(domain) {
             assert.equal(domain, 'tools');
-            return toolsLoaded;
+            return toolsLoaded.then(() => {
+                context.toolsOpenWorkspace = id => {
+                    assert.equal(id, 'garage-workspace');
+                    openGarageCalls++;
+                };
+            });
         },
         console: { error() {} },
         toast() {}
     });
     context.goToPage = page => { context.currentPage = page; };
+    context.garageOpenWorkspace = () => {
+        assert.equal(typeof context.toolsOpenWorkspace, 'function');
+        context.toolsOpenWorkspace('garage-workspace');
+    };
     vm.runInContext(fs.readFileSync(path.join(root, 'app', 'profile.js'), 'utf8'), context);
 
     button.click();
     assert.equal(context.currentPage, 7);
     assert.equal(openGarageCalls, 0);
-    context.garageOpenWorkspace = () => { openGarageCalls++; };
     resolveTools();
     await toolsLoaded;
     await Promise.resolve();

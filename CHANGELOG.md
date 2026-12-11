@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.126] - 2026-12-11
+
+### Mejorado
+- Planificador offline: en rutas punto a punto, el punto marcado en el mapa define el rumbo y la distancia objetivo se calcula desde la posición GPS de salida.
+- Rutas circulares: fija la salida y llegada en la misma ubicación y compara variantes para reducir tramos repetidos.
+- GPS en segundo plano: recupera fallos al iniciar o mantener el watcher y conserva el modo de navegación al seguir una ruta durante actividades indoor.
+- Perfil: espera a que se cargue el dominio del garaje antes de abrirlo.
+- Grabación: informa de los fallos al limpiar el borrador después de guardar una actividad.
+
+### Pruebas
+- Añade regresiones para rumbo y distancia de rutas punto a punto, cierre de rutas circulares y reducción de solapamientos.
+- Suite automatizada completa y sincronización Capacitor Android correctas.
+
 ## [0.2.125] - 2026-12-11
 
 ### Mejorado

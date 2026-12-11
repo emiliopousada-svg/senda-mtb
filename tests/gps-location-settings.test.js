@@ -317,7 +317,8 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
             resolveGpsSpeedKmh,
             preferredSpeedKmh: () => 0,
             scheduleGpsVisualUpdate() {},
-            updateAutoPauseMovement: (position, fixAccuracy) => autoPauseFixes.push([position, fixAccuracy]),
+            updateAutoPauseMovement: (position, fixAccuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) =>
+                autoPauseFixes.push([position, fixAccuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid]),
             updateAutoPauseResume() {},
             dist: () => 0,
             geoDist: (from, to) => {
@@ -337,7 +338,7 @@ test('auto-pause considers valid 20–30 m GPS fixes but rejects fixes worse tha
         return autoPauseFixes;
     }
 
-    assert.equal(processAccuracy(25).length, 1);
+    assert.deepEqual(processAccuracy(25)[0].slice(1), [25, 2000, 0, true]);
     assert.equal(processAccuracy(31).length, 0);
 });
 

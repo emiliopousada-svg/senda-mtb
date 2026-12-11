@@ -208,6 +208,70 @@ test('background GPS does not start when the app is idle without a followed rout
     assert.equal(fixture.calls.some(([name]) => name === 'addWatcher'), false);
 });
 
+test('auto-paused outdoor recording keeps the watcher watchdog and recovery active', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    await fixture.service.start();
+
+    fixture.state.paused = true;
+    fixture.state.autoPaused = true;
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    assert.deepEqual(fixture.timerDelays, [2000]);
+    await fixture.runNextTimer();
+
+    assert.equal(fixture.service.isActive(), true);
+    const settings = fixture.calls
+        .filter(([name]) => name === 'addWatcher')
+        .map(([, value]) => value);
+    assert.deepEqual(settings.map(value => value.distanceFilter), [0, 0]);
+    assert.match(settings[1].backgroundMessage, /Grabando/);
+});
+
+test('manual pause does not schedule GPS recovery without route following', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    await fixture.service.start();
+
+    fixture.state.paused = true;
+    fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
+
+    assert.deepEqual(fixture.timerDelays, []);
+});
+
+test('indoor recording that follows a route uses navigation watcher settings', async () => {
+    const fixture = backgroundGpsFixture();
+    fixture.state.recording = true;
+    fixture.state.indoor = true;
+    fixture.state.followingRoute = true;
+
+    assert.equal(await fixture.service.start(), true);
+    const settings = fixture.calls
+        .filter(([name]) => name === 'addWatcher')
+        .map(([, value]) => value);
+    assert.equal(settings.length, 1);
+    assert.equal(settings[0].distanceFilter, 6);
+    assert.match(settings[0].backgroundMessage, /Siguiendo/);
+});
+
+test('failed route-only watcher startup schedules bounded recovery', async () => {
+    let attempts = 0;
+    const fixture = backgroundGpsFixture({
+        async addWatcher() {
+            if (++attempts === 1) throw new Error('native start failed');
+            return `watcher-${attempts}`;
+        }
+    });
+    fixture.state.followingRoute = true;
+
+    assert.equal(await fixture.service.start(), false);
+    assert.deepEqual(fixture.timerDelays, [2000]);
+    await fixture.runNextTimer();
+
+    assert.equal(fixture.service.isActive(), true);
+    assert.equal(attempts, 2);
+});
+
 test('background watcher start is blocked during safe app exit', async () => {
     const fixture = backgroundGpsFixture();
     fixture.state.appExiting = true;

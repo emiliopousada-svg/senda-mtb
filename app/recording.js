@@ -1505,7 +1505,7 @@ async function finishRecording() {
             isRecording = false;
             isPaused = false;
             recordingIndoor = false;
-            await runCleanup('borrar el borrador', clearDraft);
+            await runCleanup('borrar el borrador', () => clearDraft({ throwOnError: true }));
             await runCleanup('desconectar los sensores Bluetooth', async () => {
                 if (typeof sensorsDisconnectForIdle === 'function') await sensorsDisconnectForIdle();
             });
@@ -1789,7 +1789,7 @@ function persistPendingDraft() {
     return draftSavePromise;
 }
 
-async function clearDraft() {
+async function clearDraft({ throwOnError = false } = {}) {
     clearTimeout(draftSaveTimer);
     draftSaveTimer = null;
     clearTimeout(draftSaveMaxWaitTimer);
@@ -1797,6 +1797,8 @@ async function clearDraft() {
     if (draftSavePromise) {
         const saved = await draftSavePromise;
         if (saved === false) {
+            const error = new Error('No se pudo guardar la última posición GPS antes de borrar el borrador.');
+            if (throwOnError) throw error;
             toast('No se ha borrado el borrador porque no se pudo guardar la última posición GPS.', 7000);
             return false;
         }
@@ -1809,6 +1811,7 @@ async function clearDraft() {
             await window.MtbNativeGps.discardSession(recordingNativeGpsSessionId);
         } catch (error) {
             console.warn('No se pudo cerrar la sesión GPS nativa antes de borrar el borrador:', error);
+            if (throwOnError) throw error;
             toast('No se ha borrado el borrador porque el servicio GPS nativo no se pudo cerrar.', 7000);
             return false;
         }
@@ -1829,6 +1832,7 @@ async function clearDraft() {
         return true;
     } catch (error) {
         console.warn('No se pudo borrar el borrador de la ruta:', error);
+        if (throwOnError) throw error;
         return false;
     }
 }

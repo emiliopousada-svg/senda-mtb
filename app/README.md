@@ -22,6 +22,10 @@ Route photos are JPEG-reencoded and capped at 600 KB each. They are stored as ph
 
 FIT import uses the MIT-licensed `fit-file-parser` package, bundled into the offline web shell by `prepare-web.js`. Imported tracks keep valid GPS, time, altitude and heart-rate records and can be previewed, exported as GPX, followed, or converted to a recorded ride.
 
+## Offline route planner
+
+The route planner uses the current GPS position as its start and requires a downloaded regional routing graph. In point-to-point mode, the map selection defines the forward bearing; the planner adjusts the endpoint along that bearing to approach the 2–100 km target using the road/trail distance returned by the offline router. In circular mode, the route starts and ends at the same GPS coordinate. It compares two waypoint orders and prefers a route within 20% of the target with fewer repeated sections, measured by sampling the track; local trail connectivity can still make overlap unavoidable.
+
 ## Screen and GPS power use
 
 Outside an active recording, Android follows the device's normal screen timeout. During a foreground recording, the Android activity prevents the display from turning off; after five minutes without touch or keyboard input, it lowers the actual window brightness and shows a touch-to-wake layer. When the app goes to the background, the system may turn off the display while native location tracking continues. Browsers use the Screen Wake Lock API and a dark overlay where native brightness control is unavailable.

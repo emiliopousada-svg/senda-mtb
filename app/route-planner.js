@@ -29,7 +29,7 @@ function routePlannerSetDestinationPicking(active) {
         prompt.id = 'route-planner-pick-prompt';
         prompt.className = 'route-planner-pick-prompt';
         const message = document.createElement('span');
-        message.textContent = 'Toca en el mapa para elegir el destino';
+        message.textContent = 'Toca en el mapa para elegir la dirección del recorrido';
         const cancel = document.createElement('button');
         cancel.type = 'button';
         cancel.textContent = 'Cancelar';
@@ -72,14 +72,14 @@ function routePlannerSetDestination(point) {
             fillOpacity: 1
         }).addTo(map);
         if (routePlannerDestinationMarker && typeof routePlannerDestinationMarker.bindPopup === 'function') {
-            routePlannerDestinationMarker.bindPopup('Destino de la ruta');
+            routePlannerDestinationMarker.bindPopup('Dirección de referencia');
         }
     }
 
     const label = routePlannerElement('route-planner-destination');
     if (label) label.textContent = `${routePlannerDestination[0].toFixed(5)}, ${routePlannerDestination[1].toFixed(5)}`;
-    routePlannerStatus('Destino seleccionado. Ya puedes calcular la ruta.');
-    if (typeof toast === 'function') toast('Destino marcado en el mapa.', 3500);
+    routePlannerStatus('Dirección seleccionada. Ya puedes calcular la ruta.');
+    if (typeof toast === 'function') toast('Dirección marcada en el mapa.', 3500);
     if (typeof goToPage === 'function') goToPage(3);
     return true;
 }
@@ -132,6 +132,19 @@ function routePlannerOffsetPoint(origin, distanceMeters, bearingDegrees) {
     return [nextLatitude * 180 / Math.PI, nextLongitude * 180 / Math.PI];
 }
 
+function routePlannerBearing(origin, destination) {
+    const latitude1 = origin[0] * Math.PI / 180;
+    const latitude2 = destination[0] * Math.PI / 180;
+    const deltaLongitude = (destination[1] - origin[1]) * Math.PI / 180;
+    const y = Math.sin(deltaLongitude) * Math.cos(latitude2);
+    const x = Math.cos(latitude1) * Math.sin(latitude2)
+        - Math.sin(latitude1) * Math.cos(latitude2) * Math.cos(deltaLongitude);
+    if (Math.abs(x) < 1e-12 && Math.abs(y) < 1e-12) {
+        throw new Error('Elige una dirección distinta de la ubicación de salida.');
+    }
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
 async function routePlannerCalculateLeg(router, origin, destination, costing, signal) {
     const result = await router.route({
         origin: { lat: origin[0], lon: origin[1] },
@@ -148,6 +161,37 @@ async function routePlannerCalculateLeg(router, origin, destination, costing, si
     return { points, distanceMeters: Number(leg.summary.length) * 1000 };
 }
 
+async function routePlannerCalculatePointToPoint(origin, directionPoint, targetMeters, costing, signal) {
+    const bearing = routePlannerBearing(origin, directionPoint);
+    let directDistanceMeters = targetMeters / 1.5;
+    let selectedGraph = null;
+    let router = null;
+    let best = null;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const endpoint = routePlannerOffsetPoint(origin, directDistanceMeters, bearing);
+        const graph = await routePlannerFindInstalledGraph([origin, endpoint]);
+        if (selectedGraph && graph.release !== selectedGraph.release) {
+            throw new Error('La distancia objetivo cruza regiones con grafos distintos; todavía no está disponible.');
+        }
+        if (!selectedGraph) {
+            selectedGraph = graph;
+            router = await getOfflineRouteEngine(graph.manifestUrl);
+        }
+
+        const result = await routePlannerCalculateLeg(router, origin, endpoint, costing, signal);
+        if (result.distanceMeters <= 0) throw new Error('El motor offline devolvió una distancia no válida.');
+        if (!best || Math.abs(targetMeters - result.distanceMeters) < Math.abs(targetMeters - best.distanceMeters)) {
+            best = result;
+        }
+        if (result.distanceMeters >= targetMeters * 0.8 && result.distanceMeters <= targetMeters * 1.2) {
+            return result;
+        }
+        directDistanceMeters *= targetMeters / result.distanceMeters;
+    }
+    return best;
+}
+
 async function routePlannerFindInstalledGraph(points) {
     for (let index = 1; index < points.length; index++) {
         const graph = await getOfflineRoutingGraphForRoute(points[index - 1], points[index]);
@@ -161,24 +205,112 @@ async function routePlannerFindInstalledGraph(points) {
 }
 
 async function routePlannerCalculateCircular(router, origin, targetMeters, costing, signal) {
-    let radius = targetMeters / 5.2;
     let best = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-        const waypoints = [0, 120, 240].map(angle => routePlannerOffsetPoint(origin, radius, angle));
-        const points = [origin, ...waypoints, origin];
-        await routePlannerFindInstalledGraph(points);
-        const legs = [];
-        let distanceMeters = 0;
-        for (let index = 1; index < points.length; index++) {
-            const leg = await routePlannerCalculateLeg(router, points[index - 1], points[index], costing, signal);
-            legs.push(...(index === 1 ? leg.points : leg.points.slice(1)));
-            distanceMeters += leg.distanceMeters;
+    let optimizationIncomplete = false;
+    const waypointOrders = [[0, 120, 240], [0, 240, 120]];
+    for (const order of waypointOrders) {
+        let radius = targetMeters / 5.2;
+        try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const waypoints = order.map(angle => routePlannerOffsetPoint(origin, radius, angle));
+                const stops = [origin, ...waypoints, origin];
+                await routePlannerFindInstalledGraph(stops);
+                const legs = [];
+                let distanceMeters = 0;
+                for (let index = 1; index < stops.length; index++) {
+                    const leg = await routePlannerCalculateLeg(router, stops[index - 1], stops[index], costing, signal);
+                    legs.push(...(index === 1 ? leg.points : leg.points.slice(1)));
+                    distanceMeters += leg.distanceMeters;
+                }
+                if (legs.length < 2) throw new Error('El motor offline devolvió un circuito incompleto.');
+                legs[0] = [...origin];
+                legs[legs.length - 1] = [...origin];
+                const candidate = {
+                    points: legs,
+                    distanceMeters,
+                    overlapRatio: routePlannerCircularOverlapRatio(legs)
+                };
+                const candidateInRange = distanceMeters >= targetMeters * 0.8
+                    && distanceMeters <= targetMeters * 1.2;
+                const bestInRange = best && best.distanceMeters >= targetMeters * 0.8
+                    && best.distanceMeters <= targetMeters * 1.2;
+                if (!best || (candidateInRange && !bestInRange)
+                    || (candidateInRange === bestInRange
+                        && (candidateInRange
+                            ? candidate.overlapRatio < best.overlapRatio
+                                || (candidate.overlapRatio === best.overlapRatio
+                                    && Math.abs(targetMeters - distanceMeters)
+                                        < Math.abs(targetMeters - best.distanceMeters))
+                            : Math.abs(targetMeters - distanceMeters)
+                                < Math.abs(targetMeters - best.distanceMeters)))) {
+                    best = candidate;
+                }
+                if (candidateInRange) break;
+                radius *= targetMeters / Math.max(distanceMeters, 1);
+            }
+        } catch (error) {
+            if (!best || (signal && signal.aborted)) throw error;
+            optimizationIncomplete = true;
+            console.warn('No se pudo evaluar otra variante de ruta circular; se conserva la mejor disponible:', error);
         }
-        best = { points: legs, distanceMeters };
-        if (distanceMeters >= targetMeters * 0.8 && distanceMeters <= targetMeters * 1.2) break;
-        radius *= targetMeters / Math.max(distanceMeters, 1);
+        if (best && best.overlapRatio === 0
+            && best.distanceMeters >= targetMeters * 0.8
+            && best.distanceMeters <= targetMeters * 1.2) break;
     }
+    if (best && optimizationIncomplete) best.optimizationIncomplete = true;
     return best;
+}
+
+function routePlannerCircularOverlapRatio(points) {
+    const earthRadiusMeters = 6371000;
+    const sampleSpacingMeters = 20;
+    const gridSizeMeters = 20;
+    const radians = Math.PI / 180;
+    const segments = [];
+    let totalDistance = 0;
+    for (let index = 1; index < points.length; index++) {
+        const from = points[index - 1];
+        const to = points[index];
+        const latitude1 = from[0] * radians;
+        const latitude2 = to[0] * radians;
+        const deltaLatitude = latitude2 - latitude1;
+        const deltaLongitude = (to[1] - from[1]) * radians;
+        const haversine = Math.sin(deltaLatitude / 2) ** 2
+            + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2;
+        const distanceMeters = earthRadiusMeters * 2 * Math.atan2(
+            Math.sqrt(Math.min(1, haversine)),
+            Math.sqrt(Math.max(0, 1 - haversine))
+        );
+        if (!Number.isFinite(distanceMeters)) return 1;
+        segments.push({ from, to, distanceMeters });
+        totalDistance += distanceMeters;
+    }
+    if (totalDistance <= sampleSpacingMeters) return 0;
+
+    const visitedCells = new Set();
+    let totalSamples = 0;
+    let repeatedSamples = 0;
+    let travelledMeters = 0;
+    let nextSampleMeters = sampleSpacingMeters / 2;
+    const referenceLatitude = points[0][0] * radians;
+    for (const segment of segments) {
+        if (segment.distanceMeters === 0) continue;
+        while (nextSampleMeters < totalDistance - sampleSpacingMeters / 2
+            && nextSampleMeters <= travelledMeters + segment.distanceMeters) {
+            const fraction = (nextSampleMeters - travelledMeters) / segment.distanceMeters;
+            const latitude = segment.from[0] + (segment.to[0] - segment.from[0]) * fraction;
+            const longitude = segment.from[1] + (segment.to[1] - segment.from[1]) * fraction;
+            const northing = latitude * radians * earthRadiusMeters;
+            const easting = longitude * radians * earthRadiusMeters * Math.cos(referenceLatitude);
+            const cell = `${Math.floor(easting / gridSizeMeters)}:${Math.floor(northing / gridSizeMeters)}`;
+            totalSamples++;
+            if (visitedCells.has(cell)) repeatedSamples++;
+            else visitedCells.add(cell);
+            nextSampleMeters += sampleSpacingMeters;
+        }
+        travelledMeters += segment.distanceMeters;
+    }
+    return totalSamples ? repeatedSamples / totalSamples : 0;
 }
 
 
@@ -294,29 +426,40 @@ async function routePlannerCalculate() {
         const activity = routePlannerElement('route-planner-activity')?.value || 'mtb';
         const circular = routePlannerElement('route-planner-kind')?.value === 'circular';
         const costing = routePlannerBuildCosting(activity);
-        let waypoints;
+        const targetKm = Number(routePlannerElement('route-planner-distance')?.value);
+        if (!Number.isFinite(targetKm) || targetKm < 2 || targetKm > 100) {
+            throw new Error('Indica una distancia objetivo entre 2 y 100 km.');
+        }
+        const targetMeters = targetKm * 1000;
         if (circular) {
-            const targetKm = Number(routePlannerElement('route-planner-distance')?.value);
-            if (!Number.isFinite(targetKm) || targetKm < 2 || targetKm > 100) {
-                throw new Error('Indica una distancia circular entre 2 y 100 km.');
-            }
-            waypoints = [origin, routePlannerOffsetPoint(origin, targetKm * 1000 / 5.2, 0), origin];
             routePlannerStatus('Buscando un grafo offline para la zona…');
         } else {
-            if (!routePlannerDestination) throw new Error('Selecciona primero el destino en el mapa.');
-            waypoints = [origin, routePlannerDestination];
-            routePlannerStatus('Buscando un grafo offline para el recorrido…');
+            if (!routePlannerDestination) throw new Error('Selecciona primero la dirección del recorrido en el mapa.');
+            routePlannerStatus('Calculando una ruta hacia la dirección seleccionada…');
         }
-        const graph = await routePlannerFindInstalledGraph(circular
-            ? [origin, ...[0, 120, 240].map(angle => routePlannerOffsetPoint(origin, Number(routePlannerElement('route-planner-distance').value) * 1000 / 5.2, angle)), origin]
-            : waypoints);
-        const router = await getOfflineRouteEngine(graph.manifestUrl);
-        routePlannerStatus('Calculando recorrido offline…');
-        const result = circular
-            ? await routePlannerCalculateCircular(router, origin, Number(routePlannerElement('route-planner-distance').value) * 1000, costing, controller.signal)
-            : await routePlannerCalculateLeg(router, origin, routePlannerDestination, costing, controller.signal);
+        let result;
+        if (circular) {
+            const graph = await routePlannerFindInstalledGraph([
+                origin,
+                ...[0, 120, 240].map(angle => routePlannerOffsetPoint(origin, targetMeters / 5.2, angle)),
+                origin
+            ]);
+            const router = await getOfflineRouteEngine(graph.manifestUrl);
+            routePlannerStatus('Calculando recorrido offline…');
+            result = await routePlannerCalculateCircular(router, origin, targetMeters, costing, controller.signal);
+        } else {
+            result = await routePlannerCalculatePointToPoint(
+                origin,
+                routePlannerDestination,
+                targetMeters,
+                costing,
+                controller.signal
+            );
+        }
         const routeId = routePlannerShowResult(result, activity, circular);
-        routePlannerStatus('Ruta calculada en el dispositivo. Revisa el trazado antes de iniciar.');
+        routePlannerStatus(circular
+            ? `Ruta circular cerrada calculada; se eligió la variante con menos solapamiento.${result.optimizationIncomplete ? ' No se pudieron evaluar todas las variantes.' : ''} Revisa el trazado antes de iniciar.`
+            : 'Ruta calculada en el dispositivo. Revisa el trazado antes de iniciar.');
         void routePlannerUpdateDifficulty(routeId, result.points, result.distanceMeters);
     } catch (error) {
         console.error('Error al planificar la ruta:', error);
@@ -338,9 +481,7 @@ if (typeof document !== 'undefined') {
     routePlannerElement('route-planner-follow')?.addEventListener('click', routePlannerFollow);
     routePlannerElement('route-planner-kind')?.addEventListener('change', event => {
         const circular = event.target.value === 'circular';
-        const circularFields = routePlannerElement('route-planner-circular-fields');
         const pointFields = routePlannerElement('route-planner-point-fields');
-        if (circularFields) circularFields.hidden = !circular;
         if (pointFields) pointFields.hidden = circular;
     });
 }

@@ -335,10 +335,6 @@ function profileUpdateAccountStatus() {
 
 function profileOpenGarage() {
     if (typeof goToPage === 'function') goToPage(7);
-    if (typeof garageOpenWorkspace === 'function') {
-        garageOpenWorkspace();
-        return;
-    }
     if (typeof loadAppDomain !== 'function') {
         console.error('No se pudo abrir el garaje: el dominio de herramientas no está disponible.');
         return;

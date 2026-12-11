@@ -751,7 +751,7 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
     const resetStart = recordingSource.indexOf('function resetRecordingState() {');
     const resetEnd = recordingSource.indexOf('\nfunction resetCadenceDisplay()', resetStart);
     const start = recordingSource.indexOf('function draftMovingMs() {');
-    const end = recordingSource.indexOf('\nasync function clearDraft()', start);
+    const end = recordingSource.indexOf('\nasync function clearDraft(', start);
     assert.notEqual(resetStart, -1);
     assert.notEqual(resetEnd, -1);
     assert.notEqual(start, -1);
@@ -2125,6 +2125,271 @@ test('native GPS shares one service between route navigation and recording modes
         JSON.parse(JSON.stringify(automaticallyPaused.calls.find(([name]) => name === 'nativeStart')[1])),
         { mode: 'recording', paused: false, recordWhilePaused: false }
     );
+});
+
+test('automatic and manual pauses release the wake lock', () => {
+    const calls = [];
+    const context = vm.createContext({
+        AUTO_PAUSE_AFTER_MS: 20000,
+        isRecording: true,
+        isPaused: false,
+        autoPaused: false,
+        autoPauseLastMovementAt: Date.now(),
+        autoPauseLastPosition: null,
+        autoPauseAnchor: null,
+        autoPauseResumeCandidate: null,
+        recordingIndoor: false,
+        followedRoute: null,
+        segStart: null,
+        movingMs: 0,
+        recordingTimeTracker: null,
+        nativeGpsRecordingSessionAvailable: () => false,
+        resetCadenceDisplay() {},
+        resetSensorRecordingBaselines() {},
+        refreshGpsMode() {},
+        stopAutoPauseMonitor() {},
+        pauseTimers() {},
+        stopRideAdvisories() {},
+        releaseWake() { calls.push('releaseWake'); },
+        stopBgWatcher() {},
+        removeMyLiveLocation() {},
+        setBtnState() {},
+        navigator: { vibrate: null },
+        localStorage: { getItem: () => '0' },
+        $: () => ({ textContent: '' }),
+        scheduleDraftSave() {},
+        safetyRender() {},
+        toast() {}
+    });
+    const start = recordingSource.indexOf('function pauseRecording(automatic = false) {');
+    const end = recordingSource.indexOf('\nfunction resumeRecording(', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.pauseRecording(true);
+    assert.deepEqual(calls, ['releaseWake']);
+
+    calls.length = 0;
+    context.isPaused = false;
+    context.pauseRecording(false);
+    assert.deepEqual(calls, ['releaseWake']);
+});
+
+test('indoor auto-pause requires a connected wheel sensor', () => {
+    let now = 21000;
+    const calls = [];
+    let tick;
+    const context = vm.createContext({
+        AUTO_PAUSE_AFTER_MS: 20000,
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        Date: { now: () => now },
+        isRecording: true,
+        isPaused: false,
+        recordingIndoor: true,
+        autoPauseInterval: null,
+        autoPauseLastSignalAt: 1000,
+        autoPauseLastMovementAt: 1000,
+        clearInterval() {},
+        setInterval(callback) { tick = callback; return 1; },
+        pauseRecording(automatic) {
+            calls.push(['pauseRecording', automatic]);
+            this.isPaused = true;
+        }
+    });
+    const start = recordingSource.indexOf('function startAutoPauseMonitor() {');
+    const end = recordingSource.indexOf('\nfunction stopAutoPauseMonitor()', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+    context.startAutoPauseMonitor();
+
+    tick();
+    assert.deepEqual(calls, []);
+
+    context.sensorStates = { speed: { connected: true } };
+    tick();
+    assert.deepEqual(calls, [['pauseRecording', true]]);
+});
+
+test('clearDraft keeps its tolerant default but can surface deletion failures', async () => {
+    const error = new Error('storage unavailable');
+    const warnings = [];
+    const context = vm.createContext({
+        DB: { async kvClearDraft() { throw error; } },
+        clearTimeout() {},
+        console: { warn(...args) { warnings.push(args); } },
+        draftSaveTimer: null,
+        draftSaveMaxWaitTimer: null,
+        pendingDraft: null,
+        draftSavePromise: null,
+        recordingNativeGpsSessionId: null
+    });
+    const start = recordingSource.indexOf('async function clearDraft(');
+    const end = recordingSource.indexOf('\nfunction buildSegments(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.clearDraft = clearDraft;`,
+        context
+    );
+
+    await assert.doesNotReject(context.clearDraft());
+    await assert.rejects(context.clearDraft({ throwOnError: true }), error);
+    assert.equal(warnings.length, 2);
+});
+
+test('clearDraft strict mode propagates pending-save and native-session failures', async () => {
+    const discardError = new Error('native cleanup failed');
+    const context = vm.createContext({
+        clearTimeout() {},
+        console: { warn() {} },
+        toast() {},
+        draftSaveTimer: null,
+        draftSaveMaxWaitTimer: null,
+        pendingDraft: null,
+        draftSavePromise: Promise.resolve(false),
+        recordingNativeGpsSessionId: null
+    });
+    const start = recordingSource.indexOf('async function clearDraft(');
+    const end = recordingSource.indexOf('\nfunction buildSegments(', start);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.clearDraft = clearDraft;`,
+        context
+    );
+
+    assert.equal(await context.clearDraft(), false);
+    await assert.rejects(context.clearDraft({ throwOnError: true }), /última posición GPS/);
+
+    context.draftSavePromise = null;
+    context.recordingNativeGpsSessionId = 'session-1';
+    context.nativeGpsLifecyclePromise = Promise.resolve();
+    context.window = {
+        MtbNativeGps: {
+            isAvailable: () => true,
+            async discardSession() { throw discardError; }
+        }
+    };
+    assert.equal(await context.clearDraft(), false);
+    await assert.rejects(context.clearDraft({ throwOnError: true }), discardError);
+});
+
+test('automatic pause resets its movement baseline after a stale GPS gap', () => {
+    let now = 20000;
+    const context = vm.createContext({
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        Date: { now: () => now },
+        autoPauseAnchor: [42, -8],
+        autoPauseLastMovementAt: 1000,
+        autoPauseLastSignalAt: 1000,
+        autoPauseLastPosition: [42, -8],
+        dist: () => 1
+    });
+    const start = recordingSource.indexOf('function updateAutoPauseMovement(position, accuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) {');
+    const end = recordingSource.indexOf('\nfunction updateAutoPauseResume', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.updateAutoPauseMovement([42.00001, -8], 5, now - 1000);
+
+    assert.equal(context.autoPauseLastMovementAt, 19000);
+    assert.equal(context.autoPauseLastSignalAt, 19000);
+});
+
+test('slow continuous GPS speed keeps the automatic-pause movement baseline fresh', () => {
+    let now = 1000;
+    const context = vm.createContext({
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        AUTO_PAUSE_MOVEMENT_SPEED_KMH: 1.8,
+        Date: { now: () => now },
+        autoPauseAnchor: [42, -8],
+        autoPauseLastMovementAt: 1000,
+        autoPauseLastSignalAt: 1000,
+        autoPauseLastPosition: [42, -8],
+        autoPauseMovementThreshold: () => 30,
+        dist: () => 0
+    });
+    const start = recordingSource.indexOf('function updateAutoPauseMovement(position, accuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) {');
+    const end = recordingSource.indexOf('\nfunction updateAutoPauseResume', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    for (let second = 1; second <= 20; second++) {
+        now = 1000 + second * 1000;
+        context.updateAutoPauseMovement([42, -8], 20, now, 3 / 3.6, true);
+    }
+
+    assert.equal(context.autoPauseAnchor[0], 42);
+    assert.equal(context.autoPauseLastMovementAt, 21000);
+});
+
+test('derived GPS speed does not override the accuracy-based movement threshold', () => {
+    let now = 20000;
+    const context = vm.createContext({
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        AUTO_PAUSE_MOVEMENT_SPEED_KMH: 1.8,
+        Date: { now: () => now },
+        autoPauseAnchor: [42, -8],
+        autoPauseLastMovementAt: 1000,
+        autoPauseLastSignalAt: 19000,
+        autoPauseLastPosition: [42, -8],
+        autoPauseMovementThreshold: () => 30,
+        dist: () => 5
+    });
+    const start = recordingSource.indexOf('function updateAutoPauseMovement(position, accuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) {');
+    const end = recordingSource.indexOf('\nfunction updateAutoPauseResume', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.updateAutoPauseMovement([42.00005, -8], 25, now, 5, false);
+
+    assert.equal(context.autoPauseLastMovementAt, 1000);
+    assert.equal(context.autoPauseLastSignalAt, now);
+});
+
+test('automatic pause ignores stale and future GPS timestamps', () => {
+    const now = 20000;
+    const context = vm.createContext({
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        Date: { now: () => now },
+        autoPauseAnchor: [42, -8],
+        autoPauseLastMovementAt: 1000,
+        autoPauseLastSignalAt: 1000,
+        autoPauseLastPosition: [42, -8],
+        dist: () => 1
+    });
+    const start = recordingSource.indexOf('function updateAutoPauseMovement(position, accuracy, timestamp, nativeSpeedMs, nativeSpeedIsValid) {');
+    const end = recordingSource.indexOf('\nfunction updateAutoPauseResume', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.updateAutoPauseMovement([42.00001, -8], 5, now - 16000);
+    context.updateAutoPauseMovement([42.00001, -8], 5, now + 1);
+
+    assert.equal(context.autoPauseLastMovementAt, 1000);
+    assert.equal(context.autoPauseLastSignalAt, 1000);
+});
+
+test('auto-resume requires fresh, increasing GPS timestamps and confirms movement', () => {
+    let now = 20000;
+    let distance = 50;
+    const resumed = [];
+    const context = vm.createContext({
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        AUTO_RESUME_CONFIRM_MS: 5000,
+        Date: { now: () => now },
+        autoPauseAnchor: [42, -8],
+        autoPauseLastSignalAt: 1000,
+        autoPauseResumeCandidate: null,
+        autoResumeMovementThreshold: () => 20,
+        dist: () => distance,
+        resumeRecording(...args) { resumed.push(args); }
+    });
+    const start = recordingSource.indexOf('function updateAutoPauseResume(position, accuracy, timestamp) {');
+    const end = recordingSource.indexOf('\nfunction startAutoPauseMonitor()', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.updateAutoPauseResume([42.001, -8], 5, now - 16000);
+    assert.equal(context.autoPauseResumeCandidate, null);
+    context.updateAutoPauseResume([42.001, -8], 5, 15000);
+    distance = 60;
+    now = 20000;
+    context.updateAutoPauseResume([42.001, -8], 5, 20000);
+
+    assert.equal(resumed.length, 1);
+    assert.equal(resumed[0][2], 20000);
 });
 
 test('GPS recording splits long fix gaps without counting the unobserved distance', () => {
