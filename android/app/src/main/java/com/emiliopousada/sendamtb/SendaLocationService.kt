@@ -11,7 +11,10 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
@@ -30,11 +33,17 @@ class SendaLocationService : Service() {
         const val EXTRA_PAUSED = "paused"
         private const val CHANNEL_ID = "senda_native_gps"
         private const val NOTIFICATION_ID = 7312
+        private const val LOCATION_SILENCE_TIMEOUT_MS = 45_000L
     }
 
     private lateinit var store: SendaLocationStore
     private lateinit var locationThread: HandlerThread
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var locationWatchdog: Runnable? = null
+    private var locationWatchdogGeneration = 0L
+    private var lastLocationReceivedElapsedRealtime = 0L
+    private var locationSilenceWarningShown = false
     @Volatile private var activeSessionId: String? = null
     private var locationCallback: LocationCallback? = null
     private var foregroundStarted = false
@@ -108,8 +117,7 @@ class SendaLocationService : Service() {
     }
 
     private fun startAsForeground(session: SendaLocationSession) {
-        val text = if (session.paused) "GPS en pausa" else
-            if (session.mode == "recording") "Grabando tu ruta" else "Siguiendo tu ruta"
+        val text = notificationText(session)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("SENDA MTB")
@@ -141,10 +149,12 @@ class SendaLocationService : Service() {
         val previous = locationCallback
         if (previous == null) {
             if (!session.paused) startLocationUpdates(session)
+            else cancelLocationWatchdog()
             return
         }
 
         locationCallback = null
+        cancelLocationWatchdog()
         locationUpdateTransition = true
         try {
             fused.removeLocationUpdates(previous).addOnCompleteListener { task ->
@@ -190,7 +200,8 @@ class SendaLocationService : Service() {
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val id = activeSessionId ?: return
-                if (stopping) return
+                if (stopping || result.locations.isEmpty()) return
+                var storedLocation = false
                 for (location: Location in result.locations) {
                     val saved = try {
                         store.insertLocation(id, location)
@@ -205,10 +216,26 @@ class SendaLocationService : Service() {
                         }
                         return
                     }
+                    storedLocation = true
+                }
+                if (storedLocation) {
+                    mainHandler.post {
+                        if (stopping || activeSessionId != id) return@post
+                        val current = store.getSession(id) ?: return@post
+                        if (!current.active || current.paused) return@post
+                        lastLocationReceivedElapsedRealtime = SystemClock.elapsedRealtime()
+                        if (locationSilenceWarningShown) {
+                            locationSilenceWarningShown = false
+                            updateNotification(notificationText(current))
+                        }
+                        scheduleLocationWatchdog(current)
+                    }
                 }
             }
         }
         locationCallback = callback
+        lastLocationReceivedElapsedRealtime = SystemClock.elapsedRealtime()
+        scheduleLocationWatchdog(session)
         try {
             fused.requestLocationUpdates(request, callback, locationThread.looper)
                 .addOnFailureListener { error ->
@@ -220,7 +247,52 @@ class SendaLocationService : Service() {
         }
     }
 
+    private fun notificationText(session: SendaLocationSession): String =
+        if (session.paused) "GPS en pausa" else
+            if (session.mode == "recording") "Grabando tu ruta" else "Siguiendo tu ruta"
+
+    private fun cancelLocationWatchdog() {
+        locationWatchdogGeneration++
+        locationWatchdog?.let { mainHandler.removeCallbacks(it) }
+        locationWatchdog = null
+    }
+
+    private fun scheduleLocationWatchdog(session: SendaLocationSession) {
+        cancelLocationWatchdog()
+        if (stopping || !session.active || session.paused) return
+
+        val generation = locationWatchdogGeneration
+        val watchdog = object : Runnable {
+            override fun run() {
+                locationWatchdog = null
+                if (generation != locationWatchdogGeneration
+                    || stopping
+                    || activeSessionId != session.sessionId
+                    || locationCallback == null) return
+
+                val current = store.getSession(session.sessionId) ?: return
+                if (!current.active || current.paused) return
+
+                val silentFor = SystemClock.elapsedRealtime() - lastLocationReceivedElapsedRealtime
+                if (silentFor < LOCATION_SILENCE_TIMEOUT_MS) {
+                    scheduleLocationWatchdog(current)
+                    return
+                }
+
+                if (!locationSilenceWarningShown) {
+                    locationSilenceWarningShown = true
+                    updateNotification("Sin posiciones GPS; reintentando la señal.")
+                }
+                // Reconfigura el mismo servicio y la misma sesión: no crea otro proveedor GPS.
+                configureLocationUpdates(current)
+            }
+        }
+        locationWatchdog = watchdog
+        mainHandler.postDelayed(watchdog, LOCATION_SILENCE_TIMEOUT_MS)
+    }
+
     private fun stopLocationUpdates() {
+        cancelLocationWatchdog()
         pendingConfiguration = null
         val callback = locationCallback ?: return
         locationCallback = null
@@ -232,6 +304,7 @@ class SendaLocationService : Service() {
 
     private fun failSession(sessionId: String, message: String) {
         stopping = true
+        cancelLocationWatchdog()
         store.setError(sessionId, message)
         store.markInactive(sessionId)
         stopLocationUpdates()
