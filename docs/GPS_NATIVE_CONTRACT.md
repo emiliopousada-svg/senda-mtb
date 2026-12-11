@@ -1,6 +1,6 @@
 # Contrato de GPS nativo — SENDA MTB
 
-**Rama:** `feature/native-device-architecture`  
+**Rama:** `feature/native-gps-integration`  
 **Estado:** implementación nativa aislada en revisión; todavía no conectada al GPS de grabación actual.
 
 ## 1. Objetivo y límites
@@ -185,7 +185,7 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 
 ## 11. Integración de GPS nativo y robustez de grabación — 11 de diciembre de 2026
 
-La rama `feature/native-device-architecture` incorpora la primera integración entre `SendaLocation` y la grabación habitual:
+La rama `feature/native-gps-integration` incorpora la integración entre `SendaLocation` y la grabación habitual:
 
 - En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA, indoor y los estados Android que no pertenecen a la grabación outdoor.
 - El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.
@@ -195,6 +195,7 @@ La rama `feature/native-device-architecture` incorpora la primera integración e
 - Al restaurar un borrador, el servicio se pausa antes de mostrar la decisión de recuperación. Si se recupera, se reproducen las posiciones pendientes; si se descarta, se detiene y elimina la sesión local. También se limpian sesiones huérfanas cuando no existe borrador.
 - Los métodos operativos del plugin `SendaLocation` funcionan en APK release; el panel de diagnóstico conserva su restricción a builds debug.
 - Si el servicio nativo no consigue iniciarse, la aplicación no arranca simultáneamente el watcher antiguo: mantiene el borrador y pausa la grabación para evitar una falsa sensación de seguimiento.
+- `SendaLocationService` mantiene un watchdog nativo de 45 segundos basado en reloj monotónico. Si no recibe posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión, muestra el estado de recuperación en la notificación y restaura el texto normal al guardar una nueva posición. No crea un segundo proveedor ni depende de que el WebView esté visible.
 
 ### Validación pendiente antes de considerar estable la integración
 
