@@ -7,6 +7,7 @@ function createGpsBackgroundService(dependencies) {
         isAppExiting,
         isRecording,
         isPaused,
+        isAutoPaused = () => false,
         isIndoor,
         isFollowingRoute = () => false,
         maxAccuracy = 30,
@@ -48,11 +49,12 @@ function createGpsBackgroundService(dependencies) {
     const watcherCleanupIds = new Set();
 
     function currentRecordingMode() {
-        return Boolean(isRecording() && !isPaused());
+        return Boolean(isRecording() && (!isPaused() || isAutoPaused()));
     }
 
     function trackingNeedsGps() {
-        return Boolean(isFollowingRoute() || (isRecording() && !isPaused() && !isIndoor()));
+        return Boolean(isFollowingRoute()
+            || (isRecording() && (!isPaused() || isAutoPaused()) && !isIndoor()));
     }
 
     function removeWatcher(plugin, id) {

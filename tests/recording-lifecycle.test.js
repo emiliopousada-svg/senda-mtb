@@ -1964,19 +1964,167 @@ test('recording time prefers fresh wheel speed and preserves unknown recovery ti
     assert.equal(recovered.unknownMs, 6000);
 });
 
-test('automatic pause monitoring is disabled for all activities', () => {
+test('automatic pause triggers after the movement timeout only while GPS fixes are fresh', () => {
     const intervals = [];
+    const pauses = [];
+    let now = 100000;
     const context = vm.createContext({
         autoPauseInterval: 4,
+        autoPauseLastSignalAt: now - 1000,
+        autoPauseLastMovementAt: now - 20000,
+        AUTO_PAUSE_AFTER_MS: 20000,
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        isRecording: true,
+        isPaused: false,
+        recordingIndoor: false,
+        Date: { now: () => now },
         clearInterval() {},
         setInterval(callback) { intervals.push(callback); return intervals.length; }
     });
-    const start = recordingSource.indexOf('function startAutoPauseMonitor() {');
-    const end = recordingSource.indexOf('\nfunction stopAutoPauseMonitor()', start);
+    context.pauseRecording = automatic => pauses.push(automatic);
+    const start = recordingSource.indexOf('function autoPauseMovementThreshold(');
+    const end = recordingSource.indexOf('\nfunction resetAutoPauseState()', start);
     vm.runInContext(recordingSource.slice(start, end), context);
     context.startAutoPauseMonitor();
-    assert.equal(context.autoPauseInterval, null);
-    assert.equal(intervals.length, 0);
+    assert.equal(intervals.length, 1);
+    intervals[0]();
+    assert.deepEqual(pauses, [true]);
+
+    now += 16000;
+    intervals[0]();
+    assert.deepEqual(pauses, [true]);
+});
+
+test('automatic pause movement state ignores stale and out-of-order fixes', () => {
+    let now = 100000;
+    const context = vm.createContext({
+        Date: { now: () => now },
+        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
+        AUTO_PAUSE_MOVEMENT_SPEED_KMH: 1.8,
+        autoPauseAnchor: null,
+        autoPauseLastPosition: null,
+        autoPauseLastMovementAt: null,
+        autoPauseLastSignalAt: null,
+        autoPauseResumeCandidate: null,
+        dist: () => 0
+    });
+    const start = recordingSource.indexOf('function autoPauseMovementThreshold(');
+    const end = recordingSource.indexOf('\nfunction startAutoPauseMonitor()', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.updateAutoPauseMovement([42, -8], 5, now - 16000, 0, true);
+    assert.equal(context.autoPauseLastSignalAt, null);
+
+    context.updateAutoPauseMovement([42, -8], 5, now - 1000, 0, true);
+    const lastMovementAt = context.autoPauseLastMovementAt;
+    context.updateAutoPauseMovement([42, -8], 5, now - 2000, 0, true);
+    assert.equal(context.autoPauseLastSignalAt, now - 1000);
+    assert.equal(context.autoPauseLastMovementAt, lastMovementAt);
+});
+
+test('native GPS shares one service between route navigation and recording modes', async () => {
+    async function startWatcher({
+        recording = false,
+        paused = false,
+        autoPaused = false,
+        followed = true,
+        recordingSessionId = null,
+        navigationSessionId = null
+    } = {}) {
+        const calls = [];
+        let currentSessionId = navigationSessionId || recordingSessionId;
+        let context;
+        const nativeGps = {
+            isAvailable: () => true,
+            getSessionId: () => currentSessionId,
+            async getStatus() {
+                return { active: Boolean(currentSessionId), sessionId: currentSessionId };
+            },
+            async discardSession(sessionId) {
+                calls.push(['discard', sessionId]);
+                currentSessionId = null;
+                return true;
+            },
+            async start(options) {
+                calls.push(['nativeStart', options]);
+                currentSessionId = context.recordingNativeGpsSessionId
+                    || context.navigationNativeGpsSessionId;
+                return true;
+            }
+        };
+        context = vm.createContext({
+            isRecording: recording,
+            isPaused: paused,
+            autoPaused,
+            recordingIndoor: false,
+            followedRoute: followed ? { id: 'route-1' } : null,
+            recordingNativeGpsSessionId: recordingSessionId,
+            recordingNativeGpsLastSequence: 0,
+            recordingNativeGpsPendingSequence: null,
+            navigationNativeGpsSessionId: navigationSessionId,
+            navigationNativeGpsLastSequence: 0,
+            nativeGpsLifecyclePromise: Promise.resolve(),
+            gpsNativeStartPending: false,
+            appExitInProgress: false,
+            window: { MtbNativeGps: nativeGps },
+            document: { visibilityState: 'hidden' },
+            localStorage: { removeItem() {} },
+            gpsBackgroundService: {
+                async stop() { calls.push(['legacyStop']); },
+                async start() { calls.push(['legacyStart']); return true; }
+            },
+            startGps() {},
+            console: { warn() {} }
+        });
+        const start = recordingSource.indexOf('function nativeGpsRecordingSessionAvailable() {');
+        const end = recordingSource.indexOf('\nfunction clearBgWatcherRecovery()', start);
+        vm.runInContext(recordingSource.slice(start, end), context);
+        await context.startBgWatcher();
+        return { calls, context };
+    }
+
+    const navigationOnly = await startWatcher();
+    assert.ok(navigationOnly.context.navigationNativeGpsSessionId);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(navigationOnly.calls.find(([name]) => name === 'nativeStart')[1])),
+        { mode: 'following', paused: false, recordWhilePaused: false }
+    );
+    assert.equal(navigationOnly.calls.some(([name]) => name === 'legacyStart'), false);
+    const navigationSessionId = navigationOnly.context.navigationNativeGpsSessionId;
+    await navigationOnly.context.stopBgWatcher({ resumeForegroundGps: false });
+    assert.ok(navigationOnly.calls.some(([name, id]) => name === 'discard' && id === navigationSessionId));
+    assert.equal(navigationOnly.context.navigationNativeGpsSessionId, null);
+
+    const recordingAndNavigation = await startWatcher({
+        recording: true,
+        recordingSessionId: 'ride-1'
+    });
+    assert.equal(recordingAndNavigation.context.navigationNativeGpsSessionId, null);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(recordingAndNavigation.calls.find(([name]) => name === 'nativeStart')[1])),
+        { mode: 'recording', paused: false, recordWhilePaused: false }
+    );
+
+    const manuallyPaused = await startWatcher({
+        recording: true,
+        paused: true,
+        recordingSessionId: 'ride-paused'
+    });
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(manuallyPaused.calls.find(([name]) => name === 'nativeStart')[1])),
+        { mode: 'following', paused: false, recordWhilePaused: true }
+    );
+
+    const automaticallyPaused = await startWatcher({
+        recording: true,
+        paused: true,
+        autoPaused: true,
+        recordingSessionId: 'ride-auto-paused'
+    });
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(automaticallyPaused.calls.find(([name]) => name === 'nativeStart')[1])),
+        { mode: 'recording', paused: false, recordWhilePaused: false }
+    );
 });
 
 test('GPS recording splits long fix gaps without counting the unobserved distance', () => {
