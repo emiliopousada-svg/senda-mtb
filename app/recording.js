@@ -371,7 +371,7 @@ async function prepareAppExit() {
                 movingMs += Math.max(0, Date.now() - segStart);
                 segStart = null;
             }
-            const wasManuallyPaused = isPaused && !autoPaused;
+            const shouldRecordQueuedFixes = !isPaused && !autoPaused;
             if (!isPaused && nativeGpsRecordingSessionAvailable()) {
                 window.MtbNativeGps.beginPauseTransition();
             }
@@ -390,7 +390,7 @@ async function prepareAppExit() {
                 await window.MtbNativeGps.pause({
                     sessionId: recordingNativeGpsSessionId,
                     mode: 'recording',
-                    recordWhilePaused: !wasManuallyPaused
+                    recordWhilePaused: shouldRecordQueuedFixes
                 });
             }
             if (!await saveDraft()) throw new Error('No se pudo guardar el borrador de la ruta.');
