@@ -38,9 +38,13 @@ class SendaLocationService : Service() {
     @Volatile private var activeSessionId: String? = null
     private var locationCallback: LocationCallback? = null
     private var foregroundStarted = false
+    private var locationUpdateTransition = false
+    private var pendingConfiguration: SendaLocationSession? = null
+    @Volatile private var stopping = false
 
     override fun onCreate() {
         super.onCreate()
+        stopping = false
         store = SendaLocationStore(applicationContext)
         locationThread = HandlerThread("SendaGpsStorage").apply { start() }
         createNotificationChannel()
@@ -90,11 +94,11 @@ class SendaLocationService : Service() {
             return START_NOT_STICKY
         }
 
+        stopping = false
         activeSessionId = session.sessionId
         try {
             startAsForeground(session)
-            stopLocationUpdates()
-            if (!session.paused) startLocationUpdates(session)
+            configureLocationUpdates(session)
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
         } catch (error: Exception) {
@@ -127,8 +131,49 @@ class SendaLocationService : Service() {
         foregroundStarted = true
     }
 
+    private fun configureLocationUpdates(session: SendaLocationSession) {
+        if (stopping) return
+        if (locationUpdateTransition) {
+            pendingConfiguration = session
+            return
+        }
+
+        val previous = locationCallback
+        if (previous == null) {
+            if (!session.paused) startLocationUpdates(session)
+            return
+        }
+
+        locationCallback = null
+        locationUpdateTransition = true
+        try {
+            fused.removeLocationUpdates(previous).addOnCompleteListener { task ->
+                locationUpdateTransition = false
+                if (stopping) {
+                    pendingConfiguration = null
+                    return@addOnCompleteListener
+                }
+                if (!task.isSuccessful) {
+                    failSession(
+                        session.sessionId,
+                        task.exception?.message ?: "No se pudo cambiar la configuración GPS."
+                    )
+                    return@addOnCompleteListener
+                }
+
+                val latest = pendingConfiguration ?: store.getSession(session.sessionId)
+                pendingConfiguration = null
+                if (latest == null || !latest.active || activeSessionId != latest.sessionId) return@addOnCompleteListener
+                if (!latest.paused) startLocationUpdates(latest)
+            }
+        } catch (error: Exception) {
+            locationUpdateTransition = false
+            failSession(session.sessionId, error.message ?: "No se pudieron detener las actualizaciones GPS anteriores.")
+        }
+    }
+
     private fun startLocationUpdates(session: SendaLocationSession) {
-        if (locationCallback != null) return
+        if (stopping || locationCallback != null) return
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
         if (!fine) {
@@ -145,6 +190,7 @@ class SendaLocationService : Service() {
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val id = activeSessionId ?: return
+                if (stopping) return
                 for (location: Location in result.locations) {
                     val saved = try {
                         store.insertLocation(id, location)
@@ -167,7 +213,7 @@ class SendaLocationService : Service() {
             fused.requestLocationUpdates(request, callback, locationThread.looper)
                 .addOnFailureListener { error ->
                     val id = activeSessionId ?: return@addOnFailureListener
-                    failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
+                    if (!stopping) failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
                 }
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android ha revocado el permiso de ubicación.")
@@ -175,6 +221,7 @@ class SendaLocationService : Service() {
     }
 
     private fun stopLocationUpdates() {
+        pendingConfiguration = null
         val callback = locationCallback ?: return
         locationCallback = null
         try {
@@ -184,6 +231,7 @@ class SendaLocationService : Service() {
     }
 
     private fun failSession(sessionId: String, message: String) {
+        stopping = true
         store.setError(sessionId, message)
         store.markInactive(sessionId)
         stopLocationUpdates()
@@ -219,6 +267,7 @@ class SendaLocationService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
         stopLocationUpdates()
         if (foregroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
