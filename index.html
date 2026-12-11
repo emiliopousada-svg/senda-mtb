@@ -1321,6 +1321,23 @@
                             <span><strong>Controles grandes y alto contraste</strong><span class="hint">Aumenta el tamaño y el contraste de los controles del mapa y de la navegación inferior.</span></span>
                         </label>
                     </section>
+                    <section id="native-gps-diagnostic" class="card native-gps-diagnostic" aria-labelledby="native-gps-diagnostic-title" hidden>
+                        <span class="eyebrow">SOLO DESARROLLO · ANDROID</span>
+                        <h3 id="native-gps-diagnostic-title">🛰️ Diagnóstico GPS nativo</h3>
+                        <p class="hint">Prueba aislada del servicio GPS de Android. No inicia ni modifica la grabación habitual y no guarda rutas en tu historial.</p>
+                        <p id="native-gps-status" class="native-gps-status" role="status" aria-live="polite">Comprobando disponibilidad…</p>
+                        <p id="native-gps-details" class="native-gps-details" aria-live="polite"></p>
+                        <div class="native-gps-actions">
+                            <button class="btn" id="native-gps-start" type="button">Iniciar GPS nativo</button>
+                            <button class="btn secondary" id="native-gps-refresh" type="button">Actualizar estado</button>
+                            <button class="btn secondary" id="native-gps-pause" type="button" hidden>Pausar GPS nativo</button>
+                            <button class="btn secondary" id="native-gps-read" type="button" disabled>Leer posiciones guardadas</button>
+                            <button class="btn danger" id="native-gps-stop" type="button" hidden>Detener GPS nativo</button>
+                            <button class="btn danger" id="native-gps-acknowledge" type="button" disabled>Confirmar y vaciar posiciones leídas</button>
+                        </div>
+                        <p id="native-gps-message" class="hint native-gps-message" role="status" aria-live="polite"></p>
+                        <ol id="native-gps-events" class="native-gps-events" aria-label="Posiciones GPS nativas pendientes"></ol>
+                    </section>
                 </section>
                 <section id="garage-workspace" class="safety-workspace garage-workspace" aria-labelledby="garage-title" hidden>
                     <button id="garage-back" class="safety-back" type="button">← Más herramientas</button>
@@ -1631,6 +1648,8 @@
     <script defer src="lib/leaflet/leaflet-rotate.umd.min.js"></script>
     <script defer src="lib/native-app.js"></script>
     <script defer src="app/core.bundle.js"></script>
+    <script defer src="app/tools.bundle.js"></script>
+    <script defer src="lib/native-gps-diagnostic.js"></script>
 </body>
 </html>
 
