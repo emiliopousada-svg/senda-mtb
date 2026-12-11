@@ -25,7 +25,6 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun start(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         val mode = call.getString("mode") ?: "recording"
         if (sessionId.isBlank()) {
@@ -64,7 +63,6 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun setMode(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         val mode = call.getString("mode") ?: "recording"
         val paused = call.getBoolean("paused") ?: false
@@ -95,7 +93,6 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun stop(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         if (sessionId.isBlank()) {
             call.reject("Falta el identificador de sesión GPS.")
@@ -114,7 +111,6 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun getStatus(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val store = SendaLocationStore(getContext())
         val session = store.getActiveSession() ?: store.getLatestSession()
         val response = JSObject()
@@ -131,7 +127,6 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun getPendingEvents(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         if (sessionId.isBlank()) {
             call.reject("Falta el identificador de sesión GPS.")
@@ -173,26 +168,38 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun acknowledgeEvents(call: PluginCall) {
-        if (!requireDebugBuild(call)) return
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         val throughSequence = (call.data.opt("throughSequence") as? Number)?.toLong()
         if (sessionId.isBlank() || throughSequence == null || throughSequence < 0L) {
             call.reject("La confirmación de posiciones no es válida.")
             return
         }
-        val deleted = SendaLocationStore(getContext()).acknowledge(sessionId, throughSequence)
-        call.resolve(JSObject().put("acknowledged", deleted).put("throughSequence", throughSequence))
+        try {
+            val deleted = SendaLocationStore(getContext()).acknowledge(sessionId, throughSequence)
+            call.resolve(JSObject().put("acknowledged", deleted).put("throughSequence", throughSequence))
+        } catch (error: Exception) {
+            call.reject(error.message ?: "No se pudieron confirmar las posiciones GPS.")
+        }
+    }
+
+    @PluginMethod
+    fun discardSession(call: PluginCall) {
+        val sessionId = call.getString("sessionId")?.trim().orEmpty()
+        if (sessionId.isBlank()) {
+            call.reject("Falta el identificador de sesión GPS.")
+            return
+        }
+        try {
+            SendaLocationStore(getContext()).discardSession(sessionId)
+            call.resolve(JSObject().put("discarded", true).put("sessionId", sessionId))
+        } catch (error: Exception) {
+            call.reject(error.message ?: "No se pudo eliminar la sesión GPS.")
+        }
     }
 
     private fun isDebuggableBuild(): Boolean {
         return (getContext().applicationInfo.flags and
             android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
-
-    private fun requireDebugBuild(call: PluginCall): Boolean {
-        if (isDebuggableBuild()) return true
-        call.reject("El diagnóstico GPS nativo solo está disponible en compilaciones de desarrollo.")
-        return false
     }
 
     private fun startService(intent: Intent) {
