@@ -3,6 +3,9 @@
 //  CONTROL DE GRABACIÓN
 // ============================================================
 let wakeLock = null;
+let recordingNativeGpsSessionId = null;
+let recordingNativeGpsLastSequence = 0;
+let recordingNativeGpsPendingSequence = null;
 let recordingPois = [];
 let recordingSensorSamples = [];
 let routePhotoCapturePosition = null;
@@ -128,11 +131,63 @@ if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'func
     window.MtbGpsBackground = gpsBackgroundService;
 }
 
+function nativeGpsRecordingSessionAvailable() {
+    return Boolean(recordingNativeGpsSessionId
+        && typeof window !== 'undefined'
+        && window.MtbNativeGps
+        && window.MtbNativeGps.isAvailable());
+}
+
+function createNativeGpsRecordingSessionId() {
+    const cryptoApi = typeof crypto !== 'undefined' ? crypto : null;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
+    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        cryptoApi.getRandomValues(bytes);
+        return 'senda-gps-' + Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+    }
+    return 'senda-gps-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
 function startBgWatcher() {
+    if (nativeGpsRecordingSessionAvailable() && isRecording && !recordingIndoor) {
+        const followOnly = isPaused && !autoPaused && Boolean(followedRoute);
+        return window.MtbNativeGps.start({
+            mode: followOnly ? 'following' : 'recording',
+            paused: false,
+            recordWhilePaused: followOnly
+        });
+    }
     return gpsBackgroundService ? gpsBackgroundService.start() : Promise.resolve(false);
 }
 
-function stopBgWatcher(options) {
+async function stopBgWatcher(options = {}) {
+    if (nativeGpsRecordingSessionAvailable()) {
+        const nativeGps = window.MtbNativeGps;
+        const sessionId = recordingNativeGpsSessionId;
+
+        if (appExitInProgress || !isRecording) {
+            return nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+        }
+        if (followedRoute && isPaused && !autoPaused) {
+            return nativeGps.start({
+                mode: 'following',
+                paused: false,
+                recordWhilePaused: true
+            });
+        }
+
+        await nativeGps.pause({
+            sessionId,
+            mode: 'recording',
+            recordWhilePaused: true
+        });
+        await nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+        if (options.resumeForegroundGps !== false && document.visibilityState === 'visible') {
+            startGps(true);
+        }
+        return true;
+    }
     return gpsBackgroundService ? gpsBackgroundService.stop(options) : Promise.resolve();
 }
 
@@ -633,6 +688,9 @@ function resetAutoPauseState() {
 }
 
 function resetRecordingState() {
+    recordingNativeGpsSessionId = null;
+    recordingNativeGpsLastSequence = 0;
+    recordingNativeGpsPendingSequence = null;
     clearBgWatcherRecovery();
     resetAutoPauseState();
     if (typeof resetGpsRecordingTrackState === 'function') resetGpsRecordingTrackState();
@@ -751,14 +809,20 @@ function startRecording(activityType, indoor = false) {
     recordingGarageBikeId = typeof garageFleet !== 'undefined' && garageFleet ? garageFleet.activeBikeId : 'default';
     recordingGarageOwnerIdentity = localStorage.getItem('mtb_pro_garage_account_owner') || '';
     recordingIndoor = indoor === true;
+    recordingNativeGpsSessionId = !recordingIndoor && typeof window !== 'undefined'
+        && window.MtbNativeGps && window.MtbNativeGps.isAvailable()
+        ? createNativeGpsRecordingSessionId() : null;
+    recordingNativeGpsLastSequence = 0;
+    recordingNativeGpsPendingSequence = null;
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
     isPaused = false;
     if (recordingIndoor) autoPauseLastMovementAt = Date.now();
-    if (!recordingIndoor) refreshGpsMode();
     startedAt = new Date().toISOString();
     segStart = Date.now();
     if (typeof createRecordingTimeTracker === 'function') recordingTimeTracker = createRecordingTimeTracker(null, Date.parse(startedAt));
+    // The durable draft and session ID exist before the native service is started.
+    if (!recordingIndoor) refreshGpsMode();
     $('m-dist').textContent = '0.00';
     $('m-elevation').textContent = '0';
     clearRoutePolylines();
@@ -779,6 +843,10 @@ function startRecording(activityType, indoor = false) {
 
 function pauseRecording(automatic = false) {
     if (!isRecording || isPaused) return;
+    if (!automatic && nativeGpsRecordingSessionAvailable()
+        && window.MtbNativeGps.beginPauseTransition) {
+        window.MtbNativeGps.beginPauseTransition();
+    }
     const pauseAt = automatic && autoPauseLastMovementAt !== null
         ? autoPauseLastMovementAt
         : Date.now();
