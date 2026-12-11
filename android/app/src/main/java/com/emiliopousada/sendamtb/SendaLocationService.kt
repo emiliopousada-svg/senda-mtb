@@ -90,7 +90,8 @@ class SendaLocationService : Service() {
         activeSessionId = session.sessionId
         try {
             startAsForeground(session)
-            if (session.paused) stopLocationUpdates() else startLocationUpdates(session)
+            stopLocationUpdates()
+        if (!session.paused) startLocationUpdates(session)
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
         } catch (error: Exception) {
