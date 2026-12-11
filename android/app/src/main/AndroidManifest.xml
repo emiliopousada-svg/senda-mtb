@@ -50,6 +50,11 @@
 
         </activity>
 
+        <service
+            android:name=".SendaLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <activity
             android:name=".LocationSettingsResolutionActivity"
             android:exported="false"

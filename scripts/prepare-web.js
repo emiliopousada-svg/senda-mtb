@@ -139,6 +139,15 @@ require('esbuild').buildSync({
 });
 
 require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'native-gps-diagnostic.mjs')],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: 'es2019',
+  outfile: path.join(www, 'lib/native-gps-diagnostic.js')
+});
+
+require('esbuild').buildSync({
   entryPoints: [path.join(root, 'src', 'app-state.mjs')],
   bundle: true,
   format: 'iife',
@@ -208,6 +217,7 @@ const CORE_BUNDLE_SCRIPTS = [
   'app/offline-route-graphs.js',
   'app/map.js',
   'app/recording-panel.js',
+  'app/native-gps.js',
   'app/route-photos.js',
   'app/account-avatar.js',
   'app/gps.js',

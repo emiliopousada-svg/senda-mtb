@@ -2599,3 +2599,15 @@ button:focus-visible {
     font-size: .78rem;
     font-weight: 750;
 }
+
+.native-gps-diagnostic[hidden] { display:none !important; }
+.native-gps-diagnostic { gap:10px; border:1px solid rgba(57,183,255,.25); background:linear-gradient(145deg,#172332,#111820); }
+.native-gps-diagnostic h3 { margin:2px 0; color:#f3f6fa; font-size:1rem; }
+.native-gps-status { color:#8ed4ff; font-size:.84rem; font-weight:750; }
+.native-gps-details { overflow-wrap:anywhere; white-space:pre-line; color:#b8c5d4; font-size:.72rem; line-height:1.55; }
+.native-gps-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.native-gps-actions button { min-width:0; font-size:.72rem; }
+.native-gps-message { min-height:1em; margin:0; }
+.native-gps-events { display:grid; gap:7px; max-height:300px; overflow:auto; padding:0 0 0 22px; color:#d5deea; font-size:.7rem; }
+.native-gps-events li { padding:8px; border:1px solid rgba(255,255,255,.07); border-radius:9px; background:rgba(5,10,17,.45); overflow-wrap:anywhere; }
+@media (max-width:420px) { .native-gps-actions { grid-template-columns:1fr; } }

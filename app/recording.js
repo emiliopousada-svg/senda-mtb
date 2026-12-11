@@ -3,6 +3,10 @@
 //  CONTROL DE GRABACIÓN
 // ============================================================
 let wakeLock = null;
+let recordingNativeGpsSessionId = null;
+let recordingNativeGpsLastSequence = 0;
+let recordingNativeGpsPendingSequence = null;
+let nativeGpsLifecyclePromise = Promise.resolve();
 let recordingPois = [];
 let recordingSensorSamples = [];
 let routePhotoCapturePosition = null;
@@ -128,11 +132,70 @@ if (typeof window !== 'undefined' && typeof createGpsBackgroundService === 'func
     window.MtbGpsBackground = gpsBackgroundService;
 }
 
+function nativeGpsRecordingSessionAvailable() {
+    return Boolean(recordingNativeGpsSessionId
+        && typeof window !== 'undefined'
+        && window.MtbNativeGps
+        && window.MtbNativeGps.isAvailable());
+}
+
+function createNativeGpsRecordingSessionId() {
+    const cryptoApi = typeof crypto !== 'undefined' ? crypto : null;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
+    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        cryptoApi.getRandomValues(bytes);
+        return 'senda-gps-' + Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+    }
+    return 'senda-gps-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
 function startBgWatcher() {
+    if (nativeGpsRecordingSessionAvailable() && isRecording && !recordingIndoor) {
+        const followOnly = isPaused && !autoPaused && Boolean(followedRoute);
+        const operation = nativeGpsLifecyclePromise.catch(() => {}).then(() =>
+            window.MtbNativeGps.start({
+                mode: followOnly ? 'following' : 'recording',
+                paused: false,
+                recordWhilePaused: false
+            })
+        );
+        nativeGpsLifecyclePromise = operation;
+        return operation;
+    }
     return gpsBackgroundService ? gpsBackgroundService.start() : Promise.resolve(false);
 }
 
-function stopBgWatcher(options) {
+function stopBgWatcher(options = {}) {
+    if (nativeGpsRecordingSessionAvailable()) {
+        const nativeGps = window.MtbNativeGps;
+        const sessionId = recordingNativeGpsSessionId;
+        const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
+            if (appExitInProgress || !isRecording) {
+                return nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+            }
+            if (followedRoute && isPaused && !autoPaused) {
+                return nativeGps.start({
+                    mode: 'following',
+                    paused: false,
+                    recordWhilePaused: true
+                });
+            }
+
+            await nativeGps.pause({
+                sessionId,
+                mode: 'recording',
+                recordWhilePaused: true
+            });
+            await nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+            if (options.resumeForegroundGps !== false && document.visibilityState === 'visible') {
+                startGps(true);
+            }
+            return true;
+        });
+        nativeGpsLifecyclePromise = operation;
+        return operation;
+    }
     return gpsBackgroundService ? gpsBackgroundService.stop(options) : Promise.resolve();
 }
 
@@ -308,6 +371,10 @@ async function prepareAppExit() {
                 movingMs += Math.max(0, Date.now() - segStart);
                 segStart = null;
             }
+            const shouldRecordQueuedFixes = !isPaused && !autoPaused;
+            if (!isPaused && nativeGpsRecordingSessionAvailable()) {
+                window.MtbNativeGps.beginPauseTransition();
+            }
             isPaused = true;
             autoPaused = false;
             resetCadenceDisplay();
@@ -318,6 +385,14 @@ async function prepareAppExit() {
             $('m-speed').textContent = '0.0';
             try { await releaseWake(); }
             catch (error) { console.warn('No se pudo liberar el bloqueo de pantalla al salir:', error); }
+            if (nativeGpsRecordingSessionAvailable()) {
+                await nativeGpsLifecyclePromise;
+                await window.MtbNativeGps.pause({
+                    sessionId: recordingNativeGpsSessionId,
+                    mode: 'recording',
+                    recordWhilePaused: shouldRecordQueuedFixes
+                });
+            }
             if (!await saveDraft()) throw new Error('No se pudo guardar el borrador de la ruta.');
             let liveLocationRemovalFailed = false;
             if (typeof removeMyLiveLocation === 'function') {
@@ -363,11 +438,21 @@ async function beginTracking(showToast, useGps = true) {
     catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
     if (ok) {
         if (showToast) {
-            toast(gpsBackgroundService && gpsBackgroundService.isActive()
-                ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
-                : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
+            const nativeActive = nativeGpsRecordingSessionAvailable()
+                && window.MtbNativeGps.isActive();
+            toast(nativeActive
+                ? 'GPS Android nativo activo: puedes bloquear la pantalla.'
+                : gpsBackgroundService && gpsBackgroundService.isActive()
+                    ? 'Grabando en segundo plano: puedes bloquear la pantalla.'
+                    : 'Activando GPS en segundo plano. Mantén la app abierta hasta recibir una posición precisa.', 5000);
         }
         return true;
+    }
+    if (nativeGpsRecordingSessionAvailable()) {
+        if (showToast) {
+            toast('No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+        }
+        return false;
     }
     if (showToast) {
         toast('wakeLock' in navigator
@@ -379,8 +464,13 @@ async function beginTracking(showToast, useGps = true) {
 
 function startTrackingSafely(showToast, useGps, operation) {
     beginTracking(showToast, useGps).then(started => {
-        if (!started && useGps && isRecording && !isPaused && !appExitInProgress
-            && !(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
+        if (started || !useGps || !isRecording || isPaused || appExitInProgress) return;
+        if (nativeGpsRecordingSessionAvailable()) {
+            // No arrancar el watcher antiguo en paralelo si falla el servicio nativo.
+            pauseRecording();
+            return;
+        }
+        if (!(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
             scheduleBgWatcherRecovery();
             notifyBgTrackingInterrupted();
         }
@@ -388,6 +478,11 @@ function startTrackingSafely(showToast, useGps, operation) {
         console.error(`No se pudo ${operation} el seguimiento GPS:`, error);
         if (!useGps || !isRecording || isPaused || appExitInProgress
             || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
+        if (nativeGpsRecordingSessionAvailable()) {
+            toast(`No se pudo iniciar el GPS nativo: ${error.message || 'error del servicio'}.`, 7000);
+            pauseRecording();
+            return;
+        }
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
         scheduleBgWatcherRecovery();
         notifyBgTrackingInterrupted();
@@ -633,6 +728,9 @@ function resetAutoPauseState() {
 }
 
 function resetRecordingState() {
+    recordingNativeGpsSessionId = null;
+    recordingNativeGpsLastSequence = 0;
+    recordingNativeGpsPendingSequence = null;
     clearBgWatcherRecovery();
     resetAutoPauseState();
     if (typeof resetGpsRecordingTrackState === 'function') resetGpsRecordingTrackState();
@@ -751,14 +849,20 @@ function startRecording(activityType, indoor = false) {
     recordingGarageBikeId = typeof garageFleet !== 'undefined' && garageFleet ? garageFleet.activeBikeId : 'default';
     recordingGarageOwnerIdentity = localStorage.getItem('mtb_pro_garage_account_owner') || '';
     recordingIndoor = indoor === true;
+    recordingNativeGpsSessionId = !recordingIndoor && typeof window !== 'undefined'
+        && window.MtbNativeGps && window.MtbNativeGps.isAvailable()
+        ? createNativeGpsRecordingSessionId() : null;
+    recordingNativeGpsLastSequence = 0;
+    recordingNativeGpsPendingSequence = null;
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
     isPaused = false;
     if (recordingIndoor) autoPauseLastMovementAt = Date.now();
-    if (!recordingIndoor) refreshGpsMode();
     startedAt = new Date().toISOString();
     segStart = Date.now();
     if (typeof createRecordingTimeTracker === 'function') recordingTimeTracker = createRecordingTimeTracker(null, Date.parse(startedAt));
+    // The durable draft and session ID exist before the native service is started.
+    if (!recordingIndoor) refreshGpsMode();
     $('m-dist').textContent = '0.00';
     $('m-elevation').textContent = '0';
     clearRoutePolylines();
@@ -779,6 +883,10 @@ function startRecording(activityType, indoor = false) {
 
 function pauseRecording(automatic = false) {
     if (!isRecording || isPaused) return;
+    if (!automatic && nativeGpsRecordingSessionAvailable()
+        && window.MtbNativeGps.beginPauseTransition) {
+        window.MtbNativeGps.beginPauseTransition();
+    }
     const pauseAt = automatic && autoPauseLastMovementAt !== null
         ? autoPauseLastMovementAt
         : Date.now();
@@ -797,7 +905,13 @@ function pauseRecording(automatic = false) {
     stopRideAdvisories();
     releaseWake();
     if (!automatic && !followedRoute) {
-        stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
+        const stoppingGps = stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
+        if (stoppingGps && typeof stoppingGps.catch === 'function') {
+            stoppingGps.catch(error => {
+                console.warn('No se pudo pausar el GPS al detener la grabación:', error);
+                toast('No se pudo detener correctamente el GPS. La grabación permanece guardada.', 7000);
+            });
+        }
     } else if (autoPauseLastPosition) {
         autoPauseAnchor = autoPauseLastPosition;
         autoPauseResumeCandidate = null;
@@ -1101,6 +1215,13 @@ if (typeof btnStop !== 'undefined' && btnStop) {
 async function finishRecording() {
     const wasPaused = isPaused;
     if (!wasPaused) pauseRecording();
+    if (nativeGpsRecordingSessionAvailable()) {
+        await nativeGpsLifecyclePromise;
+        await window.MtbNativeGps.flush({
+            sessionId: recordingNativeGpsSessionId
+        });
+        if (!await saveDraft()) throw new Error('No se pudo guardar la última posición GPS antes de finalizar.');
+    }
     const resumeAfterCancelledFinish = () => {
         if (!wasPaused && isRecording && isPaused) resumeRecording();
     };
@@ -1174,7 +1295,7 @@ async function finishRecording() {
             stopTimers();
             stopRideAdvisories();
             releaseWake();
-            stopBgWatcher();
+            await stopBgWatcher();
             removeMyLiveLocation();
             setBtnState('paused');
             $('m-speed').textContent = '0.0';
@@ -1397,6 +1518,27 @@ function scheduleDraftSave(delay = DRAFT_SAVE_DEBOUNCE_MS) {
     }
 }
 
+async function recordingCommitNativeGpsCheckpoint(sessionId, sequence) {
+    if (!isRecording || sessionId !== recordingNativeGpsSessionId
+        || !Number.isSafeInteger(sequence) || sequence < 0
+        || sequence < recordingNativeGpsLastSequence) return false;
+
+    recordingNativeGpsPendingSequence = Math.max(
+        recordingNativeGpsPendingSequence === null
+            ? recordingNativeGpsLastSequence : recordingNativeGpsPendingSequence,
+        sequence
+    );
+    draftStateVersion++;
+    try {
+        const saved = await saveDraft();
+        if (!saved) return false;
+        recordingNativeGpsLastSequence = Math.max(recordingNativeGpsLastSequence, sequence);
+        return true;
+    } finally {
+        recordingNativeGpsPendingSequence = null;
+    }
+}
+
 function saveDraft() {
     if (!isRecording) return Promise.resolve(true);
     const movingMsSnapshot = draftMovingMs();
@@ -1425,7 +1567,10 @@ function saveDraft() {
                 movingMs: movingMsSnapshot,
                 timeStats,
                 totalDistance,
-                savedAt: Date.now()
+                savedAt: Date.now(),
+                nativeGpsSessionId: recordingNativeGpsSessionId,
+                nativeGpsLastSequence: recordingNativeGpsPendingSequence === null
+                    ? recordingNativeGpsLastSequence : recordingNativeGpsPendingSequence
             }
         };
     }
@@ -1492,8 +1637,27 @@ async function clearDraft() {
     draftSaveTimer = null;
     clearTimeout(draftSaveMaxWaitTimer);
     draftSaveMaxWaitTimer = null;
+    if (draftSavePromise) {
+        const saved = await draftSavePromise;
+        if (saved === false) {
+            toast('No se ha borrado el borrador porque no se pudo guardar la última posición GPS.', 7000);
+            return false;
+        }
+    }
+
+    if (recordingNativeGpsSessionId && typeof window !== 'undefined'
+        && window.MtbNativeGps && window.MtbNativeGps.isAvailable()) {
+        try {
+            await nativeGpsLifecyclePromise.catch(() => {});
+            await window.MtbNativeGps.discardSession(recordingNativeGpsSessionId);
+        } catch (error) {
+            console.warn('No se pudo cerrar la sesión GPS nativa antes de borrar el borrador:', error);
+            toast('No se ha borrado el borrador porque el servicio GPS nativo no se pudo cerrar.', 7000);
+            return false;
+        }
+    }
+
     pendingDraft = null;
-    if (draftSavePromise) await draftSavePromise;
     try {
         await DB.kvClearDraft();
         draftSavedPointCount = 0;
@@ -1502,8 +1666,13 @@ async function clearDraft() {
         draftRevision = 0;
         draftStateVersion = 0;
         draftSavedSensorSampleCount = 0;
+        recordingNativeGpsSessionId = null;
+        recordingNativeGpsLastSequence = 0;
+        recordingNativeGpsPendingSequence = null;
+        return true;
     } catch (error) {
         console.warn('No se pudo borrar el borrador de la ruta:', error);
+        return false;
     }
 }
 
@@ -1526,6 +1695,11 @@ function buildSegments(pts) {
 
 function restoreDraft(d) {
     resetRecordingState();
+    recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'
+        && d.nativeGpsSessionId.trim() ? d.nativeGpsSessionId.trim() : null;
+    recordingNativeGpsLastSequence = Number.isSafeInteger(d.nativeGpsLastSequence)
+        && d.nativeGpsLastSequence >= 0 ? d.nativeGpsLastSequence : 0;
+    recordingNativeGpsPendingSequence = null;
     points = d.points;
     draftSavedPointCount = d.format === 2 || d.format === 3 ? points.length : 0;
     recordingPois = Array.isArray(d.pois) ? d.pois.filter(routePoiCoordinatesValid) : [];
@@ -1589,9 +1763,13 @@ function isDraftRecoverable(d) {
         && Number.isFinite(point[0]) && Number.isFinite(point[1]);
     const hasValidSensorSamples = d && (d.sensorSamples === undefined
         || (Array.isArray(d.sensorSamples) && d.sensorSamples.every(isValidRecordingSensorSample)));
+    const hasNativeGpsSession = d && d.indoor !== true
+        && typeof d.nativeGpsSessionId === 'string' && d.nativeGpsSessionId.trim().length > 0
+        && (d.nativeGpsLastSequence === undefined
+            || (Number.isSafeInteger(d.nativeGpsLastSequence) && d.nativeGpsLastSequence >= 0));
     return !!(hasValidDistance && Array.isArray(d.points)
         && hasValidSensorSamples
-        && (d.points.some(isGpsPoint) || (d.indoor === true && d.points.length === 0))
+        && (d.points.some(isGpsPoint) || (d.indoor === true && d.points.length === 0) || hasNativeGpsSession)
         && d.points.every(point => point === null || isGpsPoint(point)));
 }
 
@@ -1663,9 +1841,33 @@ async function hydrateDraft(d) {
 
 async function maybeRestoreDraft() {
     let d;
+    let nativeGpsRecoveryMode = null;
     try {
         d = await DB.kvGet('draft');
-        if (!d) return;
+        if (!d) {
+            const nativeStatus = typeof window !== 'undefined' && window.MtbNativeGps
+                && window.MtbNativeGps.isAvailable()
+                ? await window.MtbNativeGps.getStatus() : null;
+            if (nativeStatus && nativeStatus.sessionId) {
+                // Remove stale inactive queues too: without an IndexedDB draft they
+                // have no owner and must not remain indefinitely on the device.
+                await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
+            }
+            return;
+        }
+        recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'
+            && d.nativeGpsSessionId.trim() ? d.nativeGpsSessionId.trim() : null;
+        recordingNativeGpsLastSequence = Number.isSafeInteger(d.nativeGpsLastSequence)
+            && d.nativeGpsLastSequence >= 0 ? d.nativeGpsLastSequence : 0;
+        recordingNativeGpsPendingSequence = null;
+        if (recordingNativeGpsSessionId && typeof window !== 'undefined'
+            && window.MtbNativeGps && window.MtbNativeGps.isAvailable()) {
+            const nativeStatus = await window.MtbNativeGps.getStatus();
+            if (nativeStatus && nativeStatus.sessionId === recordingNativeGpsSessionId) {
+                nativeGpsRecoveryMode = nativeStatus.mode;
+            }
+            await window.MtbNativeGps.pauseSession(recordingNativeGpsSessionId);
+        }
         d = await hydrateDraft(d);
     } catch (error) {
         console.warn('No se pudo leer el borrador de la ruta:', error);
@@ -1697,7 +1899,22 @@ async function maybeRestoreDraft() {
         message: `Hay una grabación interrumpida (${(d.totalDistance || 0).toFixed(2)} km${saved}). ¿Quieres recuperarla?`,
         ok: 'Recuperar', cancel: 'Descartar'
     });
-    if (ok) { restoreDraft(d); return; }
+    if (ok) {
+        restoreDraft(d);
+        if (nativeGpsRecordingSessionAvailable()) {
+            try {
+                await window.MtbNativeGps.flush({
+                    sessionId: recordingNativeGpsSessionId,
+                    recordWhilePaused: nativeGpsRecoveryMode !== 'following'
+                });
+                if (!await saveDraft()) throw new Error('No se pudo guardar la cola GPS recuperada.');
+            } catch (error) {
+                console.warn('La ruta se recuperó, pero quedan posiciones GPS pendientes:', error);
+                toast('Ruta recuperada en pausa. Hay posiciones GPS pendientes que se volverán a procesar al reanudar.', 7000);
+            }
+        }
+        return;
+    }
     await clearDraft();
 }
 

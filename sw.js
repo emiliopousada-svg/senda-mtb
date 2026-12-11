@@ -53,6 +53,7 @@ const SHELL_URLS = [
   'app/activity-icons/running.png',
   'app/activity-icons/indoor.png',
   'lib/native-app.js',
+  'lib/native-gps-diagnostic.js',
   'app/core.bundle.js',
   ...DEFERRED_APP_URLS,
   'lib/ble.js',
