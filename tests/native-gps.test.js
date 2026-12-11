@@ -207,6 +207,35 @@ test('native GPS resumes the same paused session and restarts polling state', as
     assert.equal(f.bridge.isPauseTransition(), false);
 });
 
+test('native GPS automatic resume from onPosition does not deadlock an active drain', async () => {
+    const f = fixture();
+    f.addEvent(1);
+    let bridge;
+    let resumeRequested = false;
+
+    bridge = createNativeGpsBridge({
+        getPlugin: () => f.plugin,
+        getSession: () => f.getSession(),
+        onPosition: async () => {
+            if (!resumeRequested) {
+                resumeRequested = true;
+                await bridge.start({ mode: 'recording' });
+            }
+        },
+        onCheckpoint: async (id, sequence) => {
+            f.saved.set(id, sequence);
+            f.setSession({ sessionId: id, lastSequence: sequence });
+            return true;
+        },
+        autoPoll: false
+    });
+
+    assert.equal(await bridge.start(), true);
+    assert.equal(resumeRequested, true);
+    assert.equal(f.queue.length, 0);
+    assert.equal(f.saved.get('ride-1'), 1);
+});
+
 test('native GPS discards a session only after stopping its service and without replaying queued points', async () => {
     const f = fixture();
     await f.bridge.start();
