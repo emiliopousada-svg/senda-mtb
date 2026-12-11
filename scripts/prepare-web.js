@@ -139,6 +139,15 @@ require('esbuild').buildSync({
 });
 
 require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'native-gps-diagnostic.mjs')],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: 'es2019',
+  outfile: path.join(www, 'lib/native-gps-diagnostic.js')
+});
+
+require('esbuild').buildSync({
   entryPoints: [path.join(root, 'src', 'app-state.mjs')],
   bundle: true,
   format: 'iife',
