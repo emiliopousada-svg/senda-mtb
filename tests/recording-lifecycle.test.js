@@ -670,6 +670,7 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
 function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks = [], sensorSampleChunks = []) {
     const calls = [];
     const context = vm.createContext({
+        nativeGpsRecordingSessionAvailable: () => false,
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
@@ -703,6 +704,9 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
 function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = null) {
     const writes = [];
     const context = vm.createContext({
+        recordingNativeGpsSessionId: null,
+        recordingNativeGpsLastSequence: 0,
+        recordingNativeGpsPendingSequence: null,
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         clearBgWatcherRecovery() {},
