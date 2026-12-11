@@ -1,0 +1,223 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { createNativeGpsBridge } = require('../app/native-gps.js');
+
+function fixture(options = {}) {
+    const calls = [];
+    const queue = [];
+    const saved = new Map();
+    const status = {
+        active: false, sessionId: null, mode: null, paused: false,
+        lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0
+    };
+    let session = { sessionId: 'ride-1', lastSequence: 0 };
+
+    const plugin = {
+        async getStatus() {
+            calls.push(['getStatus']);
+            return { ...status };
+        },
+        async start(args) {
+            calls.push(['start', args]);
+            status.active = true;
+            status.sessionId = args.sessionId;
+            status.mode = args.mode;
+            status.paused = false;
+            status.lastError = null;
+        },
+        async setMode(args) {
+            calls.push(['setMode', args]);
+            if (!status.active || status.sessionId !== args.sessionId) throw new Error('inactive');
+            status.mode = args.mode;
+            status.paused = args.paused;
+        },
+        async stop(args) {
+            calls.push(['stop', args]);
+            if (status.sessionId === args.sessionId) status.active = false;
+        },
+        async getPendingEvents(args) {
+            calls.push(['getPendingEvents', args]);
+            const events = queue.filter(item =>
+                item.sessionId === args.sessionId && item.sequence > args.afterSequence
+            ).slice(0, args.limit);
+            const lastSequence = events.length ? events[events.length - 1].sequence : args.afterSequence;
+            return {
+                sessionId: args.sessionId,
+                events: events.map(item => ({ ...item })),
+                hasMore: queue.some(item =>
+                    item.sessionId === args.sessionId && item.sequence > lastSequence
+                )
+            };
+        },
+        async acknowledgeEvents(args) {
+            calls.push(['acknowledgeEvents', args]);
+            if (options.failAcknowledge) {
+                const error = options.failAcknowledge(args);
+                if (error) throw error;
+            }
+            for (let i = queue.length - 1; i >= 0; i--) {
+                if (queue[i].sessionId === args.sessionId && queue[i].sequence <= args.throughSequence) {
+                    queue.splice(i, 1);
+                }
+            }
+        },
+        async discardSession(args) {
+            calls.push(['discardSession', args]);
+            for (let i = queue.length - 1; i >= 0; i--) {
+                if (queue[i].sessionId === args.sessionId) queue.splice(i, 1);
+            }
+            if (status.sessionId === args.sessionId) {
+                status.active = false;
+                status.sessionId = null;
+                status.mode = null;
+            }
+        }
+    };
+
+    const bridge = createNativeGpsBridge({
+        getPlugin: () => plugin,
+        getSession: () => session,
+        onPosition: (position, event) => {
+            calls.push(['position', event.sequence, position]);
+        },
+        onCheckpoint: async (id, sequence) => {
+            calls.push(['checkpoint', id, sequence]);
+            if (options.failCheckpoint && options.failCheckpoint(id, sequence)) return false;
+            saved.set(id, sequence);
+            session = { ...session, sessionId: id, lastSequence: sequence };
+            return true;
+        },
+        onError: error => calls.push(['error', error.message]),
+        isVisible: () => true,
+        autoPoll: false
+    });
+
+    function addEvent(sequence, sessionId = 'ride-1') {
+        queue.push({
+            sessionId,
+            sequence,
+            timestamp: 1000 + sequence,
+            coords: {
+                latitude: 42, longitude: -8, accuracy: 5,
+                altitude: 100, altitudeAccuracy: 2, speed: 2, heading: 90
+            }
+        });
+        status.lastSequence = Math.max(status.lastSequence, sequence);
+        status.pendingCount = queue.length;
+    }
+
+    return {
+        bridge, calls, queue, saved, status, plugin, addEvent,
+        getSession: () => ({ ...session }),
+        setSession: value => { session = value; }
+    };
+}
+
+test('native GPS persists each point checkpoint before acknowledging its SQLite event', async () => {
+    const f = fixture();
+    f.addEvent(1);
+
+    assert.equal(await f.bridge.start(), true);
+
+    const checkpointIndex = f.calls.findIndex(call => call[0] === 'checkpoint' && call[2] === 1);
+    const acknowledgeIndex = f.calls.findIndex(call =>
+        call[0] === 'acknowledgeEvents' && call[1].throughSequence === 1
+    );
+    assert.ok(checkpointIndex >= 0);
+    assert.ok(acknowledgeIndex > checkpointIndex);
+    assert.equal(f.queue.length, 0);
+    assert.equal(f.saved.get('ride-1'), 1);
+});
+
+test('native GPS retains the SQLite event when the IndexedDB checkpoint fails', async () => {
+    const f = fixture({ failCheckpoint: (_id, sequence) => sequence > 0 });
+    f.addEvent(1);
+
+    await assert.rejects(f.bridge.start(), /No se pudo guardar el punto GPS/);
+
+    assert.equal(f.queue.length, 1);
+    assert.equal(f.calls.some(call =>
+        call[0] === 'acknowledgeEvents' && call[1].throughSequence === 1
+    ), false);
+});
+
+test('native GPS re-acknowledges a committed checkpoint after interruption without replaying the point', async () => {
+    const f = fixture();
+    f.addEvent(1);
+    let fail = true;
+    f.plugin.acknowledgeEvents = async args => {
+        if (fail && args.throughSequence === 1) {
+            fail = false;
+            throw new Error('simulated ack interruption');
+        }
+        for (let i = f.queue.length - 1; i >= 0; i--) {
+            if (f.queue[i].sessionId === args.sessionId && f.queue[i].sequence <= args.throughSequence) {
+                f.queue.splice(i, 1);
+            }
+        }
+    };
+
+    await assert.rejects(f.bridge.start(), /simulated ack interruption/);
+    const replayCallsBeforeRestart = f.calls.filter(call => call[0] === 'position').length;
+    const secondBridge = createNativeGpsBridge({
+        getPlugin: () => f.plugin,
+        getSession: () => ({ sessionId: 'ride-1', lastSequence: f.saved.get('ride-1') }),
+        onPosition() { throw new Error('a committed point must not be replayed'); },
+        onCheckpoint: async () => true,
+        autoPoll: false
+    });
+
+    assert.equal(await secondBridge.start(), true);
+    assert.equal(f.queue.length, 0);
+    assert.equal(f.calls.filter(call => call[0] === 'position').length, replayCallsBeforeRestart);
+});
+
+test('native GPS manual pause stops inserts and commits already queued fixes', async () => {
+    const f = fixture();
+    await f.bridge.start();
+    f.addEvent(1);
+
+    assert.equal(await f.bridge.pause({ recordWhilePaused: true }), true);
+
+    const pauseIndex = f.calls.findIndex(call =>
+        call[0] === 'setMode' && call[1].paused === true
+    );
+    const positionIndex = f.calls.findIndex(call => call[0] === 'position' && call[1] === 1);
+    const acknowledgeIndex = f.calls.findIndex(call =>
+        call[0] === 'acknowledgeEvents' && call[1].throughSequence === 1
+    );
+    assert.ok(pauseIndex >= 0);
+    assert.ok(positionIndex > pauseIndex);
+    assert.ok(acknowledgeIndex > positionIndex);
+    assert.equal(f.status.paused, true);
+    assert.equal(f.queue.length, 0);
+});
+
+test('native GPS resumes the same paused session and restarts polling state', async () => {
+    const f = fixture();
+    await f.bridge.start();
+    await f.bridge.pause({ recordWhilePaused: true });
+    assert.equal(f.bridge.isPauseTransition(), true);
+
+    assert.equal(await f.bridge.start(), true);
+    assert.equal(f.status.paused, false);
+    assert.equal(f.bridge.isPaused(), false);
+    assert.equal(f.bridge.isPauseTransition(), false);
+});
+
+test('native GPS discards a session only after stopping its service and without replaying queued points', async () => {
+    const f = fixture();
+    await f.bridge.start();
+    f.addEvent(1);
+
+    await f.bridge.discardSession('ride-1');
+
+    const stopIndex = f.calls.findIndex(call => call[0] === 'stop');
+    const discardIndex = f.calls.findIndex(call => call[0] === 'discardSession');
+    assert.ok(stopIndex >= 0);
+    assert.ok(discardIndex > stopIndex);
+    assert.equal(f.calls.some(call => call[0] === 'position' && call[1] === 1), false);
+    assert.equal(f.queue.length, 0);
+});
