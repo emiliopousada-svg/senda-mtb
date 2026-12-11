@@ -85,6 +85,39 @@ class SendaLocationStoreTest {
     }
 
     @Test
+    fun acknowledgementCannotExceedTheLastStoredSequence() {
+        val current = requireNotNull(store)
+        current.activateSession("ack-session", "recording")
+        val location = Location("test-provider").apply {
+            latitude = 42.0
+            longitude = -8.0
+            time = 1_765_000_000_000L
+            accuracy = 5f
+        }
+        assertTrue(current.insertLocation("ack-session", location))
+        assertThrows(IllegalArgumentException::class.java) {
+            current.acknowledge("ack-session", current.lastSequence("ack-session") + 1L)
+        }
+    }
+
+    @Test
+    fun discardedInactiveSessionRemovesItsEventsAndSession() {
+        val current = requireNotNull(store)
+        current.activateSession("discard-session", "recording")
+        val location = Location("test-provider").apply {
+            latitude = 42.0
+            longitude = -8.0
+            time = 1_765_000_000_000L
+            accuracy = 5f
+        }
+        assertTrue(current.insertLocation("discard-session", location))
+        current.markInactive("discard-session")
+        current.discardSession("discard-session")
+        assertEquals(null, current.getSession("discard-session"))
+        assertEquals(0, current.pendingCount("discard-session"))
+    }
+
+    @Test
     fun pausedSessionDoesNotAcceptLocations() {
         val current = requireNotNull(store)
         current.activateSession("paused-session", "recording")
