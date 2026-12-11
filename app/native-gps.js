@@ -252,11 +252,46 @@ function createNativeGpsBridge(dependencies = {}) {
     }
 
     async function start(options = {}) {
-        if (startPromise) return startPromise;
+        const requestedSession = currentSession();
+        if (startPromise) {
+            // Automatic resume can be requested by onPos() while the first start()
+            // is awaiting the drain that is currently invoking onPos(). Reusing
+            // startPromise here would make each wait for the other forever.
+            if (drainPromise && requestedSession
+                && requestedSession.sessionId === drainSessionId) {
+                const api = plugin();
+                if (!api) return false;
+                const mode = options.mode === 'following' ? 'following' : 'recording';
+                const paused = options.paused === true;
+                const status = await api.getStatus();
+                if (status && status.active && status.sessionId !== requestedSession.sessionId) {
+                    throw new Error('Android mantiene otra sesión GPS activa.');
+                }
+                if (status && status.active) {
+                    await api.setMode({
+                        sessionId: requestedSession.sessionId,
+                        mode,
+                        paused
+                    });
+                } else {
+                    await api.start({ sessionId: requestedSession.sessionId, mode });
+                    if (paused) {
+                        await api.setMode({ sessionId: requestedSession.sessionId, mode, paused: true });
+                    }
+                }
+                activeSessionId = requestedSession.sessionId;
+                activeMode = mode;
+                serviceActive = true;
+                servicePaused = paused;
+                pauseTransition = false;
+                return true;
+            }
+            return startPromise;
+        }
         const operation = (async () => {
             const api = plugin();
             if (!api) return false;
-            const session = currentSession();
+            const session = requestedSession || currentSession();
             if (!session) throw new Error('No existe una sesión de grabación para iniciar el GPS nativo.');
             const sessionId = session.sessionId;
             // onPos() may trigger automatic resume while this bridge is draining
