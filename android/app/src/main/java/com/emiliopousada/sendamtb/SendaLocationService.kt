@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
-import android.os.Handler
 import android.os.HandlerThread
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -35,7 +34,6 @@ class SendaLocationService : Service() {
 
     private lateinit var store: SendaLocationStore
     private lateinit var locationThread: HandlerThread
-    private lateinit var locationHandler: Handler
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     @Volatile private var activeSessionId: String? = null
     private var locationCallback: LocationCallback? = null
@@ -45,7 +43,6 @@ class SendaLocationService : Service() {
         super.onCreate()
         store = SendaLocationStore(applicationContext)
         locationThread = HandlerThread("SendaGpsStorage").apply { start() }
-        locationHandler = Handler(locationThread.looper)
         createNotificationChannel()
     }
 
@@ -97,7 +94,7 @@ class SendaLocationService : Service() {
         try {
             startAsForeground(session)
             stopLocationUpdates()
-        if (!session.paused) startLocationUpdates(session)
+            if (!session.paused) startLocationUpdates(session)
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
         } catch (error: Exception) {
@@ -167,7 +164,7 @@ class SendaLocationService : Service() {
         }
         locationCallback = callback
         try {
-            fused.requestLocationUpdates(request, callback, locationHandler)
+            fused.requestLocationUpdates(request, callback, locationThread.looper)
                 .addOnFailureListener { error ->
                     val id = activeSessionId ?: return@addOnFailureListener
                     failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
