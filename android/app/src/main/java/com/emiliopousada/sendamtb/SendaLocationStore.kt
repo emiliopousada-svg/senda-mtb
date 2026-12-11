@@ -234,10 +234,32 @@ internal class SendaLocationStore(context: Context) :
     @Synchronized
     fun acknowledge(sessionId: String, throughSequence: Long): Int {
         require(throughSequence >= 0L) { "La secuencia de confirmación no es válida." }
-        return writableDatabase.delete(
+        val db = writableDatabase
+        val maxSequence = lastSequence(sessionId)
+        require(throughSequence <= maxSequence) {
+            "La confirmación GPS supera la última posición guardada."
+        }
+        return db.delete(
             "events", "session_id = ? AND sequence <= ?",
             arrayOf(sessionId, throughSequence.toString())
         )
+    }
+
+    @Synchronized
+    fun discardSession(sessionId: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val session = getSessionLocked(db, sessionId)
+            check(session == null || !session.active) {
+                "No se puede eliminar una sesión GPS que sigue activa."
+            }
+            db.delete("events", "session_id = ?", arrayOf(sessionId))
+            db.delete("sessions", "session_id = ?", arrayOf(sessionId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     @Synchronized
