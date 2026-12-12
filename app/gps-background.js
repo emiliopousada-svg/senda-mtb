@@ -49,12 +49,12 @@ function createGpsBackgroundService(dependencies) {
     const watcherCleanupIds = new Set();
 
     function currentRecordingMode() {
-        return Boolean(isRecording() && (!isPaused() || isAutoPaused()));
+        return Boolean(isRecording() && !isIndoor() && (!isPaused() || isAutoPaused()));
     }
 
     function trackingNeedsGps() {
         return Boolean(isFollowingRoute()
-            || (isRecording() && (!isPaused() || isAutoPaused()) && !isIndoor()));
+            || (isRecording() && !isIndoor() && (!isPaused() || isAutoPaused())));
     }
 
     function removeWatcher(plugin, id) {
@@ -199,7 +199,7 @@ function createGpsBackgroundService(dependencies) {
             }
             if (active) return;
             try {
-                if (await start()) return;
+                if (await start({ retrying: true })) return;
             } catch (error) {
                 warn('No se pudo recuperar el GPS en segundo plano:', error);
             }
@@ -238,21 +238,23 @@ function createGpsBackgroundService(dependencies) {
         }
     }
 
-    async function start() {
+    async function start({ retrying = false } = {}) {
         if (isAppExiting() || !trackingNeedsGps()) return false;
         const plugin = getPlugin();
         if (!plugin) return false;
         const recordingMode = currentRecordingMode();
         if (modeTransitionPromise) {
             const transitioned = await modeTransitionPromise;
-            return transitioned && watcherRecordingMode !== currentRecordingMode() ? start() : transitioned;
+            return transitioned && watcherRecordingMode !== currentRecordingMode()
+                ? start({ retrying })
+                : transitioned;
         }
         if (active && watcherRecordingMode === recordingMode) return true;
         if (active) {
             const transition = (async () => {
                 await stop({ resumeForegroundGps: false });
                 modeTransitionPromise = null;
-                return start();
+                return start({ retrying });
             })();
             modeTransitionPromise = transition;
             try { return await transition; }
@@ -263,7 +265,9 @@ function createGpsBackgroundService(dependencies) {
         if (starting) {
             const pendingStart = startPromise || Promise.resolve(true);
             return pendingStart.then(started =>
-                started && watcherRecordingMode !== currentRecordingMode() ? start() : started
+                started && watcherRecordingMode !== currentRecordingMode()
+                    ? start({ retrying })
+                    : started
             );
         }
         if (watcherId !== null && !watcherCleanupIds.has(watcherId)) {
@@ -355,6 +359,12 @@ function createGpsBackgroundService(dependencies) {
                     token++;
                     starting = false;
                     active = false;
+                    if (error && error.code === 'NOT_AUTHORIZED') {
+                        if (isVisible()) showLocationPermissionPrompt(plugin);
+                        else if (isHidden()) notifyInterrupted();
+                    } else if (!retrying) {
+                        scheduleRecovery();
+                    }
                     return false;
                 }
                 throw error;
@@ -369,7 +379,9 @@ function createGpsBackgroundService(dependencies) {
         startingPromise.then(clearStarting, clearStarting);
         try {
             const started = await startingPromise;
-            return started && watcherRecordingMode !== currentRecordingMode() ? start() : started;
+            return started && watcherRecordingMode !== currentRecordingMode()
+                ? start({ retrying })
+                : started;
         }
         finally { clearStarting(); }
     }

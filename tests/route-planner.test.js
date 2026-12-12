@@ -51,6 +51,39 @@ function plannerApi() {
     const pageCalls = [];
     const messages = [];
     const addedMarkers = [];
+    const routeRequests = [];
+    let decodedPoints = [];
+    let routeFactory = null;
+    const router = {
+        async route(request) {
+            routeRequests.push(request);
+            decodedPoints = [
+                [request.origin.lat, request.origin.lon],
+                [request.destination.lat, request.destination.lon]
+            ];
+            if (routeFactory) return routeFactory(request, routeRequests.length - 1);
+            const latitude1 = request.origin.lat * Math.PI / 180;
+            const latitude2 = request.destination.lat * Math.PI / 180;
+            const deltaLatitude = latitude2 - latitude1;
+            const deltaLongitude = (request.destination.lon - request.origin.lon) * Math.PI / 180;
+            const haversine = Math.sin(deltaLatitude / 2) ** 2
+                + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2;
+            const directMeters = 6371000 * 2 * Math.atan2(
+                Math.sqrt(haversine),
+                Math.sqrt(1 - haversine)
+            );
+            return {
+                native: {
+                    trip: {
+                        legs: [{
+                            shape: 'encoded',
+                            summary: { length: directMeters * 1.5 / 1000 }
+                        }]
+                    }
+                }
+            };
+        }
+    };
     const map = {
         removedMarkers: [],
         removeLayer(marker) { this.removedMarkers.push(marker); },
@@ -83,6 +116,11 @@ function plannerApi() {
         $: getElement,
         map,
         L,
+        decodeRoutePolyline6: () => decodedPoints,
+        async getOfflineRoutingGraphForRoute() {
+            return { release: 'test-release', manifestUrl: 'test-manifest' };
+        },
+        async getOfflineRouteEngine() { return router; },
         following: true,
         updateCenterBtn() {},
         goToPage(index) { pageCalls.push(index); },
@@ -93,6 +131,10 @@ function plannerApi() {
         globalThis.testApi = {
             routePlannerBuildCosting,
             routePlannerOffsetPoint,
+            routePlannerBearing,
+            routePlannerCalculatePointToPoint,
+            routePlannerCalculateCircular,
+            routePlannerCircularOverlapRatio,
             routePlannerDifficulty,
             routePlannerChooseDestination,
             routePlannerHandleMapClick,
@@ -107,6 +149,10 @@ function plannerApi() {
     api.pageCalls = pageCalls;
     api.messages = messages;
     api.addedMarkers = addedMarkers;
+    api.routeRequests = routeRequests;
+    api.router = router;
+    api.setRouteFactory = factory => { routeFactory = factory; };
+    api.setDecodedPoints = points => { decodedPoints = points; };
     api.map = map;
     api.isFollowing = () => context.following;
     return api;
@@ -135,6 +181,121 @@ test('circular route waypoint offset is calculated in the requested direction an
     assert.ok(Math.abs(north[1] - origin[1]) < 0.001);
     const south = api.routePlannerOffsetPoint(origin, 1000, 180);
     assert.ok(south[0] < origin[0]);
+    assert.ok(api.routePlannerBearing(origin, [42.5, -8.4]) > 89);
+    assert.ok(api.routePlannerBearing(origin, [42.5, -8.4]) < 91);
+});
+
+test('point-to-point route approaches its target distance along the selected forward direction', async () => {
+    const api = plannerApi();
+    const origin = [42.5, -8.5];
+    const directionPoint = [42.5, -8.4];
+    api.setRouteFactory(request => {
+        const from = [request.origin.lat, request.origin.lon];
+        const to = [request.destination.lat, request.destination.lon];
+        api.setDecodedPoints([from, to]);
+        const latitude1 = from[0] * Math.PI / 180;
+        const latitude2 = to[0] * Math.PI / 180;
+        const deltaLatitude = latitude2 - latitude1;
+        const deltaLongitude = (to[1] - from[1]) * Math.PI / 180;
+        const haversine = Math.sin(deltaLatitude / 2) ** 2
+            + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2;
+        const directMeters = 6371000 * 2 * Math.atan2(
+            Math.sqrt(haversine),
+            Math.sqrt(1 - haversine)
+        );
+        return {
+            native: {
+                trip: {
+                    legs: [{
+                        shape: 'encoded',
+                        summary: { length: directMeters * 2 / 1000 }
+                    }]
+                }
+            }
+        };
+    });
+    const result = await api.routePlannerCalculatePointToPoint(
+        origin,
+        directionPoint,
+        10000,
+        api.routePlannerBuildCosting('mtb'),
+        undefined
+    );
+
+    assert.ok(result.distanceMeters >= 8000 && result.distanceMeters <= 12000);
+    assert.ok(result.points[result.points.length - 1][1] > origin[1]);
+    assert.equal(api.routeRequests.length, 2);
+});
+
+test('circular routes close exactly at their start and avoid repeated track sections', async () => {
+    const api = plannerApi();
+    const origin = [42.5, -8.5];
+    const result = await api.routePlannerCalculateCircular(
+        api.router,
+        origin,
+        10000,
+        api.routePlannerBuildCosting('mtb'),
+        undefined
+    );
+
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[0])), origin);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), origin);
+    assert.ok(result.distanceMeters >= 8000 && result.distanceMeters <= 12000);
+    assert.ok(result.overlapRatio >= 0);
+});
+
+test('circular planning selects the lower-overlap waypoint order', async () => {
+    const api = plannerApi();
+    const origin = [42.5, -8.5];
+    const sharedTrail = [[42.5, -8.499], [42.501, -8.499]];
+    const firstCandidateLegs = [];
+    api.setRouteFactory((request, index) => {
+        const from = [request.origin.lat, request.origin.lon];
+        const to = [request.destination.lat, request.destination.lon];
+        const points = index < 4
+            ? [from, ...sharedTrail, to]
+            : [from, to];
+        api.setDecodedPoints(points);
+        if (index < 4) firstCandidateLegs.push(points);
+        const latitude1 = from[0] * Math.PI / 180;
+        const latitude2 = to[0] * Math.PI / 180;
+        const deltaLatitude = latitude2 - latitude1;
+        const deltaLongitude = (to[1] - from[1]) * Math.PI / 180;
+        const haversine = Math.sin(deltaLatitude / 2) ** 2
+            + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2;
+        const directMeters = 6371000 * 2 * Math.atan2(
+            Math.sqrt(haversine),
+            Math.sqrt(1 - haversine)
+        );
+        return {
+            native: {
+                trip: {
+                    legs: [{
+                        shape: 'encoded',
+                        summary: { length: directMeters / 1000 }
+                    }]
+                }
+            }
+        };
+    });
+
+    const result = await api.routePlannerCalculateCircular(
+        api.router,
+        origin,
+        10000,
+        api.routePlannerBuildCosting('mtb'),
+        undefined
+    );
+    const firstCandidate = firstCandidateLegs.flatMap((leg, index) => (
+        index === 0 ? leg : leg.slice(1)
+    ));
+    firstCandidate[0] = origin;
+    firstCandidate[firstCandidate.length - 1] = origin;
+
+    assert.equal(api.routeRequests.length, 8);
+    assert.ok(result.overlapRatio < api.routePlannerCircularOverlapRatio(firstCandidate));
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[0])), origin);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), origin);
 });
 
 test('destination selection clears map overlays, confirms the point and returns to the planner', () => {
@@ -155,7 +316,7 @@ test('destination selection clears map overlays, confirms the point and returns 
     assert.equal(api.elements.get('page-map').classList.contains('route-planner-picking-destination'), false);
     assert.equal(api.elements.has('route-planner-pick-prompt'), false);
     assert.equal(api.addedMarkers.length, 1);
-    assert.equal(api.marker.popup, 'Destino de la ruta');
+    assert.equal(api.marker.popup, 'Dirección de referencia');
     assert.match(api.elements.get('route-planner-destination').textContent, /42\.50000, -8\.50000/);
 });
 

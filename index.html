@@ -675,12 +675,13 @@
                         <select id="route-planner-kind"><option value="point">Punto a punto</option><option value="circular">Circular por kilómetros</option></select>
                     </div>
                 </div>
-                <div id="route-planner-circular-fields" class="routes-filters" hidden>
+                <p class="hint">En modo circular, salida y llegada coinciden con el GPS de inicio; se intenta minimizar los tramos repetidos según los caminos disponibles.</p>
+                <div class="routes-filters">
                     <div><label for="route-planner-distance">Distancia objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
                 </div>
                 <div id="route-planner-point-fields">
-                    <p class="hint">Destino: <strong id="route-planner-destination">Sin seleccionar</strong></p>
-                    <button class="btn secondary" id="route-planner-pick-destination" type="button">Elegir destino en el mapa</button>
+                    <p class="hint">Dirección de referencia: <strong id="route-planner-destination">Sin seleccionar</strong>. El final se ajustará para aproximarse a la distancia objetivo.</p>
+                    <button class="btn secondary" id="route-planner-pick-destination" type="button">Elegir dirección en el mapa</button>
                 </div>
                 <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
                 <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
