@@ -8,6 +8,7 @@ function createNativeGpsBridge(dependencies = {}) {
         onCheckpoint,
         onError = () => {},
         isVisible = () => true,
+        isAppVisible = isVisible,
         setTimeout: scheduleTimeout = setTimeout,
         clearTimeout: cancelTimeout = clearTimeout,
         pollIntervalMs = 1000,
@@ -30,6 +31,8 @@ function createNativeGpsBridge(dependencies = {}) {
     let durableSequence = 0;
     let lastError = null;
     let recoveryAttempt = 0;
+    const backgroundRestartBlockedMessage =
+        'Android detuvo el servicio GPS mientras la app estaba en segundo plano. Las posiciones pendientes se conservan; abre SENDA para reanudar.';
 
     function plugin() {
         try {
@@ -83,6 +86,14 @@ function createNativeGpsBridge(dependencies = {}) {
     function reportError(error) {
         lastError = error instanceof Error ? error : new Error(String(error || 'Error del GPS nativo.'));
         try { onError(lastError); } catch (_) {}
+    }
+
+    function canStartService() {
+        if (isAppVisible()) return true;
+        if (!lastError || lastError.message !== backgroundRestartBlockedMessage) {
+            reportError(new Error(backgroundRestartBlockedMessage));
+        }
+        return false;
     }
 
     function clearPoll() {
@@ -236,6 +247,7 @@ function createNativeGpsBridge(dependencies = {}) {
             if (!lastError || message !== lastError.message) reportError(new Error(message));
         }
         if (status && status.active === false) {
+            if (!canStartService()) return;
             const delays = [2000, 5000, 15000];
             const delay = delays[Math.min(recoveryAttempt, delays.length - 1)];
             recoveryAttempt++;
@@ -248,6 +260,7 @@ function createNativeGpsBridge(dependencies = {}) {
             schedulePoll(delay);
         } else if (status && status.active === true) {
             recoveryAttempt = 0;
+            if (lastError && lastError.message === backgroundRestartBlockedMessage) lastError = null;
         }
     }
 
@@ -274,6 +287,7 @@ function createNativeGpsBridge(dependencies = {}) {
                         paused
                     });
                 } else {
+                    if (!canStartService()) return false;
                     await api.start({ sessionId: requestedSession.sessionId, mode });
                     if (paused) {
                         await api.setMode({ sessionId: requestedSession.sessionId, mode, paused: true });
@@ -325,6 +339,7 @@ function createNativeGpsBridge(dependencies = {}) {
             if (status && status.active && status.sessionId === sessionId) {
                 await api.setMode({ sessionId, mode, paused: paused || replayTransition });
             } else {
+                if (!canStartService()) return false;
                 await api.start({ sessionId, mode });
                 if (paused || replayTransition) {
                     await api.setMode({ sessionId, mode, paused: true });

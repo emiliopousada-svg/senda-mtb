@@ -944,9 +944,15 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
                 || Boolean(isRecording && !recordingIndoor)
                 || Boolean(followedRoute);
         },
+        isAppVisible() {
+            return typeof document === 'undefined' || document.visibilityState === 'visible';
+        },
         onError(error) {
             console.warn('GPS nativo SENDA:', error);
-            if (typeof toast === 'function') {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden'
+                && typeof notifyBgTrackingInterrupted === 'function') {
+                notifyBgTrackingInterrupted();
+            } else if (typeof toast === 'function') {
                 toast('El GPS nativo necesita recuperarse. Las posiciones pendientes permanecen guardadas.', 6000);
             }
         }

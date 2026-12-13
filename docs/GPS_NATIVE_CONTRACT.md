@@ -112,7 +112,7 @@ JavaScript solo confirma después de haber procesado correctamente cada evento a
 Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`.
 
 - **Inicio:** comprobar sesión, permiso preciso y proveedor habilitado; iniciar foreground service; solicitar actualizaciones. La respuesta inmediata del plugin es aceptación, no confirmación de primera posición.
-- **Pantalla apagada:** el servicio foreground mantiene la solicitud de ubicación sin depender del ciclo de vida del WebView.
+- **Pantalla apagada:** el servicio foreground mantiene la solicitud nativa y un `PARTIAL_WAKE_LOCK` mientras grabación o navegación estén activas. La CPU puede permanecer despierta y consumir más batería; se libera al pausar, detener, fallar o destruir el servicio.
 - **WebView recreado:** JavaScript consulta `getStatus()`, recupera primero el borrador IndexedDB y después solicita la cola pendiente.
 - **Proceso recreado por Android:** el servicio intenta restaurar la sesión persistida. Los eventos ya almacenados sobreviven.
 - **Pausa:** suspender adquisición sin borrar cola ni cambiar el ID de sesión.
@@ -196,12 +196,15 @@ La rama `feature/native-gps-integration` incorpora la integración entre `SendaL
 - Al restaurar un borrador, el servicio se pausa antes de mostrar la decisión de recuperación. Si se recupera, se reproducen las posiciones pendientes; si se descarta, se detiene y elimina la sesión local. También se limpian sesiones huérfanas cuando no existe borrador.
 - Los métodos operativos del plugin `SendaLocation` funcionan en APK release; el panel de diagnóstico conserva su restricción a builds debug.
 - Si el servicio nativo no consigue iniciarse, la aplicación no arranca simultáneamente el watcher antiguo: mantiene el borrador y pausa la grabación para evitar una falsa sensación de seguimiento.
-- `SendaLocationService` mantiene un watchdog nativo de 45 segundos basado en reloj monotónico. Si no recibe posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión, muestra el estado de recuperación en la notificación y restaura el texto normal al guardar una nueva posición. No crea un segundo proveedor ni depende de que el WebView esté visible.
+- `SendaLocationService` mantiene un watchdog nativo de 45 segundos. El `PARTIAL_WAKE_LOCK` permite que el `Handler` del servicio siga ejecutándose durante el sueño profundo mientras hay seguimiento activo. Al no haber posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión; no crea un segundo proveedor.
+- Grabación y navegación no aplican distancia mínima entre actualizaciones, evitando que el umbral de 6 m de navegación se interprete como pérdida de señal cuando el usuario está quieto.
+- El puente JavaScript no intenta iniciar un FGS de ubicación cuando detecta que Android lo detuvo y la app está en segundo plano. Conserva los eventos nativos y reintenta al volver al foreground; el reinicio espontáneo del servicio queda a cargo del sistema (`START_STICKY`) y está sujeto a las políticas del dispositivo.
 
 ### Validación pendiente antes de considerar estable la integración
 
 - Suite completa `npm test`, smoke de navegador offline, `npm run build` y `assembleDebug`.
 - Pruebas instrumentadas SQLite: persistencia, límites de ACK, bloqueo de sesiones concurrentes y eliminación segura.
+- CI ejecuta `connectedDebugAndroidTest` en emulador para validar el wake lock Android, el filtro de distancia del proveedor y la persistencia SQLite. Esto no reproduce ahorro de batería ni las políticas específicas de fabricantes.
 - En APK real: pantalla bloqueada, pérdida/restauración de señal, pausa/reanudación manual y automática, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
 - Comparar distancia, timestamps, precisión, tramos, altitud y borrador restaurado frente al flujo anterior.
 - Revisar el manifiesto release y las restricciones del fabricante. `START_STICKY` no permite garantizar continuidad tras force-stop, revocación del permiso o apagado del dispositivo.

@@ -23,6 +23,13 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 
+internal fun buildSendaLocationRequest(): LocationRequest {
+    return LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+        .setMinUpdateIntervalMillis(1000L)
+        .setMinUpdateDistanceMeters(0f)
+        .build()
+}
+
 class SendaLocationService : Service() {
 
     companion object {
@@ -38,6 +45,7 @@ class SendaLocationService : Service() {
 
     private lateinit var store: SendaLocationStore
     private lateinit var locationThread: HandlerThread
+    private lateinit var cpuWakeLock: SendaCpuWakeLock
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var locationWatchdog: Runnable? = null
@@ -55,6 +63,7 @@ class SendaLocationService : Service() {
         super.onCreate()
         stopping = false
         store = SendaLocationStore(applicationContext)
+        cpuWakeLock = SendaCpuWakeLock(this)
         locationThread = HandlerThread("SendaGpsStorage").apply { start() }
         createNotificationChannel()
     }
@@ -107,6 +116,7 @@ class SendaLocationService : Service() {
         activeSessionId = session.sessionId
         try {
             startAsForeground(session)
+            if (session.paused) cpuWakeLock.release() else cpuWakeLock.acquire()
             configureLocationUpdates(session)
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
@@ -191,11 +201,7 @@ class SendaLocationService : Service() {
             return
         }
 
-        val distanceMeters = if (session.mode == "recording") 0f else 6f
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateIntervalMillis(1000L)
-            .setMinUpdateDistanceMeters(distanceMeters)
-            .build()
+        val request = buildSendaLocationRequest()
 
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
@@ -312,6 +318,7 @@ class SendaLocationService : Service() {
         store.setError(sessionId, message)
         store.markInactive(sessionId)
         stopLocationUpdates()
+        cpuWakeLock.release()
         updateNotification("GPS detenido: " + message)
         stopSelf()
     }
@@ -346,6 +353,7 @@ class SendaLocationService : Service() {
     override fun onDestroy() {
         stopping = true
         stopLocationUpdates()
+        if (::cpuWakeLock.isInitialized) cpuWakeLock.release()
         if (foregroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             foregroundStarted = false

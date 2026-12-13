@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.127] - 2026-12-12
+
+### Corregido
+- GPS Android: mantiene la CPU activa durante grabación o navegación para que el servicio de ubicación y su watchdog sigan funcionando con la pantalla apagada; libera el wake lock al pausar o detener.
+- Seguimiento de rutas: evita suprimir actualizaciones GPS por un umbral de desplazamiento de 6 m.
+- Recuperación GPS: no intenta iniciar un servicio foreground de ubicación desde JavaScript cuando Android detuvo el servicio y la app está en segundo plano; conserva los puntos pendientes y reintenta al volver a primer plano.
+
+### Pruebas
+- Añade pruebas Android instrumentadas para el wake lock y la configuración GPS; CI ejecuta `connectedDebugAndroidTest` en emulador antes de fusionar.
+- Añade una regresión para impedir reinicios del servicio GPS desde segundo plano.
+
 ## [0.2.126] - 2026-12-11
 
 ### Mejorado

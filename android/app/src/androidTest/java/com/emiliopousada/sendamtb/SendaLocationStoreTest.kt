@@ -132,4 +132,24 @@ class SendaLocationStoreTest {
         assertFalse(current.insertLocation("paused-session", location))
         assertEquals(0, current.pendingCount("paused-session"))
     }
+
+    @Test
+    fun routeFollowingAcceptsStationaryLocationCallbacks() {
+        assertEquals(0f, buildSendaLocationRequest().minUpdateDistanceMeters, 0f)
+    }
+
+    @Test
+    fun cpuWakeLockCanBeAcquiredAndReleased() {
+        val wakeLock = SendaCpuWakeLock(context)
+        assertFalse(wakeLock.isHeld())
+
+        try {
+            wakeLock.acquire()
+            assertTrue(wakeLock.isHeld())
+        } finally {
+            wakeLock.release()
+        }
+
+        assertFalse(wakeLock.isHeld())
+    }
 }

@@ -8,11 +8,14 @@ function fixture(options = {}) {
     const calls = [];
     const queue = [];
     const saved = new Map();
+    const timers = new Map();
     const status = {
         active: false, sessionId: null, mode: null, paused: false,
         lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0
     };
     let session = { sessionId: 'ride-1', lastSequence: 0 };
+    let appVisible = options.appVisible !== false;
+    let timerId = 0;
 
     const plugin = {
         async getStatus() {
@@ -91,7 +94,15 @@ function fixture(options = {}) {
         },
         onError: error => calls.push(['error', error.message]),
         isVisible: () => true,
-        autoPoll: false
+        isAppVisible: () => appVisible,
+        setTimeout(callback, delay) {
+            const id = ++timerId;
+            timers.set(id, callback);
+            calls.push(['setTimeout', delay]);
+            return id;
+        },
+        clearTimeout(id) { timers.delete(id); },
+        autoPoll: options.autoPoll === true
     });
 
     function addEvent(sequence, sessionId = 'ride-1') {
@@ -111,7 +122,14 @@ function fixture(options = {}) {
     return {
         bridge, calls, queue, saved, status, plugin, addEvent,
         getSession: () => ({ ...session }),
-        setSession: value => { session = value; }
+        setSession: value => { session = value; },
+        setAppVisible: value => { appVisible = value; },
+        async runNextPoll() {
+            const [id, callback] = timers.entries().next().value || [];
+            assert.notEqual(id, undefined, 'expected a scheduled native GPS poll');
+            timers.delete(id);
+            await callback();
+        }
     };
 }
 
@@ -205,6 +223,33 @@ test('native GPS resumes the same paused session and restarts polling state', as
     assert.equal(f.status.paused, false);
     assert.equal(f.bridge.isPaused(), false);
     assert.equal(f.bridge.isPauseTransition(), false);
+});
+
+test('native GPS does not restart a stopped foreground service from the background', async () => {
+    const f = fixture({ autoPoll: true });
+    await f.bridge.start();
+    f.setAppVisible(false);
+    f.status.active = false;
+
+    const startCallsBeforePoll = f.calls.filter(call => call[0] === 'start').length;
+    await f.runNextPoll();
+
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, startCallsBeforePoll);
+    assert.ok(f.calls.some(call => call[0] === 'error'
+        && /abre SENDA para reanudar/.test(call[1])));
+
+    f.setAppVisible(true);
+    await f.runNextPoll();
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, startCallsBeforePoll + 1);
+});
+
+test('native GPS refuses direct service starts while the app is backgrounded', async () => {
+    const f = fixture({ appVisible: false });
+
+    assert.equal(await f.bridge.start(), false);
+    assert.equal(f.calls.some(call => call[0] === 'start'), false);
+    assert.ok(f.calls.some(call => call[0] === 'error'
+        && /abre SENDA para reanudar/.test(call[1])));
 });
 
 test('native GPS automatic resume from onPosition does not deadlock an active drain', async () => {
