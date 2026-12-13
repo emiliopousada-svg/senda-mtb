@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
-**Rama:** `main`
-**Estado:** integrado en Android desde la versión `0.2.127`; las pruebas en dispositivos físicos siguen pendientes.
+**Base:** `main`
+**Estado:** las mejoras de almacenamiento y ciclo de vida están en `fix/native-location-store-singleton`; pendientes de pruebas instrumentadas en un dispositivo Android online.
 
 ## 1. Objetivo y límites
 
@@ -15,6 +15,8 @@ La integración nativa se utiliza para grabación y seguimiento outdoor en Andro
 - **`SendaLocationService`**: servicio Android foreground de tipo `location`, responsable de solicitar posiciones a Fused Location Provider.
 - **`SendaLocationStore`**: persistencia SQLite local de sesión, estado y cola de posiciones.
 - **Puente JavaScript:** consume eventos pendientes en orden, los convierte al objeto `Position` compatible con `onPos()` y confirma cada lote después de persistir su checkpoint.
+
+El plugin y el servicio obtienen el mismo `SendaLocationStore` de ámbito de proceso mediante `getInstance(applicationContext)`. Sus métodos sincronizados comparten así el mismo bloqueo y reutilizan el helper SQLite; el servicio no lo cierra en `onDestroy`, porque el plugin puede seguir utilizándolo. `getStatus()` obtiene sesión, secuencia y contador de pendientes en una única consulta. `getPendingEvents()` obtiene los eventos y `hasMore` con una consulta limitada a `limit + 1`, evitando la consulta adicional que antes comprobaba si quedaban filas. La base v3 registra también si el GPS se detuvo desde la notificación; las migraciones anteriores inicializan esa marca a falso.
 
 No se añadirá otra conexión GPS de JavaScript ni se creará un segundo watcher en paralelo al proveedor activo.
 
@@ -58,8 +60,10 @@ const status = await SendaLocation.getStatus();
 
 Devuelve:
 - `active`, `sessionId`, `mode`, `paused`.
-- `lastSequence`, `pendingCount`.
+- `lastSequence`, `pendingCount`, `stoppedByUser`.
 - `lastFixAt`, `lastError`, `serviceRunning`.
+
+`stoppedByUser` evita que la recuperación automática vuelva a arrancar una sesión detenida explícitamente desde la notificación. Un inicio solicitado por la app limpia la marca.
 
 ### Lectura de eventos pendientes
 
@@ -106,13 +110,20 @@ JavaScript solo confirma después de haber procesado correctamente cada evento a
 Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`.
 
 - **Inicio:** comprobar sesión, permiso preciso y proveedor habilitado; iniciar foreground service; solicitar actualizaciones. La respuesta inmediata del plugin es aceptación, no confirmación de primera posición.
+- **Arranque Android:** `onStartCommand()` publica primero la notificación foreground y después procesa SQLite en el `HandlerThread`; las decisiones de watchdog usan la instantánea de estado en memoria para no consultar la base desde el hilo principal.
 - **Pantalla apagada:** el servicio foreground mantiene la solicitud nativa y un `PARTIAL_WAKE_LOCK` mientras grabación o navegación estén activas. La CPU puede permanecer despierta y consumir más batería; se libera al pausar, detener, fallar o destruir el servicio.
+- **Confirmación JS ausente:** mientras la sesión esté activa, el plugin renueva una señal de vida con `getStatus()`. Si no hay confirmaciones durante 15 minutos, el servicio pausa la sesión, retira las actualizaciones y libera el wake lock; no borra la cola local.
+- **Notificación GPS:** su contenido abre SENDA y la acción `Detener GPS` detiene la adquisición y conserva los eventos pendientes para recuperarlos al volver a abrir la app. La marca de parada explícita evita que el puente la reinicie automáticamente.
+- **Error nativo:** el fallo se publica en una notificación separada de la notificación foreground, que se retira al detener el servicio; así el aviso no desaparece con él.
+- **Transiciones:** retirar un callback anterior tiene un límite de 10 segundos; si Android no confirma la operación, la sesión falla explícitamente. Escrituras SQLite bloqueadas se reintentan una vez antes de detenerla.
 - **WebView recreado:** JavaScript consulta `getStatus()`, recupera primero el borrador IndexedDB y después solicita la cola pendiente.
 - **Proceso recreado por Android:** el servicio intenta restaurar la sesión persistida. Los eventos ya almacenados sobreviven.
 - **Pausa:** suspender adquisición sin borrar cola ni cambiar el ID de sesión.
 - **Parada:** retirar actualizaciones y detener el servicio. No borrar eventos pendientes.
 - **Cierre definitivo de sesión:** solo después de procesar y confirmar todos los eventos, guardar el borrador y detener el servicio.
 - **Error de permiso/proveedor:** conservar el error en el estado de sesión; no informar éxito operativo.
+
+Las transiciones JS que pausan, detienen o descartan la sesión liberan `pauseTransition` en `finally`, incluso si falla el drenaje o una llamada al plugin. Los llamadores del ciclo de vida también pueden cerrar explícitamente la transición si falla una operación anterior a `pause()`.
 
 La grabación outdoor Android usa el servicio nativo. `prepareAppExit()` y los escenarios web/PWA e indoor conservan sus flujos existentes.
 

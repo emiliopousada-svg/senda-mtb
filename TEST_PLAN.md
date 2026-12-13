@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 13 de diciembre de 2026 · aplicación `0.2.130`
+**Última revisión:** 13 de diciembre de 2026 · aplicación `0.2.131`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---

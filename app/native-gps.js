@@ -31,6 +31,7 @@ function createNativeGpsBridge(dependencies = {}) {
     let durableSequence = 0;
     let lastError = null;
     let recoveryAttempt = 0;
+    let lifecycleGeneration = 0;
     const backgroundRestartBlockedMessage =
         'Android detuvo el servicio GPS mientras la app estaba en segundo plano. Las posiciones pendientes se conservan; abre SENDA para reanudar.';
 
@@ -102,14 +103,31 @@ function createNativeGpsBridge(dependencies = {}) {
         pollTimer = null;
     }
 
+    async function withPauseTransition(operation) {
+        pauseTransition = true;
+        clearPoll();
+        try {
+            return await operation();
+        } finally {
+            endPauseTransition();
+        }
+    }
+
+    function endPauseTransition() {
+        pauseTransition = false;
+        if (serviceActive && !servicePaused) schedulePoll();
+    }
+
     function schedulePoll(delay = pollIntervalMs) {
         if (!autoPoll || pollTimer !== null || !serviceActive || servicePaused || pauseTransition
             || !isVisible()) return;
         pollTimer = scheduleTimeout(async () => {
             pollTimer = null;
             try {
-                await drain();
                 await monitorService();
+                if (serviceActive && !servicePaused && !pauseTransition) {
+                    await drain();
+                }
             } catch (error) {
                 reportError(error);
             } finally {
@@ -245,9 +263,30 @@ function createNativeGpsBridge(dependencies = {}) {
     async function monitorService() {
         const api = plugin();
         if (!api || !activeSessionId || servicePaused || pauseTransition) return;
+        const generation = lifecycleGeneration;
         const status = await api.getStatus();
+        if (generation !== lifecycleGeneration) return;
         if (status && status.sessionId && status.sessionId !== activeSessionId) {
             throw new Error('La sesión GPS activa ha cambiado inesperadamente.');
+        }
+        if (status && status.stoppedByUser === true) {
+            if (serviceActive) {
+                reportError(new Error(
+                    'El GPS se detuvo desde la notificación; las posiciones pendientes se conservan.'
+                ));
+            }
+            serviceActive = false;
+            servicePaused = true;
+            clearPoll();
+            return;
+        }
+        if (status && status.active === true && status.paused === true && !servicePaused) {
+            servicePaused = true;
+            reportError(new Error(
+                'El GPS se pausó tras 15 minutos sin confirmación de SENDA; reanuda la sesión desde la app.'
+            ));
+            clearPoll();
+            return;
         }
         if (status && status.lastError) {
             const message = String(status.lastError);
@@ -329,68 +368,119 @@ function createNativeGpsBridge(dependencies = {}) {
                 throw new Error('No está disponible el guardado duradero de la sesión GPS.');
             }
 
+            lifecycleGeneration++;
+            const startGeneration = lifecycleGeneration;
             if (replayTransition) {
                 pauseTransition = true;
                 clearPoll();
-                if (drainPromise) await drainPromise;
             }
 
-            const initialSaved = await onCheckpoint(sessionId, session.lastSequence);
-            if (initialSaved === false) throw new Error('No se pudo guardar el inicio de la sesión GPS.');
+            try {
+                if (replayTransition && drainPromise) await drainPromise;
+                const initialSaved = await onCheckpoint(sessionId, session.lastSequence);
+                if (initialSaved === false) throw new Error('No se pudo guardar el inicio de la sesión GPS.');
 
-            const status = await api.getStatus();
-            if (status && status.active && status.sessionId !== sessionId) {
-                throw new Error('Android mantiene otra sesión GPS activa.');
-            }
-
-            if (status && status.active && status.sessionId === sessionId) {
-                await api.setMode({ sessionId, mode, paused: paused || replayTransition });
-            } else {
-                if (!canStartService()) return false;
-                await api.start({ sessionId, mode });
-                if (paused || replayTransition) {
-                    await api.setMode({ sessionId, mode, paused: true });
+                const status = await api.getStatus();
+                if (status && status.active && status.sessionId !== sessionId) {
+                    throw new Error('Android mantiene otra sesión GPS activa.');
                 }
-            }
+                if (lifecycleGeneration !== startGeneration) {
+                    throw new Error('El inicio GPS fue invalidado por una operación posterior.');
+                }
 
-            if (replayTransition) {
-                serviceActive = true;
-                servicePaused = true;
+                if (status && status.active && status.sessionId === sessionId) {
+                    await api.setMode({ sessionId, mode, paused: paused || replayTransition });
+                } else {
+                    if (!canStartService()) return false;
+                    await api.start({ sessionId, mode });
+                    if (paused || replayTransition) {
+                        await api.setMode({ sessionId, mode, paused: true });
+                    }
+                }
+
+                if (replayTransition) {
+                    serviceActive = true;
+                    servicePaused = true;
+                    activeSessionId = sessionId;
+                    activeMode = mode;
+                    await drain({ all: true, sessionId, recordWhilePaused: true });
+                    if (lifecycleGeneration !== startGeneration) {
+                        await api.setMode({ sessionId, mode, paused: true }).catch(() => {});
+                        throw new Error('La transición GPS fue invalidada por una pausa posterior.');
+                    }
+                    if (!paused) {
+                        await api.setMode({ sessionId, mode, paused: false });
+                        try {
+                            const resumed = await api.getStatus();
+                            if (!resumed || resumed.sessionId !== sessionId
+                                || resumed.active !== true || resumed.paused === true
+                                || resumed.lastError) {
+                                throw new Error(resumed && resumed.lastError
+                                    ? String(resumed.lastError)
+                                    : 'Android no confirmó la reanudación del GPS.');
+                            }
+                            servicePaused = false;
+                        } catch (error) {
+                            try {
+                                await api.setMode({ sessionId, mode, paused: true });
+                                serviceActive = true;
+                                servicePaused = true;
+                            } catch (_) {
+                                const reconciled = await api.getStatus().catch(() => null);
+                                serviceActive = Boolean(
+                                    reconciled && reconciled.sessionId === sessionId
+                                    && reconciled.active === true
+                                );
+                                servicePaused = Boolean(
+                                    serviceActive && reconciled.paused === true
+                                );
+                            }
+                            throw error;
+                        }
+                    }
+                }
+
+                const confirmed = await api.getStatus();
+                if (!confirmed || confirmed.sessionId !== sessionId || confirmed.active !== true
+                    || confirmed.lastError
+                    || (paused && confirmed.paused !== true)
+                    || (!paused && confirmed.paused === true)) {
+                    throw new Error(confirmed && confirmed.lastError
+                        ? String(confirmed.lastError)
+                        : 'Android no confirmó que el servicio GPS esté activo.');
+                }
+                if (lifecycleGeneration !== startGeneration) {
+                    throw new Error('El inicio GPS fue invalidado por una operación posterior.');
+                }
+
                 activeSessionId = sessionId;
                 activeMode = mode;
-                await drain({ all: true, sessionId, recordWhilePaused: true });
-                if (!paused) await api.setMode({ sessionId, mode, paused: false });
+                serviceActive = true;
+                servicePaused = paused;
                 pauseTransition = false;
-            }
+                lifecycleGeneration++;
+                if (durableSessionId !== sessionId) {
+                    durableSessionId = sessionId;
+                    durableSequence = session.lastSequence;
+                } else {
+                    durableSequence = Math.max(durableSequence, session.lastSequence);
+                }
+                if (appliedSessionId !== sessionId) {
+                    appliedSessionId = sessionId;
+                    appliedSequence = durableSequence;
+                } else {
+                    appliedSequence = Math.max(appliedSequence, durableSequence);
+                }
 
-            const confirmed = await api.getStatus();
-            if (!confirmed || confirmed.sessionId !== sessionId || confirmed.active !== true
-                || confirmed.lastError) {
-                throw new Error(confirmed && confirmed.lastError
-                    ? String(confirmed.lastError)
-                    : 'Android no confirmó que el servicio GPS esté activo.');
+                lastError = null;
+                recoveryAttempt = 0;
+                if (!drainAlreadyRunning) await drain({ all: true, sessionId });
+                if (paused) clearPoll();
+                else schedulePoll();
+                return true;
+            } finally {
+                if (replayTransition) endPauseTransition();
             }
-
-            activeSessionId = sessionId;
-            activeMode = mode;
-            serviceActive = true;
-            servicePaused = paused;
-            pauseTransition = false;
-            durableSessionId = sessionId;
-            durableSequence = Math.max(durableSequence, session.lastSequence);
-            if (appliedSessionId !== sessionId) {
-                appliedSessionId = sessionId;
-                appliedSequence = durableSequence;
-            } else {
-                appliedSequence = Math.max(appliedSequence, durableSequence);
-            }
-
-            lastError = null;
-            recoveryAttempt = 0;
-            if (!drainAlreadyRunning) await drain({ all: true, sessionId });
-            if (paused) clearPoll();
-            else schedulePoll();
-            return true;
         })();
 
         startPromise = operation;
@@ -404,143 +494,161 @@ function createNativeGpsBridge(dependencies = {}) {
     async function pause(options = {}) {
         const api = plugin();
         if (!api) return false;
+        lifecycleGeneration++;
+        const pauseGeneration = lifecycleGeneration;
         const session = currentSession();
         const sessionId = options.sessionId || (session && session.sessionId) || activeSessionId;
         if (!sessionId) return false;
 
-        pauseTransition = true;
-        clearPoll();
-        if (drainPromise) await drainPromise;
+        return withPauseTransition(async () => {
+            if (drainPromise) await drainPromise;
 
-        const status = await api.getStatus();
-        if (status && status.active && status.sessionId !== sessionId) {
-            throw new Error('No se puede pausar otra sesión GPS.');
-        }
-        if (status && status.active) {
-            // Stop native inserts first, then persist the final fixes queued before pause.
-            await api.setMode({ sessionId, mode: options.mode || 'recording', paused: true });
-            await drain({
-                all: true,
-                sessionId,
-                recordWhilePaused: options.recordWhilePaused !== false
-            });
-        } else {
-            await drain({
-                all: true,
-                sessionId,
-                recordWhilePaused: options.recordWhilePaused !== false
-            });
-        }
+            const status = await api.getStatus();
+            if (status && status.active && status.sessionId !== sessionId) {
+                throw new Error('No se puede pausar otra sesión GPS.');
+            }
+            if (status && status.active) {
+                // Stop native inserts first, then persist the final fixes queued before pause.
+                await api.setMode({ sessionId, mode: options.mode || 'recording', paused: true });
+                servicePaused = true;
+                await drain({
+                    all: true,
+                    sessionId,
+                    recordWhilePaused: options.recordWhilePaused !== false
+                });
+            } else {
+                await drain({
+                    all: true,
+                    sessionId,
+                    recordWhilePaused: options.recordWhilePaused !== false
+                });
+            }
 
-        activeSessionId = sessionId;
-        activeMode = options.mode || 'recording';
-        serviceActive = Boolean(status && status.active);
-        servicePaused = true;
-        pauseTransition = false;
-        clearPoll();
-        return serviceActive;
+            if (lifecycleGeneration !== pauseGeneration) {
+                const confirmed = await api.getStatus();
+                if (confirmed && confirmed.sessionId === sessionId && confirmed.active === true) {
+                    activeSessionId = sessionId;
+                    activeMode = options.mode || 'recording';
+                    serviceActive = true;
+                    servicePaused = confirmed.paused === true;
+                    if (!servicePaused) schedulePoll();
+                    return serviceActive;
+                }
+            }
+            activeSessionId = sessionId;
+            activeMode = options.mode || 'recording';
+            serviceActive = Boolean(status && status.active);
+            servicePaused = true;
+            clearPoll();
+            return serviceActive;
+        });
     }
 
     async function stop(options = {}) {
         const api = plugin();
         if (!api) return false;
+        lifecycleGeneration++;
         const session = currentSession();
         const sessionId = options.sessionId || (session && session.sessionId) || activeSessionId;
         if (!sessionId) return false;
 
-        pauseTransition = true;
-        clearPoll();
-        if (options.drain !== false) await drain({ all: true, sessionId });
-        const status = await api.getStatus();
-        if (status && status.active && status.sessionId !== sessionId) {
-            throw new Error('No se puede detener otra sesión GPS.');
-        }
-        await api.stop({ sessionId });
-        if (activeSessionId === sessionId) {
-            activeSessionId = null;
-            activeMode = 'recording';
-        }
-        serviceActive = false;
-        servicePaused = true;
-        pauseTransition = false;
-        return true;
+        return withPauseTransition(async () => {
+            if (options.drain !== false) await drain({ all: true, sessionId });
+            const status = await api.getStatus();
+            if (status && status.active && status.sessionId !== sessionId) {
+                throw new Error('No se puede detener otra sesión GPS.');
+            }
+            await api.stop({ sessionId });
+            if (activeSessionId === sessionId) {
+                activeSessionId = null;
+                activeMode = 'recording';
+            }
+            serviceActive = false;
+            servicePaused = true;
+            return true;
+        });
     }
 
     async function discardSession(sessionId) {
         if (typeof sessionId !== 'string' || !sessionId.trim()) return false;
         const api = plugin();
         if (!api) return false;
-        pauseTransition = true;
-        clearPoll();
-        if (drainPromise && drainSessionId === sessionId) await drainPromise;
+        lifecycleGeneration++;
+        return withPauseTransition(async () => {
+            if (drainPromise && drainSessionId === sessionId) await drainPromise;
 
-        const status = await api.getStatus();
-        if (status && status.active && status.sessionId !== sessionId) {
-            throw new Error('No se puede descartar otra sesión GPS.');
-        }
-        if (status && status.active) {
-            await api.setMode({
-                sessionId,
-                mode: status.mode === 'following' ? 'following' : 'recording',
-                paused: true
-            });
-            await api.stop({ sessionId });
-        }
-        await api.discardSession({ sessionId });
+            const status = await api.getStatus();
+            if (status && status.active && status.sessionId !== sessionId) {
+                throw new Error('No se puede descartar otra sesión GPS.');
+            }
+            if (status && status.active) {
+                await api.setMode({
+                    sessionId,
+                    mode: status.mode === 'following' ? 'following' : 'recording',
+                    paused: true
+                });
+                servicePaused = true;
+                await api.stop({ sessionId });
+                serviceActive = false;
+                servicePaused = true;
+            }
+            await api.discardSession({ sessionId });
 
-        if (durableSessionId === sessionId) {
-            durableSessionId = null;
-            durableSequence = 0;
-        }
-        if (appliedSessionId === sessionId) {
-            appliedSessionId = null;
-            appliedSequence = 0;
-        }
-        if (activeSessionId === sessionId) activeSessionId = null;
-        serviceActive = false;
-        servicePaused = true;
-        activeMode = 'recording';
-        pauseTransition = false;
-        return true;
+            if (durableSessionId === sessionId) {
+                durableSessionId = null;
+                durableSequence = 0;
+            }
+            if (appliedSessionId === sessionId) {
+                appliedSessionId = null;
+                appliedSequence = 0;
+            }
+            if (activeSessionId === sessionId) activeSessionId = null;
+            serviceActive = false;
+            servicePaused = true;
+            activeMode = 'recording';
+            return true;
+        });
     }
 
     async function pauseExisting() {
         const api = plugin();
         if (!api) return null;
+        lifecycleGeneration++;
         const status = await api.getStatus();
         if (!status || status.active !== true || typeof status.sessionId !== 'string') return status || null;
-        pauseTransition = true;
-        clearPoll();
-        await api.setMode({
-            sessionId: status.sessionId,
-            mode: status.mode === 'following' ? 'following' : 'recording',
-            paused: true
+        return withPauseTransition(async () => {
+            await api.setMode({
+                sessionId: status.sessionId,
+                mode: status.mode === 'following' ? 'following' : 'recording',
+                paused: true
+            });
+            activeSessionId = status.sessionId;
+            activeMode = status.mode === 'following' ? 'following' : 'recording';
+            serviceActive = true;
+            servicePaused = true;
+            return status;
         });
-        activeSessionId = status.sessionId;
-        activeMode = status.mode === 'following' ? 'following' : 'recording';
-        serviceActive = true;
-        servicePaused = true;
-        return status;
     }
 
     async function pauseSession(sessionId) {
         if (typeof sessionId !== 'string' || !sessionId.trim()) return false;
         const api = plugin();
         if (!api) return false;
+        lifecycleGeneration++;
         const status = await api.getStatus();
         if (!status || status.active !== true || status.sessionId !== sessionId) return false;
-        pauseTransition = true;
-        clearPoll();
-        await api.setMode({
-            sessionId,
-            mode: status.mode === 'following' ? 'following' : 'recording',
-            paused: true
+        return withPauseTransition(async () => {
+            await api.setMode({
+                sessionId,
+                mode: status.mode === 'following' ? 'following' : 'recording',
+                paused: true
+            });
+            activeSessionId = sessionId;
+            activeMode = status.mode === 'following' ? 'following' : 'recording';
+            serviceActive = true;
+            servicePaused = true;
+            return true;
         });
-        activeSessionId = sessionId;
-        activeMode = status.mode === 'following' ? 'following' : 'recording';
-        serviceActive = true;
-        servicePaused = true;
-        return true;
     }
 
     async function flush(options = {}) {
@@ -567,6 +675,7 @@ function createNativeGpsBridge(dependencies = {}) {
         isPaused: () => servicePaused,
         isPauseTransition: () => pauseTransition,
         beginPauseTransition,
+        endPauseTransition,
         getSessionId: () => activeSessionId,
         getLastError: () => lastError,
         start,

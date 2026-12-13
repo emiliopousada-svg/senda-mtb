@@ -13,7 +13,8 @@ internal data class SendaLocationSession(
     val paused: Boolean,
     val active: Boolean,
     val lastFixAt: Long,
-    val lastError: String?
+    val lastError: String?,
+    val stoppedByUser: Boolean = false
 )
 
 internal data class SendaLocationEvent(
@@ -29,11 +30,39 @@ internal data class SendaLocationEvent(
     val heading: Double?
 )
 
+internal data class SendaLocationEventPage(
+    val events: List<SendaLocationEvent>,
+    val hasMore: Boolean
+)
+
+internal data class SendaLocationStatusSnapshot(
+    val session: SendaLocationSession?,
+    val pendingCount: Int,
+    val lastSequence: Long
+)
+
 internal class SendaLocationStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "senda_location.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "senda_location.db", null, 3) {
 
     companion object {
         const val MAX_PENDING_EVENTS = 250_000
+
+        @Volatile
+        private var sharedInstance: SendaLocationStore? = null
+
+        fun getInstance(context: Context): SendaLocationStore =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: SendaLocationStore(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+
+        internal fun closeSharedInstanceForTests() {
+            synchronized(this) {
+                sharedInstance?.close()
+                sharedInstance = null
+            }
+        }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -46,6 +75,7 @@ internal class SendaLocationStore(context: Context) :
                 last_fix_at INTEGER NOT NULL DEFAULT 0,
                 last_sequence INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT,
+                stopped_by_user INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL
             )"""
         )
@@ -80,6 +110,11 @@ internal class SendaLocationStore(context: Context) :
             )
             db.execSQL("CREATE UNIQUE INDEX one_active_gps_session ON sessions(active) WHERE active = 1")
         }
+        if (oldVersion < 3) {
+            db.execSQL(
+                "ALTER TABLE sessions ADD COLUMN stopped_by_user INTEGER NOT NULL DEFAULT 0"
+            )
+        }
     }
 
     @Synchronized
@@ -97,6 +132,7 @@ internal class SendaLocationStore(context: Context) :
                 put("mode", mode)
                 put("paused", 0)
                 put("active", 1)
+                put("stopped_by_user", 0)
                 put("updated_at", System.currentTimeMillis())
                 putNull("last_error")
             }
@@ -129,10 +165,11 @@ internal class SendaLocationStore(context: Context) :
     }
 
     @Synchronized
-    fun markInactive(sessionId: String) {
+    fun markInactive(sessionId: String, stoppedByUser: Boolean = false) {
         val values = ContentValues().apply {
             put("active", 0)
             put("paused", 1)
+            if (stoppedByUser) put("stopped_by_user", 1)
             put("updated_at", System.currentTimeMillis())
         }
         writableDatabase.update("sessions", values, "session_id = ?", arrayOf(sessionId))
@@ -153,9 +190,40 @@ internal class SendaLocationStore(context: Context) :
 
     @Synchronized
     fun getLatestSession(): SendaLocationSession? {
-        readableDatabase.query(
+        return getLatestSessionLocked(readableDatabase)
+    }
+
+    @Synchronized
+    fun statusSnapshot(): SendaLocationStatusSnapshot {
+        readableDatabase.rawQuery(
+            """SELECT sessions.session_id, sessions.mode, sessions.paused,
+                      sessions.active, sessions.last_fix_at, sessions.last_error,
+                      sessions.stopped_by_user, sessions.last_sequence,
+                      (SELECT COUNT(*) FROM events
+                       WHERE events.session_id = sessions.session_id)
+               FROM sessions
+               WHERE sessions.session_id = (
+                   SELECT session_id FROM sessions
+                   ORDER BY active DESC, updated_at DESC LIMIT 1
+               )""",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return SendaLocationStatusSnapshot(null, 0, 0L)
+            return SendaLocationStatusSnapshot(
+                cursor.toSession(),
+                cursor.getInt(8),
+                cursor.getLong(7)
+            )
+        }
+    }
+
+    private fun getLatestSessionLocked(db: SQLiteDatabase): SendaLocationSession? {
+        db.query(
             "sessions",
-            arrayOf("session_id", "mode", "paused", "active", "last_fix_at", "last_error"),
+            arrayOf(
+                "session_id", "mode", "paused", "active", "last_fix_at",
+                "last_error", "stopped_by_user"
+            ),
             null, null, null, null, "updated_at DESC", "1"
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.toSession() else null
@@ -213,9 +281,10 @@ internal class SendaLocationStore(context: Context) :
     }
 
     @Synchronized
-    fun pendingEvents(sessionId: String, afterSequence: Long, limit: Int): List<SendaLocationEvent> {
+    fun pendingEventsPage(sessionId: String, afterSequence: Long, limit: Int): SendaLocationEventPage {
         require(afterSequence >= 0L && limit > 0) { "Parámetros de lectura GPS no válidos." }
         val result = mutableListOf<SendaLocationEvent>()
+        var hasMore = false
         readableDatabase.query(
             "events",
             arrayOf(
@@ -224,12 +293,22 @@ internal class SendaLocationStore(context: Context) :
             ),
             "session_id = ? AND sequence > ?",
             arrayOf(sessionId, afterSequence.toString()),
-            null, null, "sequence ASC", limit.toString()
+            null, null, "sequence ASC", (limit.toLong() + 1L).toString()
         ).use { cursor ->
-            while (cursor.moveToNext()) result.add(cursor.toLocationEvent())
+            while (cursor.moveToNext()) {
+                if (result.size == limit) {
+                    hasMore = true
+                    break
+                }
+                result.add(cursor.toLocationEvent())
+            }
         }
-        return result
+        return SendaLocationEventPage(result, hasMore)
     }
+
+    @Synchronized
+    fun pendingEvents(sessionId: String, afterSequence: Long, limit: Int): List<SendaLocationEvent> =
+        pendingEventsPage(sessionId, afterSequence, limit).events
 
     @Synchronized
     fun acknowledge(sessionId: String, throughSequence: Long): Int {
@@ -268,7 +347,11 @@ internal class SendaLocationStore(context: Context) :
 
     @Synchronized
     fun lastSequence(sessionId: String): Long {
-        readableDatabase.rawQuery(
+        return lastSequenceLocked(readableDatabase, sessionId)
+    }
+
+    private fun lastSequenceLocked(db: SQLiteDatabase, sessionId: String): Long {
+        db.rawQuery(
             "SELECT last_sequence FROM sessions WHERE session_id = ?",
             arrayOf(sessionId)
         ).use { cursor ->
@@ -279,7 +362,10 @@ internal class SendaLocationStore(context: Context) :
     private fun getSessionLocked(db: SQLiteDatabase, sessionId: String): SendaLocationSession? {
         db.query(
             "sessions",
-            arrayOf("session_id", "mode", "paused", "active", "last_fix_at", "last_error"),
+            arrayOf(
+                "session_id", "mode", "paused", "active", "last_fix_at",
+                "last_error", "stopped_by_user"
+            ),
             "session_id = ?", arrayOf(sessionId), null, null, null, "1"
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.toSession() else null
@@ -289,7 +375,10 @@ internal class SendaLocationStore(context: Context) :
     private fun getActiveSessionLocked(db: SQLiteDatabase): SendaLocationSession? {
         db.query(
             "sessions",
-            arrayOf("session_id", "mode", "paused", "active", "last_fix_at", "last_error"),
+            arrayOf(
+                "session_id", "mode", "paused", "active", "last_fix_at",
+                "last_error", "stopped_by_user"
+            ),
             "active = 1", null, null, null, "updated_at DESC", "1"
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.toSession() else null
@@ -315,7 +404,8 @@ internal class SendaLocationStore(context: Context) :
 
     private fun Cursor.toSession() = SendaLocationSession(
         getString(0), getString(1), getInt(2) != 0, getInt(3) != 0,
-        getLong(4), if (isNull(5)) null else getString(5)
+        getLong(4), if (isNull(5)) null else getString(5),
+        if (columnCount > 6) getInt(6) != 0 else false
     )
 
     private fun Cursor.toLocationEvent() = SendaLocationEvent(

@@ -4,10 +4,14 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteTableLockedException
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
@@ -37,109 +41,259 @@ class SendaLocationService : Service() {
     companion object {
         const val ACTION_START = "com.emiliopousada.sendamtb.gps.START"
         const val ACTION_UPDATE = "com.emiliopousada.sendamtb.gps.UPDATE"
+        const val ACTION_STOP = "com.emiliopousada.sendamtb.gps.STOP"
         const val EXTRA_SESSION_ID = "sessionId"
         const val EXTRA_MODE = "mode"
         const val EXTRA_PAUSED = "paused"
         private const val CHANNEL_ID = "senda_native_gps"
+        private const val ERROR_CHANNEL_ID = "senda_native_gps_errors"
         private const val NOTIFICATION_ID = 7312
+        private const val ERROR_NOTIFICATION_ID = 7313
         private const val LOCATION_SILENCE_TIMEOUT_MS = 45_000L
+        private const val JS_HEARTBEAT_TIMEOUT_MS = 15 * 60_000L
+        private const val JS_HEARTBEAT_CHECK_INTERVAL_MS = 60_000L
+        private const val LOCATION_TRANSITION_TIMEOUT_MS = 10_000L
         private const val TAG = "SendaLocation"
+
+        @Volatile
+        private var runningInstance: SendaLocationService? = null
+
+        fun noteJavascriptHeartbeat() {
+            runningInstance?.let { service ->
+                val session = service.activeSessionSnapshot
+                if (session?.active == true && !session.paused) {
+                    service.noteJavascriptHeartbeat()
+                }
+            }
+        }
     }
 
     private lateinit var store: SendaLocationStore
     private lateinit var locationThread: HandlerThread
+    private lateinit var locationHandler: Handler
     private lateinit var cpuWakeLock: SendaCpuWakeLock
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var locationWatchdog: Runnable? = null
     private var locationWatchdogGeneration = 0L
     private var lastLocationReceivedElapsedRealtime = 0L
+    @Volatile private var lastJavascriptHeartbeatElapsedRealtime = 0L
     private var locationSilenceWarningShown = false
     @Volatile private var activeSessionId: String? = null
+    @Volatile private var activeSessionSnapshot: SendaLocationSession? = null
     private var locationCallback: LocationCallback? = null
     private var foregroundStarted = false
     private var locationUpdateTransition = false
+    private var locationUpdateTransitionGeneration = 0L
+    private var locationTransitionTimeout: Runnable? = null
+    private var transitioningCallback: LocationCallback? = null
     private var pendingConfiguration: SendaLocationSession? = null
+    private var javascriptHeartbeatWatchdog: Runnable? = null
+    private val heartbeatLock = Any()
     @Volatile private var stopping = false
+    @Volatile private var commandGeneration = 0L
 
     override fun onCreate() {
         super.onCreate()
         stopping = false
-        store = SendaLocationStore(applicationContext)
+        runningInstance = this
+        store = SendaLocationStore.getInstance(applicationContext)
         cpuWakeLock = SendaCpuWakeLock(this)
         locationThread = HandlerThread("SendaGpsStorage").apply { start() }
+        locationHandler = Handler(locationThread.looper)
+        lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
         createNotificationChannel()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val persisted = store.getActiveSession()
-        val requestedId = intent?.getStringExtra(EXTRA_SESSION_ID)
-        val session = when (intent?.action) {
-            ACTION_START -> {
-                val id = requestedId ?: run {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-                val mode = intent.getStringExtra(EXTRA_MODE) ?: "recording"
-                try {
-                    store.activateSession(id, mode)
-                } catch (error: Exception) {
-                    store.setError(id, error.message ?: "No se pudo activar la sesión GPS.")
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-                store.getSession(id)
-            }
-            ACTION_UPDATE -> {
-                val id = requestedId
-                val mode = intent.getStringExtra(EXTRA_MODE) ?: "recording"
-                val paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
-                if (id == null || persisted?.sessionId != id) {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-                try {
-                    store.updateSession(id, mode, paused)
-                } catch (error: Exception) {
-                    store.setError(id, error.message ?: "No se pudo cambiar el modo GPS.")
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-                store.getSession(id)
-            }
-            else -> persisted
+    private fun noteJavascriptHeartbeat() {
+        synchronized(heartbeatLock) {
+            lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
         }
+    }
 
-        if (session == null || !session.active) {
-            stopSelf(startId)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            val generation = commandGeneration
+            stopFromNotification(intent.getStringExtra(EXTRA_SESSION_ID), startId, generation)
+            return START_NOT_STICKY
+        }
+        val generation = ++commandGeneration
+
+        try {
+            startAsForeground(null)
+        } catch (error: Exception) {
+            handleCommandFailure(
+                intent?.getStringExtra(EXTRA_SESSION_ID),
+                error.message ?: "Android no permitió iniciar el servicio GPS.",
+                startId
+            )
             return START_NOT_STICKY
         }
 
-        stopping = false
-        activeSessionId = session.sessionId
-        try {
-            startAsForeground(session)
-            if (session.paused) cpuWakeLock.release() else cpuWakeLock.acquire()
-            configureLocationUpdates(session)
-            Log.i(TAG, "Location service started; mode=${session.mode}, paused=${session.paused}")
-        } catch (error: SecurityException) {
-            failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
-        } catch (error: Exception) {
-            failSession(session.sessionId, error.message ?: "No se pudo iniciar el servicio GPS.")
-        }
+        locationHandler.post { handleStartCommand(intent, startId, generation) }
         return START_STICKY
     }
 
-    private fun startAsForeground(session: SendaLocationSession) {
-        val text = notificationText(session)
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("SENDA MTB")
-            .setContentText(text)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+    private fun handleStartCommand(intent: Intent?, startId: Int, generation: Long) {
+        val requestedId = intent?.getStringExtra(EXTRA_SESSION_ID)
+        val session = try {
+            val persisted = store.getActiveSession()
+            when (intent?.action) {
+                ACTION_START -> {
+                    val id = requestedId
+                    if (id.isNullOrBlank() || (persisted != null && persisted.sessionId != id)) {
+                        persisted
+                    } else {
+                        persisted?.takeIf { it.sessionId == id && it.active }
+                            ?: store.getSession(id)?.takeIf { it.active }
+                    }
+                }
+                ACTION_UPDATE -> {
+                    val id = requestedId
+                    if (id.isNullOrBlank() || persisted?.sessionId != id) {
+                        persisted
+                    } else {
+                        store.updateSession(
+                            id,
+                            intent.getStringExtra(EXTRA_MODE) ?: "recording",
+                            intent.getBooleanExtra(EXTRA_PAUSED, false)
+                        )
+                        store.getSession(id)
+                    }
+                }
+                else -> persisted
+            }
+        } catch (error: Exception) {
+            handleCommandFailure(
+                requestedId,
+                error.message ?: "No se pudo actualizar la sesión GPS.",
+                startId
+            )
+            return
+        }
+
+        if (generation != commandGeneration) return
+        if (session == null || !session.active) {
+            mainHandler.post { stopWithoutActiveSession(startId) }
+            return
+        }
+
+        mainHandler.post {
+            if (generation != commandGeneration) return@post
+            stopping = false
+            activeSessionId = session.sessionId
+            activeSessionSnapshot = session
+            lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
+            getSystemService(NotificationManager::class.java).cancel(ERROR_NOTIFICATION_ID)
+            try {
+                startAsForeground(session)
+                if (session.paused) cpuWakeLock.release() else cpuWakeLock.acquire()
+                configureLocationUpdates(session)
+                scheduleJavascriptHeartbeatWatchdog()
+                Log.i(TAG, "Location service started; mode=${session.mode}, paused=${session.paused}")
+            } catch (error: SecurityException) {
+                failSession(
+                    session.sessionId,
+                    "Android no permite iniciar el servicio GPS: " +
+                        (error.message ?: "permiso insuficiente")
+                )
+            } catch (error: Exception) {
+                failSession(session.sessionId, error.message ?: "No se pudo iniciar el servicio GPS.")
+            }
+        }
+    }
+
+    private fun handleCommandFailure(sessionId: String?, message: String, startId: Int) {
+        locationHandler.post {
+            if (!sessionId.isNullOrBlank()) {
+                try {
+                    store.setError(sessionId, message)
+                } catch (error: Exception) {
+                    Log.e(TAG, "Could not persist GPS command failure", error)
+                }
+                try {
+                    store.markInactive(sessionId)
+                } catch (error: Exception) {
+                    Log.e(TAG, "Could not deactivate GPS session after command failure", error)
+                }
+            }
+            mainHandler.post {
+                if (!sessionId.isNullOrBlank()
+                    && activeSessionId != null
+                    && activeSessionId != sessionId) return@post
+                showErrorNotification(message)
+                stopWithoutActiveSession(startId)
+            }
+        }
+    }
+
+    private fun stopWithoutActiveSession(startId: Int) {
+        activeSessionId = null
+        activeSessionSnapshot = null
+        cancelLocationWatchdog()
+        cancelJavascriptHeartbeatWatchdog()
+        stopLocationUpdates()
+        cpuWakeLock.release()
+        if (foregroundStarted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
+        }
+        stopSelf(startId)
+    }
+
+    private fun stopFromNotification(
+        sessionId: String?,
+        startId: Int,
+        generation: Long
+    ) {
+        if (sessionId.isNullOrBlank()) {
+            Log.w(TAG, "Ignoring notification stop action without a session ID")
+            return
+        }
+        locationHandler.post worker@{
+            try {
+                val active = store.getActiveSession()
+                if (active == null) {
+                    mainHandler.post {
+                        stopWithoutActiveSession(startId)
+                    }
+                    return@worker
+                }
+                if (active.sessionId != sessionId) return@worker
+                store.markInactive(sessionId, stoppedByUser = true)
+                val session = store.getSession(sessionId)
+                mainHandler.post finish@{
+                    if (generation != commandGeneration) return@finish
+                    if (activeSessionId != null && activeSessionId != sessionId) return@finish
+                    activeSessionSnapshot = session
+                    activeSessionId = null
+                    stopping = true
+                    cancelLocationWatchdog()
+                    cancelJavascriptHeartbeatWatchdog()
+                    stopLocationUpdates()
+                    cpuWakeLock.release()
+                    if (foregroundStarted) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        foregroundStarted = false
+                    }
+                    stopSelf(startId)
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    failSession(
+                        sessionId,
+                        error.message ?: "No se pudo detener el GPS desde la notificación."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startAsForeground(session: SendaLocationSession?) {
+        val notification = buildGpsNotification(
+            session,
+            session?.let(::notificationText) ?: "Preparando el GPS."
+        )
 
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
@@ -151,6 +305,65 @@ class SendaLocationService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         foregroundStarted = true
+    }
+
+    private fun buildGpsNotification(
+        session: SendaLocationSession?,
+        message: String
+    ): Notification {
+        val contentIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("SENDA MTB")
+            .setContentText(message.take(120))
+            .setContentIntent(PendingIntent.getActivity(this, 7312, contentIntent, flags))
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (session?.active == true) {
+            val stopIntent = Intent(this, SendaLocationService::class.java).apply {
+                action = ACTION_STOP
+                putExtra(EXTRA_SESSION_ID, session.sessionId)
+                data = android.net.Uri.parse(
+                    "senda://gps-stop/" + session.sessionId
+                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                )
+            }
+            notification.addAction(
+                android.R.drawable.ic_media_pause,
+                "Detener GPS",
+                PendingIntent.getService(
+                    this,
+                    7313 + session.sessionId.hashCode(),
+                    stopIntent,
+                    flags
+                )
+            )
+        }
+        return notification.build()
+    }
+
+    private fun showErrorNotification(message: String) {
+        val contentIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val notification = NotificationCompat.Builder(this, ERROR_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("GPS detenido")
+            .setContentText(message.take(120))
+            .setContentIntent(PendingIntent.getActivity(this, 7314, contentIntent, flags))
+            .setCategory(Notification.CATEGORY_ERROR)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify(ERROR_NOTIFICATION_ID, notification)
     }
 
     private fun configureLocationUpdates(session: SendaLocationSession) {
@@ -168,12 +381,31 @@ class SendaLocationService : Service() {
         }
 
         locationCallback = null
+        transitioningCallback = previous
         cancelLocationWatchdog()
         locationUpdateTransition = true
+        val transitionGeneration = ++locationUpdateTransitionGeneration
+        val transitionTimeout = Runnable {
+            if (transitionGeneration != locationUpdateTransitionGeneration) return@Runnable
+            locationTransitionTimeout = null
+            locationUpdateTransition = false
+            locationUpdateTransitionGeneration++
+            pendingConfiguration = null
+            failSession(
+                session.sessionId,
+                "Android no confirmó a tiempo el cambio de configuración GPS."
+            )
+        }
+        locationTransitionTimeout = transitionTimeout
+        mainHandler.postDelayed(transitionTimeout, LOCATION_TRANSITION_TIMEOUT_MS)
         try {
             fused.removeLocationUpdates(previous).addOnCompleteListener { task ->
+                if (transitionGeneration != locationUpdateTransitionGeneration) return@addOnCompleteListener
+                mainHandler.removeCallbacks(transitionTimeout)
+                locationTransitionTimeout = null
                 locationUpdateTransition = false
                 if (stopping) {
+                    transitioningCallback = null
                     pendingConfiguration = null
                     return@addOnCompleteListener
                 }
@@ -185,12 +417,17 @@ class SendaLocationService : Service() {
                     return@addOnCompleteListener
                 }
 
-                val latest = pendingConfiguration ?: store.getSession(session.sessionId)
+                transitioningCallback = null
+                val latest = pendingConfiguration ?: activeSessionSnapshot
                 pendingConfiguration = null
                 if (latest == null || !latest.active || activeSessionId != latest.sessionId) return@addOnCompleteListener
                 if (!latest.paused) startLocationUpdates(latest)
             }
         } catch (error: Exception) {
+            mainHandler.removeCallbacks(transitionTimeout)
+            locationTransitionTimeout = null
+            transitioningCallback = null
+            locationUpdateTransitionGeneration++
             locationUpdateTransition = false
             failSession(session.sessionId, error.message ?: "No se pudieron detener las actualizaciones GPS anteriores.")
         }
@@ -223,14 +460,26 @@ class SendaLocationService : Service() {
                 if (stopping || result.locations.isEmpty()) return
                 var storedLocation = false
                 for (location: Location in result.locations) {
+                    var insertionError: String? = null
                     val saved = try {
-                        store.insertLocation(id, location)
+                        insertLocationWithBusyRetry(id, location)
                     } catch (error: Exception) {
-                        store.setError(id, error.message ?: "Error guardando una posición GPS.")
+                        val message = error.message ?: "Error guardando una posición GPS."
+                        insertionError = message
+                        try {
+                            store.setError(id, message)
+                        } catch (persistError: Exception) {
+                            Log.e(TAG, "Could not persist GPS storage failure", persistError)
+                        }
                         false
                     }
                     if (!saved) {
-                        val errorMessage = store.getSession(id)?.lastError
+                        val errorMessage = insertionError ?: try {
+                            store.getSession(id)?.lastError
+                        } catch (error: Exception) {
+                            Log.e(TAG, "Could not read GPS session after a failed insert", error)
+                            error.message ?: "No se pudo comprobar el estado de almacenamiento GPS."
+                        }
                         if (!errorMessage.isNullOrBlank()) {
                             mainHandler.post {
                                 if (!stopping && activeSessionId == id) {
@@ -245,8 +494,9 @@ class SendaLocationService : Service() {
                 if (storedLocation) {
                     mainHandler.post {
                         if (stopping || activeSessionId != id) return@post
-                        val current = store.getSession(id) ?: return@post
+                        val current = activeSessionSnapshot ?: return@post
                         if (!current.active || current.paused) return@post
+                        activeSessionSnapshot = current.copy(lastFixAt = result.lastLocation?.time ?: current.lastFixAt)
                         lastLocationReceivedElapsedRealtime = SystemClock.elapsedRealtime()
                         if (locationSilenceWarningShown) {
                             locationSilenceWarningShown = false
@@ -275,6 +525,20 @@ class SendaLocationService : Service() {
         if (session.paused) "GPS en pausa" else
             if (session.mode == "recording") "Grabando tu ruta" else "Siguiendo tu ruta"
 
+    private fun insertLocationWithBusyRetry(sessionId: String, location: Location): Boolean {
+        for (attempt in 0..1) {
+            try {
+                return store.insertLocation(sessionId, location)
+            } catch (error: SQLiteException) {
+                val isTransient = error is SQLiteDatabaseLockedException ||
+                    error is SQLiteTableLockedException
+                if (!isTransient || attempt == 1) throw error
+                SystemClock.sleep(50L)
+            }
+        }
+        return false
+    }
+
     private fun cancelLocationWatchdog() {
         locationWatchdogGeneration++
         locationWatchdog?.let { mainHandler.removeCallbacks(it) }
@@ -294,7 +558,7 @@ class SendaLocationService : Service() {
                     || activeSessionId != session.sessionId
                     || locationCallback == null) return
 
-                val current = store.getSession(session.sessionId) ?: return
+                val current = activeSessionSnapshot ?: return
                 if (!current.active || current.paused) return
 
                 val silentFor = SystemClock.elapsedRealtime() - lastLocationReceivedElapsedRealtime
@@ -316,41 +580,129 @@ class SendaLocationService : Service() {
         mainHandler.postDelayed(watchdog, LOCATION_SILENCE_TIMEOUT_MS)
     }
 
+    private fun scheduleJavascriptHeartbeatWatchdog() {
+        cancelJavascriptHeartbeatWatchdog()
+        val session = activeSessionSnapshot ?: return
+        if (stopping || !session.active || session.paused) return
+
+        val watchdog = object : Runnable {
+            override fun run() {
+                javascriptHeartbeatWatchdog = null
+                val current = activeSessionSnapshot ?: return
+                if (stopping || activeSessionId != current.sessionId
+                    || !current.active || current.paused) return
+
+                val silentFor = synchronized(heartbeatLock) {
+                    SystemClock.elapsedRealtime() -
+                        lastJavascriptHeartbeatElapsedRealtime
+                }
+                if (silentFor < JS_HEARTBEAT_TIMEOUT_MS) {
+                    scheduleJavascriptHeartbeatWatchdog()
+                    return
+                }
+
+                locationHandler.post worker@{
+                    try {
+                        val pausedSession = synchronized(heartbeatLock) {
+                            val elapsed = SystemClock.elapsedRealtime() -
+                                lastJavascriptHeartbeatElapsedRealtime
+                            if (elapsed < JS_HEARTBEAT_TIMEOUT_MS) return@synchronized null
+                            val persisted = store.getSession(current.sessionId)
+                                ?: return@synchronized null
+                            if (!persisted.active || persisted.paused) return@synchronized null
+                            store.updateSession(persisted.sessionId, persisted.mode, paused = true)
+                            store.getSession(persisted.sessionId)
+                        }
+                        if (pausedSession == null) {
+                            mainHandler.post { scheduleJavascriptHeartbeatWatchdog() }
+                            return@worker
+                        }
+                        mainHandler.post update@{
+                            if (stopping || activeSessionId != pausedSession.sessionId) return@update
+                            activeSessionSnapshot = pausedSession
+                            cpuWakeLock.release()
+                            updateNotification("GPS pausado: SENDA no ha confirmado la sesión.")
+                            configureLocationUpdates(pausedSession)
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            failSession(
+                                current.sessionId,
+                                error.message ?: "No se pudo pausar el GPS tras perder la confirmación de SENDA."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        javascriptHeartbeatWatchdog = watchdog
+        mainHandler.postDelayed(watchdog, JS_HEARTBEAT_CHECK_INTERVAL_MS)
+    }
+
+    private fun cancelJavascriptHeartbeatWatchdog() {
+        javascriptHeartbeatWatchdog?.let { mainHandler.removeCallbacks(it) }
+        javascriptHeartbeatWatchdog = null
+    }
+
     private fun stopLocationUpdates() {
         cancelLocationWatchdog()
+        locationTransitionTimeout?.let { mainHandler.removeCallbacks(it) }
+        locationTransitionTimeout = null
+        locationUpdateTransitionGeneration++
+        locationUpdateTransition = false
         pendingConfiguration = null
-        val callback = locationCallback ?: return
+        val callbacks = listOfNotNull(locationCallback, transitioningCallback).distinct()
         locationCallback = null
-        try {
-            fused.removeLocationUpdates(callback)
-        } catch (_: Exception) {
+        transitioningCallback = null
+        callbacks.forEach { callback ->
+            try {
+                fused.removeLocationUpdates(callback)
+                    .addOnFailureListener { error ->
+                        Log.w(TAG, "Could not remove GPS location updates", error)
+                    }
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not remove GPS location updates", error)
+            }
         }
     }
 
     private fun failSession(sessionId: String, message: String) {
+        if (activeSessionId != null && activeSessionId != sessionId) return
+        if (stopping) return
+        val failureGeneration = commandGeneration
         Log.e(TAG, "Location session failed: $message")
         stopping = true
         cancelLocationWatchdog()
-        store.setError(sessionId, message)
-        store.markInactive(sessionId)
+        cancelJavascriptHeartbeatWatchdog()
         stopLocationUpdates()
         cpuWakeLock.release()
-        updateNotification("GPS detenido: " + message)
-        stopSelf()
+        locationHandler.post {
+            try {
+                store.setError(sessionId, message)
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not persist failed GPS session", error)
+            }
+            try {
+                store.markInactive(sessionId)
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not deactivate failed GPS session", error)
+            }
+            mainHandler.post {
+                if (failureGeneration != commandGeneration) return@post
+                showErrorNotification(message)
+                if (foregroundStarted) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    foregroundStarted = false
+                }
+                stopSelf()
+            }
+        }
     }
 
     private fun updateNotification(message: String) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(
+        getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID,
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle("SENDA MTB")
-                .setContentText(message.take(120))
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build()
+            buildGpsNotification(activeSessionSnapshot, message)
         )
     }
 
@@ -363,18 +715,30 @@ class SendaLocationService : Service() {
         ).apply {
             description = "Mantiene el seguimiento GPS durante una actividad."
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val errorChannel = NotificationChannel(
+            ERROR_CHANNEL_ID,
+            "Avisos de errores GPS",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Avisa si el seguimiento GPS se detiene por un error."
+        }
+        getSystemService(NotificationManager::class.java).apply {
+            createNotificationChannel(channel)
+            createNotificationChannel(errorChannel)
+        }
     }
 
     override fun onDestroy() {
         Log.i(TAG, "Location service destroyed")
         stopping = true
         stopLocationUpdates()
+        cancelJavascriptHeartbeatWatchdog()
         if (::cpuWakeLock.isInitialized) cpuWakeLock.release()
         if (foregroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             foregroundStarted = false
         }
+        if (runningInstance === this) runningInstance = null
         if (::locationThread.isInitialized) locationThread.quitSafely()
         super.onDestroy()
     }
