@@ -5,7 +5,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
-## [0.2.127] - 2026-12-12
+## [0.2.127] - 2026-12-13
 
 ### Corregido
 - GPS Android: mantiene la CPU activa durante grabación o navegación para que el servicio de ubicación y su watchdog sigan funcionando con la pantalla apagada; libera el wake lock al pausar o detener.
