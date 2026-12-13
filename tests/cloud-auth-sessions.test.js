@@ -89,6 +89,13 @@ function routeSyncContext({
     remoteDeletionConfirmed = true,
     remoteTrackData = [[0, 0], [1, 1]]
 } = {}) {
+    const accountOwnerIdentity = JSON.stringify(['https://server.example', 'user-a']);
+    routes.forEach(route => {
+        if (!route.accountOwnerIdentity && !route.garageOwnerIdentity
+            && !(route.remoteOwnerId && route.remoteServer)) {
+            route.accountOwnerIdentity = accountOwnerIdentity;
+        }
+    });
     let downloadedTrackCount = 0;
     const toasts = [];
     const remoteDeletionDialogs = [];

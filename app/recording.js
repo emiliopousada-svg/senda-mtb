@@ -976,6 +976,8 @@ if (typeof $ === 'function') {
 
 let recordingGarageBikeId = 'default';
 let recordingGarageOwnerIdentity = '';
+let recordingAccountOwnerIdentity = '';
+let recordingLocalDataScope = '';
 
 function startRecording(activityType, indoor = false) {
     if (appExitInProgress) return false;
@@ -988,6 +990,9 @@ function startRecording(activityType, indoor = false) {
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, activityType) ? activityType : 'mtb';
     recordingGarageBikeId = typeof garageFleet !== 'undefined' && garageFleet ? garageFleet.activeBikeId : 'default';
     recordingGarageOwnerIdentity = localStorage.getItem('mtb_pro_garage_account_owner') || '';
+    recordingAccountOwnerIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+        ? Cloud.localAccountIdentity : '';
+    recordingLocalDataScope = recordingAccountOwnerIdentity ? 'account' : 'device';
     recordingIndoor = indoor === true;
     recordingNativeGpsSessionId = !recordingIndoor && typeof window !== 'undefined'
         && window.MtbNativeGps && window.MtbNativeGps.isAvailable()
@@ -1470,6 +1475,8 @@ async function finishRecording() {
                 kind: 'recorded',
                 garageBikeId: recordingGarageBikeId,
                 garageOwnerIdentity: recordingGarageOwnerIdentity,
+                accountOwnerIdentity: recordingAccountOwnerIdentity,
+                localDataScope: recordingLocalDataScope,
                 activityType: recordingActivityType,
                 indoor: recordingIndoor,
                 name: `${routeActivityPrefix(recordingActivityType, recordingIndoor)}${routeName}`,
@@ -1595,7 +1602,11 @@ async function saveRoute(r) {
             reportSideEffectError(description, error);
         }
     };
-    runSideEffect('actualizar la lista de rutas', () => savedRoutes.unshift(r));
+    runSideEffect('actualizar la lista de rutas', () => {
+        const identity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+            ? Cloud.localAccountIdentity : '';
+        if (routeBelongsToLocalAccount(r, identity)) savedRoutes.unshift(r);
+    });
     runSideEffect('programar el análisis de segmentos', () => {
         if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
             return communityScheduleAutomaticSegmentEffortScan();
@@ -1734,6 +1745,8 @@ function saveDraft() {
                 activityType: recordingActivityType,
                 garageBikeId: recordingGarageBikeId,
                 garageOwnerIdentity: recordingGarageOwnerIdentity,
+                accountOwnerIdentity: recordingAccountOwnerIdentity,
+                localDataScope: recordingLocalDataScope,
                 indoor: recordingIndoor,
                 autoPaused,
                 movingMs: movingMsSnapshot,
@@ -1900,6 +1913,10 @@ function restoreDraft(d) {
         : activityTypeFromName(d.name) || 'mtb';
     recordingGarageBikeId = typeof d.garageBikeId === 'string' && d.garageBikeId ? d.garageBikeId.slice(0, 80) : 'default';
     recordingGarageOwnerIdentity = typeof d.garageOwnerIdentity === 'string' ? d.garageOwnerIdentity.slice(0, 1000) : '';
+    recordingAccountOwnerIdentity = typeof d.accountOwnerIdentity === 'string'
+        ? d.accountOwnerIdentity.slice(0, 1000) : '';
+    recordingLocalDataScope = d.localDataScope === 'device' || d.localDataScope === 'account'
+        ? d.localDataScope : '';
     recordingIndoor = d.indoor === true;
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))

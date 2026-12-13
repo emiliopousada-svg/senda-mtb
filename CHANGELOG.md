@@ -5,6 +5,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.129] - 2026-12-13
+
+### Corregido
+- Cuentas: separa las rutas locales por servidor y usuario, mantiene las rutas sin cuenta solo en el dispositivo y oculta las rutas antiguas sin propietario hasta reclamarlas explícitamente.
+
+### Pruebas
+- Añade pruebas de aislamiento de rutas entre cuentas, ocultación de datos antiguos sin propietario y reclamación explícita.
+- Suite completa: `npm test` (1.167 pruebas aprobadas).
+
 ## [0.2.128] - 2026-12-13
 
 ### Corregido

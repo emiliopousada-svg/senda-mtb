@@ -67,6 +67,8 @@ function recordingFinishContext({
         recordingActivityType: activityType,
         recordingGarageBikeId: 'default',
         recordingGarageOwnerIdentity: '',
+        recordingAccountOwnerIdentity: '',
+        recordingLocalDataScope: 'device',
         recordingSensorSamples: [],
         elev: { gain: 10 },
         getRouteNickname: () => 'Rider',
@@ -85,6 +87,9 @@ function recordingFinishContext({
         console: { warn: (...args) => calls.push(['warn', ...args]) },
         navigator: { vibrate: null },
         localStorage: { getItem: () => '0' },
+        Cloud: { loggedIn: () => false, localAccountIdentity: '' },
+        routeBelongsToLocalAccount: (route, identity) =>
+            !identity && route.localDataScope === 'device',
         communityScheduleAutomaticSegmentEffortScan() {},
         garageRouteSaved: () => true,
         renderSavedRoutes() {
@@ -674,6 +679,8 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
+        recordingAccountOwnerIdentity: '',
+        recordingLocalDataScope: '',
         clearBgWatcherRecovery() {},
         DB: {
             async kvGet(key) {
@@ -729,6 +736,8 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         recordingActivityType: 'mtb',
         recordingGarageBikeId: 'bike-2',
         recordingGarageOwnerIdentity: '',
+        recordingAccountOwnerIdentity: '',
+        recordingLocalDataScope: '',
         recordingIndoor: false,
         recordingPois: [],
         recordingSensorSamples: sensorSamples,

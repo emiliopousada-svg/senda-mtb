@@ -1214,6 +1214,8 @@ async function saveCommunityOffline(record, lines) {
     route.movingTimeSec = 0;
     route.dirty = true;
     if (!requireSignedIn('Inicia sesión o crea una cuenta para guardar rutas comunitarias.')) return false;
+    route.accountOwnerIdentity = Cloud.localAccountIdentity;
+    route.localDataScope = 'account';
     try {
         await DB.put(route);
         savedRoutes.unshift(route);
