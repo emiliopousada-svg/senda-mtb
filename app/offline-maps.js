@@ -1134,7 +1134,17 @@ async function downloadRegionOffline() {
     try { tiles = regionTiles(region, maxZoom); }
     catch (error) { toast(error.message, 7000); return; }
     const detailName = maxZoom === 14 ? 'alto (zoom 7–14)' : 'estándar (zoom 7–13)';
-    return downloadTileSetOffline(tiles, regionName, detailName, $('btn-download-region'), { key: region, areas: REGION_BOUNDS[region] });
+    const mapDownloaded = await downloadTileSetOffline(
+        tiles,
+        regionName,
+        detailName,
+        $('btn-download-region'),
+        { key: region, areas: REGION_BOUNDS[region] }
+    );
+    if (mapDownloaded && typeof ensureRoutingGraphForRegion === 'function') {
+        await ensureRoutingGraphForRegion(region);
+    }
+    return mapDownloaded;
 }
 
 async function downloadVisibleDetailOffline() {
@@ -1180,8 +1190,11 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
         ? ' Aún no hay un tamaño medio medido para estimar cuántas cabrán; se aplicará el límite al tamaño real de cada tesela.'
         : ` El tamaño medio real actual es ${formatOfflineBytes(averageTileBytes)} por tesela; cabrían aproximadamente ${estimatedFit.toLocaleString('es-ES')} de las ${newTiles.toLocaleString('es-ES')} nuevas.`;
     const storageNote = ` Hay ${formatOfflineBytes(downloadedStats.bytes)} de ${formatOfflineBytes(MAX_DOWNLOADED_IGN_BYTES)} ocupados; quedan ${formatOfflineBytes(budget.availableBytes)} disponibles.${budget.note}${measuredSizeNote}`;
+    const routingGraphNote = poiRegion
+        ? ' Al completar el mapa se comprobará el grafo de caminos de esta región y se descargará si falta y está publicado. Puede requerir bastante espacio y datos adicionales.'
+        : '';
     const confirmed = await modal({
-        message: `Se incorporarán hasta ${newTiles.toLocaleString('es-ES')} teselas IGN al mapa descargado de ${regionName} con detalle ${detailName}.${storageNote} Usa Wi-Fi y mantén la aplicación abierta. Las teselas descargadas se omiten y las de caché se reutilizan.`,
+        message: `Se incorporarán hasta ${newTiles.toLocaleString('es-ES')} teselas IGN al mapa descargado de ${regionName} con detalle ${detailName}.${storageNote}${routingGraphNote} Usa Wi-Fi y mantén la aplicación abierta. Las teselas descargadas se omiten y las de caché se reutilizan.`,
         ok: 'Descargar'
     });
     if (!confirmed || !offlineMapsRequireAccount()) return;
@@ -1387,6 +1400,12 @@ function updateOfflineEstimateUI() {
 }
 
 async function openOfflineMaps() {
+    if (typeof refreshRoutingGraphStatus === 'function') {
+        await refreshRoutingGraphStatus();
+    }
+    if (typeof retryPendingRoutingGraphs === 'function') {
+        void retryPendingRoutingGraphs();
+    }
     updateOfflineEstimateUI();
     // Actualiza el espacio local al abrir Mapas sin conexión en el centro de control.
     try {

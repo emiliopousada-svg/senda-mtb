@@ -1278,11 +1278,11 @@
                                 <button class="btn secondary" id="btn-cancel-download" type="button">Parar</button>
                             </div>
                             <h4>Routing sin conexión</h4>
-                            <p class="hint">Descarga el grafo de caminos de esta región para recalcular desvíos sin cobertura. Es independiente de las teselas y solo sirve si el origen y el punto de reincorporación están dentro de una misma región descargada. Sin grafo compatible, la guía geométrica y los avisos de desvío continúan, pero no se calcula un nuevo camino sin conexión. La descarga requiere cuenta y conexión; tras la primera instalación, vuelve a abrir la app para activar el almacenamiento offline.</p>
+                            <p class="hint">Al completar el mapa regional se comprobará el grafo de caminos y se descargará automáticamente si falta y hay una versión publicada. Puede añadir una descarga grande: usa Wi-Fi y comprueba el espacio disponible. El grafo es independiente de las teselas y permite recalcular desvíos sin cobertura si el origen y el punto de reincorporación están dentro de una misma región descargada. Sin grafo compatible, la guía geométrica y los avisos de desvío continúan, pero no se calcula un nuevo camino sin conexión. La primera descarga requiere cuenta y conexión.</p>
                             <div id="offline-routing-graph-progress" hidden><div id="offline-routing-graph-progress-fill"></div></div>
-                            <p id="offline-routing-graph-status" class="hint" role="status" aria-live="polite">No se ha descargado ningún grafo de caminos.</p>
+                            <p id="offline-routing-graph-status" class="hint" role="status" aria-live="polite">Comprobando grafos de caminos descargados…</p>
                             <div class="offline-actions">
-                                <button class="btn secondary" id="btn-download-routing-graph" type="button">Descargar grafo de caminos</button>
+                                <button class="btn secondary" id="btn-download-routing-graph" type="button">Descargar / actualizar grafo</button>
                                 <button class="btn secondary" id="btn-cancel-routing-graph" type="button" disabled>Parar descarga del grafo</button>
                             </div>
                         </div>

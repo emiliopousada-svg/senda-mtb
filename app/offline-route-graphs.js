@@ -2,6 +2,7 @@
 
 const ROUTING_GRAPH_CACHE_NAME = 'mtbpro-routing-graphs-v1';
 const ROUTING_GRAPH_META_CACHE_NAME = 'mtbpro-routing-graph-index-v1';
+const ROUTING_GRAPH_PENDING_REGIONS_KEY = 'mtbpro-routing-graphs-pending-v1';
 const ROUTING_ENGINE_CACHE_NAME = 'mtbpro-routing-engine-v1';
 const ROUTING_ENGINE_VERSION = 1;
 const ROUTING_GRAPH_SUPPORTED_SCHEMA = 1;
@@ -12,6 +13,8 @@ const ROUTING_GRAPH_STORAGE_RESERVE_BYTES = 128 * 1024 * 1024;
 const ROUTING_GRAPH_MAX_CONCURRENT_DOWNLOADS = 2;
 let routingGraphDownloadController = null;
 let routingGraphDownloadCancelled = false;
+let routingGraphStatusRevision = 0;
+let routingGraphPendingRetryPromise = null;
 
 function routingGraphAppUrl(path) {
     return new URL(path, document.baseURI);
@@ -50,6 +53,55 @@ async function loadRoutingGraphCatalog() {
     }
     if (!response.ok) throw new Error('No se pudo consultar el catálogo de grafos offline.');
     return validateRoutingGraphCatalog(await response.json());
+}
+
+function routingGraphReadPendingRegions() {
+    try {
+        if (typeof localStorage === 'undefined') return [];
+        const stored = localStorage.getItem(ROUTING_GRAPH_PENDING_REGIONS_KEY);
+        if (!stored) return [];
+        const regions = JSON.parse(stored);
+        if (!Array.isArray(regions)) {
+            console.warn('La lista de grafos pendientes no tiene un formato válido.');
+            return [];
+        }
+        return Array.from(new Set(regions.filter(region =>
+            typeof region === 'string' && Object.prototype.hasOwnProperty.call(REGION_BOUNDS, region)
+        )));
+    } catch (error) {
+        console.warn('No se pudo leer la lista de grafos pendientes:', error);
+        return [];
+    }
+}
+
+function routingGraphWritePendingRegions(regions) {
+    try {
+        if (typeof localStorage === 'undefined') return false;
+        localStorage.setItem(ROUTING_GRAPH_PENDING_REGIONS_KEY, JSON.stringify(regions));
+        return true;
+    } catch (error) {
+        console.error('No se pudo guardar la lista de grafos pendientes:', error);
+        return false;
+    }
+}
+
+function routingGraphMarkPendingRegion(region) {
+    const pending = routingGraphReadPendingRegions();
+    if (!pending.includes(region)) pending.push(region);
+    return routingGraphWritePendingRegions(pending);
+}
+
+function routingGraphClearPendingRegion(region) {
+    return routingGraphWritePendingRegions(
+        routingGraphReadPendingRegions().filter(pendingRegion => pendingRegion !== region)
+    );
+}
+
+function routingGraphRegionName(region) {
+    const regionSelect = $('offline-region');
+    const option = regionSelect && regionSelect.value === region && regionSelect.options
+        && regionSelect.options[regionSelect.selectedIndex];
+    return option ? (option.textContent || option.text || region) : region;
 }
 
 async function isRoutingEngineAvailable() {
@@ -129,12 +181,38 @@ async function getOfflineRoutingGraphForRoute(origin, destination) {
 }
 
 function routingGraphSetProgress(message, fraction = null) {
+    routingGraphStatusRevision++;
     const status = $('offline-routing-graph-status');
     const fill = $('offline-routing-graph-progress-fill');
     const progress = $('offline-routing-graph-progress');
     if (status) status.textContent = message;
     if (fill && fraction !== null) fill.style.width = `${Math.max(0, Math.min(100, Math.round(fraction * 100)))}%`;
     if (progress) progress.hidden = fraction === null;
+}
+
+async function refreshRoutingGraphStatus() {
+    const regionSelect = $('offline-region');
+    const status = $('offline-routing-graph-status');
+    if (!status || !regionSelect || !regionSelect.value) return;
+
+    const region = regionSelect.value;
+    const regionName = routingGraphRegionName(region);
+    const revision = ++routingGraphStatusRevision;
+    status.textContent = `Comprobando el grafo offline de ${regionName}…`;
+
+    try {
+        const installed = await getInstalledRoutingGraph(region);
+        if (revision !== routingGraphStatusRevision || regionSelect.value !== region) return;
+        status.textContent = installed
+            ? `Grafo de caminos de ${regionName} ya descargado y listo.`
+            : routingGraphReadPendingRegions().includes(region)
+                ? `Grafo de caminos de ${regionName} pendiente de descarga automática.`
+                : `No hay un grafo de caminos instalado para ${regionName}.`;
+    } catch (error) {
+        console.error('No se pudo comprobar el estado del grafo offline:', error);
+        if (revision !== routingGraphStatusRevision || regionSelect.value !== region) return;
+        status.textContent = 'No se pudo comprobar el estado del grafo offline.';
+    }
 }
 
 async function routingGraphCacheFile(cache, url, expectedSha256, signal) {
@@ -208,18 +286,20 @@ function cancelRoutingGraphDownload() {
     routingGraphDownloadController.abort();
 }
 
-async function downloadRoutingGraph() {
-    if (routingGraphDownloadController) return;
-    if (!offlineMapsRequireAccount()) return;
+async function downloadRoutingGraph(regionOverride = null, catalogEntryOverride = null) {
+    if (routingGraphDownloadController) return false;
+    if (!offlineMapsRequireAccount()) return false;
     if (!navigator.onLine || !navigator.serviceWorker || !navigator.serviceWorker.controller) {
+        routingGraphSetProgress('El grafo se descargará cuando la app tenga conexión y el almacenamiento offline esté activo.', null);
         toast('Conéctate y vuelve a abrir la app para descargar un grafo offline.', 6000);
-        return;
+        return false;
     }
     const regionSelect = $('offline-region');
-    const region = regionSelect && regionSelect.value;
+    const region = regionOverride || (regionSelect && regionSelect.value);
     const downloadButton = $('btn-download-routing-graph');
     const cancelButton = $('btn-cancel-routing-graph');
-    if (!region || !Object.prototype.hasOwnProperty.call(REGION_BOUNDS, region)) return;
+    if (!region || !Object.prototype.hasOwnProperty.call(REGION_BOUNDS, region)) return false;
+    const regionName = routingGraphRegionName(region);
     const controller = new AbortController();
     routingGraphDownloadController = controller;
     routingGraphDownloadCancelled = false;
@@ -230,8 +310,8 @@ async function downloadRoutingGraph() {
     let attemptedFileUrls = [];
 
     try {
-        const catalog = await loadRoutingGraphCatalog();
-        const entry = catalog.regions[region];
+        const catalog = catalogEntryOverride ? null : await loadRoutingGraphCatalog();
+        const entry = catalogEntryOverride || catalog.regions[region];
         if (!entry) throw new Error('No hay un grafo offline publicado para esta región.');
         requestedManifestUrl = entry.manifestUrl;
         const manifestResponse = await fetch(entry.manifestUrl, { signal: controller.signal, cache: 'no-cache' });
@@ -319,9 +399,10 @@ async function downloadRoutingGraph() {
         await metaCache.put(routingGraphMarkerUrl(region).href, new Response(JSON.stringify(marker), {
             headers: { 'Content-Type': 'application/json' }
         }));
+        routingGraphClearPendingRegion(region);
         downloadSucceeded = true;
-        routingGraphSetProgress(`Grafo offline listo (${formatOfflineBytes(totalBytes)}).`, null);
-        toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
+        routingGraphSetProgress(`Grafo de caminos de ${regionName} listo (${formatOfflineBytes(totalBytes)}).`, null);
+        toast(`Grafo de caminos descargado para ${regionName}.`, 5000);
     } catch (error) {
         if (error.name === 'AbortError') {
             routingGraphSetProgress('Descarga del grafo detenida. Puedes reanudarla cuando quieras.', null);
@@ -349,6 +430,105 @@ async function downloadRoutingGraph() {
         if (downloadButton) downloadButton.disabled = false;
         if (cancelButton) cancelButton.disabled = true;
     }
+    return downloadSucceeded;
+}
+
+async function ensureRoutingGraphForRegion(region) {
+    if (!region || !Object.prototype.hasOwnProperty.call(REGION_BOUNDS, region)) return false;
+    try {
+        if (await getInstalledRoutingGraph(region)) {
+            routingGraphClearPendingRegion(region);
+            await refreshRoutingGraphStatus();
+            return true;
+        }
+    } catch (error) {
+        console.error('No se pudo comprobar el grafo offline de la región:', error);
+        routingGraphSetProgress('No se pudo comprobar el grafo de caminos de esta región.', null);
+        return false;
+    }
+    if (!offlineMapsRequireAccount()) return false;
+    if (!navigator.onLine || !navigator.serviceWorker || !navigator.serviceWorker.controller
+        || routingGraphDownloadController) {
+        const saved = routingGraphMarkPendingRegion(region);
+        routingGraphSetProgress(saved
+            ? `El grafo de caminos de ${routingGraphRegionName(region)} queda pendiente de descarga automática.`
+            : 'No se pudo guardar el grafo pendiente; vuelve a intentarlo desde esta sección.', null);
+        return false;
+    }
+
+    let catalog;
+    try {
+        catalog = await loadRoutingGraphCatalog();
+    } catch (error) {
+        console.error('No se pudo preparar la descarga automática del grafo:', error);
+        if (error.message === 'No hay un catálogo de grafos offline publicado para este servidor.') {
+            routingGraphClearPendingRegion(region);
+            routingGraphSetProgress(error.message, null);
+        } else {
+            routingGraphMarkPendingRegion(region);
+            routingGraphSetProgress(`${error.message || 'No se pudo consultar el catálogo.'} Se reintentará automáticamente.`, null);
+        }
+        return false;
+    }
+    const entry = catalog.regions[region];
+    if (!entry) {
+        routingGraphClearPendingRegion(region);
+        routingGraphSetProgress(`No hay un grafo offline publicado para ${routingGraphRegionName(region)}.`, null);
+        return false;
+    }
+
+    const downloaded = await downloadRoutingGraph(region, entry);
+    if (!downloaded && !routingGraphDownloadCancelled) routingGraphMarkPendingRegion(region);
+    return downloaded;
+}
+
+async function retryPendingRoutingGraphs() {
+    if (typeof navigator === 'undefined'
+        || routingGraphPendingRetryPromise
+        || !navigator.onLine
+        || !navigator.serviceWorker
+        || !navigator.serviceWorker.controller
+        || routingGraphDownloadController
+        || typeof Cloud === 'undefined'
+        || !Cloud.loggedIn()) return;
+
+    const pending = routingGraphReadPendingRegions();
+    if (!pending.length) return;
+
+    routingGraphPendingRetryPromise = (async () => {
+        let refreshAtEnd = true;
+        try {
+            for (const region of pending) {
+                if (!navigator.onLine || !navigator.serviceWorker.controller) break;
+                if (await getInstalledRoutingGraph(region)) {
+                    routingGraphClearPendingRegion(region);
+                    continue;
+                }
+                const catalog = await loadRoutingGraphCatalog();
+                const entry = catalog.regions[region];
+                if (!entry) {
+                    routingGraphClearPendingRegion(region);
+                    routingGraphSetProgress(`No hay un grafo offline publicado para ${routingGraphRegionName(region)}.`, null);
+                    refreshAtEnd = false;
+                    continue;
+                }
+                if (!(await downloadRoutingGraph(region, entry))) {
+                    refreshAtEnd = false;
+                    break;
+                }
+            }
+            if (refreshAtEnd) await refreshRoutingGraphStatus();
+        } catch (error) {
+            console.error('No se pudo reintentar la descarga pendiente del grafo:', error);
+            routingGraphSetProgress(error.message || 'No se pudo reintentar la descarga del grafo offline.', null);
+        }
+    })();
+
+    try {
+        await routingGraphPendingRetryPromise;
+    } finally {
+        routingGraphPendingRetryPromise = null;
+    }
 }
 
 async function clearOfflineRoutingGraphs() {
@@ -357,6 +537,7 @@ async function clearOfflineRoutingGraphs() {
         caches.delete(ROUTING_GRAPH_CACHE_NAME),
         caches.delete(ROUTING_GRAPH_META_CACHE_NAME)
     ]);
+    routingGraphWritePendingRegions([]);
     routingGraphSetProgress('Grafos offline eliminados.', null);
     toast('Grafos de caminos offline eliminados.');
 }
@@ -365,4 +546,21 @@ if (typeof $ === 'function') {
     $('btn-download-routing-graph')?.addEventListener('click', () => { void downloadRoutingGraph(); });
     $('btn-cancel-routing-graph')?.addEventListener('click', cancelRoutingGraphDownload);
     $('btn-clear-routing-graphs')?.addEventListener('click', () => { void clearOfflineRoutingGraphs(); });
+    const regionSelect = $('offline-region');
+    if (regionSelect && typeof regionSelect.addEventListener === 'function') {
+        regionSelect.addEventListener('change', () => { void refreshRoutingGraphStatus(); });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('online', () => { void retryPendingRoutingGraphs(); });
+    }
+    if (typeof navigator !== 'undefined'
+        && navigator.serviceWorker
+        && typeof navigator.serviceWorker.addEventListener === 'function') {
+        navigator.serviceWorker.addEventListener('controllerchange', () => { void retryPendingRoutingGraphs(); });
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('DOMContentLoaded', () => { void retryPendingRoutingGraphs(); }, { once: true });
+    }
+    void refreshRoutingGraphStatus();
+    void retryPendingRoutingGraphs();
 }

@@ -803,3 +803,41 @@ test('map style transition keeps the selected layer when some tiles fail but oth
     assert.equal(map.layers.has(osmLayer), true);
     assert.equal(map.layers.has(ignLayer), false);
 });
+
+test('completed regional map download requests its routing graph, but partial downloads do not', async () => {
+    const start = offlineMapsSource.indexOf('async function downloadRegionOffline() {');
+    const end = offlineMapsSource.indexOf('\nasync function downloadVisibleDetailOffline()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const calls = [];
+    const elements = {
+        'offline-region': {
+            value: 'galicia',
+            selectedIndex: 0,
+            options: [{ text: 'Galicia' }]
+        },
+        'offline-detail': { value: '13' },
+        'btn-download-region': {}
+    };
+    const context = vm.createContext({
+        REGION_BOUNDS: { galicia: [] },
+        offlineDownloadRunning: false,
+        offlineMapsRequireAccount: () => true,
+        regionTiles: () => ['tile'],
+        downloadTileSetOffline: async () => true,
+        ensureRoutingGraphForRegion: async region => calls.push(region),
+        $: id => elements[id]
+    });
+    vm.runInContext(
+        `${offlineMapsSource.slice(start, end)}\nglobalThis.downloadRegionOffline = downloadRegionOffline;`,
+        context
+    );
+
+    assert.equal(await context.downloadRegionOffline(), true);
+    assert.deepEqual(calls, ['galicia']);
+
+    context.downloadTileSetOffline = async () => false;
+    assert.equal(await context.downloadRegionOffline(), false);
+    assert.deepEqual(calls, ['galicia']);
+});

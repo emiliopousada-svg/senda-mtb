@@ -49,8 +49,110 @@ function graphContext({ fetch = async () => new Response('fresh'), caches = memo
         fetch
     });
     vm.runInContext(source, context);
-    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
+    const app = vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, refreshRoutingGraphStatus, ensureRoutingGraphForRegion, retryPendingRoutingGraphs, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
+    return { ...app, context };
 }
+
+test('installed graph status is restored from local caches without downloading again', async () => {
+    let fetchCalls = 0;
+    const caches = memoryCacheStorage();
+    const app = graphContext({
+        caches,
+        fetch: async () => {
+            fetchCalls++;
+            return new Response('unexpected network request');
+        }
+    });
+    const elements = {
+        'offline-region': {
+            value: 'galicia',
+            selectedIndex: 0,
+            options: [{ textContent: 'Galicia' }]
+        },
+        'offline-routing-graph-status': { textContent: '' }
+    };
+    app.context.$ = id => elements[id];
+
+    const engineCache = await caches.open(app.ROUTING_ENGINE_CACHE_NAME);
+    for (const asset of app.ROUTING_ENGINE_ASSETS) {
+        await engineCache.put(new URL(asset, 'https://example.test/').href, new Response('ready'));
+    }
+    const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
+    await metaCache.put(app.routingGraphMarkerUrl('galicia').href, new Response(JSON.stringify({
+        region: 'galicia',
+        release: 'r1',
+        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/r1/manifest.json',
+        schema: app.ROUTING_GRAPH_SUPPORTED_SCHEMA,
+        engineVersion: app.ROUTING_ENGINE_VERSION,
+        engineCacheName: app.ROUTING_ENGINE_CACHE_NAME,
+        engineCompatibility: app.ROUTING_ENGINE_COMPATIBILITY
+    })));
+
+    await app.refreshRoutingGraphStatus();
+    assert.match(elements['offline-routing-graph-status'].textContent, /Galicia ya descargado y listo/);
+    assert.equal(await app.ensureRoutingGraphForRegion('galicia'), true);
+    assert.equal(fetchCalls, 0);
+});
+
+test('regional graph download is queued automatically until the service worker controls the app', async () => {
+    const app = graphContext();
+    const stored = new Map();
+    const elements = {
+        'offline-region': {
+            value: 'galicia',
+            selectedIndex: 0,
+            options: [{ textContent: 'Galicia' }]
+        },
+        'offline-routing-graph-status': { textContent: '' }
+    };
+    app.context.$ = id => elements[id];
+    app.context.navigator = { onLine: true, serviceWorker: null };
+    app.context.localStorage = {
+        getItem(key) { return stored.get(key) || null; },
+        setItem(key, value) { stored.set(key, value); }
+    };
+    app.context.offlineMapsRequireAccount = () => true;
+
+    assert.equal(await app.ensureRoutingGraphForRegion('galicia'), false);
+    assert.deepEqual(JSON.parse(stored.get('mtbpro-routing-graphs-pending-v1')), ['galicia']);
+    assert.match(elements['offline-routing-graph-status'].textContent, /pendiente de descarga automática/);
+});
+
+test('pending regional graph downloads retry automatically when the app is controlled and online', async () => {
+    const app = graphContext();
+    const stored = new Map([['mtbpro-routing-graphs-pending-v1', JSON.stringify(['galicia'])]]);
+    const elements = {
+        'offline-region': {
+            value: 'galicia',
+            selectedIndex: 0,
+            options: [{ textContent: 'Galicia' }]
+        },
+        'offline-routing-graph-status': { textContent: '' }
+    };
+    const calls = [];
+    let installed = false;
+    app.context.$ = id => elements[id];
+    app.context.navigator = { onLine: true, serviceWorker: { controller: {} } };
+    app.context.localStorage = {
+        getItem(key) { return stored.get(key) || null; },
+        setItem(key, value) { stored.set(key, value); }
+    };
+    app.context.Cloud = { loggedIn: () => true };
+    app.context.getInstalledRoutingGraph = async () => installed ? { release: 'r1' } : null;
+    app.context.loadRoutingGraphCatalog = async () => ({ regions: { galicia: { release: 'r1' } } });
+    app.context.downloadRoutingGraph = async region => {
+        calls.push(region);
+        installed = true;
+        stored.set('mtbpro-routing-graphs-pending-v1', '[]');
+        return true;
+    };
+
+    await app.retryPendingRoutingGraphs();
+
+    assert.deepEqual(calls, ['galicia']);
+    assert.equal(JSON.parse(stored.get('mtbpro-routing-graphs-pending-v1')).length, 0);
+    assert.match(elements['offline-routing-graph-status'].textContent, /Galicia ya descargado y listo/);
+});
 
 test('graph catalog reports a deployment-specific message when the endpoint is missing', async () => {
     const app = graphContext({
