@@ -1,6 +1,7 @@
 package com.emiliopousada.sendamtb
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -122,6 +123,7 @@ class SendaLocationPlugin : Plugin() {
         response.put("lastError", session?.lastError ?: JSONObject.NULL)
         response.put("pendingCount", session?.let { store.pendingCount(it.sessionId) } ?: 0)
         response.put("lastSequence", session?.let { store.lastSequence(it.sessionId) } ?: 0L)
+        response.put("serviceRunning", isLocationServiceRunning())
         call.resolve(response)
     }
 
@@ -214,6 +216,15 @@ class SendaLocationPlugin : Plugin() {
         return ContextCompat.checkSelfPermission(
             getContext(), Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isLocationServiceRunning(): Boolean {
+        val manager = getContext().getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return false
+        return manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == SendaLocationService::class.java.name
+        }
     }
 
     private fun isLocationEnabled(): Boolean {

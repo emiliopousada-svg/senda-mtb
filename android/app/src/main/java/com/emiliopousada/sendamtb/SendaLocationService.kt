@@ -15,8 +15,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -41,6 +43,7 @@ class SendaLocationService : Service() {
         private const val CHANNEL_ID = "senda_native_gps"
         private const val NOTIFICATION_ID = 7312
         private const val LOCATION_SILENCE_TIMEOUT_MS = 45_000L
+        private const val TAG = "SendaLocation"
     }
 
     private lateinit var store: SendaLocationStore
@@ -118,6 +121,7 @@ class SendaLocationService : Service() {
             startAsForeground(session)
             if (session.paused) cpuWakeLock.release() else cpuWakeLock.acquire()
             configureLocationUpdates(session)
+            Log.i(TAG, "Location service started; mode=${session.mode}, paused=${session.paused}")
         } catch (error: SecurityException) {
             failSession(session.sessionId, "Android no permite iniciar el servicio GPS: " + (error.message ?: "permiso insuficiente"))
         } catch (error: Exception) {
@@ -204,6 +208,16 @@ class SendaLocationService : Service() {
         val request = buildSendaLocationRequest()
 
         val callback = object : LocationCallback() {
+            private var lastAvailability: Boolean? = null
+
+            override fun onLocationAvailability(availability: LocationAvailability) {
+                val available = availability.isLocationAvailable
+                if (lastAvailability != available) {
+                    lastAvailability = available
+                    Log.i(TAG, "Location availability changed: $available")
+                }
+            }
+
             override fun onLocationResult(result: LocationResult) {
                 val id = activeSessionId ?: return
                 if (stopping || result.locations.isEmpty()) return
@@ -292,6 +306,7 @@ class SendaLocationService : Service() {
                 if (!locationSilenceWarningShown) {
                     locationSilenceWarningShown = true
                     updateNotification("Sin posiciones GPS; reintentando la señal.")
+                    Log.w(TAG, "No location fixes for ${LOCATION_SILENCE_TIMEOUT_MS}ms; reconfiguring updates")
                 }
                 // Reconfigura el mismo servicio y la misma sesión: no crea otro proveedor GPS.
                 configureLocationUpdates(current)
@@ -313,6 +328,7 @@ class SendaLocationService : Service() {
     }
 
     private fun failSession(sessionId: String, message: String) {
+        Log.e(TAG, "Location session failed: $message")
         stopping = true
         cancelLocationWatchdog()
         store.setError(sessionId, message)
@@ -351,6 +367,7 @@ class SendaLocationService : Service() {
     }
 
     override fun onDestroy() {
+        Log.i(TAG, "Location service destroyed")
         stopping = true
         stopLocationUpdates()
         if (::cpuWakeLock.isInitialized) cpuWakeLock.release()

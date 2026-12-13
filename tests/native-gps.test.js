@@ -11,7 +11,8 @@ function fixture(options = {}) {
     const timers = new Map();
     const status = {
         active: false, sessionId: null, mode: null, paused: false,
-        lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0
+        lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0,
+        serviceRunning: false
     };
     let session = { sessionId: 'ride-1', lastSequence: 0 };
     let appVisible = options.appVisible !== false;
@@ -29,16 +30,21 @@ function fixture(options = {}) {
             status.mode = args.mode;
             status.paused = false;
             status.lastError = null;
+            status.serviceRunning = true;
         },
         async setMode(args) {
             calls.push(['setMode', args]);
             if (!status.active || status.sessionId !== args.sessionId) throw new Error('inactive');
             status.mode = args.mode;
             status.paused = args.paused;
+            status.serviceRunning = true;
         },
         async stop(args) {
             calls.push(['stop', args]);
-            if (status.sessionId === args.sessionId) status.active = false;
+            if (status.sessionId === args.sessionId) {
+                status.active = false;
+                status.serviceRunning = false;
+            }
         },
         async getPendingEvents(args) {
             calls.push(['getPendingEvents', args]);
@@ -73,6 +79,7 @@ function fixture(options = {}) {
             }
             if (status.sessionId === args.sessionId) {
                 status.active = false;
+                status.serviceRunning = false;
                 status.sessionId = null;
                 status.mode = null;
             }
@@ -133,7 +140,7 @@ function fixture(options = {}) {
     };
 }
 
-test('native GPS persists each point checkpoint before acknowledging its SQLite event', async () => {
+test('native GPS persists a batch checkpoint before acknowledging its SQLite events', async () => {
     const f = fixture();
     f.addEvent(1);
 
@@ -149,13 +156,39 @@ test('native GPS persists each point checkpoint before acknowledging its SQLite 
     assert.equal(f.saved.get('ride-1'), 1);
 });
 
+test('native GPS checkpoints and acknowledges a backlog once per batch', async () => {
+    const f = fixture();
+    f.addEvent(1);
+    f.addEvent(2);
+    f.addEvent(3);
+
+    assert.equal(await f.bridge.start(), true);
+
+    assert.deepEqual(
+        f.calls.filter(call => call[0] === 'checkpoint' && call[2] > 0).map(call => call[2]),
+        [3]
+    );
+    assert.deepEqual(
+        f.calls.filter(call => call[0] === 'acknowledgeEvents' && call[1].throughSequence > 0)
+            .map(call => call[1].throughSequence),
+        [3]
+    );
+    assert.deepEqual(
+        f.calls.filter(call => call[0] === 'position').map(call => call[1]),
+        [1, 2, 3]
+    );
+    assert.equal(f.queue.length, 0);
+    assert.equal(f.saved.get('ride-1'), 3);
+});
+
 test('native GPS retains the SQLite event when the IndexedDB checkpoint fails', async () => {
     const f = fixture({ failCheckpoint: (_id, sequence) => sequence > 0 });
     f.addEvent(1);
+    f.addEvent(2);
 
     await assert.rejects(f.bridge.start(), /No se pudo guardar el punto GPS/);
 
-    assert.equal(f.queue.length, 1);
+    assert.equal(f.queue.length, 2);
     assert.equal(f.calls.some(call =>
         call[0] === 'acknowledgeEvents' && call[1].throughSequence === 1
     ), false);
@@ -250,6 +283,18 @@ test('native GPS refuses direct service starts while the app is backgrounded', a
     assert.equal(f.calls.some(call => call[0] === 'start'), false);
     assert.ok(f.calls.some(call => call[0] === 'error'
         && /abre SENDA para reanudar/.test(call[1])));
+});
+
+test('native GPS restarts a persisted session when Android no longer has the service running', async () => {
+    const f = fixture({ autoPoll: true });
+    await f.bridge.start();
+    f.status.serviceRunning = false;
+
+    await f.runNextPoll();
+
+    assert.equal(f.status.active, true);
+    assert.equal(f.status.serviceRunning, true);
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 2);
 });
 
 test('native GPS automatic resume from onPosition does not deadlock an active drain', async () => {

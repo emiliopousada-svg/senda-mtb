@@ -707,6 +707,7 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         recordingNativeGpsSessionId: null,
         recordingNativeGpsLastSequence: 0,
         recordingNativeGpsPendingSequence: null,
+        autoPaused: false,
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         clearBgWatcherRecovery() {},
@@ -740,6 +741,7 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         draftRevision: 0,
         draftSavedRevision: 0,
         draftSavedPointCount: 0,
+        draftSavedPointChunkCount: 0,
         draftSavedPoiCount: 0,
         draftSavedSensorSampleCount: 0,
         resetAutoPauseState() {},
@@ -1248,6 +1250,7 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         points: [],
         routePolylines: [],
         following: false,
+        autoPaused: false,
         draftSavedPointCount: 0,
         draftSavedPoiCount: 0,
         draftSavedSensorSampleCount: 0,
@@ -1288,6 +1291,7 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
     context.testRestoreDraft({
         format: 3,
         activityType: 'mtb',
+        autoPaused: true,
         pois: [{ lat: 42, lng: -8 }],
         sensorSamples: [{ elapsedSec: 5 }],
         points: [
@@ -1303,6 +1307,37 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
     ]);
     assert.equal(context.draftSavedPoiCount, 1);
     assert.equal(context.draftSavedSensorSampleCount, 1);
+    assert.equal(context.autoPaused, true);
+});
+
+test('recovering an auto-paused draft drains queued fixes without adding them to the track', async () => {
+    let flushOptions;
+    const { context } = draftRestoreContext({
+        nativeGpsSessionId: 'ride-auto-paused',
+        nativeGpsLastSequence: 0,
+        autoPaused: true,
+        totalDistance: 0,
+        points: []
+    });
+    context.window = {
+        MtbNativeGps: {
+            isAvailable: () => true,
+            async getStatus() { return { sessionId: 'ride-auto-paused', mode: 'recording' }; },
+            async pauseSession() {},
+            async flush(options) { flushOptions = options; }
+        }
+    };
+    context.nativeGpsRecordingSessionAvailable = () => true;
+    context.restoreDraft = draft => {
+        context.isRecording = true;
+        context.autoPaused = draft.autoPaused;
+    };
+    context.saveDraft = async () => true;
+
+    await context.maybeRestoreDraft();
+
+    assert.equal(context.autoPaused, true);
+    assert.equal(flushOptions.recordWhilePaused, false);
 });
 
 test('draft autosaves persist only new point chunks and small metadata', async () => {
@@ -1310,22 +1345,45 @@ test('draft autosaves persist only new point chunks and small metadata', async (
     const { context, writes } = draftSaveContext(points);
 
     await context.saveDraft();
-    assert.equal(writes[0].draft.format, 3);
+    assert.equal(writes[0].draft.format, 4);
     assert.equal(writes[0].draft.garageBikeId, 'bike-2');
+    assert.equal(writes[0].draft.autoPaused, false);
     assert.equal('points' in writes[0].draft, false);
     assert.deepEqual(Array.from(writes[0].pointChunks, chunk => chunk.points.length), [500, 100]);
+    assert.equal(writes[0].draft.pointChunkCount, 2);
 
     context.points.push([42, -8, null, 600, null], [42, -8, null, 601, null]);
     context.draftStateVersion++;
     await context.saveDraft();
     assert.deepEqual(
         Array.from(writes[1].pointChunks, chunk => [chunk.index, chunk.points.length]),
-        [[1, 102]]
+        [[2, 2]]
     );
+    assert.equal(writes[1].draft.pointChunkCount, 3);
 
     context.movingMs += 1000;
     await context.saveDraft();
     assert.equal(writes[2].pointChunks.length, 0);
+    assert.equal(writes[2].draft.pointChunkCount, 3);
+
+    const restored = draftSaveContext(points);
+    restored.context.draftSavedPointCount = points.length;
+    restored.context.draftSavedPointChunkCount = 2;
+    restored.context.points.push([42, -8, null, 602, null]);
+    await restored.context.saveDraft();
+    assert.deepEqual(
+        Array.from(restored.writes[0].pointChunks, chunk => [chunk.index, chunk.points.length]),
+        [[2, 1]]
+    );
+});
+
+test('draft autosaves preserve automatic pause state for GPS queue recovery', async () => {
+    const { context, writes } = draftSaveContext([]);
+    context.autoPaused = true;
+
+    await context.saveDraft();
+
+    assert.equal(writes[0].draft.autoPaused, true);
 });
 
 test('a draft write completing after reset cannot advance the new session chunk pointer', async () => {
@@ -1383,7 +1441,7 @@ test('draft autosaves append new POIs and sensor samples without copying prior p
     context.recordingPois.push(firstPoi);
 
     await context.saveDraft();
-    assert.equal(writes[0].draft.format, 3);
+    assert.equal(writes[0].draft.format, 4);
     assert.equal('pois' in writes[0].draft, false);
     assert.equal('sensorSamples' in writes[0].draft, false);
     assert.deepEqual(Array.from(writes[0].poiChunks, chunk => chunk.index), [0]);
@@ -1464,6 +1522,28 @@ test('format-three drafts hydrate POIs and sensor sample chunks and reject missi
     assert.deepEqual(JSON.parse(JSON.stringify(hydrated.pois)), [poi]);
     assert.deepEqual(JSON.parse(JSON.stringify(hydrated.sensorSamples)), samples);
     assert.equal(await context.hydrateDraft({ ...draft, poiCount: 2 }), null);
+});
+
+test('format-four drafts hydrate append-only point chunks', async () => {
+    const points = Array.from({ length: 503 }, (_, index) => [42, -8, null, index, null]);
+    const draft = {
+        format: 4,
+        pointCount: 503,
+        pointChunkCount: 3,
+        poiCount: 0,
+        sensorSampleCount: 0,
+        sensorSampleChunkCount: 0
+    };
+    const { context } = draftRestoreContext(draft, [
+        { index: 0, points: points.slice(0, 500) },
+        { index: 1, points: points.slice(500, 501) },
+        { index: 2, points: points.slice(501) }
+    ]);
+
+    const hydrated = await context.hydrateDraft(draft);
+    assert.equal(hydrated.points.length, 503);
+    assert.deepEqual(hydrated.points[501], points[501]);
+    assert.equal(await context.hydrateDraft({ ...draft, pointChunkCount: 2 }), null);
 });
 
 test('recording acquires native screen-on state and releases it on pause or finish', async () => {

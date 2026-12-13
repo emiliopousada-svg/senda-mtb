@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.128] - 2026-12-13
+
+### Corregido
+- Grabación GPS Android: confirma los eventos por lote solo después de persistir el checkpoint, reduciendo el tiempo de vaciado de colas pendientes.
+- Borradores: añade puntos en fragmentos append-only para evitar reescribir repetidamente el bloque parcial; mantiene la recuperación de formatos anteriores.
+- Finalización de rutas: informa del procesamiento GPS y muestra errores para permitir reintentar en lugar de dejar la acción sin respuesta.
+
+### Pruebas
+- Añade regresiones para el checkpoint por lote y la recuperación de borradores con fragmentos append-only.
+- Suite completa: `npm test` (1.162 pruebas aprobadas).
+
 ## [0.2.127] - 2026-12-13
 
 ### Corregido

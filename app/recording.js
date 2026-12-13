@@ -26,6 +26,7 @@ let draftStateVersion = 0;
 let draftRevision = 0;
 let draftSavedRevision = 0;
 let draftSavedPointCount = 0;
+let draftSavedPointChunkCount = 0;
 let draftSavedPoiCount = 0;
 let draftSavedSensorSampleCount = 0;
 let draftSessionId = 0;
@@ -206,6 +207,9 @@ function startBgWatcher() {
         if (typeof gpsNativeStartPending !== 'undefined') gpsNativeStartPending = true;
         const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
             if (gpsBackgroundService) {
+                if (typeof gpsBackgroundService.ensureNotificationPermission === 'function') {
+                    await gpsBackgroundService.ensureNotificationPermission();
+                }
                 await gpsBackgroundService.stop({
                     resumeForegroundGps: false,
                     throwOnError: true
@@ -883,6 +887,7 @@ function resetRecordingState() {
     recordingSensorSamples = [];
     points = [];
     draftSavedPointCount = 0;
+    draftSavedPointChunkCount = 0;
     draftSavedPoiCount = 0;
     draftSavedSensorSampleCount = 0;
     totalDistance = 0;
@@ -1048,7 +1053,9 @@ function pauseRecording(automatic = false) {
         if (stoppingGps && typeof stoppingGps.catch === 'function') {
             stoppingGps.catch(error => {
                 console.warn('No se pudo pausar el GPS al detener la grabación:', error);
-                toast('No se pudo detener correctamente el GPS. La grabación permanece guardada.', 7000);
+                if (!(typeof recordingFinalizationPending !== 'undefined' && recordingFinalizationPending)) {
+                    toast('No se pudo detener correctamente el GPS; la grabación permanece en pausa.', 7000);
+                }
             });
         }
     } else if (autoPauseLastPosition) {
@@ -1272,6 +1279,7 @@ function openActivityTypeDialog() {
 }
 
 let recordingActionPending = false;
+let recordingFinalizationPending = false;
 const activityTypeOptions = typeof $ === 'function' ? $('activity-type-options') : null;
 if (activityTypeOptions) {
     activityTypeOptions.addEventListener('click', event => {
@@ -1347,9 +1355,14 @@ if (typeof btnStop !== 'undefined' && btnStop) {
     btnStop.addEventListener('click', async () => {
         if (recordingActionPending) return;
         recordingActionPending = true;
+        recordingFinalizationPending = true;
         try {
             await finishRecording();
+        } catch (error) {
+            console.warn('No se pudo completar la finalización de la actividad:', error);
+            toast('No se pudo completar la finalización. Comprueba el estado de la actividad y vuelve a intentarlo.', 7000);
         } finally {
+            recordingFinalizationPending = false;
             recordingActionPending = false;
         }
     });
@@ -1359,6 +1372,7 @@ async function finishRecording() {
     const wasPaused = isPaused;
     if (!wasPaused) pauseRecording();
     if (nativeGpsRecordingSessionAvailable()) {
+        toast('Guardando y confirmando los últimos puntos GPS...', 5000);
         await nativeGpsLifecyclePromise;
         await window.MtbNativeGps.flush({
             sessionId: recordingNativeGpsSessionId
@@ -1710,9 +1724,9 @@ function saveDraft() {
             revision: ++draftRevision,
             stateVersion: draftStateVersion,
             value: {
-                format: 3,
+                format: 4,
                 pointCount: points.length,
-                pointChunkCount: Math.ceil(points.length / DRAFT_POINTS_CHUNK_SIZE),
+                pointChunkCount: draftSavedPointChunkCount,
                 poiCount: recordingPois.length,
                 sensorSampleCount: recordingSensorSamples.length,
                 sensorSampleChunkCount: Math.ceil(recordingSensorSamples.length / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE),
@@ -1721,6 +1735,7 @@ function saveDraft() {
                 garageBikeId: recordingGarageBikeId,
                 garageOwnerIdentity: recordingGarageOwnerIdentity,
                 indoor: recordingIndoor,
+                autoPaused,
                 movingMs: movingMsSnapshot,
                 timeStats,
                 totalDistance,
@@ -1747,13 +1762,15 @@ function persistPendingDraft() {
             try {
                 const pointChunks = [];
                 if (snapshot.value.pointCount > draftSavedPointCount) {
-                    const firstChunk = Math.floor(draftSavedPointCount / DRAFT_POINTS_CHUNK_SIZE);
-                    for (let index = firstChunk; index < snapshot.value.pointChunkCount; index++) {
-                        const start = index * DRAFT_POINTS_CHUNK_SIZE;
-                        const end = Math.min(start + DRAFT_POINTS_CHUNK_SIZE, snapshot.value.pointCount);
-                        pointChunks.push({ index, points: points.slice(start, end) });
+                    let offset = draftSavedPointCount;
+                    let chunkIndex = draftSavedPointChunkCount;
+                    while (offset < snapshot.value.pointCount) {
+                        const end = Math.min(offset + DRAFT_POINTS_CHUNK_SIZE, snapshot.value.pointCount);
+                        pointChunks.push({ index: chunkIndex++, points: points.slice(offset, end) });
+                        offset = end;
                     }
                 }
+                snapshot.value.pointChunkCount = draftSavedPointChunkCount + pointChunks.length;
                 const poiChunks = [];
                 for (let index = draftSavedPoiCount; index < snapshot.value.poiCount; index++) {
                     poiChunks.push({ index, poi: { ...recordingPois[index] } });
@@ -1779,6 +1796,7 @@ function persistPendingDraft() {
             }
             if (snapshot.sessionId !== draftSessionId) continue;
             draftSavedPointCount = snapshot.value.pointCount;
+            draftSavedPointChunkCount = snapshot.value.pointChunkCount;
             draftSavedPoiCount = snapshot.value.poiCount;
             draftSavedSensorSampleCount = snapshot.value.sensorSampleCount;
             draftSavedRevision = snapshot.revision;
@@ -1821,6 +1839,7 @@ async function clearDraft({ throwOnError = false } = {}) {
     try {
         await DB.kvClearDraft();
         draftSavedPointCount = 0;
+        draftSavedPointChunkCount = 0;
         draftSavedPoiCount = 0;
         draftSavedRevision = 0;
         draftRevision = 0;
@@ -1862,9 +1881,11 @@ function restoreDraft(d) {
         && d.nativeGpsLastSequence >= 0 ? d.nativeGpsLastSequence : 0;
     recordingNativeGpsPendingSequence = null;
     points = d.points;
-    draftSavedPointCount = d.format === 2 || d.format === 3 ? points.length : 0;
+    draftSavedPointCount = d.format === 2 || d.format === 3 || d.format === 4 ? points.length : 0;
+    draftSavedPointChunkCount = d.format === 2 || d.format === 3 || d.format === 4
+        ? d.pointChunkCount : 0;
     recordingPois = Array.isArray(d.pois) ? d.pois.filter(routePoiCoordinatesValid) : [];
-    draftSavedPoiCount = d.format === 3 ? recordingPois.length : 0;
+    draftSavedPoiCount = d.format === 3 || d.format === 4 ? recordingPois.length : 0;
     startedAt = d.startedAt || new Date().toISOString();
     const restoreAt = Date.now();
     const oldStartAt = Date.parse(startedAt);
@@ -1883,7 +1904,7 @@ function restoreDraft(d) {
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
         : [];
-    draftSavedSensorSampleCount = d.format === 3 ? recordingSensorSamples.length : 0;
+    draftSavedSensorSampleCount = d.format === 3 || d.format === 4 ? recordingSensorSamples.length : 0;
     showRoutePoisOnMap([...(followedRoute ? followedRoute.pois : []), ...recordingPois]);
     movingMs = d.movingMs || 0;
     totalDistance = d.totalDistance || 0;
@@ -1897,6 +1918,7 @@ function restoreDraft(d) {
     });
     isRecording = true;
     isPaused = true;
+    autoPaused = d.autoPaused === true;
     resumeBreak = true;
     resetCadenceDisplay();
     setBtnState('paused');
@@ -1949,24 +1971,30 @@ function isValidRecordingSensorSample(sample) {
 }
 
 async function hydrateDraft(d) {
-    if (!d || (d.format !== 2 && d.format !== 3)) return d;
+    if (!d || (d.format !== 2 && d.format !== 3 && d.format !== 4)) return d;
     if (!Number.isSafeInteger(d.pointCount) || d.pointCount < 0
-        || !Number.isSafeInteger(d.pointChunkCount)
-        || d.pointChunkCount !== Math.ceil(d.pointCount / DRAFT_POINTS_CHUNK_SIZE)) return null;
+        || !Number.isSafeInteger(d.pointChunkCount) || d.pointChunkCount < 0) return null;
+    if (d.format !== 4
+        && d.pointChunkCount !== Math.ceil(d.pointCount / DRAFT_POINTS_CHUNK_SIZE)) return null;
+    if (d.format === 4 && (d.pointChunkCount > d.pointCount
+        || (d.pointCount === 0 && d.pointChunkCount !== 0))) return null;
 
     const pointChunks = await DB.kvGetDraftPointChunks();
     if (pointChunks.length !== d.pointChunkCount) return null;
     const points = [];
+    let restoredPointCount = 0;
     for (let index = 0; index < pointChunks.length; index++) {
         const chunk = pointChunks[index];
-        const expectedLength = Math.min(
-            DRAFT_POINTS_CHUNK_SIZE,
-            d.pointCount - index * DRAFT_POINTS_CHUNK_SIZE
-        );
-        if (chunk.index !== index || !Array.isArray(chunk.points)
-            || chunk.points.length !== expectedLength) return null;
+        if (chunk.index !== index || !Array.isArray(chunk.points)) return null;
+        const expectedLength = d.format === 4
+            ? chunk.points.length
+            : Math.min(DRAFT_POINTS_CHUNK_SIZE, d.pointCount - index * DRAFT_POINTS_CHUNK_SIZE);
+        if (chunk.points.length !== expectedLength
+            || (d.format === 4 && (expectedLength < 1 || expectedLength > DRAFT_POINTS_CHUNK_SIZE))) return null;
+        restoredPointCount += chunk.points.length;
         chunk.points.forEach(point => points.push(point));
     }
+    if (restoredPointCount !== d.pointCount) return null;
     if (d.format === 2) return { ...d, points };
 
     if (!Number.isSafeInteger(d.poiCount) || d.poiCount < 0
@@ -2067,7 +2095,7 @@ async function maybeRestoreDraft() {
             try {
                 await window.MtbNativeGps.flush({
                     sessionId: recordingNativeGpsSessionId,
-                    recordWhilePaused: nativeGpsRecoveryMode !== 'following'
+                    recordWhilePaused: nativeGpsRecoveryMode !== 'following' && d.autoPaused !== true
                 });
                 if (!await saveDraft()) throw new Error('No se pudo guardar la cola GPS recuperada.');
             } catch (error) {

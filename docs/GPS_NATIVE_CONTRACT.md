@@ -1,26 +1,20 @@
 # Contrato de GPS nativo — SENDA MTB
 
-**Rama:** `feature/native-gps-integration`  
-**Estado:** implementación nativa aislada en revisión; todavía no conectada al GPS de grabación actual.
+**Rama:** `main`
+**Estado:** integrado en Android desde la versión `0.2.127`; las pruebas en dispositivos físicos siguen pendientes.
 
 ## 1. Objetivo y límites
 
-Trasladar a Android/Kotlin la propiedad del proveedor de ubicación y la conservación temporal de sus eventos, manteniendo en JavaScript la lógica deportiva y de rutas que hoy ejecuta `onPos()`.
+En Android, trasladar al servicio Kotlin la propiedad del proveedor de ubicación y la conservación temporal de sus eventos, manteniendo en JavaScript la lógica deportiva y de rutas que ejecuta `onPos()`.
 
-En esta fase no se cambia:
-- `navigator.geolocation`, `MtbGpsBackground` ni `app/gps-background.js`.
-- El formato de puntos de ruta, filtros, pausas automáticas, distancia, elevación, desvíos, velocidad o estadísticas.
-- IndexedDB, borradores, PocketBase, ubicación compartida, permisos o BLE.
-- El comportamiento web/PWA.
-
-El servicio nuevo no se activa automáticamente ni se convierte todavía en proveedor de SENDA. Se está validando como capacidad nativa aislada.
+La integración nativa se utiliza para grabación y seguimiento outdoor en Android. La lógica de puntos, filtros y métricas continúa en JavaScript. Web/PWA e indoor mantienen sus flujos existentes; no se ha retirado el proveedor legado de esos escenarios.
 
 ## 2. Componentes
 
 - **`SendaLocationPlugin`**: plugin Capacitor que expone operaciones al WebView.
 - **`SendaLocationService`**: servicio Android foreground de tipo `location`, responsable de solicitar posiciones a Fused Location Provider.
 - **`SendaLocationStore`**: persistencia SQLite local de sesión, estado y cola de posiciones.
-- **Adaptador JavaScript (pendiente):** consume eventos pendientes en orden, los convierte al objeto `Position` compatible con `onPos()` y confirma su procesamiento.
+- **Puente JavaScript:** consume eventos pendientes en orden, los convierte al objeto `Position` compatible con `onPos()` y confirma cada lote después de persistir su checkpoint.
 
 No se añadirá otra conexión GPS de JavaScript ni se creará un segundo watcher en paralelo al proveedor activo.
 
@@ -40,7 +34,7 @@ await SendaLocation.start({
 - `sessionId` lo genera y conserva la capa JavaScript asociada al borrador.
 - Una sesión activa es exclusiva. Repetir `start` con el mismo ID es idempotente; intentar iniciar otro ID mientras existe una sesión activa se rechaza.
 - `recording` usa precisión alta y distancia mínima 0 m.
-- `following` usa precisión alta y distancia mínima 6 m.
+- `following` usa precisión alta y distancia mínima 0 m.
 - El plugin comprueba permiso preciso y proveedor habilitado antes de aceptar la orden.
 - La respuesta `accepted` confirma que Android ha aceptado la orden de inicio, no que ya haya llegado la primera posición. El estado real se consulta con `getStatus()`.
 
@@ -65,7 +59,7 @@ const status = await SendaLocation.getStatus();
 Devuelve:
 - `active`, `sessionId`, `mode`, `paused`.
 - `lastSequence`, `pendingCount`.
-- `lastFixAt`, `lastError`.
+- `lastFixAt`, `lastError`, `serviceRunning`.
 
 ### Lectura de eventos pendientes
 
@@ -120,11 +114,11 @@ Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`
 - **Cierre definitivo de sesión:** solo después de procesar y confirmar todos los eventos, guardar el borrador y detener el servicio.
 - **Error de permiso/proveedor:** conservar el error en el estado de sesión; no informar éxito operativo.
 
-El cierre seguro existente (`prepareAppExit()`) seguirá usando el proveedor antiguo hasta que el adaptador nativo esté integrado y probado.
+La grabación outdoor Android usa el servicio nativo. `prepareAppExit()` y los escenarios web/PWA e indoor conservan sus flujos existentes.
 
 ## 6. Compatibilidad con el procesamiento actual
 
-El adaptador convertirá cada evento nativo a la estructura que ya consume `onPos()`:
+El puente convierte cada evento nativo a la estructura que ya consume `onPos()`:
 
 ```js
 {
@@ -141,7 +135,7 @@ El adaptador convertirá cada evento nativo a la estructura que ya consume `onPo
 }
 ```
 
-Se respetará el timestamp del fix, no el momento de lectura desde SQLite. El procesamiento se realizará secuencialmente y en orden de secuencia. No se confirmará un lote si falla el procesamiento de un evento anterior.
+Se respetará el timestamp del fix, no el momento de lectura desde SQLite. El procesamiento se realizará secuencialmente y en orden de secuencia. Al terminar el lote se guardará su último checkpoint y se confirmarán juntos sus eventos; si falla un evento o el guardado, no se confirmará el lote.
 
 La restauración del borrador debe completarse antes de reproducir eventos pendientes. La deduplicación se apoyará en `sessionId + sequence`, no únicamente en el timestamp.
 
@@ -152,23 +146,20 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 - No añadir `ACCESS_BACKGROUND_LOCATION` automáticamente. El inicio se realizará desde una actividad visible, cumpliendo las restricciones de inicio de FGS de ubicación.
 - No añadir `FOREGROUND_SERVICE_CONNECTED_DEVICE`: corresponde a una posible fase BLE, no al servicio GPS.
 - El flujo de permisos existente de SENDA debe completarse antes de invocar `start`.
+- Al iniciar GPS nativo, la aplicación comprueba y solicita el permiso de notificaciones. Si se deniega, intenta continuar el inicio del servicio; Android puede limitar la visibilidad de la notificación según versión y estado de permisos.
 
 ## 8. Estrategia de validación
 
-**Pruebas automatizadas y validación CI — 11 de diciembre de 2026:**
-1. La suite completa `npm test`: **1135 pruebas aprobadas, 0 fallidas**.
-2. `npm run build`: preparación web y sincronización Capacitor correctas.
-3. `npm run test:browser`: smoke de navegador offline correcto.
-4. `assembleDebug`: compilación APK Android correcta.
-5. El APK debug se publicó como artefacto `senda-mtb-debug-apk` en la ejecución [GitHub Actions #48826125899](https://github.com/emiliopousada-svg/senda-mtb/actions/runs/48826125899).
+**Validación automatizada y CI de la versión `0.2.127`:**
+- La CI Android finalizó correctamente y publicó los artefactos APK y AAB firmados.
+- Las pruebas automatizadas JS y Android instrumentadas pasaron en CI.
+- El resultado no certifica continuidad bajo Doze, ahorro de batería ni las políticas específicas de cada fabricante.
 
-El artefacto generado es una APK **debug** de `0.2.124-debug`, con identificador Android diferenciado (`.debug`) y configuración del workflow apuntando a *staging*. No es una APK release firmada ni debe sustituir la versión de producción.
-
-**Validación todavía pendiente:**
-1. Ejecutar `connectedDebugAndroidTest`; los tests instrumentados SQLite están en el repositorio, pero el workflow CI actual no los ejecuta.
-2. Probar en móvil real la continuidad con pantalla bloqueada, silencio GPS de 45 segundos y recuperación, pausa/reanudación, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
-3. Comparar distancia, timestamps, precisión, tramos, altitud y borrador restaurado frente al flujo anterior.
-4. Revisar el manifiesto release y las restricciones de los fabricantes. `START_STICKY` no garantiza continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
+**Validación todavía pendiente en dispositivos físicos:**
+1. Probar continuidad con pantalla bloqueada durante 30 minutos y 2 horas, pérdida/restauración de señal y alternancia de aplicaciones.
+2. Probar pausa/reanudación manual y automática, seguimiento de ruta durante pausa, cierre de interfaz y recreación de WebView/proceso.
+3. Comparar distancia, timestamps, precisión, tramos, altitud y restauración del borrador frente al flujo anterior.
+4. Verificar los comportamientos de inicio de FGS, permisos y batería en distintas versiones Android y fabricantes. `START_STICKY` no garantiza continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
 
 La CI valida la compilación y el comportamiento automatizado, pero no sustituye las pruebas físicas de GPS ni certifica la continuidad bajo todas las políticas de batería de Android.
 
@@ -180,34 +171,31 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 - Cierre seguro con parada confirmada.
 - Pruebas físicas satisfactorias en rutas reales y pantalla bloqueada.
 - Validación de APK debug y revisión de permisos release.
-- Aprobación explícita antes de cualquier retirada o integración en `main`.
+- Aprobación explícita antes de retirar el proveedor legado de los escenarios que aún lo utilizan.
 
-**Resultado actual:** base GPS nativa aislada, endurecimiento transaccional y pruebas instrumentadas añadidas. No se ha conectado a la grabación ni se ha modificado la lógica GPS actual.
+**Resultado actual:** GPS nativo integrado para Android outdoor, con cola SQLite, puente secuencial y checkpoint en el borrador. La lógica deportiva permanece en JavaScript y el proveedor legado sigue presente para web/PWA e indoor.
 
 ## 11. Integración de GPS nativo y robustez de grabación — 11 de diciembre de 2026
 
-La rama `feature/native-gps-integration` incorpora la integración entre `SendaLocation` y la grabación habitual:
+La versión `0.2.127` en `main` incorpora la integración entre `SendaLocation` y la grabación habitual:
 
 - En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA, indoor y los estados Android que no pertenecen a la grabación outdoor.
 - El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.
-- El borrador IndexedDB guarda `nativeGpsSessionId` y `nativeGpsLastSequence`. Cada evento se procesa, se guarda con su checkpoint en el borrador y solo después recibe ACK en SQLite. Si la escritura del borrador falla, el evento permanece pendiente.
+- El borrador IndexedDB guarda `nativeGpsSessionId` y `nativeGpsLastSequence`. Los eventos se procesan secuencialmente; al completar cada lote, se persiste un checkpoint y solo después se confirman juntos en SQLite. Si la escritura del borrador falla, el lote permanece pendiente.
+- El formato 4 del borrador añade puntos en fragmentos append-only de hasta 500 puntos, sin reescribir el fragmento parcial en cada fix. Los formatos 2 y 3 siguen siendo recuperables.
 - Si Android o el WebView se recrean después de persistir el borrador pero antes del ACK SQLite, el puente reenvía el ACK a partir del cursor duradero antes de volver a leer la cola. Así evita añadir otra vez un punto ya guardado.
 - El inicio, pausa, seguimiento y parada se serializan. Al pausar manualmente, el servicio deja de recibir nuevas posiciones y vacía las que llegaron antes de la pausa. El seguimiento de una ruta puede continuar mientras la grabación está pausada, sin añadir esos fixes al track grabado.
-- Al restaurar un borrador, el servicio se pausa antes de mostrar la decisión de recuperación. Si se recupera, se reproducen las posiciones pendientes; si se descarta, se detiene y elimina la sesión local. También se limpian sesiones huérfanas cuando no existe borrador.
+- Al restaurar un borrador, el servicio se pausa antes de mostrar la decisión de recuperación. Si se recupera, las posiciones pendientes se procesan según el estado de pausa guardado; los fixes capturados durante pausa automática no se añaden al track. Si se descarta, se detiene y elimina la sesión local. También se limpian sesiones huérfanas cuando no existe borrador.
 - Los métodos operativos del plugin `SendaLocation` funcionan en APK release; el panel de diagnóstico conserva su restricción a builds debug.
 - Si el servicio nativo no consigue iniciarse, la aplicación no arranca simultáneamente el watcher antiguo: mantiene el borrador y pausa la grabación para evitar una falsa sensación de seguimiento.
-- `SendaLocationService` mantiene un watchdog nativo de 45 segundos. El `PARTIAL_WAKE_LOCK` permite que el `Handler` del servicio siga ejecutándose durante el sueño profundo mientras hay seguimiento activo. Al no haber posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión; no crea un segundo proveedor.
-- Grabación y navegación no aplican distancia mínima entre actualizaciones, evitando que el umbral de 6 m de navegación se interprete como pérdida de señal cuando el usuario está quieto.
+- `SendaLocationService` mantiene un watchdog de 45 segundos basado en `Handler` y tiempo transcurrido. El `PARTIAL_WAKE_LOCK` mantiene la CPU activa durante parte del uso, pero no garantiza que el callback del `Handler` se ejecute puntualmente durante Doze. Cuando se ejecuta y no hay posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión; no crea un segundo proveedor.
+- `getStatus()` expone si Android informa que el servicio está en ejecución. El puente usa este dato para intentar recuperar una sesión persistida mientras la app está visible; Android puede rechazar un inicio de FGS de ubicación desde segundo plano.
+- Grabación y navegación no aplican distancia mínima entre actualizaciones; el watchdog de silencio no debe interpretarse como prueba de pérdida de señal cuando el usuario permanece quieto.
 - El puente JavaScript no intenta iniciar un FGS de ubicación cuando detecta que Android lo detuvo y la app está en segundo plano. Conserva los eventos nativos y reintenta al volver al foreground; el reinicio espontáneo del servicio queda a cargo del sistema (`START_STICKY`) y está sujeto a las políticas del dispositivo.
 
-### Validación pendiente antes de considerar estable la integración
+### Verificación restante
 
-- Suite completa `npm test`, smoke de navegador offline, `npm run build` y `assembleDebug`.
-- Pruebas instrumentadas SQLite: persistencia, límites de ACK, bloqueo de sesiones concurrentes y eliminación segura.
-- CI ejecuta `connectedDebugAndroidTest` en emulador para validar el wake lock Android, el filtro de distancia del proveedor y la persistencia SQLite. Esto no reproduce ahorro de batería ni las políticas específicas de fabricantes.
-- En APK real: pantalla bloqueada, pérdida/restauración de señal, pausa/reanudación manual y automática, seguimiento de ruta durante pausa, cierre seguro y recreación de WebView/proceso.
-- Comparar distancia, timestamps, precisión, tramos, altitud y borrador restaurado frente al flujo anterior.
-- Revisar el manifiesto release y las restricciones del fabricante. `START_STICKY` no permite garantizar continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
-
-La integración permanece en esta rama. No se ha eliminado el proveedor anterior ni se ha modificado `main`.
+- Validar en un teléfono físico los escenarios de pantalla apagada, Doze, pérdida de señal y recuperación durante periodos prolongados.
+- Comprobar la continuidad después de destrucción del proceso y las restricciones de batería específicas del fabricante.
+- No se ha eliminado el proveedor anterior; la integración de `main` conserva los escenarios web/PWA e indoor.
 
