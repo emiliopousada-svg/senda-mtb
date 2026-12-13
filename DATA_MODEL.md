@@ -19,7 +19,7 @@ La persistencia de **senda-mtb** se reparte entre IndexedDB, `localStorage` y Po
 Versión actual de esquema: **2**. La base `mtb_camboya_pro_db` crea estos tres object stores en `app/storage.js`:
 
 ### 2.1. ObjectStore: `routes`
-Usa `id` como clave primaria y contiene registros de ruta. Las salidas grabadas se representan como rutas con `kind: 'recorded'`; las rutas importadas usan `kind: 'imported'`. El registro habitual incluye `name`, `startedAt`, `movingTimeSec`, `distanceKm`, `elevationGain` y `points`. Los puntos se almacenan como arrays con coordenadas y, cuando existen, altitud, tiempo, frecuencia cardíaca, velocidad, cadencia y potencia. `trashedAt` identifica una ruta en la papelera; `remoteDeletionPending` evita que una ruta cuya revisión se pospuso vuelva a subirse automáticamente. Los campos varían según el tipo y el origen de la ruta; no hay un esquema TypeScript rígido en IndexedDB.
+Usa `id` como clave primaria y contiene registros de ruta. Las salidas grabadas se representan como rutas con `kind: 'recorded'`; las rutas importadas usan `kind: 'imported'`. El registro habitual incluye `name`, `startedAt`, `movingTimeSec`, `distanceKm`, `elevationGain` y `points`. Los puntos se almacenan como arrays con coordenadas y, cuando existen, altitud, tiempo, frecuencia cardíaca, velocidad, cadencia y potencia. La altitud puede faltar si el dispositivo no la proporciona o su lectura no es fiable; en ese caso el punto conserva `null`, no una elevación estimada. Los perfiles suavizan las lecturas GPS con una mediana de cinco muestras y usan distancia acumulada en el eje horizontal. Para dibujar, el gráfico de detalle une visualmente las muestras válidas dentro del mismo tramo GPS; ese enlace no añade ni persiste altitudes. El resumen de desnivel puede usar la corrección MDT05, que se muestra separada de la curva GPS. `trashedAt` identifica una ruta en la papelera; `remoteDeletionPending` evita que una ruta cuya revisión se pospuso vuelva a subirse automáticamente. Los campos varían según el tipo y el origen de la ruta; no hay un esquema TypeScript rígido en IndexedDB.
 
 ### 2.2. ObjectStore: `kv`
 Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para conservar el borrador de grabación y sus bloques de puntos (`draft` y `draft:points:<índice>`), cachés locales, marcadores de sincronización pendientes como `pendingDeletes` y `pendingGroupRankingDeletes`, y el outbox lógico (`syncOutbox`). El outbox registra señales de trabajo por tipo/clave, no el contenido autoritativo de cada entidad.
@@ -68,7 +68,7 @@ Las colecciones de PocketBase gestionan usuarios, sincronización y vida social 
 ## 4. Políticas de Retención y Privacidad
 
 1. **Ubicaciones en Directo (`live_locations`):**
-   * El usuario elige una frecuencia local de 30 o 60 segundos mientras comparte; el ajuste no se sincroniza con la cuenta y no reduce la precisión de las coordenadas.
+   * La transmisión exige activación para cada actividad, empieza desactivada y admite un único grupo destino; seleccionar otro grupo cambia también el grupo activo de la app. La frecuencia local es de 30 o 60 segundos y no reduce la precisión de las coordenadas.
    * Se eliminan tras más de 5 minutos sin actualizarse; el cron comprueba las posiciones cada minuto.
    * La finalización de la actividad o salida del grupo emite un `DELETE` inmediato.
    * El cron del hook `live_cleanup.pb.js` borra registros sin actualizar en más de 5 minutos.

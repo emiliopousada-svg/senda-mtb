@@ -802,13 +802,19 @@ function renderMapRouteProfile(r) {
     routeProfilePointCount = points.length;
     $('map-route-name').textContent = r.name || 'Ruta cargada';
 
+    const breakBefore = points.map((point, index) =>
+        index > 0 && Array.isArray(point) && point[5] === 1);
+    const cumulativeMeters = buildRouteCumulativeDistances(points, breakBefore);
+    const totalDistanceM = cumulativeMeters[cumulativeMeters.length - 1] || 0;
     const elevationTracker = MTBStatisticsEngine.createElevationTracker();
     const valid = [];
     points.forEach((point, index) => {
         if (index > 0 && Array.isArray(point) && point[5] === 1) elevationTracker.reset();
         const altitude = Array.isArray(point) && point[2] != null ? Number(point[2]) : null;
         const smoothedAltitude = elevationTracker.add(altitude);
-        if (smoothedAltitude !== null) valid.push({ i: index, z: smoothedAltitude });
+        if (smoothedAltitude !== null) {
+            valid.push({ i: index, z: smoothedAltitude, distanceM: cumulativeMeters[index] || 0 });
+        }
     });
     if (valid.length < 2) {
         $('map-route-alt').textContent = '';
@@ -829,7 +835,10 @@ function renderMapRouteProfile(r) {
     const range = Math.max(max - min, 1);
     routeProfileCoords = valid.map(p => ({
         i: p.i,
-        x: routeProfilePointCount > 1 ? p.i / (routeProfilePointCount - 1) * 320 : 0,
+        distanceM: p.distanceM,
+        x: totalDistanceM > 0
+            ? p.distanceM / totalDistanceM * 320
+            : routeProfilePointCount > 1 ? p.i / (routeProfilePointCount - 1) * 320 : 0,
         y: 53 - ((p.z - min) / range) * 42
     }));
     const line = routeProfileCoords.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
@@ -844,7 +853,18 @@ function renderMapRouteProfile(r) {
 function updateMapRouteProfilePosition(match) {
     if (!followedRoute || !match || !routeProfileCoords.length || !routeProfilePointCount) return;
     const bestIndex = match.index;
-    const x = bestIndex / Math.max(routeProfilePointCount - 1, 1) * 320;
+    const cumulativeMeters = followedRoute.cumulativeMeters;
+    const hasDistanceAxis = Array.isArray(cumulativeMeters) && cumulativeMeters.length >= routeProfilePointCount;
+    const totalDistanceM = hasDistanceAxis ? cumulativeMeters[cumulativeMeters.length - 1] : 0;
+    const segmentStartM = hasDistanceAxis ? cumulativeMeters[bestIndex] || 0 : 0;
+    const segmentLengthM = hasDistanceAxis
+        ? (cumulativeMeters[bestIndex + 1] || segmentStartM) - segmentStartM
+        : 0;
+    const progressDistanceM = segmentStartM
+        + segmentLengthM * (Number.isFinite(match.fraction) ? match.fraction : 0);
+    const x = totalDistanceM > 0
+        ? progressDistanceM / totalDistanceM * 320
+        : bestIndex / Math.max(routeProfilePointCount - 1, 1) * 320;
     if (!isRecording && followedRoute.gainCum) $('m-elevation').textContent = Math.round(followedRoute.gainCum[bestIndex] || 0);
     let low = 0, high = routeProfileCoords.length - 1;
     while (low + 1 < high) {
@@ -854,7 +874,10 @@ function updateMapRouteProfilePosition(match) {
     }
     const before = routeProfileCoords[low], after = routeProfileCoords[high];
     const span = after.i - before.i;
-    const t = span ? Math.max(0, Math.min(1, (bestIndex - before.i) / span)) : 0;
+    const distanceSpanM = after.distanceM - before.distanceM;
+    const t = distanceSpanM > 0 && totalDistanceM > 0
+        ? Math.max(0, Math.min(1, (progressDistanceM - before.distanceM) / distanceSpanM))
+        : span ? Math.max(0, Math.min(1, (bestIndex - before.i) / span)) : 0;
     const y = before.y + (after.y - before.y) * t;
     const line = $('map-route-cursor-line'), dot = $('map-route-cursor');
     line.setAttribute('x1', x.toFixed(1)); line.setAttribute('x2', x.toFixed(1));

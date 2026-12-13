@@ -200,6 +200,9 @@ const Cloud = {
     get uid()    {
         return this.getSessionValue('mtb_pro_uid');
     },
+    get localAccountIdentity() {
+        return this.loggedIn() ? JSON.stringify([this.server, this.uid]) : '';
+    },
     get email()  { return this.getSessionValue('mtb_pro_email'); },
     get nickname() { return this.getSessionValue('mtb_pro_nickname'); },
     get groupCode() { return this.getSessionValue('mtb_pro_group_code'); },
@@ -321,6 +324,16 @@ const Cloud = {
             this.setSessionValue('mtb_pro_group_code', rec.groupCode || '');
             if (typeof renderAccountAvatar === 'function') renderAccountAvatar();
             if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
+            const accessRefresh = typeof refreshRestrictedFeatureAccess === 'function'
+                ? refreshRestrictedFeatureAccess() : null;
+            if (accessRefresh && typeof accessRefresh.then === 'function') {
+                return accessRefresh.then(() => {
+                    if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
+                        communityScheduleAutomaticSegmentEffortScan();
+                    }
+                    return true;
+                });
+            }
             if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
                 communityScheduleAutomaticSegmentEffortScan();
             }
@@ -433,6 +446,9 @@ const Cloud = {
             if (isNetworkFailure && cachedUid && tokenExpiration && tokenExpiration > Date.now()) {
                 this.sessionActive = true;
                 this.sessionState = 'offline-cached';
+                if (typeof refreshRestrictedFeatureAccess === 'function') {
+                    await refreshRestrictedFeatureAccess();
+                }
                 return {
                     id: cachedUid,
                     email: this.email,
@@ -486,9 +502,10 @@ const Cloud = {
         if (typeof resetAccountProfileCache === 'function') resetAccountProfileCache();
         if (typeof renderAccountAvatar === 'function') renderAccountAvatar();
         if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
-        if (typeof refreshRestrictedFeatureAccess === 'function') refreshRestrictedFeatureAccess();
+        const accessRefresh = typeof refreshRestrictedFeatureAccess === 'function'
+            ? refreshRestrictedFeatureAccess() : null;
         if (usesSecureStorage) {
-            return this.enqueueSecureTokenOperation(async () => {
+            const tokenRemoval = this.enqueueSecureTokenOperation(async () => {
                 try {
                     await MTBNativeApp.removeSecureItem(this.secureTokenKey);
                 } catch (error) {
@@ -497,8 +514,9 @@ const Cloud = {
                 this.secureTokenCache = null;
                 this.secureTokenLoaded = true;
             });
+            return Promise.all([tokenRemoval, accessRefresh]);
         }
-        return null;
+        return accessRefresh || null;
     }
 };
 
@@ -510,10 +528,12 @@ function requireSignedIn(message) {
 }
 
 function refreshRestrictedFeatureAccess() {
+    const routeRefresh = typeof routesHandleAccountStateChange === 'function'
+        ? routesHandleAccountStateChange() : null;
     if (typeof communityHandleAccountStateChange === 'function') communityHandleAccountStateChange();
-    if (typeof routesHandleAccountStateChange === 'function') routesHandleAccountStateChange();
     if (typeof offlineMapsUpdateAccessState === 'function') offlineMapsUpdateAccessState();
     if (typeof routesUpdateImportAccess === 'function') routesUpdateImportAccess();
+    return routeRefresh;
 }
 
 let cloudServerWasResetOnLoad = false;
@@ -1497,7 +1517,7 @@ async function init() {
     try {
         await DB.open();
         if (typeof garageInitializeStorage === 'function') await garageInitializeStorage();
-        savedRoutes = (await DB.all()).sort((a, b) => b.id - a.id);
+        await routesReloadForCurrentAccount();
         if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
             communityScheduleAutomaticSegmentEffortScan();
         }

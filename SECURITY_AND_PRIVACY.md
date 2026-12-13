@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión:** 13 de diciembre de 2026 · aplicación `0.2.130`
 **Referencia:** Seguridad y privacidad de senda-mtb  
 
 ---
@@ -41,8 +41,9 @@ La aplicación solicita únicamente los permisos estrictamente necesarios para s
 El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguarda física para el ciclista solitario:
 
 1. **Consentimiento Explícito:**
-   * La compartición de ubicación en tiempo real requiere activación consciente por parte del usuario.
-   * La interfaz indica claramente cuándo la posición se está transmitiendo y a través de qué canal. La frecuencia se puede elegir en este dispositivo: cada 30 o 60 segundos; se comparte la coordenada precisa, no una zona aproximada.
+   * La compartición de ubicación en tiempo real requiere activación consciente al iniciar cada actividad y empieza desactivada.
+   * Se puede elegir un único grupo entre las membresías de la cuenta. Si se elige otro grupo, la app también cambia el grupo activo; no se publica simultáneamente en varios grupos.
+   * La interfaz indica claramente cuándo la posición se está transmitiendo. La frecuencia se puede elegir en este dispositivo: cada 30 o 60 segundos; se comparte la coordenada precisa, no una zona aproximada.
 2. **Ciclo de Vida Efímero de las Coordenadas:**
    * Las posiciones transmitidas en vivo (`live_locations`) se eliminan al finalizar la salida o abandonar el grupo cuando hay conexión.
    * La colección solo permite lectura directa al propietario. El endpoint de grupo verifica que el solicitante y cada propietario pertenecen exactamente al mismo grupo y limita las respuestas a posiciones actualizadas en los últimos dos minutos. Si el servidor no ofrece ese endpoint, el cliente falla de forma cerrada y no consulta la colección directamente.

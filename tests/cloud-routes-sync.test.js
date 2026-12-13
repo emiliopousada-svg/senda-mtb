@@ -40,9 +40,15 @@ test('recorded routes remain local until their originating account is active', (
     assert.equal(context.belongs(route, 'https://pb.example', 'alice'), true);
     assert.equal(context.belongs(route, 'https://pb.example', 'bob'), false);
     assert.equal(context.belongs(route, 'https://other.example', 'alice'), false);
+    assert.equal(context.belongs({ accountOwnerIdentity: JSON.stringify(['https://pb.example', 'alice']) }, 'https://pb.example', 'alice'), true);
     assert.equal(context.belongs({ remoteOwnerId: 'alice', remoteServer: 'https://pb.example' }, 'https://pb.example', 'bob'), false);
     assert.equal(context.belongs({ remoteOwnerId: 'alice', remoteServer: 'https://pb.example' }, 'https://pb.example', 'alice'), true);
-    assert.equal(context.belongs({}, 'https://pb.example', 'bob'), true);
+    assert.equal(context.belongs({}, 'https://pb.example', 'bob'), false);
+    assert.equal(context.belongs({ localDataScope: 'device' }, 'https://pb.example', 'bob'), false);
+    assert.equal(context.belongs({
+        localDataScope: 'device',
+        garageOwnerIdentity: JSON.stringify(['https://pb.example', 'bob'])
+    }, 'https://pb.example', 'bob'), false);
 });
 
 test('local route sync uploads an unmatched route and persists its remote identity', async () => {

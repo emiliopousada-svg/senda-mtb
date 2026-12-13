@@ -2,9 +2,10 @@ const ROUTE_FULL_AUDIT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const ROUTE_SYNC_CURSOR_OVERLAP_MS = 5000;
 const ROUTE_TRACK_MAX_BYTES = 26214400;
 function routeBelongsToGarageAccount(route, server, uid) {
-    const owner = route.garageOwnerIdentity || (route.remoteOwnerId && route.remoteServer
+    if (route.localDataScope === 'device') return false;
+    const owner = route.accountOwnerIdentity || route.garageOwnerIdentity || (route.remoteOwnerId && route.remoteServer
         ? JSON.stringify([route.remoteServer, route.remoteOwnerId]) : '');
-    return !owner || owner === JSON.stringify([server, uid]);
+    return Boolean(owner) && owner === JSON.stringify([server, uid]);
 }
 
 function cloudSyncStorageKey(name, server = Cloud.server, uid = Cloud.uid) {
@@ -660,6 +661,11 @@ async function syncRoutes(manual = false) {
     const retryAuthGeneration = Cloud.authGeneration;
     const isCurrentSync = () => Cloud.loggedIn() && Cloud.uid === retryUid
         && Cloud.server === retryServer && Cloud.authGeneration === retryAuthGeneration;
+    if (typeof routesReloadForCurrentAccount === 'function'
+        && routesLoadedIdentity !== Cloud.localAccountIdentity) {
+        const routesLoaded = await routesReloadForCurrentAccount();
+        if (!routesLoaded || !isCurrentSync()) return false;
+    }
     const syncCloudApi = (path, method, body, options) => {
         if (!isCurrentSync()) return Promise.resolve(null);
         const apiOptions = options && typeof options === 'object' ? options : {};
@@ -1098,6 +1104,8 @@ async function syncRoutes(manual = false) {
                     if (!Number.isSafeInteger(id) || id < 0) throw new Error('El identificador de ruta no es válido');
                     const r = {
                         id, remoteId: rec.id, remoteServer: retryServer, remoteOwnerId: retryUid, dirty: false,
+                        accountOwnerIdentity: JSON.stringify([retryServer, retryUid]),
+                        localDataScope: 'account',
                         kind: rec.kind || 'recorded', name: rec.name, startedAt: rec.startedAt,
                         remoteUpdated: String(rec.updated || rec.created || 'unknown'),
                         createdBy: rec.createdBy || 'Usuario local',

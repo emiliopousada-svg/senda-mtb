@@ -16,6 +16,57 @@ const ROUTE_PREVIEW_SEGMENT_BUDGET = 64;
 let routeRenderState = null;
 let communitySavedRouteDetailOpen = false;
 let routesAccessState = null;
+let routesLoadedIdentity = null;
+let unassignedRouteCount = 0;
+
+function routeLocalAccountIdentity(route) {
+    if (!route || typeof route !== 'object') return '';
+    if (route.localDataScope === 'device') return '';
+    if (typeof route.accountOwnerIdentity === 'string' && route.accountOwnerIdentity) {
+        return route.accountOwnerIdentity;
+    }
+    if (typeof route.garageOwnerIdentity === 'string' && route.garageOwnerIdentity) {
+        return route.garageOwnerIdentity;
+    }
+    return route.remoteOwnerId && route.remoteServer
+        ? JSON.stringify([route.remoteServer, route.remoteOwnerId]) : '';
+}
+
+function routeBelongsToLocalAccount(route, identity = '') {
+    const owner = routeLocalAccountIdentity(route);
+    if (identity) return owner === identity;
+    return !owner && route.localDataScope === 'device';
+}
+
+async function routesReloadForCurrentAccount() {
+    if (!DB.db) return false;
+    const identity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+        ? Cloud.localAccountIdentity : '';
+    const canShowDeviceRoutes = typeof Cloud === 'undefined'
+        || Cloud.loggedIn() || Cloud.sessionState === 'none';
+    const allRoutes = await DB.all();
+    const allTrashedRoutes = await DB.allTrashedRoutes();
+    const currentIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+        ? Cloud.localAccountIdentity : '';
+    if (identity !== currentIdentity) return false;
+
+    routesLoadedIdentity = identity;
+    savedRoutes = allRoutes
+        .filter(route => identity
+            ? routeBelongsToLocalAccount(route, identity)
+            : canShowDeviceRoutes && routeBelongsToLocalAccount(route))
+        .sort((a, b) => b.id - a.id);
+    trashedRoutes = allTrashedRoutes.filter(route => routeBelongsToLocalAccount(route, identity));
+    unassignedRouteCount = identity
+        ? allRoutes.filter(route => !routeLocalAccountIdentity(route)
+            && route.localDataScope !== 'device').length
+        : 0;
+    updateRouteSummaryCounts();
+    renderSavedRoutes();
+    if (typeof refreshStats === 'function') refreshStats();
+    if (typeof dashboardRender === 'function') dashboardRender();
+    return true;
+}
 
 function updateRouteSummaryCounts() {
     $('routes-count-done').textContent = String(savedRoutes.filter(route => routeBelongsInRoutesTab(route, 'done')).length);
@@ -25,7 +76,10 @@ function updateRouteSummaryCounts() {
 }
 
 async function refreshRouteTrash() {
-    trashedRoutes = await DB.allTrashedRoutes();
+    const identity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+        ? Cloud.localAccountIdentity : '';
+    trashedRoutes = (await DB.allTrashedRoutes())
+        .filter(route => routeBelongsToLocalAccount(route, identity));
     updateRouteSummaryCounts();
     if (routesTab === 'trash') renderSavedRoutes();
 }
@@ -51,13 +105,73 @@ function routesResetCommunityRouteDetail() {
 }
 
 function routesHandleAccountStateChange() {
-    const hasAccount = typeof Cloud !== 'undefined' && Cloud.loggedIn();
-    if (routesAccessState === hasAccount) return;
-    routesAccessState = hasAccount;
-    if (!hasAccount && communitySavedRouteDetailOpen && typeof closeCommunityDialog === 'function') {
+    const identity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+        ? Cloud.localAccountIdentity : '';
+    if (routesAccessState === identity) return;
+    routesAccessState = identity;
+    routesLoadedIdentity = null;
+    savedRoutes = [];
+    trashedRoutes = [];
+    unassignedRouteCount = 0;
+    if (communitySavedRouteDetailOpen && typeof closeCommunityDialog === 'function') {
         closeCommunityDialog();
     }
+    if (followedRoute && !routeBelongsToLocalAccount(followedRoute, identity)
+        && typeof unfollowRoute === 'function') {
+        unfollowRoute();
+    }
     renderSavedRoutes();
+    updateRouteSummaryCounts();
+    if (typeof refreshStats === 'function') refreshStats();
+    return routesReloadForCurrentAccount().catch(error => {
+        console.error('No se pudieron cargar las rutas de la cuenta activa:', error);
+        toast('No se pudieron cargar las rutas de la cuenta activa.', 6000);
+        return false;
+    });
+}
+
+async function routesClaimUnassignedRoutes() {
+    if (typeof Cloud === 'undefined' || !Cloud.loggedIn()) return false;
+    const identity = Cloud.localAccountIdentity;
+    let candidates;
+    try {
+        candidates = (await DB.all()).filter(route =>
+            !routeLocalAccountIdentity(route) && route.localDataScope !== 'device');
+    } catch (error) {
+        console.error('No se pudieron leer las rutas antiguas para reclamarlas:', error);
+        toast('No se pudieron cargar las rutas antiguas para reclamarlas.', 6000);
+        return false;
+    }
+    if (!candidates.length) {
+        await routesReloadForCurrentAccount();
+        return false;
+    }
+    const message = `Se asignarán ${candidates.length} ruta(s) antigua(s) a la cuenta actual. ¿Confirmas que son tuyas?`;
+    const confirmed = typeof modal === 'function'
+        ? await modal({ message, ok: 'Reclamar' })
+        : window.confirm(message);
+    if (!confirmed) return false;
+    let claimed = 0;
+    try {
+        for (const route of candidates) {
+            if (!Cloud.loggedIn() || Cloud.localAccountIdentity !== identity) {
+                throw new Error('La cuenta cambió durante la reclamación.');
+            }
+            route.accountOwnerIdentity = identity;
+            route.localDataScope = 'account';
+            await DB.put(route);
+            claimed++;
+        }
+    } catch (error) {
+        console.error('No se pudieron reclamar todas las rutas antiguas:', error);
+        await routesReloadForCurrentAccount();
+        toast(`Se reclamaron ${claimed} de ${candidates.length} rutas. No se pudo completar la operación.`, 7000);
+        return false;
+    }
+    await routesReloadForCurrentAccount();
+    toast(`${claimed} ruta(s) asignada(s) a esta cuenta.`);
+    if (typeof syncRoutes === 'function') await syncRoutes();
+    return true;
 }
 
 function routeCanPublishCommunity(route) {
@@ -744,6 +858,30 @@ function renderSavedRoutes() {
     const trashTab = routesTab === 'trash';
     const tabRoutes = trashTab ? trashedRoutes : savedRoutes.filter(route => routeBelongsInRoutesTab(route, routesTab));
     updateRouteSummaryCounts();
+    if (!trashTab && !communityTab && unassignedRouteCount > 0
+        && typeof Cloud !== 'undefined' && Cloud.loggedIn()) {
+        const banner = document.createElement('section');
+        banner.className = 'routes-empty';
+        const message = document.createElement('p');
+        message.textContent = `${unassignedRouteCount} ruta(s) local(es) antigua(s) no tienen propietario identificado. Permanecerán ocultas y sin sincronizar hasta que las reclames.`;
+        const claim = document.createElement('button');
+        claim.type = 'button';
+        claim.className = 'btn secondary';
+        claim.textContent = 'Reclamar rutas antiguas para esta cuenta';
+        claim.addEventListener('click', async () => {
+            claim.disabled = true;
+            try {
+                await routesClaimUnassignedRoutes();
+            } catch (error) {
+                console.error('No se pudo completar la reclamación de rutas antiguas:', error);
+                toast('No se pudo completar la reclamación de rutas antiguas.', 6000);
+            } finally {
+                claim.disabled = false;
+            }
+        });
+        banner.append(message, claim);
+        c.appendChild(banner);
+    }
     $('route-list-controls').hidden = communityTab || trashTab || (!routesShowAll && !pendingTab);
     $('route-activity-filter-field').hidden = virtualTab;
     c.hidden = communityTab;
@@ -761,6 +899,7 @@ function renderSavedRoutes() {
         c.appendChild(e);
         return;
     }
+
     const applyFilters = !virtualTab && (routesShowAll || pendingTab);
     const filter = applyFilters ? $('route-activity-filter').value : 'all';
     const visibleRoutes = tabRoutes.filter(route => {
@@ -1269,6 +1408,8 @@ $('btn-import-route').addEventListener('click', async () => {
         return;
     }
     if (!requireSignedIn('Inicia sesión o crea una cuenta para importar una ruta.')) return;
+    route.accountOwnerIdentity = Cloud.localAccountIdentity;
+    route.localDataScope = 'account';
     if (await saveRoute(route)) {
         input.value = '';
         toast('Track importado y almacenado.');
@@ -1369,9 +1510,13 @@ $('saved-routes-list').addEventListener('click', async e => {
             }, rankingDelete, { reason: 'user-deleted', queueRemoteDelete: Boolean(r.remoteId) });
             if (moved === false) throw new Error('La ruta ya no está disponible en el almacenamiento local.');
         } catch (err) {
-            toast(err && err.message === 'remote-delete-metadata-missing'
-                ? 'No se puede mover esta ruta a la papelera porque faltan el servidor o la cuenta de origen del borrado remoto.'
-                : 'No se pudo mover la ruta a la papelera ni programar su borrado');
+            if (err && err.message === 'remote-delete-metadata-missing') {
+                toast('No se puede mover esta ruta a la papelera porque faltan el servidor o la cuenta de origen del borrado remoto.');
+            } else {
+                console.warn('No se pudo mover la ruta a la papelera:', err);
+                const detail = err && (err.message || err.name);
+                toast(`No se pudo mover la ruta a la papelera${detail ? ` (${detail})` : ''}.`, 6000);
+            }
             return;
         }
         savedRoutes = savedRoutes.filter(x => x.id !== id);

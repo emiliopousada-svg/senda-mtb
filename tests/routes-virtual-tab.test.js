@@ -87,6 +87,7 @@ test('virtual tab ignores the hidden activity filter', () => {
     const context = vm.createContext({
         routesTab: 'virtual',
         routesShowAll: true,
+        unassignedRouteCount: 0,
         savedRoutes: [
             { id: 'alice-mtb', indoor: true, activityType: 'mtb', user: 'Alice' },
             { id: 'bob-running', indoor: true, activityType: 'running', user: 'Bob' }
@@ -125,6 +126,7 @@ test('completed and saved routes show five initially and all when expanded', () 
     const context = vm.createContext({
         routesTab: 'done',
         routesShowAll: false,
+        unassignedRouteCount: 0,
         savedRoutes: Array.from({ length: 11 }, (_, id) => ({
             id,
             startedAt: new Date(Date.UTC(2026, 10, id + 1)).toISOString(),

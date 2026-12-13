@@ -517,6 +517,18 @@ test('route profile smooths altitude spikes using the statistics elevation track
     assert.equal(elements.get('map-route-alt').textContent, '100–100 m · +0 m');
 });
 
+test('route profile horizontal positions use distance instead of sample index', () => {
+    const { context } = routeContext();
+    const points = [0, 10, 110, 310].map((east, index) =>
+        [...meterPoint(0, east), 100 + index]);
+
+    context.renderMapRouteProfile({ name: 'Variable speed route', points, elevationGain: 0 });
+
+    const positions = Array.from(context.routeProfileCoords, point => point.x);
+    assert.ok(positions[1] > 8 && positions[1] < 13, `unexpected 10 m position: ${positions[1]}`);
+    assert.ok(positions[2] > 108 && positions[2] < 118, `unexpected 110 m position: ${positions[2]}`);
+});
+
 test('route profile stays hidden when the followed route has no elevation data', () => {
     const { context, elements } = routeContext();
     const panel = context.$('map-route-profile');
@@ -731,4 +743,21 @@ test('route profile cursor finds its interpolation bracket logarithmically', () 
 
     assert.equal(elements.get('map-route-cursor').attributes.get('cy'), '16384.0');
     assert.ok(reads < 100, `expected logarithmic access count, got ${reads}`);
+});
+
+test('route profile cursor position follows distance along the current segment', () => {
+    const { context, elements, api } = routeContext();
+    context.routeProfileCoords = [
+        { i: 0, x: 0, y: 50, distanceM: 0 },
+        { i: 1, x: 10.3, y: 40, distanceM: 10 },
+        { i: 2, x: 113.5, y: 30, distanceM: 110 },
+        { i: 3, x: 320, y: 20, distanceM: 310 }
+    ];
+    context.routeProfilePointCount = 4;
+    context.followedRoute = { cumulativeMeters: [0, 10, 110, 310], gainCum: null };
+    context.isRecording = false;
+
+    api.updateMapRouteProfilePosition({ index: 1, fraction: 0.5 });
+
+    assert.equal(elements.get('map-route-cursor').attributes.get('cx'), '61.9');
 });

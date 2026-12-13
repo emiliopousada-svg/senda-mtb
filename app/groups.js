@@ -31,7 +31,7 @@ let groupInfo = null, groupChoices = [];
 function groupName() { return Cloud.groupCode || ''; }
 
 function groupLocationSharingEnabled() {
-    return typeof safetyGroupTrackingEnabled === 'function' && safetyGroupTrackingEnabled();
+    return typeof recordingLiveLocationAllowed === 'function' && recordingLiveLocationAllowed();
 }
 
 function groupLiveSharingState() {
@@ -76,9 +76,7 @@ function groupLiveLocationIntervalMs() {
 }
 
 function disableGroupLocationSharing() {
-    return typeof safetySetGroupTracking === 'function'
-        ? safetySetGroupTracking(false)
-        : removeMyLiveLocation();
+    return removeMyLiveLocation();
 }
 
 function reportPendingLiveLocationStorageError(error) {
@@ -360,6 +358,29 @@ function renderGroupChoices(activeId = '') {
     $('group-choices').style.display = groupChoices.length ? 'block' : 'none';
 }
 
+function liveSharingGroupChoices() {
+    if (typeof Cloud === 'undefined' || typeof Cloud.loggedIn !== 'function' || !Cloud.loggedIn()) return [];
+    const choices = groupChoices
+        .filter(group => group && typeof group.id === 'string' && group.id)
+        .slice();
+    if (groupJoined && groupInfo && typeof groupInfo.id === 'string'
+        && groupInfo.id && !choices.some(group => group.id === groupInfo.id)) {
+        choices.push(groupInfo);
+    }
+    return choices.map(group => ({
+            id: group.id,
+            name: typeof group.name === 'string' && group.name.trim() ? group.name.trim() : 'Grupo',
+            active: group.id === groupName() && groupJoined
+        }));
+}
+
+async function selectLiveSharingGroup(groupId) {
+    if (!liveSharingGroupChoices().some(group => group.id === groupId)) return false;
+    if (groupJoined && groupName() === groupId) return true;
+    await selectGroup(groupId);
+    return groupJoined && groupName() === groupId;
+}
+
 function renderGroupState(connected) {
     $('group-setup').style.display = connected ? 'none' : 'block';
     $('group-connected').style.display = connected ? 'block' : 'none';
@@ -375,7 +396,7 @@ function renderGroupState(connected) {
             : !Cloud.nickname ? 'Añade un apodo a tu cuenta para identificarte en el grupo.'
                 : groupLocationSharingEnabled()
                     ? (isRecording && !isPaused ? 'Ubicación en directo activada para este grupo.' : 'Ubicación activada; se compartirá al grabar.')
-                    : 'Grupo activo. Ubicación en directo desactivada; puedes ver estadísticas sin compartirla.'
+                    : 'Grupo activo. Activa la ubicación en directo al iniciar una actividad si quieres compartirla.'
         : !Cloud.nickname ? 'Añade un apodo a tu cuenta antes de entrar en un grupo.'
             : 'Puedes volver a entrar en tus grupos autorizados. Los grupos son opcionales para grabar rutas y consultar tus estadísticas personales.';
     if (typeof safetyRender === 'function') safetyRender();
