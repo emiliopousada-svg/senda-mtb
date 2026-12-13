@@ -435,6 +435,7 @@ function createGpsBackgroundService(dependencies) {
         start,
         stop,
         isActive: () => active,
+        ensureNotificationPermission,
         scheduleRecovery,
         clearRecovery,
         notifyInterrupted

@@ -178,6 +178,8 @@ function createNativeGpsBridge(dependencies = {}) {
                 const events = response.events;
                 pending = Boolean(response.hasMore);
                 if (!events.length) break;
+                let batchCheckpoint = checkpoint;
+                let batchProcessed = 0;
 
                 for (const event of events) {
                     const sequence = Number(event && event.sequence);
@@ -187,7 +189,7 @@ function createNativeGpsBridge(dependencies = {}) {
                     if (!event || event.sessionId !== sessionId) {
                         throw new Error('Se recibió una posición de otra sesión GPS.');
                     }
-                    if (sequence <= checkpoint) continue;
+                    if (sequence <= batchCheckpoint) continue;
 
                     // A point already applied in this WebView but not yet checkpointed
                     // must not be added to the in-memory track a second time.
@@ -199,19 +201,24 @@ function createNativeGpsBridge(dependencies = {}) {
                         appliedSequence = sequence;
                     }
 
+                    batchCheckpoint = sequence;
+                    batchProcessed++;
+                }
+
+                if (batchCheckpoint > checkpoint) {
                     if (typeof onCheckpoint !== 'function') {
                         throw new Error('No hay un guardado duradero configurado para las posiciones GPS.');
                     }
-                    const committed = await onCheckpoint(sessionId, sequence);
+                    const committed = await onCheckpoint(sessionId, batchCheckpoint);
                     if (committed === false) {
                         throw new Error('No se pudo guardar el punto GPS antes de confirmarlo.');
                     }
 
-                    checkpoint = sequence;
+                    checkpoint = batchCheckpoint;
                     durableSessionId = sessionId;
-                    durableSequence = sequence;
-                    await acknowledge(api, sessionId, checkpoint);
-                    processed++;
+                    durableSequence = batchCheckpoint;
+                    await acknowledge(api, sessionId, batchCheckpoint);
+                    processed += batchProcessed;
                 }
 
                 batches++;
@@ -246,7 +253,7 @@ function createNativeGpsBridge(dependencies = {}) {
             const message = String(status.lastError);
             if (!lastError || message !== lastError.message) reportError(new Error(message));
         }
-        if (status && status.active === false) {
+        if (status && (status.active === false || status.serviceRunning === false)) {
             if (!canStartService()) return;
             const delays = [2000, 5000, 15000];
             const delay = delays[Math.min(recoveryAttempt, delays.length - 1)];
