@@ -23,6 +23,16 @@ allprojects {
         google()
         mavenCentral()
     }
+
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { dependency ->
+            // Kotlin 1.8+ folds these JDK artifacts into kotlin-stdlib.
+            if (dependency.requested.group == 'org.jetbrains.kotlin'
+                && dependency.requested.name in ['kotlin-stdlib-jdk7', 'kotlin-stdlib-jdk8']) {
+                dependency.useVersion '2.2.20'
+            }
+        }
+    }
 }
 
 task clean(type: Delete) {
