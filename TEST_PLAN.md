@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión:** 13 de diciembre de 2026 · aplicación `0.2.130`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -37,6 +37,8 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 * Separación offline de saltos de más de 100 m tras más de dos minutos sin puntos guardados, incluso si llegan posiciones repetidas; no se suma la distancia desconocida y una parada normal no divide el tramo. Es una heurística, no recupera el recorrido omitido.
 * Filtrado de altitud barométrica/vertical (`isUsableAltitude`) descartando lecturas con precisión deficiente (> 15 m) o variaciones irreales (> 5 m/s).
 * Las altitudes que el dispositivo no proporcione o que se descarten quedan sin dato; los mapas offline no aportan por sí mismos un modelo de elevación para rellenarlas.
+* El perfil suaviza las lecturas con una mediana de cinco muestras y coloca los puntos según distancia acumulada, no según velocidad o índice.
+* El gráfico de detalle conecta visualmente muestras válidas dentro del mismo tramo GPS cuando faltan altitudes; no genera ni guarda valores interpolados y conserva los cortes reales del track.
 * Cálculo de rumbo geodésico (`bearingBetween`) en los 4 cuadrantes cardinales.
 * Auto-pausa tras 20 segundos sin movimiento confirmado (`AUTO_PAUSE_AFTER_MS = 20000`), con umbrales de pausa y reanudación adaptados a la precisión GPS; la pausa manual sigue disponible.
 * Tiempo total, movimiento, parada o pausa y tiempo sin datos: GPS o rueda deben aportar lecturas recientes; la falta de señal y el tiempo entre un borrador y su recuperación quedan como desconocidos. Las rutas antiguas no convierten sus huecos en paradas confirmadas.
@@ -81,6 +83,11 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 * El cierre de sesión limpia solo la sesión del dispositivo actual y no depende de la disponibilidad del servidor de revocación.
 * Un fallo al detener la compartición del grupo no impide cerrar la sesión local; los datos remotos y otras sesiones permanecen intactos.
 
+### 2.8. Ubicación en directo por actividad (`tests/groups-live.test.js`, `tests/recording-lifecycle.test.js`)
+* La transmisión empieza desactivada en cada actividad y requiere una selección explícita.
+* Solo se transmite a un grupo; seleccionar otro también actualiza el grupo activo de la aplicación.
+* No se transmite en actividades indoor ni si cambió el grupo activo respecto al seleccionado al iniciar.
+
 ## 3. Matriz de Pruebas por Fase del Roadmap
 
 | Fase | Área | Prueba / Criterio de Aceptación | Método |
@@ -89,10 +96,10 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 | **1** | **Persistencia** | Guardado de actividad en IndexedDB tras corte forzado de energía o cierre de app. Recuperación íntegra de la sesión. | Manual / Test de stress en navegador y emulador. |
 | **2** | **GPS & Grabación** | Salida en bicicleta de 60 min con pantalla apagada en Android: comprobar continuidad GPS, pausa manual y separación de movimiento, parada y periodos sin datos. | Prueba de campo real con APK debug. |
 | **3** | **Mapas & Offline** | Carga de mapa sin conexión a internet en zona previamente descargada (IGN); bloqueo de descargas masivas sobre OSM estándar. | Prueba en modo avión. |
-| **4** | **Rutas & Seguimiento** | Importación de fichero GPX externo de >100 km; renderizado de perfil altimétrico en menos de 500 ms; aviso acústico y visual de desvío al separarse >60 m. | Emulador GPS / Ruta simulada. |
+| **4** | **Rutas & Seguimiento** | Importación de fichero GPX externo de >100 km; perfil altimétrico según distancia, visualmente continuo ante altitudes ausentes sin cruzar cortes GPS; aviso acústico y visual de desvío al separarse >60 m. | Emulador GPS / Ruta simulada. |
 | **5** | **Sensores BLE** | Emparejamiento simultáneo de banda cardíaca y sensor de cadencia; reconexión automática tras apagar y encender el Bluetooth del móvil en menos de 10 s. | Dispositivos BLE reales (Polar/Garmin). |
 | **6** | **Competición** | Creación de grupo, publicación de temporada de 4 semanas, cálculo de ranking y exclusión de actividades duplicadas o con velocidades inverosímiles. | Backend PocketBase de pruebas. |
-| **7** | **Guardian Mode** | Disparo de botón SOS con generación de enlace universal de coordenadas; aviso por superación de tiempo previsto de salida. | Validación funcional con contactos de prueba. |
+| **7** | **Guardian Mode** | Disparo de botón SOS con generación de enlace universal de coordenadas; aviso por superación de tiempo previsto; comprobar que la ubicación en directo se activa solo para la actividad y el grupo elegidos. | Validación funcional con contactos de prueba. |
 | **8** | **Garaje** | Imputación automática de km de salida a bicicleta seleccionada; salto de notificación al alcanzar el límite de uso de cadena (ej. 2000 km). | Pruebas de integración de datos. |
 | **9** | **Comunidad & Eventos**| Creación de evento de salida; inscripción de participantes; visualización de punto de encuentro en el mapa con navegación. | Interfaz web y Android. |
 | **10** | **QA & Publicación** | Generación de APK Release firmado, análisis de seguridad estático, consumo de batería en grabación continua <8% por hora. | Profiler Android Studio. |

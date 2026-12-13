@@ -63,7 +63,6 @@ function safetyBuildSOSMessage(location = {}) {
 
 let safetyContacts = [];
 let safetySettings = {
-    groupLiveTrackingScope: '',
     groupLiveTrackingIntervalMs: SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS
 };
 let safetyContactFormOpen = false;
@@ -108,9 +107,6 @@ function safetyLoadState() {
             const parsedSettings = JSON.parse(settingsValue);
             if (!parsedSettings || typeof parsedSettings !== 'object') throw new Error('La configuración de seguridad guardada no es válida.');
             safetySettings = {
-                groupLiveTrackingScope: typeof parsedSettings.groupLiveTrackingScope === 'string'
-                    ? parsedSettings.groupLiveTrackingScope
-                    : '',
                 groupLiveTrackingIntervalMs: safetyNormalizeGroupTrackingInterval(
                     parsedSettings.groupLiveTrackingIntervalMs
                 )
@@ -212,11 +208,6 @@ function safetyCurrentGroupTrackingScope() {
     return `${Cloud.server}|${Cloud.uid}|${Cloud.groupCode}`;
 }
 
-function safetyGroupTrackingEnabled() {
-    const activeScope = safetyCurrentGroupTrackingScope();
-    return Boolean(activeScope) && safetySettings.groupLiveTrackingScope === activeScope;
-}
-
 function safetyGroupTrackingIntervalMs() {
     return safetyNormalizeGroupTrackingInterval(safetySettings.groupLiveTrackingIntervalMs);
 }
@@ -239,87 +230,24 @@ function safetySetGroupTrackingInterval(value) {
     return true;
 }
 
-async function safetySetGroupTracking(enabled) {
-    const activeScope = safetyCurrentGroupTrackingScope();
-    if (enabled && !activeScope) {
-        const toggle = safetyElement('safety-group-sharing');
-        if (toggle) toggle.checked = false;
-        safetyUpdateGroupStatus();
-        return;
-    }
-
-    const previousScope = safetySettings.groupLiveTrackingScope;
-    safetySettings.groupLiveTrackingScope = enabled ? activeScope : '';
-    if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
-    let preferenceFailed = false;
-    let removalFailed = false;
-    try {
-        safetyPersistSettings();
-    } catch (error) {
-        console.error('No se pudo guardar el permiso de ubicación en directo:', error);
-        if (enabled) {
-            preferenceFailed = true;
-            safetySettings.groupLiveTrackingScope = previousScope;
-        } else {
-            try { localStorage.removeItem(SAFETY_SETTINGS_KEY); }
-            catch (clearError) {
-                console.error('No se pudo borrar el permiso de ubicación guardado:', clearError);
-                preferenceFailed = true;
-            }
-        }
-    }
-    if (!enabled) {
-        if (typeof removeMyLiveLocation === 'function') {
-            try {
-                if (await removeMyLiveLocation() === false) removalFailed = true;
-            }
-            catch (error) {
-                console.warn('No se pudo retirar la última ubicación del grupo:', error);
-                removalFailed = true;
-            }
-        } else {
-            removalFailed = true;
-        }
-    } else if (!preferenceFailed && typeof isRecording !== 'undefined' && isRecording
-            && typeof isPaused !== 'undefined' && !isPaused
-            && typeof publishMyLocation === 'function') {
-        await publishMyLocation(true);
-    }
-    if (typeof updateGroupLiveSharingIndicator === 'function') updateGroupLiveSharingIndicator();
-    safetyUpdateGroupStatus();
-    safetyRender();
-    const groupStatus = safetyElement('safety-group-status');
-    if (groupStatus && preferenceFailed) {
-        groupStatus.textContent = enabled
-            ? 'No se pudo guardar el permiso. La ubicación no se compartirá.'
-            : 'La ubicación se ha desactivado en esta sesión, pero no se pudo guardar el cambio.';
-    } else if (groupStatus && removalFailed) {
-        groupStatus.textContent = 'El envío se ha detenido, pero no se pudo confirmar la retirada de la última posición; puede seguir visible temporalmente.';
-    }
-}
-
 function safetyUpdateGroupStatus() {
     const status = safetyElement('safety-group-status');
-    const toggle = safetyElement('safety-group-sharing');
     const intervalSelect = safetyElement('safety-group-sharing-interval');
-    const sharingEnabled = safetyGroupTrackingEnabled();
+    const sharingEnabled = typeof recordingLiveLocationAllowed === 'function'
+        && recordingLiveLocationAllowed();
     if (intervalSelect) intervalSelect.value = String(safetyGroupTrackingIntervalMs());
-    if (toggle) {
-        toggle.checked = sharingEnabled;
-        toggle.disabled = !safetyCurrentGroupTrackingScope();
-    }
     if (!status) return;
     const joined = typeof groupJoined !== 'undefined' && groupJoined
         && typeof Cloud !== 'undefined' && typeof Cloud.loggedIn === 'function' && Cloud.loggedIn();
     if (!joined) {
         status.textContent = 'La ubicación no se comparte. Puedes usar tus rutas y estadísticas personales sin unirte a un grupo.';
-    } else if (!sharingEnabled) {
-        status.textContent = 'Desactivada. Puedes consultar el grupo sin compartir tu posición.';
     } else if (typeof isRecording !== 'undefined' && isRecording
-        && typeof isPaused !== 'undefined' && !isPaused) {
-        status.textContent = `Activada para este grupo. Tu posición se comparte solo mientras grabas, cada ${safetyGroupTrackingIntervalMs() / 1000} segundos.`;
+        && typeof isPaused !== 'undefined' && !isPaused && sharingEnabled) {
+        status.textContent = `Activa para esta actividad. Tu posición se comparte cada ${safetyGroupTrackingIntervalMs() / 1000} segundos.`;
+    } else if (typeof isRecording !== 'undefined' && isRecording) {
+        status.textContent = 'La ubicación no se comparte en esta actividad. Puedes consultar el grupo igualmente.';
     } else {
-        status.textContent = `Activada para este grupo; se compartirá cada ${safetyGroupTrackingIntervalMs() / 1000} segundos cuando grabes una ruta.`;
+        status.textContent = 'Por defecto no se comparte. Elige si transmitir la ubicación al iniciar una actividad.';
     }
 }
 
@@ -472,11 +400,6 @@ function safetySendSOS() {
 }
 
 function safetyBindUI() {
-    const groupToggle = safetyElement('safety-group-sharing');
-    if (groupToggle) {
-        groupToggle.checked = safetyGroupTrackingEnabled();
-        groupToggle.addEventListener('change', () => safetySetGroupTracking(groupToggle.checked));
-    }
     const groupInterval = safetyElement('safety-group-sharing-interval');
     if (groupInterval) {
         groupInterval.value = String(safetyGroupTrackingIntervalMs());

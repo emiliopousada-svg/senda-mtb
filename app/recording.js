@@ -12,6 +12,8 @@ let nativeGpsLifecyclePromise = Promise.resolve();
 const NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY = 'mtb_native_gps_navigation_checkpoint';
 let recordingPois = [];
 let recordingSensorSamples = [];
+let recordingLiveLocationEnabled = false;
+let recordingLiveLocationScope = '';
 let routePhotoCapturePosition = null;
 let routePhotoProcessing = null;
 const DRAFT_SAVE_DEBOUNCE_MS = 1500;
@@ -30,6 +32,16 @@ let draftSavedPointChunkCount = 0;
 let draftSavedPoiCount = 0;
 let draftSavedSensorSampleCount = 0;
 let draftSessionId = 0;
+
+function recordingLiveLocationAllowed() {
+    if (!recordingLiveLocationEnabled || typeof isRecording === 'undefined' || !isRecording
+        || typeof isPaused === 'undefined' || isPaused
+        || typeof recordingIndoor !== 'undefined' && recordingIndoor) return false;
+    const activeScope = typeof safetyCurrentGroupTrackingScope === 'function'
+        ? safetyCurrentGroupTrackingScope()
+        : '';
+    return Boolean(activeScope) && activeScope === recordingLiveLocationScope;
+}
 
 function clearRoutePolylines() {
     if (typeof resetGpsRouteRenderer === 'function') resetGpsRouteRenderer();
@@ -515,8 +527,8 @@ async function prepareAppExit() {
             console.warn('No se pudo detener el GPS en segundo plano antes de salir:', error);
             const detail = error && typeof error.message === 'string' ? `: ${error.message}` : '';
             const message = `No se pudo detener el GPS en segundo plano${detail}.`;
-            const groupSharingEnabled = typeof safetyGroupTrackingEnabled === 'function'
-                ? safetyGroupTrackingEnabled() : true;
+            const groupSharingEnabled = typeof recordingLiveLocationAllowed === 'function'
+                ? recordingLiveLocationAllowed() : false;
             const trackingActive = isRecording
                 || Boolean(typeof followedRoute !== 'undefined' && followedRoute)
                 || groupSharingEnabled;
@@ -884,6 +896,8 @@ function resetRecordingState() {
     draftRevision = 0;
     draftSavedRevision = 0;
     recordingIndoor = false;
+    recordingLiveLocationEnabled = false;
+    recordingLiveLocationScope = '';
     recordingSensorSamples = [];
     points = [];
     draftSavedPointCount = 0;
@@ -979,7 +993,7 @@ let recordingGarageOwnerIdentity = '';
 let recordingAccountOwnerIdentity = '';
 let recordingLocalDataScope = '';
 
-function startRecording(activityType, indoor = false) {
+function startRecording(activityType, indoor = false, shareLiveLocation = false) {
     if (appExitInProgress) return false;
     unlockOffRouteSound();
     if (navigator.vibrate && localStorage.getItem('mtb_pro_recording_haptics') !== '0') navigator.vibrate([45, 35, 65]);
@@ -994,6 +1008,14 @@ function startRecording(activityType, indoor = false) {
         ? Cloud.localAccountIdentity : '';
     recordingLocalDataScope = recordingAccountOwnerIdentity ? 'account' : 'device';
     recordingIndoor = indoor === true;
+    const liveLocationScope = typeof safetyCurrentGroupTrackingScope === 'function'
+        ? safetyCurrentGroupTrackingScope()
+        : '';
+    recordingLiveLocationEnabled = !recordingIndoor && shareLiveLocation === true && Boolean(liveLocationScope);
+    recordingLiveLocationScope = recordingLiveLocationEnabled ? liveLocationScope : '';
+    if (shareLiveLocation && !recordingLiveLocationEnabled) {
+        toast('No se pudo activar la ubicación en directo: comprueba que sigues en el grupo activo.');
+    }
     recordingNativeGpsSessionId = !recordingIndoor && typeof window !== 'undefined'
         && window.MtbNativeGps && window.MtbNativeGps.isAvailable()
         ? createNativeGpsRecordingSessionId() : null;
@@ -1205,6 +1227,8 @@ function rememberLastRecordingActivityType(activityType) {
 
 let selectedRecordingActivityType = 'mtb';
 let selectedRecordingIndoor = false;
+let selectedRecordingLiveLocation = false;
+let selectedRecordingLiveLocationGroupId = '';
 
 const RECORDING_ACTIVITY_ILLUSTRATIONS = {
     mtb: 'app/activity-icons/mtb.png',
@@ -1276,26 +1300,71 @@ function openActivityTypeDialog() {
     }
     selectedRecordingActivityType = readLastRecordingActivityType();
     selectedRecordingIndoor = false;
+    selectedRecordingLiveLocation = false;
+    selectedRecordingLiveLocationGroupId = '';
     if (!renderActivityTypeOptions()) {
         console.error('No se puede seleccionar la actividad: falta la lista de actividades.');
         return;
     }
+    updateActivityLiveSharingButton();
     dialog.showModal();
 }
 
 let recordingActionPending = false;
 let recordingFinalizationPending = false;
 const activityTypeOptions = typeof $ === 'function' ? $('activity-type-options') : null;
+const activityLiveSharingButton = typeof $ === 'function' ? $('activity-live-sharing') : null;
+
+function updateActivityLiveSharingButton() {
+    if (!activityLiveSharingButton) return;
+    const groups = typeof liveSharingGroupChoices === 'function' ? liveSharingGroupChoices() : [];
+    if (!groups.some(group => group.id === selectedRecordingLiveLocationGroupId)) {
+        selectedRecordingLiveLocationGroupId = (groups.find(group => group.active) || groups[0] || {}).id || '';
+    }
+    const available = groups.length > 0 && !selectedRecordingIndoor;
+    const enabled = available && selectedRecordingLiveLocation;
+    activityLiveSharingButton.disabled = !available;
+    activityLiveSharingButton.setAttribute('aria-pressed', String(enabled));
+    const groupSelect = $('activity-live-sharing-group');
+    const groupWrap = $('activity-live-sharing-group-wrap');
+    if (groupSelect) {
+        groupSelect.replaceChildren(...groups.map(group => {
+            const option = document.createElement('option');
+            option.value = group.id;
+            option.textContent = group.name;
+            return option;
+        }));
+        groupSelect.value = selectedRecordingLiveLocationGroupId;
+    }
+    if (groupWrap) groupWrap.hidden = !enabled;
+    const state = $('activity-live-sharing-state');
+    if (state) state.textContent = enabled ? 'ACTIVADO' : 'DESACTIVADO';
+    const hint = $('activity-live-sharing-hint');
+    if (hint) {
+        hint.textContent = selectedRecordingIndoor
+            ? 'No disponible para actividades Indoor.'
+            : available
+                ? 'Selecciona un único grupo. Tu posición se compartirá con sus miembros mientras grabas.'
+                : 'Necesitas iniciar sesión y pertenecer al menos a un grupo para compartir.';
+    }
+    const scope = $('activity-live-sharing-scope');
+    if (scope) scope.textContent = enabled
+        ? 'Solo para esta actividad · al elegir otro grupo también cambiará el grupo activo de la app.'
+        : 'Solo para esta actividad · empieza desactivado cada vez.';
+}
+
 if (activityTypeOptions) {
     activityTypeOptions.addEventListener('click', event => {
         const indoorOption = event.target.closest('button[data-recording-mode="indoor"]');
         if (indoorOption && activityTypeOptions.contains(indoorOption)) {
             selectedRecordingIndoor = true;
             selectedRecordingActivityType = 'mtb';
+            selectedRecordingLiveLocation = false;
             indoorOption.setAttribute('aria-pressed', 'true');
             activityTypeOptions.querySelectorAll('button[data-activity-type]').forEach(button => {
                 button.setAttribute('aria-pressed', 'false');
             });
+            updateActivityLiveSharingButton();
             return;
         }
         const option = event.target.closest('button[data-activity-type]');
@@ -1309,6 +1378,21 @@ if (activityTypeOptions) {
         activityTypeOptions.querySelectorAll('button[data-activity-type]').forEach(button => {
             button.setAttribute('aria-pressed', String(button === option));
         });
+        updateActivityLiveSharingButton();
+    });
+}
+
+if (activityLiveSharingButton) {
+    activityLiveSharingButton.addEventListener('click', () => {
+        if (activityLiveSharingButton.disabled) return;
+        selectedRecordingLiveLocation = !selectedRecordingLiveLocation;
+        updateActivityLiveSharingButton();
+    });
+}
+const activityLiveSharingGroup = typeof $ === 'function' ? $('activity-live-sharing-group') : null;
+if (activityLiveSharingGroup) {
+    activityLiveSharingGroup.addEventListener('change', () => {
+        selectedRecordingLiveLocationGroupId = activityLiveSharingGroup.value;
     });
 }
 
@@ -1329,9 +1413,16 @@ if (activityTypeStart && activityTypeDialog) {
         try {
             const activityType = selectedRecordingActivityType;
             const indoor = selectedRecordingIndoor;
+            const shareLiveLocation = selectedRecordingLiveLocation && !indoor;
+            const liveSharingGroupId = selectedRecordingLiveLocationGroupId;
             activityTypeDialog.close();
             if (!indoor && typeof gpsPrepareForRecording === 'function' && !(await gpsPrepareForRecording())) return;
-            startRecording(activityType, indoor);
+            if (shareLiveLocation && (typeof selectLiveSharingGroup !== 'function'
+                || !await selectLiveSharingGroup(liveSharingGroupId))) {
+                toast('No se pudo activar la ubicación en directo para el grupo elegido. La actividad no se ha iniciado.');
+                return;
+            }
+            startRecording(activityType, indoor, shareLiveLocation);
         } finally {
             recordingActionPending = false;
         }
@@ -1526,6 +1617,8 @@ async function finishRecording() {
             isRecording = false;
             isPaused = false;
             recordingIndoor = false;
+            recordingLiveLocationEnabled = false;
+            recordingLiveLocationScope = '';
             await runCleanup('borrar el borrador', () => clearDraft({ throwOnError: true }));
             await runCleanup('desconectar los sensores Bluetooth', async () => {
                 if (typeof sensorsDisconnectForIdle === 'function') await sensorsDisconnectForIdle();

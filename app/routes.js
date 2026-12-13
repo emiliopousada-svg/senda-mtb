@@ -1510,9 +1510,13 @@ $('saved-routes-list').addEventListener('click', async e => {
             }, rankingDelete, { reason: 'user-deleted', queueRemoteDelete: Boolean(r.remoteId) });
             if (moved === false) throw new Error('La ruta ya no está disponible en el almacenamiento local.');
         } catch (err) {
-            toast(err && err.message === 'remote-delete-metadata-missing'
-                ? 'No se puede mover esta ruta a la papelera porque faltan el servidor o la cuenta de origen del borrado remoto.'
-                : 'No se pudo mover la ruta a la papelera ni programar su borrado');
+            if (err && err.message === 'remote-delete-metadata-missing') {
+                toast('No se puede mover esta ruta a la papelera porque faltan el servidor o la cuenta de origen del borrado remoto.');
+            } else {
+                console.warn('No se pudo mover la ruta a la papelera:', err);
+                const detail = err && (err.message || err.name);
+                toast(`No se pudo mover la ruta a la papelera${detail ? ` (${detail})` : ''}.`, 6000);
+            }
             return;
         }
         savedRoutes = savedRoutes.filter(x => x.id !== id);

@@ -790,7 +790,7 @@ function renderCommunityElevationProfile(lines, record = null) {
         summary.textContent = '';
         return;
     }
-    const profile = CommunityRouteGeometry.elevationProfile(lines);
+    const profile = CommunityRouteGeometry.elevationProfile(lines, { bridgeMissingElevation: true });
 
     section.hidden = false;
     empty.hidden = Boolean(profile);

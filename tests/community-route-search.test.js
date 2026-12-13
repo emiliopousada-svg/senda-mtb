@@ -700,6 +700,25 @@ test('community server route uses the stored accumulated ascent in its profile s
     assert.equal(getElement('community-detail-elevation-empty').hidden, false);
 });
 
+test('community elevation chart bridges missing readings without adding altitude samples', () => {
+    const { context, getElement } = communityContext();
+    const points = [
+        [40, -3, 100],
+        [40.001, -3, 101],
+        [40.002, -3, null],
+        [40.003, -3, 103]
+    ];
+
+    context.renderCommunityElevationProfile([points]);
+
+    const profile = getElement('community-detail-elevation-line').attributes.d;
+    assert.equal((profile.match(/M/g) || []).length, 1);
+    const bridged = context.CommunityRouteGeometry.elevationProfile([points], {
+        bridgeMissingElevation: true
+    });
+    assert.equal(bridged.sampleCount, 3);
+});
+
 test('virtual workout chart plots distance and speed from valid sensor samples', () => {
     const { context, getElement } = communityContext();
 

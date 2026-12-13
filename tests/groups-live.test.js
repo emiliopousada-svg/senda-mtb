@@ -122,7 +122,7 @@ test('group live-location cadence accepts only the 30 and 60 second privacy opti
 
 test('live sharing is active only with a recent confirmed send and current GPS', () => {
     const { context } = groupsContext();
-    context.safetyGroupTrackingEnabled = () => true;
+    context.recordingLiveLocationAllowed = () => true;
     context.isRecording = true;
     context.isPaused = false;
     context.recordingIndoor = false;
@@ -313,10 +313,10 @@ test('clicking a live friend avatar opens that friend position on the map', () =
     assert.equal(openedPopup, true);
 });
 
-test('disabling safety group tracking prevents live-location publishing and retries', async () => {
+test('a session opt-out prevents live-location publishing and retries', async () => {
     const { context } = groupsContext();
     let apiCalls = 0;
-    context.safetyGroupTrackingEnabled = () => false;
+    context.recordingLiveLocationAllowed = () => false;
     context.isRecording = true;
     context.isPaused = false;
     context.lastLat = 40;
@@ -334,7 +334,7 @@ test('disabling safety group tracking prevents live-location publishing and retr
     assert.equal(apiCalls, 0);
 });
 
-test('live-location publishing fails closed unless the safety opt-in is available', async () => {
+test('live-location publishing fails closed without an active per-activity opt-in', async () => {
     const { context } = groupsContext();
     let apiCalls = 0;
     context.isRecording = true;
@@ -350,10 +350,10 @@ test('live-location publishing fails closed unless the safety opt-in is availabl
     assert.equal(apiCalls, 0);
 });
 
-test('explicit live-location opt-in publishes only the active group location', async () => {
+test('per-activity live-location opt-in publishes only the selected active group', async () => {
     const { context, elements } = groupsContext();
     const writes = [];
-    context.safetyGroupTrackingEnabled = () => true;
+    context.recordingLiveLocationAllowed = () => true;
     context.MAX_ACC_M = 100;
     context.isRecording = true;
     context.isPaused = false;
@@ -397,7 +397,7 @@ test('live-location publishing refreshes an expired session and retries once', a
     const { context, cloud } = groupsContext();
     const requests = [];
     let refreshes = 0;
-    context.safetyGroupTrackingEnabled = () => true;
+    context.recordingLiveLocationAllowed = () => true;
     context.MAX_ACC_M = 100;
     context.isRecording = true;
     context.isPaused = false;
@@ -432,7 +432,7 @@ test('live-location publishing refreshes an expired session and retries once', a
 
 test('live-location publishing blocks retries only when session refresh fails', async () => {
     const { context, cloud } = groupsContext();
-    context.safetyGroupTrackingEnabled = () => true;
+    context.recordingLiveLocationAllowed = () => true;
     context.MAX_ACC_M = 100;
     context.isRecording = true;
     context.isPaused = false;
@@ -463,7 +463,7 @@ test('removing live location waits for an in-flight publish before deleting the 
     let finishPost;
     let serverHasLocation = false;
     let deleteCount = 0;
-    context.safetyGroupTrackingEnabled = () => true;
+    context.recordingLiveLocationAllowed = () => true;
     context.MAX_ACC_M = 100;
     context.isRecording = true;
     context.isPaused = false;

@@ -63,6 +63,11 @@ function recordingFinishContext({
         startedAt: '2026-11-24T10:00:00Z',
         isRecording: true,
         isPaused: false,
+        safetyCurrentGroupTrackingScope: () => liveLocationScope,
+        liveSharingGroupChoices: () => liveLocationScope
+            ? [{ id: liveLocationScope, name: 'Grupo activo', active: true }]
+            : [],
+        selectLiveSharingGroup: async groupId => groupId === liveLocationScope,
         recordingIndoor: false,
         recordingActivityType: activityType,
         recordingGarageBikeId: 'default',
@@ -172,7 +177,7 @@ function appExitPreparationContext({
         isRecording: recording,
         isPaused: paused,
         followedRoute: routeFollowing ? {} : null,
-        safetyGroupTrackingEnabled: () => liveSharing,
+        recordingLiveLocationAllowed: () => liveSharing,
         points,
         draftStateVersion: 0,
         autoPaused: false,
@@ -573,7 +578,7 @@ test('recording cannot start or resume while app exit is in progress', async () 
     });
     const beginStart = recordingSource.indexOf('async function beginTracking(showToast, useGps = true) {');
     const beginEnd = recordingSource.indexOf('\nfunction elapsedSec()', beginStart);
-    const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
+    const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false, shareLiveLocation = false) {');
     const startEnd = recordingSource.indexOf('\nfunction pauseRecording(', startStart);
     const resumeStart = recordingSource.indexOf('function resumeRecording(', startEnd);
     const resumeEnd = recordingSource.indexOf('\nconst MAP_RECORDING_HOLD_MS', resumeStart);
@@ -865,7 +870,13 @@ function recordingHoldContext() {
     return { button, timers, activations };
 }
 
-function activitySelectionContext(lastActivityType = null, gpsReady = true) {
+function activitySelectionContext(lastActivityType = null, gpsReady = true, liveLocationScope = '') {
+    let activeGroupScope = Array.isArray(liveLocationScope)
+        ? liveLocationScope.find(group => group.active)?.id || liveLocationScope[0]?.id || ''
+        : liveLocationScope;
+    const liveGroups = Array.isArray(liveLocationScope)
+        ? liveLocationScope
+        : liveLocationScope ? [{ id: liveLocationScope, name: 'Grupo activo', active: true }] : [];
     class Element {
         constructor() {
             this.children = [];
@@ -873,6 +884,9 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true) {
             this.attributes = {};
             this.listeners = new Map();
             this.open = false;
+            this.disabled = false;
+            this.checked = false;
+            this.textContent = '';
         }
         addEventListener(type, handler) {
             const handlers = this.listeners.get(type) || [];
@@ -906,6 +920,12 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true) {
         'activity-type-close',
         'activity-type-cancel',
         'activity-type-start',
+        'activity-live-sharing',
+        'activity-live-sharing-hint',
+        'activity-live-sharing-state',
+        'activity-live-sharing-group',
+        'activity-live-sharing-group-wrap',
+        'activity-live-sharing-scope',
         'btn-start'
     ].map(id => [id, new Element()]));
     const calls = [];
@@ -924,11 +944,22 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true) {
             calls.push(['gpsPrepareForRecording']);
             return gpsReady;
         },
-        startRecording: (activityType, indoor) => calls.push(['startRecording', activityType, indoor]),
+        startRecording: (activityType, indoor, shareLiveLocation) =>
+            calls.push(['startRecording', activityType, indoor, ...(shareLiveLocation ? [true] : [])]),
         pauseRecording: () => calls.push(['pauseRecording']),
         resumeRecording: () => calls.push(['resumeRecording']),
         isRecording: false,
         isPaused: false,
+        safetyCurrentGroupTrackingScope: () => activeGroupScope,
+        liveSharingGroupChoices: () => liveGroups.map(group => ({
+            ...group,
+            active: group.id === activeGroupScope
+        })),
+        selectLiveSharingGroup: async groupId => {
+            if (!liveGroups.some(group => group.id === groupId)) return false;
+            activeGroupScope = groupId;
+            return true;
+        },
         $: id => elements[id],
         document: { createElement: () => new Element() },
         localStorage: {
@@ -1641,6 +1672,7 @@ test('activity choice shows the supported types and starts only the confirmed se
     await elements['btn-start'].trigger('click');
 
     assert.equal(dialog.open, true);
+    assert.equal(elements['activity-live-sharing'].disabled, true);
     assert.deepEqual(options.children.slice(0, -1).map(option => option.dataset.activityType), ['mtb', 'hiking', 'road', 'horse', 'running']);
     assert.ok(options.children.every(option => option.children[0].children[0].src.startsWith('app/activity-icons/')));
     const indoorOption = options.children[options.children.length - 1];
@@ -1664,6 +1696,82 @@ test('activity choice shows the supported types and starts only the confirmed se
         ['gpsPrepareForRecording'],
         ['startRecording', 'road', false]
     ]);
+});
+
+test('live sharing is opt-in per activity and switches to only the selected member group', async () => {
+    const groups = [
+        { id: 'group-one', name: 'Grupo uno', active: true },
+        { id: 'group-two', name: 'Grupo dos', active: false }
+    ];
+    const { context, elements, calls } = activitySelectionContext(null, true, groups);
+    const button = elements['activity-live-sharing'];
+    const groupSelect = elements['activity-live-sharing-group'];
+
+    await elements['btn-start'].trigger('click');
+    assert.equal(button.disabled, false);
+    assert.equal(button.attributes['aria-pressed'], 'false');
+    assert.equal(elements['activity-live-sharing-group-wrap'].hidden, true);
+
+    await button.trigger('click');
+    assert.equal(button.attributes['aria-pressed'], 'true');
+    assert.equal(elements['activity-live-sharing-group-wrap'].hidden, false);
+    assert.deepEqual(groupSelect.children.map(option => option.value), ['group-one', 'group-two']);
+    groupSelect.value = 'group-two';
+    await groupSelect.trigger('change');
+    await elements['activity-type-start'].trigger('click');
+
+    assert.deepEqual(calls, [
+        ['gpsPrepareForRecording'],
+        ['startRecording', 'mtb', false, true]
+    ]);
+    assert.equal(context.safetyCurrentGroupTrackingScope(), 'group-two');
+
+    await elements['btn-start'].trigger('click');
+    assert.equal(button.attributes['aria-pressed'], 'false');
+    assert.equal(groupSelect.value, 'group-two');
+});
+
+test('live sharing is cleared and disabled when indoor activity is selected', async () => {
+    const { elements, calls } = activitySelectionContext(null, true, 'group-one');
+    const button = elements['activity-live-sharing'];
+    await elements['btn-start'].trigger('click');
+    await button.trigger('click');
+    assert.equal(button.attributes['aria-pressed'], 'true');
+
+    const indoor = elements['activity-type-options'].children.find(option => option.dataset.recordingMode === 'indoor');
+    await elements['activity-type-options'].trigger('click', { target: indoor });
+
+    assert.equal(button.disabled, true);
+    assert.equal(button.attributes['aria-pressed'], 'false');
+    await elements['activity-type-start'].trigger('click');
+    assert.deepEqual(calls, [['startRecording', 'mtb', true]]);
+});
+
+test('live sharing requires the opted-in session, group scope, and an active outdoor recording', () => {
+    let activeScope = 'server|user|group-one';
+    const context = vm.createContext({
+        recordingLiveLocationEnabled: true,
+        recordingLiveLocationScope: 'server|user|group-one',
+        isRecording: true,
+        isPaused: false,
+        recordingIndoor: false,
+        safetyCurrentGroupTrackingScope: () => activeScope
+    });
+    const start = recordingSource.indexOf('function recordingLiveLocationAllowed() {');
+    const end = recordingSource.indexOf('\nfunction clearRoutePolylines()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    assert.equal(context.recordingLiveLocationAllowed(), true);
+    activeScope = 'server|user|group-two';
+    assert.equal(context.recordingLiveLocationAllowed(), false);
+    activeScope = 'server|user|group-one';
+    context.isPaused = true;
+    assert.equal(context.recordingLiveLocationAllowed(), false);
+    context.isPaused = false;
+    context.recordingIndoor = true;
+    assert.equal(context.recordingLiveLocationAllowed(), false);
 });
 
 test('indoor mode is independent and deselects the previous activity', async () => {
@@ -1803,7 +1911,7 @@ test('starting a route remembers its normalized activity type', () => {
         publishMyLocation() {},
         startTrackingSafely() { calls.push(['tracking']); }
     });
-    const start = recordingSource.indexOf('function startRecording(activityType, indoor = false) {');
+    const start = recordingSource.indexOf('function startRecording(activityType, indoor = false, shareLiveLocation = false) {');
     const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);

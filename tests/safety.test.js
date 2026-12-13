@@ -152,7 +152,7 @@ test('hardware back preserves the required form when no emergency contacts exist
     assert.equal(getElement('safety-contact-form').hidden, false);
 });
 
-test('group live-location opt-in appears with the active group, not in general settings', () => {
+test('live-location sharing is chosen per activity and the destination is one member group', () => {
     const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
     const settingsStart = html.indexOf('id="misc-settings-workspace"');
     const settingsEnd = html.indexOf('id="garage-workspace"', settingsStart);
@@ -160,35 +160,28 @@ test('group live-location opt-in appears with the active group, not in general s
     const connectedStart = html.indexOf('id="group-connected"');
     const sharingStart = html.indexOf('id="group-sharing-controls"', connectedStart);
     const adminStart = html.indexOf('id="group-admin-panel"', connectedStart);
+    const activityDialogStart = html.indexOf('id="activity-type-dialog"');
+    const activityDialogEnd = html.indexOf('</dialog>', activityDialogStart);
     const safetyStart = html.indexOf('<h3 id="safety-active-title">Emergencias</h3>');
     const safetyEnd = html.indexOf('</section>', safetyStart);
 
     assert.ok(settingsStart >= 0 && settingsEnd > settingsStart);
-    assert.doesNotMatch(html.slice(settingsStart, settingsEnd), /id="safety-group-sharing"/);
     assert.ok(connectedStart >= 0 && sharingStart > connectedStart && adminStart > sharingStart);
-    assert.match(html.slice(sharingStart, adminStart), /id="safety-group-sharing"/);
     assert.match(html.slice(sharingStart, adminStart), /id="safety-group-sharing-interval"/);
+    assert.doesNotMatch(html.slice(connectedStart, adminStart), /id="safety-group-sharing"/);
     assert.ok(groupPrivacyHint >= 0);
     assert.match(html.slice(groupPrivacyHint, groupPrivacyHint + 250), /estadísticas personales sin unirte a uno/);
     assert.ok(safetyStart >= 0 && safetyEnd > safetyStart);
-    assert.doesNotMatch(html.slice(safetyStart, safetyEnd), /id="safety-group-sharing"/);
     assert.doesNotMatch(html.slice(safetyStart, safetyEnd), /safety-group-status|safety-last-location|safety-location-link/);
+    assert.ok(activityDialogStart >= 0 && activityDialogEnd > activityDialogStart);
+    const activityDialog = html.slice(activityDialogStart, activityDialogEnd);
+    assert.match(activityDialog, /id="activity-live-sharing"[^>]*aria-pressed="false"[^>]*disabled/);
+    assert.match(activityDialog, /id="activity-live-sharing-group"/);
+    assert.match(activityDialog, /Solo para esta actividad/);
 });
 
-test('live location sharing is off by default and legacy default-on settings do not grant permission', () => {
-    const { getElement, context, storage } = loadSafetyUi();
-    assert.equal(getElement('safety-group-sharing').checked, false);
-
-    storage.set('mtb_pro_safety_settings', JSON.stringify({ groupLiveTracking: true }));
-    context.safetyLoadState();
-
-    assert.equal(context.safetyGroupTrackingEnabled(), false);
-    assert.equal(getElement('safety-group-sharing').checked, false);
-});
-
-test('live-location permission is explicit and scoped to the current account and group', async () => {
-    const { getElement, context, storage } = loadSafetyUi();
-    const publishCalls = [];
+test('legacy group-wide sharing preferences do not activate per-activity sharing', () => {
+    const { context, storage } = loadSafetyUi();
     context.Cloud = {
         server: 'https://example.test',
         uid: 'user-1',
@@ -196,22 +189,14 @@ test('live-location permission is explicit and scoped to the current account and
         loggedIn() { return true; }
     };
     context.groupJoined = true;
-    context.isRecording = true;
-    context.isPaused = false;
-    context.publishMyLocation = async force => publishCalls.push(force);
+    storage.set('mtb_pro_safety_settings', JSON.stringify({
+        groupLiveTracking: true,
+        groupLiveTrackingScope: 'https://example.test|user-1|group-1'
+    }));
+    context.safetyLoadState();
 
-    await context.safetySetGroupTracking(true);
-
-    assert.equal(context.safetyGroupTrackingEnabled(), true);
-    assert.equal(getElement('safety-group-sharing').checked, true);
-    assert.deepEqual(publishCalls, [true]);
-    assert.equal(JSON.parse(storage.get('mtb_pro_safety_settings')).groupLiveTrackingScope,
-        'https://example.test|user-1|group-1');
-
-    context.Cloud.groupCode = 'group-2';
-    context.safetyRender();
-    assert.equal(context.safetyGroupTrackingEnabled(), false);
-    assert.equal(getElement('safety-group-sharing').checked, false);
+    assert.equal(context.safetyCurrentGroupTrackingScope(), 'https://example.test|user-1|group-1');
+    assert.equal(context.safetyGroupTrackingEnabled, undefined);
 });
 
 test('live-location cadence is local, bounded and survives safety settings reload', () => {
@@ -226,26 +211,6 @@ test('live-location cadence is local, bounded and survives safety settings reloa
     context.safetyLoadState();
     assert.equal(context.safetyGroupTrackingIntervalMs(), 60000);
     assert.equal(interval.value, '60000');
-});
-
-test('stopping live-location sharing revokes its scope and removes the current location', async () => {
-    const { context, getElement } = loadSafetyUi();
-    let removed = 0;
-    context.Cloud = {
-        server: 'https://example.test',
-        uid: 'user-1',
-        groupCode: 'group-1',
-        loggedIn() { return true; }
-    };
-    context.groupJoined = true;
-    context.removeMyLiveLocation = async () => { removed++; };
-
-    await context.safetySetGroupTracking(true);
-    await context.safetySetGroupTracking(false);
-
-    assert.equal(context.safetyGroupTrackingEnabled(), false);
-    assert.equal(getElement('safety-group-sharing').checked, false);
-    assert.equal(removed, 1);
 });
 
 test('emergency form preselects the first saved contact for WhatsApp SOS', () => {

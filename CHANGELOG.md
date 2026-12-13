@@ -5,6 +5,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.130] - 2026-12-13
+
+### Añadido
+- Ubicación en directo: elección explícita por actividad, desactivada por defecto, con un único grupo destino desde el diálogo de inicio.
+
+### Corregido
+- Perfil de elevación: conecta visualmente las lecturas válidas cuando faltan altitudes, sin crear muestras ni cruzar tramos GPS distintos.
+- Seguimiento de rutas: posiciona el perfil y el cursor según la distancia acumulada, no según el índice de los puntos, para evitar deformaciones cuando cambia la velocidad.
+- Borrado de rutas: muestra y registra el motivo concreto si falla el movimiento a la papelera, en vez de ocultarlo con un aviso genérico.
+
+### Documentación y pruebas
+- Documenta el alcance por actividad de la ubicación compartida y el tratamiento visual de lecturas de altitud ausentes.
+- Añade regresiones para la selección de grupo, el perfil con muestras ausentes y el eje de distancia del perfil de seguimiento.
+- Validación: `npm test` (1.171 pruebas aprobadas), `npm run build` y `npm run test:browser`.
+
 ## [0.2.129] - 2026-12-13
 
 ### Corregido

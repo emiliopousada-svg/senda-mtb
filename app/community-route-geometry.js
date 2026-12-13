@@ -69,7 +69,8 @@ const CommunityRouteGeometry = (() => {
         return Number.isFinite(altitude) && altitude >= -500 && altitude <= 9000 ? altitude : null;
     }
 
-    function elevationProfile(lines) {
+    function elevationProfile(lines, options = {}) {
+        const bridgeMissingElevation = options.bridgeMissingElevation === true;
         const segments = [];
         let distanceM = 0;
         let ascentM = 0;
@@ -98,7 +99,7 @@ const CommunityRouteGeometry = (() => {
                     ? tracker.add(altitude)
                     : tracker.add(null);
                 if (smoothedAltitude === null) {
-                    finishSegment();
+                    if (!bridgeMissingElevation) finishSegment();
                     continue;
                 }
                 segment.push({ distanceM, altitude: smoothedAltitude });

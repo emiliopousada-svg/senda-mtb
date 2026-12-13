@@ -535,10 +535,7 @@
                         <button class="btn-small secondary" id="btn-leave" type="button">Salir del grupo</button>
                     </div>
                     <div id="group-sharing-controls" class="group-sharing-controls">
-                        <label class="setting-toggle" for="safety-group-sharing">
-                            <input type="checkbox" id="safety-group-sharing">
-                            <span><strong>Compartir mi ubicación en directo con este grupo</strong><span class="hint">Desactivado por defecto. Si lo activas, los miembros del grupo podrán ver tu posición mientras grabas. Puedes dejar de compartir sin salir del grupo.</span></span>
-                        </label>
+                        <p class="hint">Elige al iniciar cada actividad si quieres compartir tu posición en directo y con qué grupo. Si eliges otro, también cambiará el grupo activo de la app.</p>
                         <label class="group-icon-label" for="safety-group-sharing-interval">Frecuencia de actualización</label>
                         <select id="safety-group-sharing-interval" aria-label="Frecuencia de actualización de ubicación compartida">
                             <option value="30000">Cada 30 segundos</option>
@@ -1463,6 +1460,20 @@
             </header>
             <p id="activity-type-description" class="activity-type-dialog-description">Elige el tipo de actividad para empezar a grabar.</p>
             <div id="activity-type-options" class="activity-type-options" role="group" aria-label="Tipo de actividad"></div>
+            <button id="activity-live-sharing" class="activity-live-sharing" type="button" aria-label="Transmitir posición en directo" aria-pressed="false" disabled>
+                <span class="activity-live-sharing-led" aria-hidden="true"></span>
+                <span class="activity-live-sharing-copy">
+                    <strong>Transmitir posición en directo</strong>
+                    <span id="activity-live-sharing-hint">Solo los miembros de tu grupo activo podrán ver tu ubicación mientras grabas.</span>
+                </span>
+                <span id="activity-live-sharing-state" class="activity-live-sharing-state">DESACTIVADO</span>
+            </button>
+            <label id="activity-live-sharing-group-wrap" class="activity-live-sharing-group-wrap" for="activity-live-sharing-group" hidden>
+                <span>Enviar solo a este grupo</span>
+                <select id="activity-live-sharing-group" aria-label="Grupo que recibirá la ubicación en directo"></select>
+                <span class="activity-live-sharing-group-hint">Cambiarlo también cambiará el grupo activo de la app.</span>
+            </label>
+            <p id="activity-live-sharing-scope" class="activity-live-sharing-scope">Solo para esta actividad · empieza desactivado cada vez.</p>
             <footer class="activity-type-dialog-actions">
                 <button id="activity-type-cancel" class="activity-type-cancel" type="button">Cancelar</button>
                 <button id="activity-type-start" class="activity-type-start" type="button">Iniciar actividad</button>
