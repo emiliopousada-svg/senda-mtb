@@ -306,6 +306,10 @@ window.MtbBle = {
   async connectFitnessMachine(device, onData, onDisconnect, options = {}) {
     const deviceId = device && (device.deviceId || device.id);
     if (!deviceId) throw new TypeError('Falta el identificador del rodillo.');
+    if (options.resistanceCommandFormat != null
+      && !['sint16', 'uint8'].includes(options.resistanceCommandFormat)) {
+      throw new TypeError('Formato de resistencia FTMS no compatible.');
+    }
     if (fitnessMachineSessions.has(deviceId)) {
       throw new Error('Este rodillo ya está conectado al entrenamiento virtual.');
     }
@@ -317,6 +321,7 @@ window.MtbBle = {
       controlSubscription: null,
       statusSubscription: null,
       resistanceRange: null,
+      resistanceCommandFormat: options.resistanceCommandFormat || 'sint16',
       inclinationRange: null,
       features: null,
       controlAvailable: false,
@@ -481,6 +486,7 @@ window.MtbBle = {
         indoorBikeData: true,
         features: state.features,
         resistanceRange: state.resistanceRange,
+        resistanceCommandFormat: state.resistanceCommandFormat,
         inclinationRange: state.inclinationRange,
         controlAvailable: state.controlAvailable,
         simulationAvailable: state.simulationAvailable,
@@ -552,7 +558,7 @@ window.MtbBle = {
     }
     const response = await sendFitnessMachineCommand(
       state,
-      IndoorProtocols.encodeSetTargetResistanceLevel(level),
+      IndoorProtocols.encodeSetTargetResistanceLevel(level, state.resistanceCommandFormat),
       0x04
     );
     return { applied: true, level, response };
