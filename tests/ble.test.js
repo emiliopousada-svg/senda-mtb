@@ -177,13 +177,13 @@ test('FTMS discovers resistance control and shares the existing device connectio
     await ble.requestFitnessMachineControl('trainer-1');
     const changed = await ble.setFitnessMachineResistance('trainer-1', 4);
     assert.equal(changed.applied, true);
-    assert.deepEqual(writes, [[0x00], [0x04, 40, 0x00]]);
+    assert.deepEqual(writes, [[0x00], [0x04, 40]]);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.5), /pasos/);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.05), /pasos de 0,1/);
     statusListener(new DataView(Uint8Array.from([0xFF]).buffer));
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4), /solicitar el control/);
     await ble.requestFitnessMachineControl('trainer-1');
-    assert.deepEqual(writes, [[0x00], [0x04, 40, 0x00], [0x00]]);
+    assert.deepEqual(writes, [[0x00], [0x04, 40], [0x00]]);
 
     assert.equal(calls.filter(call => call[0] === 'connect').length, 1);
     await ble.disconnectFitnessMachine('trainer-1');
