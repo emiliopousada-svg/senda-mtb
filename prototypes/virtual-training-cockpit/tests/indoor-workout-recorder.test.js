@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { IndoorWorkoutRecorder } = require('../indoor-workout-recorder.js');
+const routeEngine = require('../virtual-route-engine.js');
 
 function fakeStore() {
     return {
@@ -119,5 +120,61 @@ test('does not trust metric values without freshness timestamps', async () => {
     assert.equal(store.saved.session.metrics.powerWatts.average, null);
     assert.equal(store.saved.session.metrics.powerWatts.source, 'unavailable');
     assert.equal(store.saved.samples[0].powerWatts, null);
+    recorder.dispose();
+});
+
+
+test('uses GPX profile for virtual grade, accumulated elevation and saved route identity', async () => {
+    let now = 1000;
+    const store = fakeStore();
+    const route = routeEngine.buildRoute({
+        id: 'gpx-route-1',
+        name: 'Subida indoor',
+        points: [
+            { lat: 42, lon: -8, elevationM: 100 },
+            { lat: 42.0002, lon: -8, elevationM: 120 },
+            { lat: 42.0004, lon: -8, elevationM: 110 }
+        ]
+    });
+    const recorder = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recorder.start(connectedSnapshot(), [], route);
+    now += 1000;
+    recorder.tick(now);
+    const state = recorder.snapshot();
+    assert.equal(state.routeId, 'gpx-route-1');
+    assert.equal(state.routeName, 'Subida indoor');
+    assert.ok(state.routeGradePercent > 0);
+    assert.ok(state.ascentM > 0);
+    assert.equal(state.descentM, 0);
+
+    now += 1000;
+    recorder.tick(now);
+    await recorder.finish();
+    assert.equal(store.saved.session.routeId, 'gpx-route-1');
+    assert.equal(store.saved.session.routeName, 'Subida indoor');
+    assert.equal(store.saved.session.elevationSource, 'virtual-route');
+    assert.ok(store.saved.session.ascentM > 0);
+    recorder.dispose();
+});
+
+test('does not claim virtual elevation for GPX routes without altitude samples', async () => {
+    let now = 1000;
+    const store = fakeStore();
+    const route = routeEngine.buildRoute({
+        id: 'flat-no-elevation',
+        name: 'Ruta sin DEM',
+        points: [
+            { lat: 42, lon: -8, elevationM: null },
+            { lat: 42.0002, lon: -8, elevationM: null }
+        ]
+    });
+    const recorder = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recorder.start(connectedSnapshot(), [], route);
+    now += 1000;
+    recorder.tick(now);
+    await recorder.finish();
+    assert.equal(store.saved.session.elevationSource, 'unavailable');
+    assert.equal(store.saved.session.ascentM, 0);
+    assert.equal(recorder.snapshot().routeGradePercent, null);
     recorder.dispose();
 });
