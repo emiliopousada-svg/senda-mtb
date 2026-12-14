@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101419">
+<title>SENDA MTB · Cockpit virtual · Prototipo</title>
+<style>
+:root{color-scheme:dark;--bg:#101419;--panel:#1a2229;--muted:#9ba8b2;--orange:#f29a38;--line:#ffffff16}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7f8;font:500 15px/1.4 Inter,system-ui,Segoe UI,sans-serif}
+button{font:inherit;cursor:pointer;border:0}.app{min-height:100svh;display:grid;grid-template-rows:auto minmax(260px,1fr) auto;gap:12px;padding:clamp(12px,2vw,24px);max-width:1600px;margin:auto}
+header,.topmetrics,.bottom,.metric,.session{display:flex;align-items:center}.header{justify-content:space-between}.brand{font-weight:900;letter-spacing:.13em;font-size:19px}.brand span{color:var(--orange)}.sub{font-size:11px;color:var(--muted);letter-spacing:.12em}.status{border:1px solid #55bd8155;color:#8ee0a9;border-radius:30px;padding:7px 12px;font-size:11px;letter-spacing:.08em}
+main{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px;min-height:0}.scene{position:relative;overflow:hidden;border-radius:20px;min-height:360px;background:linear-gradient(#8db1b0 0%,#d2c7a6 44%,#566d4c 45%,#263d32 100%);isolation:isolate}
+.sun{position:absolute;width:90px;height:90px;border-radius:50%;background:#ffe5ac;right:17%;top:12%;box-shadow:0 0 70px #ffe2a077}
+.mountain{position:absolute;inset:auto -10% 27%;height:62%;background:#536d61;clip-path:polygon(0 100%,15% 34%,27% 68%,46% 0,65% 64%,79% 24%,100% 100%);opacity:.9}
+.mountain.back{bottom:34%;background:#7f9180;transform:scaleX(-1) translateY(12%);opacity:.8}
+.forest{position:absolute;inset:auto 0 0;height:47%;background:linear-gradient(165deg,transparent 0 22%,#263e31 22% 100%)}
+.trail{position:absolute;bottom:-20%;left:50%;width:80%;height:75%;transform:translateX(-50%);background:linear-gradient(90deg,#7b6546,#c3a77a 48%,#735d42);clip-path:polygon(43% 0,57% 0,100% 100%,0 100%);filter:drop-shadow(0 -5px 10px #15251c88)}
+.trail:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(175deg,transparent 0 35px,#e6d2a055 37px 39px,transparent 42px 75px);opacity:.5}
+.scene:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0b151222 35%,#0b151288 100%);pointer-events:none}
+.scene-label{position:absolute;z-index:2;left:22px;top:20px}.scene-label strong{display:block;font-size:clamp(18px,2vw,26px)}.scene-label small{color:#e5e9e5}.grade{position:absolute;z-index:2;right:20px;top:18px;background:#111a20bb;border:1px solid #ffffff25;border-radius:12px;padding:10px 14px;text-align:right}.grade b{display:block;color:var(--orange);font-size:22px}
+.roadinfo{position:absolute;z-index:2;bottom:18px;left:20px;color:#fff;text-shadow:0 1px 5px #000}.roadinfo b{font-size:13px}.roadinfo small{display:block;color:#e3e8e4}
+.side{display:grid;grid-template-rows:repeat(3,1fr) auto;gap:10px}.metric{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center}.metric label{font-size:10px;letter-spacing:.13em;color:var(--muted)}.value{font-size:clamp(28px,3vw,42px);font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}.unit{color:var(--orange);font-size:12px;font-weight:700}.sensor{font-size:11px;color:#8ee0a9;margin-top:7px}
+.bottom{gap:10px;flex-wrap:wrap}.session{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:12px 16px;gap:18px;flex:1;justify-content:space-around;min-width:280px}.stat label{display:block;font-size:10px;color:var(--muted);letter-spacing:.1em}.stat b{font-size:20px;font-variant-numeric:tabular-nums}.actions{display:flex;gap:8px}.actions button{padding:14px 20px;border-radius:12px;font-weight:800}.pause{background:var(--orange);color:#15191c}.finish{background:#303a43;color:#fff}.note{font-size:10px;color:var(--muted);width:100%;text-align:right}
+@media(max-width:760px){.app{grid-template-rows:auto auto auto}main{grid-template-columns:1fr}.scene{min-height:42svh}.side{grid-template-columns:repeat(3,1fr);grid-template-rows:auto}.metric{padding:10px}.value{font-size:26px}.session{order:0}.actions{flex:1}.actions button{flex:1;padding:13px 10px}.note{text-align:left}}
+@media(max-width:430px){.scene{min-height:320px}.side{grid-template-columns:repeat(2,1fr)}.metric:last-child{grid-column:span 2}.session{gap:10px;padding:10px}.stat b{font-size:17px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="header"><div><div class="brand">SENDA<span> MTB</span></div><div class="sub">ENTRENAMIENTO VIRTUAL · PROTOTIPO</div></div><div class="status">● MODO DEMOSTRACIÓN</div></header>
+<main>
+<section class="scene" id="scene" aria-label="Paisaje virtual de montaña">
+<div class="sun"></div><div class="mountain back"></div><div class="mountain"></div><div class="forest"></div><div class="trail"></div>
+<div class="scene-label"><strong>Montes de Galicia</strong><small>Ruta virtual · Bosque atlántico</small></div>
+<div class="grade"><span class="sub">PENDIENTE</span><b id="grade">+4.0%</b></div>
+<div class="roadinfo"><b id="speedScene">28.4 km/h</b><small>Ritmo de avance simulado</small></div>
+</section>
+<aside class="side">
+<div class="metric"><label>VELOCIDAD</label><div class="value" id="speed">28.4</div><div class="unit">km/h</div><div class="sensor">● Sensor simulado</div></div>
+<div class="metric"><label>CADENCIA</label><div class="value" id="cadence">82</div><div class="unit">rpm</div><div class="sensor">● Sensor simulado</div></div>
+<div class="metric"><label>FRECUENCIA CARDÍACA</label><div class="value">145</div><div class="unit">bpm</div><div class="sensor">○ Sin banda conectada</div></div>
+<div class="metric"><label>POTENCIA</label><div class="value">—</div><div class="unit">vatios</div><div class="sensor">○ No disponible</div></div>
+</aside>
+</main>
+<footer class="bottom">
+<div class="session">
+<div class="stat"><label>TIEMPO</label><b id="time">00:32:18</b></div>
+<div class="stat"><label>DISTANCIA</label><b id="distance">12.6 km</b></div>
+<div class="stat"><label>DESNIVEL VIRTUAL</label><b>+286 m</b></div>
+</div>
+<div class="actions"><button class="pause" id="pause">Ⅱ PAUSAR</button><button class="finish" id="finish">FINALIZAR</button></div>
+<div class="note">Prototipo visual independiente · No conecta Bluetooth ni registra actividad real.</div>
+</footer>
+</div>
+<script>
+let paused=false,seconds=1938,distance=12.6,cadence=82;
+const $=id=>document.getElementById(id);
+$("pause").addEventListener("click",()=>{paused=!paused;$("pause").textContent=paused?"▶ REANUDAR":"Ⅱ PAUSAR";$("scene").style.filter=paused?"grayscale(.45)":"none";});
+$("finish").addEventListener("click",()=>{paused=true;$("pause").textContent="▶ REANUDAR";$("scene").style.filter="grayscale(.65)";$("finish").textContent="SESIÓN DE DEMO";});
+setInterval(()=>{if(paused)return;seconds++;distance+=28.4/3600;$("time").textContent=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,"0")).join(":");$("distance").textContent=distance.toFixed(1)+" km";},1000);
+</script>
+</body></html>
