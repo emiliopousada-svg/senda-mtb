@@ -108,14 +108,14 @@
             throw new RangeError('El archivo GPX supera el límite de 15 MB.');
         }
         if (!/<(?:[\w-]+:)?gpx\b/i.test(xml)) throw new TypeError('El archivo no parece ser un GPX válido.');
-        const trackPoints = [...xml.matchAll(/<(?:[\w-]+:)?trkpt\b([^>]*)>([\s\S]*?)<\/(?:[\w-]+:)?trkpt\s*>/gi)];
-        const routePoints = [...xml.matchAll(/<(?:[\w-]+:)?rtept\b([^>]*)>([\s\S]*?)<\/(?:[\w-]+:)?rtept\s*>/gi)];
+        const trackPoints = [...xml.matchAll(/<(?:[\w-]+:)?trkpt\b([^>]*?)(?:\/\s*>|>([\s\S]*?)<\/(?:[\w-]+:)?trkpt\s*>)/gi)];
+        const routePoints = [...xml.matchAll(/<(?:[\w-]+:)?rtept\b([^>]*?)(?:\/\s*>|>([\s\S]*?)<\/(?:[\w-]+:)?rtept\s*>)/gi)];
         const matches = trackPoints.length ? trackPoints : routePoints;
         if (matches.length < 2) throw new RangeError('El GPX debe incluir al menos dos puntos de track o ruta.');
         if (matches.length > MAX_ROUTE_POINTS) throw new RangeError('El GPX supera los 50000 puntos permitidos.');
         const points = matches.map(match => {
             const attributes = match[1];
-            const body = match[2];
+            const body = match[2] || '';
             const getAttribute = name => {
                 const found = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*([\"\'])(.*?)\\1", "i"));
                 return found ? Number(found[2]) : NaN;
