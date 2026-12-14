@@ -53,6 +53,7 @@
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
+                inclinationRange: null,
                 controlReason: 'Conecta un rodillo FTMS para consultar sus capacidades.',
                 error: null
             };
@@ -64,7 +65,8 @@
                 metrics: { ...this.state.metrics },
                 metricSources: { ...this.state.metricSources },
                 metricUpdatedAt: { ...this.state.metricUpdatedAt },
-                resistanceRange: this.state.resistanceRange ? { ...this.state.resistanceRange } : null
+                resistanceRange: this.state.resistanceRange ? { ...this.state.resistanceRange } : null,
+                inclinationRange: this.state.inclinationRange ? { ...this.state.inclinationRange } : null
             };
         }
 
@@ -145,6 +147,7 @@
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
+                inclinationRange: null,
                 controlReason: 'Consultando las capacidades del rodillo.',
                 metrics: emptyMetrics(),
                 metricSources: {},
@@ -192,6 +195,7 @@
                     simulationAvailable: Boolean(info.simulationAvailable),
                     controlGranted: false,
                     resistanceRange: info.resistanceRange || null,
+                    inclinationRange: info.inclinationRange || null,
                     controlReason: info.controlAvailable && info.simulationAvailable
                         ? 'El rodillo permite control de resistencia y simulación de pendiente.'
                         : info.controlAvailable
@@ -331,6 +335,7 @@
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
+                inclinationRange: null,
                 controlReason: 'Rodillo desconectado.',
                 error: null,
                 metrics: emptyMetrics(),
