@@ -1201,6 +1201,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
     });
     if (!confirmed || !offlineMapsRequireAccount()) return;
     offlineDownloadRunning = true; stopOfflineDownload = false;
+    downloadOutcome = { started: true, cancelled: false, partial: false };
     let done = 0, errors = 0, budgetReached = false, quotaReached = false;
     let providerRateLimited = false;
     downloadButton.disabled = true;
