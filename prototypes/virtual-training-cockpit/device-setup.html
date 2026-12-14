@@ -287,9 +287,9 @@
       : state.status === 'error' ? 'No se pudo conectar'
       : 'Bluetooth preparado';
     const detail = connected
-      ? (state.controlAvailable
-          ? (state.controlGranted ? 'Control autorizado por el rodillo.' : 'Telemetría activa · control disponible bajo petición.')
-          : 'Telemetría activa · este rodillo no permite control de resistencia.')
+      ? ((state.controlAvailable || state.simulationAvailable)
+          ? (state.controlGranted ? 'Control del rodillo autorizado.' : 'Telemetría activa · control disponible bajo petición.')
+          : 'Telemetría activa · el rodillo no anuncia control de resistencia ni simulación de pendiente.')
       : connecting ? 'Esperando selección y negociación de servicios FTMS.'
       : initError ? initError
       : 'Listo para buscar un rodillo compatible.';
