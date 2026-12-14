@@ -332,3 +332,50 @@ test('disconnecting an indoor subscriber preserves another listener on the same 
     );
     assert.equal(disconnects, 1);
 });
+
+
+test('FTMS indoor bike simulation can control grade without resistance range support', async () => {
+    const { ble, client } = bleContext();
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    let controlListener;
+    const writes = [];
+    client.startNotifications = async (_id, _service, characteristic, callback) => {
+        if (characteristic === protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT) controlListener = callback;
+    };
+    client.getServices = async () => [{
+        uuid: protocol.UUIDS.FITNESS_MACHINE,
+        characteristics: [
+            { uuid: protocol.UUIDS.INDOOR_BIKE_DATA, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_STATUS, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
+        ]
+    }];
+    client.read = async () => new DataView(
+        Uint8Array.from([0, 0, 0, 0, 0, 0x20, 0, 0]).buffer
+    );
+    client.write = async (_id, _service, _characteristic, value) => {
+        const payload = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+        writes.push(payload);
+        controlListener(new DataView(Uint8Array.from([0x80, payload[0], 0x01]).buffer));
+    };
+
+    const info = await ble.connectFitnessMachine(
+        { deviceId: 'simulation-only-trainer', name: 'Grade trainer' },
+        () => {},
+        () => {}
+    );
+    assert.equal(info.controlAvailable, false);
+    assert.equal(info.simulationAvailable, true);
+    assert.equal(info.controlRequestAvailable, true);
+    await ble.requestFitnessMachineControl('simulation-only-trainer');
+    const result = await ble.setFitnessMachineSimulation('simulation-only-trainer', {
+        gradePercent: 5.25
+    });
+    assert.equal(result.applied, true);
+    assert.deepEqual(writes, [
+        [0x00],
+        [0x11, 0, 0, 13, 2, 40, 51]
+    ]);
+    await ble.disconnectFitnessMachine('simulation-only-trainer');
+});
