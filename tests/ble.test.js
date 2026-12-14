@@ -148,7 +148,7 @@ test('FTMS discovers resistance control and shares the existing device connectio
             return new DataView(Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0]).buffer);
         }
         if (characteristic === protocol.UUIDS.SUPPORTED_RESISTANCE_LEVEL_RANGE) {
-            return new DataView(Uint8Array.from([1, 10, 1]).buffer);
+            return new DataView(Uint8Array.from([0x0A, 0x00, 0x64, 0x00, 0x0A, 0x00]).buffer);
         }
         throw new Error('unknown characteristic');
     };
@@ -168,20 +168,20 @@ test('FTMS discovers resistance control and shares the existing device connectio
 
     assert.equal(result.controlAvailable, true);
     assert.deepEqual(result.resistanceRange, { min: 1, max: 10, increment: 1 });
-    dataListener(new DataView(Uint8Array.from([0x40, 0xB4, 0]).buffer));
+    dataListener(new DataView(Uint8Array.from([0x41, 0xB4, 0]).buffer));
     assert.equal(readings[0].powerWatts, 180);
     assert.equal(readings[0].source, 'measured');
 
     await ble.requestFitnessMachineControl('trainer-1');
     const changed = await ble.setFitnessMachineResistance('trainer-1', 4);
     assert.equal(changed.applied, true);
-    assert.deepEqual(writes, [[0x00], [0x04, 40]]);
+    assert.deepEqual(writes, [[0x00], [0x04, 40, 0x00]]);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.5), /pasos/);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.05), /pasos de 0,1/);
     statusListener(new DataView(Uint8Array.from([0xFF]).buffer));
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4), /solicitar el control/);
     await ble.requestFitnessMachineControl('trainer-1');
-    assert.deepEqual(writes, [[0x00], [0x04, 40], [0x00]]);
+    assert.deepEqual(writes, [[0x00], [0x04, 40, 0x00], [0x00]]);
 
     assert.equal(calls.filter(call => call[0] === 'connect').length, 1);
     await ble.disconnectFitnessMachine('trainer-1');
