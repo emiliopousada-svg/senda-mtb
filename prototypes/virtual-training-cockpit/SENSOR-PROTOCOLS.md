@@ -12,7 +12,8 @@ Este módulo contiene decodificadores puros, independientes del fabricante y de 
 - Identifica las funciones anunciadas en Fitness Machine Feature (0x2ACC).
 - Lee Supported Resistance Level Range (0x2AD6) y valida los límites y pasos.
 - Escucha Fitness Machine Status (0x2ADA) para retirar el permiso local cuando el rodillo notifica Control Permission Lost (0xFF).
-- El Control Point (0x2AD9) requiere escritura e indicaciones. SENDA solicita control con opcode 0x00 y solo permite establecer resistencia después de recibir confirmación satisfactoria.
+- El Control Point (0x2AD9) requiere escritura e indicaciones. SENDA solicita control con opcode 0x00 y solo permite enviar objetivos después de recibir confirmación satisfactoria.
+- Detecta Indoor Bike Simulation Parameters Supported (bit 13 de Target Setting Features). Cuando se anuncia, permite enviar Set Indoor Bike Simulation Parameters (0x11): viento SINT16 en milésimas de m/s, pendiente SINT16 en centésimas de porcentaje, Crr UINT8 en diezmilésimas y Cw UINT8 en centésimas.
 - La resistencia recibida en Indoor Bike Data es un UINT8 de un byte (nivel informado por el rodillo). Supported Resistance Level Range contiene tres UINT8: mínimo, máximo e incremento. El comando Set Target Resistance Level (0x04) también usa un UINT8, pero representa el objetivo con resolución de 0,1; SENDA convierte el nivel a décimas y valida antes el rango anunciado.
 
 ## API disponible en `window.MtbBle`
