@@ -98,7 +98,8 @@
                 if (typeof value !== 'number' || !Number.isFinite(value)
                     || value < range[0] || value > range[1]) continue;
                 metrics[key] = value;
-                metricSources[key] = reading.source === 'measured' ? 'measured' : 'unavailable';
+                metricSources[key] = ['measured', 'estimated'].includes(reading.source)
+                    ? reading.source : 'unavailable';
                 changed = true;
             }
             if (!changed) return;
@@ -162,7 +163,8 @@
                     }
                 );
 
-                if (generation !== this.generation) {
+                if (generation !== this.generation || this.deviceId !== deviceId
+                    || this.state.status === 'disconnected') {
                     await this.adapter.disconnectFitnessMachine(deviceId);
                     return this.snapshot();
                 }
@@ -196,6 +198,9 @@
                 status: 'disconnected',
                 controlGranted: false,
                 controlBusy: false,
+                metrics: emptyMetrics(),
+                metricSources: {},
+                lastReadingAt: null,
                 controlReason: 'Rodillo desconectado. Vuelve a conectarlo para continuar.',
                 error: null
             });
