@@ -507,11 +507,9 @@ window.MtbBle = {
     }
 
     const range = state.resistanceRange;
-    const raw = Math.round(level * 10);
-    const min = Math.round(range.min * 10);
-    const max = Math.round(range.max * 10);
-    const increment = Math.round(range.increment * 10);
-    if (raw < min || raw > max || increment <= 0 || (raw - min) % increment !== 0) {
+    if (level < range.min || level > range.max || range.increment <= 0
+      || Math.abs((level - range.min) / range.increment
+        - Math.round((level - range.min) / range.increment)) > 1e-8) {
       throw new RangeError(`La resistencia debe estar entre ${range.min} y ${range.max}, en pasos de ${range.increment}.`);
     }
     const response = await sendFitnessMachineCommand(
