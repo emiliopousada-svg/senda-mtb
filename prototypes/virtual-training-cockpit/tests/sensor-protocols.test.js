@@ -51,7 +51,7 @@ test('FTMS decodes indoor bike speed, cadence, distance, resistance and power', 
         0xD2, 0x04,       // 12.34 km/h
         0x5A, 0x00,       // 45 rpm
         0x10, 0x27, 0x00, // 10000 m
-        0x05,             // resistance level 5
+        0x32,             // resistance level 5.0 (UINT8, resolution 0.1)
         0xB4, 0x00        // 180 W
     ]));
     assert.equal(decoded.speedKmh, 12.34);
@@ -86,9 +86,9 @@ test('FTMS decodes target-setting feature flags', () => {
 });
 
 test('FTMS validates supported resistance range and increment', () => {
-    const decoded = p.decodeSupportedResistanceRange(bytes([1, 10, 1]));
+    const decoded = p.decodeSupportedResistanceRange(bytes([10, 100, 10]));
     assert.deepEqual(decoded, { min: 1, max: 10, increment: 1 });
-    assert.throws(() => p.decodeSupportedResistanceRange(bytes([10, 0, 0])), /no es válido/);
+    assert.throws(() => p.decodeSupportedResistanceRange(bytes([100, 10, 0])), /no es válido/);
     assert.throws(() => p.decodeSupportedResistanceRange(bytes([1, 10])), /incompleta/);
 });
 
@@ -97,7 +97,7 @@ test('FTMS decodes control point responses and resistance commands', () => {
     assert.equal(response.requestOpcode, 0x04);
     assert.equal(response.resultCode, 0x01);
     const command = p.encodeSetTargetResistanceLevel(12.3);
-    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123, 0]);
+    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123]);
     assert.throws(() => p.decodeFitnessMachineControlPointResponse(bytes([0x7f, 0, 1])), /no reconocida/);
 });
 
@@ -106,7 +106,7 @@ test('FTMS decodes indoor bike resistance as one unsigned byte', () => {
     const decoded = p.decodeIndoorBikeData(bytes([
         0x20, 0x00, // resistance level present
         0x00, 0x00, // instantaneous speed (More Data = 0)
-        0x0C
+        0x78
     ]));
     assert.equal(decoded.resistanceLevel, 12);
 });
