@@ -1,17 +1,33 @@
 # SENDA MTB · Protocolos BLE estándar
 
-Este módulo contiene decodificadores puros, independientes del fabricante y de la plataforma, para los perfiles BLE estándar de frecuencia cardíaca, velocidad/cadencia y potencia ciclista.
+Este módulo contiene decodificadores puros, independientes del fabricante y de la plataforma, para los perfiles BLE estándar de frecuencia cardíaca, velocidad/cadencia, potencia ciclista y Fitness Machine Service (FTMS).
 
 ## Archivos
-- `sensor-protocols.js`: UUID estándar, decodificación de Heart Rate Measurement, CSC Measurement y Cycling Power Measurement, y mapeo inicial de capacidades por servicio.
-- `tests/sensor-protocols.test.js`: pruebas de tramas válidas, rollover de contadores y datos incompletos.
+- `sensor-protocols.js`: UUID estándar y decodificación de Heart Rate Measurement, CSC Measurement, Cycling Power Measurement, FTMS Indoor Bike Data, Fitness Machine Feature, rango de resistencia, respuestas del punto de control y estado FTMS.
+- `tests/sensor-protocols.test.js`: pruebas de tramas válidas, rollover de contadores, campos FTMS y datos incompletos.
+- `src/ble.js`: adaptador Capacitor BLE que utiliza el gestor de conexiones existente de SENDA para compartir una conexión física entre canales, sin cerrar sensores ajenos al entrenamiento virtual.
+
+## FTMS implementado
+- Lee Indoor Bike Data (0x2AD2) y entrega las métricas que realmente están presentes en cada trama.
+- Identifica las funciones anunciadas en Fitness Machine Feature (0x2ACC).
+- Lee Supported Resistance Level Range (0x2AD6) y valida los límites y pasos.
+- Escucha Fitness Machine Status (0x2ADA) para retirar el permiso local cuando el rodillo notifica Control Permission Lost (0xFF).
+- El Control Point (0x2AD9) requiere escritura e indicaciones. SENDA solicita control con opcode 0x00 y solo permite establecer resistencia después de recibir confirmación satisfactoria.
+- El comando Set Target Resistance Level (0x04) usa un valor SINT16 en décimas; la lectura de resistencia de Indoor Bike Data es un campo separado de un byte. No se reutiliza el formato de lectura para escribir.
+
+## API disponible en `window.MtbBle`
+- `pickFitnessMachine()`: abre el selector de dispositivo FTMS.
+- `connectFitnessMachine(device, onData, onDisconnect, options)`: descubre servicios/características, recibe telemetría y devuelve capacidades verificadas.
+- `requestFitnessMachineControl(deviceId)`: solicita permiso FTMS explícito.
+- `setFitnessMachineResistance(deviceId, level)`: valida rango/pasos y envía el objetivo solo con permiso concedido.
+- `disconnectFitnessMachine(deviceId)`: cierra únicamente las suscripciones FTMS, conservando otros canales si comparten el dispositivo.
 
 ## Límites deliberados
-- No realiza escaneo, emparejamiento ni conexiones BLE.
-- No solicita permisos ni modifica el adaptador BLE actual de SENDA.
-- La velocidad en km/h requiere conocer la circunferencia de rueda y calcularla con los contadores de rueda CSC; este módulo expone contadores y RPM, no inventa esa configuración.
-- La cadencia CSC solo puede calcularse después de recibir dos muestras válidas de biela.
-- FTMS queda identificado para descubrimiento, pero su decodificación/control se implementará por separado tras cubrir flags y negociación de características.
-- El control de resistencia no se deduce de la mera presencia de FTMS: debe verificarse la característica de control, sus flags y el procedimiento de control.
+- Los decodificadores puros no realizan escaneo ni conexión BLE.
+- El adaptador utiliza la biblioteca BLE de Capacitor; la disponibilidad real depende del sistema operativo, permisos y navegador.
+- La velocidad derivada de CSC necesita circunferencia de rueda; no se inventa.
+- La cadencia CSC solo puede calcularse después de dos muestras válidas de biela.
+- El control de resistencia no se deduce de la mera presencia de FTMS. Si faltan capacidades, rango, Control Point o avisos de estado, la telemetría puede funcionar pero el control queda deshabilitado.
+- El código de protocolo está implementado; la integración final del cockpit y la validación con rodillos físicos siguen pendientes.
 
-Pruebas: `node --test tests/sensor-protocols.test.js`.
+Pruebas: `node --test prototypes/virtual-training-cockpit/tests/sensor-protocols.test.js` y `node --test tests/ble.test.js`.
