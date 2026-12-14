@@ -421,7 +421,7 @@ test('FTMS control is locked until reconnect after a missing response', async ()
 });
 
 
-test('FTMS does not enable virtual grade control without a readable supported inclination range', async () => {
+test('FTMS uses a conservative SENDA grade cap when an indoor bike omits inclination range', async () => {
     const { ble, client } = bleContext();
     const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
     client.startNotifications = async () => {};
@@ -438,8 +438,8 @@ test('FTMS does not enable virtual grade control without a readable supported in
         Uint8Array.from([0, 0, 0, 0, 0, 0x20, 0, 0]).buffer
     );
     const result = await ble.connectFitnessMachine({ deviceId: 'no-incline-range' }, () => {}, () => {});
-    assert.equal(result.simulationAvailable, false);
-    assert.equal(result.inclinationRange, null);
-    assert.match(result.controlReason, /rango de inclinación verificable/);
+    assert.equal(result.simulationAvailable, true);
+    assert.deepEqual(result.inclinationRange, { min: -10, max: 10, increment: 0.1 });
+    assert.equal(result.inclinationRangeSource, 'senda-safe-limit');
     await ble.disconnectFitnessMachine('no-incline-range');
 });
