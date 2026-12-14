@@ -86,13 +86,10 @@ test('FTMS decodes target-setting feature flags', () => {
 });
 
 test('FTMS validates supported resistance range and increment', () => {
-    const decoded = p.decodeSupportedResistanceRange(bytes([
-        100, 0,  // minimum 10.0
-        100, 1,  // maximum 35.6
-        50, 0    // increment 5.0
-    ]));
-    assert.deepEqual(decoded, { min: 10, max: 35.6, increment: 5 });
-    assert.throws(() => p.decodeSupportedResistanceRange(bytes([10, 0, 0, 0, 0, 0])), /no es válido/);
+    const decoded = p.decodeSupportedResistanceRange(bytes([1, 10, 1]));
+    assert.deepEqual(decoded, { min: 1, max: 10, increment: 1 });
+    assert.throws(() => p.decodeSupportedResistanceRange(bytes([10, 0, 0])), /no es válido/);
+    assert.throws(() => p.decodeSupportedResistanceRange(bytes([1, 10])), /incompleta/);
 });
 
 test('FTMS decodes control point responses and resistance commands', () => {
@@ -100,6 +97,6 @@ test('FTMS decodes control point responses and resistance commands', () => {
     assert.equal(response.requestOpcode, 0x04);
     assert.equal(response.resultCode, 0x01);
     const command = p.encodeSetTargetResistanceLevel(12.3);
-    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123, 0]);
+    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123]);
     assert.throws(() => p.decodeFitnessMachineControlPointResponse(bytes([0x7f, 0, 1])), /no reconocida/);
 });
