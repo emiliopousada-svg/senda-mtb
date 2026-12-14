@@ -401,7 +401,7 @@ test('FTMS control is locked until reconnect after a missing response', async ()
     }];
     client.read = async (_id, _service, characteristic) => characteristic === protocol.UUIDS.FITNESS_MACHINE_FEATURE
         ? new DataView(Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0]).buffer)
-        : new DataView(Uint8Array.from([0x0A, 0, 0x64, 0, 0x0A, 0]).buffer);
+        : new DataView(Uint8Array.from([0x0A, 0x64, 0x0A]).buffer);
     client.write = async () => {};
 
     const result = await ble.connectFitnessMachine({ deviceId: 'trainer-timeout' }, () => {}, () => {});
