@@ -248,7 +248,8 @@
                 descentM: this.route && this.route.hasElevation ? this.descentM : 0,
                 elevationSource: this.route && this.route.hasElevation ? 'virtual-route' : 'unavailable',
                 caloriesKcal: null,
-                routeName: 'Rodaje libre',
+                routeId: this.route ? this.route.id : null,
+                routeName: this.route ? this.route.name : 'Rodaje libre',
                 metrics,
                 sensorSources,
                 sensorDevices: this.sensorDevices
