@@ -43,6 +43,8 @@
             this.deviceId = null;
             this.state = {
                 status: 'idle',
+                bluetoothEnabled: null,
+                bluetoothBusy: false,
                 deviceName: null,
                 metrics: emptyMetrics(),
                 metricSources: {},
@@ -95,8 +97,11 @@
             }
             this.preparation = Promise.resolve()
                 .then(() => this.adapter.init())
-                .then(() => {
+                .then(async () => {
+                    const bluetoothEnabled = typeof this.adapter.isEnabled === 'function'
+                        ? await this.adapter.isEnabled() : null;
                     this.prepared = true;
+                    this.emit({ bluetoothEnabled });
                     return true;
                 })
                 .catch(error => {
@@ -106,6 +111,29 @@
                     throw error;
                 });
             return this.preparation;
+        }
+
+        async enableBluetooth() {
+            if (!this.prepared) await this.prepare();
+            if (typeof this.adapter.requestEnable !== 'function') {
+                throw new Error('Este adaptador no permite solicitar la activación de Bluetooth desde SENDA.');
+            }
+            this.emit({ bluetoothBusy: true, error: null });
+            try {
+                await this.adapter.requestEnable();
+                const enabled = typeof this.adapter.isEnabled === 'function'
+                    ? await this.adapter.isEnabled() : true;
+                if (!enabled) throw new Error('Bluetooth continúa apagado. Actívalo desde los ajustes del teléfono.');
+                this.emit({ bluetoothEnabled: true, bluetoothBusy: false, error: null });
+                return true;
+            } catch (error) {
+                this.emit({
+                    bluetoothEnabled: false,
+                    bluetoothBusy: false,
+                    error: error && error.message ? error.message : 'No se pudo activar Bluetooth.'
+                });
+                throw error;
+            }
         }
 
         acceptReading(reading, generation) {
@@ -147,6 +175,15 @@
             if (!this.prepared) {
                 if (this.preparation) await this.preparation;
                 else await this.prepare();
+            }
+            if (typeof this.adapter.isEnabled === 'function') {
+                const enabled = await this.adapter.isEnabled();
+                this.emit({ bluetoothEnabled: enabled });
+                if (!enabled) {
+                    const message = 'Bluetooth está apagado. Actívalo para buscar un rodillo o sensores.';
+                    this.emit({ error: message });
+                    throw new Error(message);
+                }
             }
             const generation = ++this.generation;
             this.deviceId = null;

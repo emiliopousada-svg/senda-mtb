@@ -1,4 +1,4 @@
-// Adaptador Bluetooth LE estándar para la app Capacitor (Android, iOS y web compatible).
+// Adaptador Bluetooth LE de SENDA para la aplicación Android (Capacitor).
 // Se empaqueta con esbuild (scripts/prepare-web.js) en www/lib/ble.js y expone window.MtbBle.
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import '../prototypes/virtual-training-cockpit/sensor-protocols.js';
@@ -174,13 +174,21 @@ window.MtbBle = {
     cyclingPower: CYCLING_POWER_SERVICE
   },
 
-  // Pide los permisos de Bluetooth/ubicación la primera vez
+  // Inicializa BLE; consulta el estado de la radio por separado.
   async init() {
     await BleClient.initialize();
   },
 
   isEnabled() {
     return BleClient.isEnabled();
+  },
+
+  // Solicita al sistema Android que active Bluetooth; solo se llama desde un toque del usuario.
+  requestEnable() {
+    if (typeof BleClient.requestEnable !== 'function') {
+      throw new Error('La activación de Bluetooth desde SENDA solo está disponible en Android.');
+    }
+    return BleClient.requestEnable();
   },
 
   // Sensores auxiliares independientes del rodillo, con perfiles GATT estándar.

@@ -38,6 +38,7 @@
       <div><strong id="status-title">Preparando Bluetooth…</strong><small id="status-detail">Inicializando el adaptador de SENDA.</small></div>
     </div>
     <div class="actions">
+      <button class="btn" type="button" id="enable-bluetooth" hidden>Activar Bluetooth</button>
       <button class="btn" type="button" id="connect" disabled>Buscar rodillo FTMS</button>
       <button class="btn secondary" type="button" id="disconnect" disabled>Desconectar</button>
     </div>
@@ -181,6 +182,7 @@
   const $ = id => document.getElementById(id);
   const elements = {
     connect: $('connect'),
+    enableBluetooth: $('enable-bluetooth'),
     disconnect: $('disconnect'),
     requestControl: $('request-control'),
     resistance: $('resistance'),
@@ -284,7 +286,8 @@
       const device = auxiliarySensors[type];
       $('aux-' + (type === 'heartRate' ? 'hr' : type === 'speedCadence' ? 'csc' : 'power') + '-status').textContent =
         device ? 'Conectado: ' + device.deviceName : 'Desconectado';
-      elements.auxConnect[type].disabled = Boolean(device) || activeWorkout || !session || Boolean(initError);
+      elements.auxConnect[type].disabled = Boolean(device) || activeWorkout || !session || Boolean(initError)
+        || session.snapshot().bluetoothEnabled === false || session.snapshot().bluetoothBusy;
       elements.auxDisconnect[type].hidden = !device;
       elements.auxDisconnect[type].disabled = activeWorkout;
     }
@@ -294,6 +297,10 @@
     const combined = mergedSnapshot(state);
     if (workoutRecorder) workoutRecorder.updateReadings(combined);
     const connected = state.status === 'connected';
+    const bluetoothOff = state.bluetoothEnabled === false;
+    elements.enableBluetooth.hidden = !bluetoothOff;
+    elements.enableBluetooth.disabled = Boolean(state.bluetoothBusy) || workoutActive;
+    elements.enableBluetooth.textContent = state.bluetoothBusy ? 'Activando…' : 'Activar Bluetooth';
     const hasAuxiliarySensor = Object.keys(auxiliarySensors).length > 0;
     const canStart = connected || hasAuxiliarySensor;
     const connecting = state.status === 'connecting';
@@ -302,7 +309,7 @@
     elements.routeSelect.disabled = workoutActive;
     elements.importRoute.disabled = workoutActive;
     elements.deleteRoute.disabled = workoutActive || !selectedRoute;
-    elements.connect.disabled = connecting || connected || Boolean(initError) || workoutActive;
+    elements.connect.disabled = connecting || connected || bluetoothOff || state.bluetoothBusy || Boolean(initError) || workoutActive;
     elements.connect.textContent = connecting ? 'Conectando…' : 'Buscar rodillo FTMS';
     elements.disconnect.disabled = !connected || workoutActive;
     elements.startWorkout.hidden = !canStart || workoutActive;
@@ -340,9 +347,10 @@
     elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
     elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
 
-    const mode = connecting ? 'busy' : connected ? 'ready' : state.status === 'error' ? 'error' : 'idle';
+    const mode = connecting ? 'busy' : connected ? 'ready' : (bluetoothOff || state.status === 'error') ? 'error' : 'idle';
     const title = connecting ? 'Buscando y conectando…'
       : connected ? 'Rodillo conectado'
+      : bluetoothOff ? 'Bluetooth apagado'
       : state.status === 'disconnected' ? 'Rodillo desconectado'
       : state.status === 'error' ? 'No se pudo conectar'
       : 'Bluetooth preparado';
@@ -350,9 +358,10 @@
       ? ((state.controlAvailable || state.simulationAvailable)
           ? (state.controlGranted ? 'Control del rodillo autorizado.' : 'Telemetría activa · control disponible bajo petición.')
           : 'Telemetría activa · el rodillo no anuncia control de resistencia ni simulación de pendiente.')
+      : bluetoothOff ? 'Activa Bluetooth en el teléfono para buscar el rodillo o los sensores.'
       : connecting ? 'Esperando selección y negociación de servicios FTMS.'
       : initError ? initError
-      : 'Listo para buscar un rodillo compatible.';
+      : 'Bluetooth activo. Listo para buscar un rodillo compatible.';
     setStatus(title, detail, mode);
 
     $('device-name').textContent = connected ? state.deviceName : 'Ningún rodillo conectado';
@@ -721,6 +730,19 @@
       $('workout-message').textContent = error.message || 'No se pudo guardar el entrenamiento.';
     }
     if (session) render(session.snapshot());
+  });
+
+  elements.enableBluetooth.addEventListener('click', async () => {
+    if (!session) return;
+    elements.enableBluetooth.disabled = true;
+    $('error').textContent = '';
+    try {
+      await session.enableBluetooth();
+    } catch (error) {
+      $('error').textContent = error.message || 'No se pudo activar Bluetooth.';
+    } finally {
+      render(session.snapshot());
+    }
   });
 
   elements.connect.addEventListener('click', async () => {

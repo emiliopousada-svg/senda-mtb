@@ -1,10 +1,10 @@
 # SENDA MTB · Compatibilidad de sensores y rodillos indoor
 
-## Principio de diseño
+## Alcance actual: Android
 
-La conexión es independiente del fabricante. Wahoo es un ejemplo de equipo que puede usar el propietario, no una dependencia del código ni un fabricante preferente.
+El objetivo de esta etapa es la aplicación Android distribuida mediante APK. La compatibilidad se valida en teléfonos Android reales; no se considera suficiente que el código compile.
 
-La aplicación detecta servicios, características y propiedades BLE; no decide la compatibilidad por el nombre comercial.
+La conexión es independiente del fabricante. Wahoo es un ejemplo de equipo, no una dependencia ni una marca preferente. SENDA detecta servicios, características y propiedades BLE; no decide la compatibilidad por el nombre comercial.
 
 ## Perfiles BLE estándar
 
@@ -13,10 +13,18 @@ La aplicación detecta servicios, características y propiedades BLE; no decide 
 | Heart Rate | 0x180D | Frecuencia cardíaca |
 | Cycling Speed and Cadence | 0x1816 | Contadores de rueda y biela |
 | Cycling Power | 0x1818 | Potencia medida |
-| Fitness Machine Service (FTMS) | 0x1826 | Telemetría de máquina indoor y, si está anunciada, capacidad de control |
+| Fitness Machine Service (FTMS) | 0x1826 | Telemetría indoor y, si está anunciada, capacidad de control |
 | Battery Service | 0x180F | Nivel de batería, opcional |
 
-Estos perfiles están asignados por Bluetooth SIG. La presencia de un servicio no garantiza que estén disponibles todos los datos o controles.
+La presencia de un servicio no garantiza que estén disponibles todos los datos o controles.
+
+## Integración Android
+
+- El adaptador utiliza `@capacitor-community/bluetooth-le` desde la aplicación Capacitor Android.
+- El manifiesto declara `BLUETOOTH_SCAN` y `BLUETOOTH_CONNECT`; conserva `BLUETOOTH` y `BLUETOOTH_ADMIN` para versiones Android anteriores a 12.
+- Los permisos de ubicación existentes se mantienen para el GPS exterior. Este trabajo no los modifica.
+- La pantalla comprueba si el Bluetooth del teléfono está encendido y ofrece una acción explícita para solicitar su activación al sistema Android.
+- La selección del rodillo o de cada sensor se inicia únicamente tras una acción del usuario. No hay escaneo ni conexión automática en segundo plano.
 
 ## FTMS implementado
 
@@ -25,51 +33,35 @@ El adaptador del entrenamiento virtual:
 - Lee Fitness Machine Feature (0x2ACC) para conocer los objetivos que declara admitir el rodillo.
 - Lee Supported Resistance Level Range (0x2AD6), cuando se expone, para validar límites e incrementos.
 - Comprueba que Fitness Machine Control Point (0x2AD9) permita escribir y recibir indicaciones.
-- Detecta si el bit 13 de Target Setting Features anuncia Indoor Bike Simulation Parameters y lee Supported Inclination Range (0x2AD5), codificado como seis bytes SINT16 en décimas de porcentaje. El ajuste de pendiente solo se habilita con un rango de inclinación verificable; cada orden se limita a ese mínimo, máximo e incremento. Entonces puede enviar viento, pendiente, resistencia a la rodadura y coeficiente aerodinámico mediante el comando FTMS 0x11.
-- Escucha Fitness Machine Status (0x2ADA). Una notificación Control Permission Lost (0xFF) revoca inmediatamente el permiso local.
-- Solicita el control mediante Request Control (0x00). No envía el objetivo de resistencia (0x04) hasta recibir una respuesta satisfactoria.
-- La resistencia de telemetría se recibe como un UINT8 de un byte (nivel informado). El rango admitido contiene tres UINT8: mínimo, máximo e incremento. El comando Set Target Resistance Level (0x04) se envía como SINT16 en décimas (resolución 0,1), y se valida contra el rango de tres UINT8 publicado por el rodillo antes de escribirlo.
+- Detecta Indoor Bike Simulation Parameters Supported y lee Supported Inclination Range (0x2AD5), si el rodillo lo publica. Si no publica rango, SENDA usa el límite prudente de ±10 %.
+- Escucha Fitness Machine Status (0x2ADA). Control Permission Lost (0xFF) revoca inmediatamente el permiso local.
+- Solicita control mediante Request Control (0x00) y no envía objetivos hasta recibir confirmación satisfactoria.
+- La telemetría y el rango de resistencia se leen como UINT8. El comando Set Target Resistance Level (0x04) usa SINT16 en décimas por defecto. Un modo UINT8 opcional queda reservado para modelos antiguos verificados explícitamente.
 
-Si el rodillo transmite datos pero no cumple todos los requisitos de control, SENDA conserva la telemetría y deshabilita el ajuste de resistencia. La resistencia leída del rodillo no se considera prueba de que sea controlable.
+Si el rodillo transmite datos pero no cumple los requisitos de control, SENDA conserva la telemetría y deshabilita el ajuste.
 
-## Alcance multiplataforma
+## Sensores combinables
 
-El plugin `@capacitor-community/bluetooth-le` declara soporte Android, iOS y web. La disponibilidad práctica de cada operación depende del sistema operativo, del navegador y de sus permisos.
-
-- **Android (APK):** conexión mediante BLE nativo de Capacitor.
-- **iOS:** conexión mediante CoreBluetooth a través del plugin, en dispositivo físico.
-- **Web:** requiere un navegador compatible con Web Bluetooth; no debe asumirse que todos los navegadores lo ofrecen.
-
-En todos los casos, el usuario debe iniciar la selección/emparejamiento desde una acción explícita de la interfaz.
-
-## Límites de compatibilidad
-
-- El alcance inicial cubre Bluetooth Low Energy (BLE) y perfiles estándar.
-- Bluetooth Classic y ANT+ directo no están cubiertos; ANT+ requeriría hardware/puente y un adaptador adicional.
-- Los protocolos propietarios necesitan un adaptador validado y no deben bloquear sensores estándar.
-- Se permite combinar sensores de marcas diferentes: por ejemplo pulsómetro, sensor de cadencia y rodillo de fabricantes distintos.
+Se permite combinar sensores BLE de fabricantes distintos: por ejemplo, pulsómetro, sensor de cadencia y rodillo de marcas diferentes. Bluetooth Classic, ANT+ directo y protocolos propietarios no forman parte del alcance actual.
 
 ## Normalización y procedencia
 
-Las métricas comunes son:
-- `speedKmh`
-- `cadenceRpm`
-- `heartRateBpm`
-- `powerWatts`
+Las métricas comunes son `speedKmh`, `cadenceRpm`, `heartRateBpm` y `powerWatts`.
 
 Cada métrica conserva su procedencia:
-- `measured`: dato recibido del sensor/rodillo.
+- `measured`: dato recibido del sensor o rodillo.
 - `estimated`: valor calculado, claramente etiquetado.
 - `unavailable`: dato no disponible; nunca se rellena con un valor inventado.
 
-La sesión indoor guarda sus sensores y capacidades en almacenamiento separado. No incorpora coordenadas, tracks ni puntos GPS de rutas exteriores.
+La sesión indoor guarda sensores y capacidades en almacenamiento separado. No incorpora coordenadas, tracks ni puntos GPS de rutas exteriores.
 
-## Validación antes de declarar compatibilidad
+## Pruebas necesarias en Android real
 
-1. Detección y emparejamiento en cada plataforma.
-2. Lecturas estables durante una sesión prolongada.
-3. Desconexión, reconexión y recuperación de lecturas.
-4. Procedencia y unidades correctas.
-5. En rodillos controlables, concesión/revocación de control y respuesta real a cambios de resistencia.
+1. Abrir la preparación con Bluetooth apagado; comprobar el aviso y el botón «Activar Bluetooth».
+2. Activar Bluetooth desde el botón y buscar el rodillo FTMS.
+3. Conectar por separado el pulsómetro, sensor CSC y potenciómetro.
+4. Verificar lecturas, unidades y procedencia durante una sesión prolongada.
+5. Probar desconexión, apagado/encendido de Bluetooth y reconexión.
+6. Si el rodillo admite control, comprobar autorización, resistencia, pendiente, pérdida de permiso y respuesta real del equipo.
 
-La pantalla de preparación ya permite conectar rodillo FTMS y sensores HR/CSC/potencia independientes, iniciar, pausar, reanudar y guardar un rodaje libre en el historial indoor. Quedan pendientes el cockpit definitivo con recorridos virtuales y desnivel simulado, y las pruebas físicas de compatibilidad/control en cada plataforma.
+La compilación y los tests automatizados no sustituyen estas pruebas físicas.

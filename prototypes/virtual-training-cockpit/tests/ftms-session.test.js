@@ -9,6 +9,8 @@ function adapter(overrides = {}) {
     return {
         events,
         async init() { events.init = (events.init || 0) + 1; },
+        async isEnabled() { return events.bluetoothEnabled !== false; },
+        async requestEnable() { events.requestEnable = (events.requestEnable || 0) + 1; events.bluetoothEnabled = true; },
         async pickFitnessMachine() {
             events.pick = (events.pick || 0) + 1;
             return { deviceId: 'indoor-1', name: 'Trainer' };
@@ -244,4 +246,40 @@ test('does not request FTMS control when neither resistance nor simulation is su
     await session.prepare();
     await session.connect();
     await assert.rejects(session.requestControl(), /no anuncia control/);
+});
+
+
+test('reports Bluetooth radio disabled and requests Android activation only after user action', async () => {
+    const ble = adapter({
+        async isEnabled() { return ble.events.bluetoothEnabled === true; },
+        async requestEnable() {
+            ble.events.requestEnable = (ble.events.requestEnable || 0) + 1;
+            ble.events.bluetoothEnabled = true;
+        }
+    });
+    ble.events.bluetoothEnabled = false;
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    assert.equal(session.snapshot().bluetoothEnabled, false);
+    await assert.rejects(session.connect(), /Bluetooth está apagado/);
+    assert.equal(ble.events.pick, undefined);
+
+    await session.enableBluetooth();
+    assert.equal(ble.events.requestEnable, 1);
+    assert.equal(session.snapshot().bluetoothEnabled, true);
+    const connected = await session.connect();
+    assert.equal(connected.status, 'connected');
+    assert.equal(ble.events.pick, 1);
+});
+
+test('keeps Bluetooth-off state when Android does not enable the radio', async () => {
+    const ble = adapter({
+        async isEnabled() { return false; },
+        async requestEnable() {}
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    await assert.rejects(session.enableBluetooth(), /continúa apagado/);
+    assert.equal(session.snapshot().bluetoothEnabled, false);
+    assert.equal(session.snapshot().bluetoothBusy, false);
 });
