@@ -1123,6 +1123,10 @@ function setOfflineProgress(done, total, errors, stats = null) {
     const storage = stats ? ` · ${formatOfflineBytes(stats.bytes)} / ${formatOfflineBytes(OFFLINE_BYTE_LIMIT)}` : '';
     $('offline-progress-text').textContent = `${done.toLocaleString('es-ES')} / ${total.toLocaleString('es-ES')} teselas (${pct}%)${errors ? ` · ${errors} errores` : ''}${storage}`;
 }
+function shouldAutoDownloadRoutingGraph(tileDownload) {
+    return Boolean(tileDownload && tileDownload.started && !tileDownload.cancelled);
+}
+
 async function downloadRegionOffline() {
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
@@ -1134,17 +1138,17 @@ async function downloadRegionOffline() {
     try { tiles = regionTiles(region, maxZoom); }
     catch (error) { toast(error.message, 7000); return; }
     const detailName = maxZoom === 14 ? 'alto (zoom 7–14)' : 'estándar (zoom 7–13)';
-    const downloaded = await downloadTileSetOffline(
+    const tileDownload = await downloadTileSetOffline(
         tiles,
         regionName,
         detailName,
         $('btn-download-region'),
         { key: region, areas: REGION_BOUNDS[region] }
     );
-    if (downloaded && typeof downloadRoutingGraph === 'function') {
+    if (shouldAutoDownloadRoutingGraph(tileDownload) && typeof downloadRoutingGraph === 'function') {
         await downloadRoutingGraph(region, { showToast: false });
     }
-    return downloaded;
+    return tileDownload;
 }
 
 async function downloadVisibleDetailOffline() {
@@ -1160,6 +1164,7 @@ async function downloadVisibleDetailOffline() {
 async function downloadTileSetOffline(tiles, regionName, detailName, downloadButton, poiRegion = null) {
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
+    let downloadOutcome = { started: false, cancelled: false, partial: false };
     if (!tiles.length) { toast('No hay teselas en el área seleccionada.'); return; }
     if (tiles.length > MAX_TILES_PER_DOWNLOAD) {
         toast(`La selección supera el límite de ${MAX_TILES_PER_DOWNLOAD.toLocaleString('es-ES')} teselas por descarga. Elige menos detalle o una región más pequeña.`, 7000);
@@ -1196,6 +1201,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
     });
     if (!confirmed || !offlineMapsRequireAccount()) return;
     offlineDownloadRunning = true; stopOfflineDownload = false;
+    downloadOutcome = { started: true, cancelled: false, partial: false };
     let done = 0, errors = 0, budgetReached = false, quotaReached = false;
     let providerRateLimited = false;
     downloadButton.disabled = true;
@@ -1292,14 +1298,17 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
         }
         const [stored, automatic] = await Promise.all([getDownloadedIgnStats(), countAutomaticIgnTiles()]);
         if (stopOfflineDownload) {
+            downloadOutcome = { started: true, cancelled: true, partial: true };
             $('offline-progress-text').textContent += ' · Pausado';
             toast('Descarga pausada. Puedes reanudarla más tarde.');
         } else if (providerRateLimited) {
+            downloadOutcome.partial = true;
             const remaining = await countNewDownloadedTiles(tiles);
             $('offline-progress-text').textContent += ' · Límite del proveedor';
             $('offline-storage-note').textContent = `IGN respondió HTTP 429 y limitó temporalmente las solicitudes. Se guardaron ${stored.count.toLocaleString('es-ES')} teselas (${formatOfflineBytes(stored.bytes)}). Quedan ${remaining.toLocaleString('es-ES')} teselas sin guardar. Espera antes de volver a intentarlo.`;
             toast('IGN limitó temporalmente las solicitudes. Descarga detenida; inténtalo más tarde.', 8000);
         } else if (budgetReached) {
+            downloadOutcome.partial = true;
             const remaining = await countNewDownloadedTiles(tiles);
             const remainingCapacity = Math.max(0, budget.limitBytes - stored.bytes);
             const fitRemaining = stored.count ? Math.floor(remainingCapacity / (stored.bytes / stored.count)) : null;
@@ -1320,14 +1329,16 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                 $('offline-progress-text').textContent += ' · Verificación pendiente';
                 $('offline-storage-note').textContent = 'Las escrituras confirmadas se conservaron, pero no se pudo verificar cuántas teselas quedan pendientes.';
                 toast('Descarga guardada, pero no se pudo verificar si quedan teselas pendientes', 7000);
-                return false;
+                downloadOutcome.partial = true;
+                return downloadOutcome;
             }
             if (remaining > 0) {
                 setOfflineProgress(done, tiles.length, errors, stored);
                 $('offline-progress-text').textContent += ' · Teselas pendientes';
                 $('offline-storage-note').textContent = `Proceso terminado parcialmente. Quedan ${remaining.toLocaleString('es-ES')} teselas de esta selección sin guardar. Repite la descarga para completar el mapa.`;
                 toast(`Mapa parcialmente guardado: quedan ${remaining.toLocaleString('es-ES')} teselas`, 7000);
-                return false;
+                downloadOutcome.partial = true;
+                return downloadOutcome;
             }
             setOfflineProgress(done, tiles.length, errors, stored);
             $('offline-storage-note').textContent = `Proceso terminado. Teselas IGN descargadas: ${stored.count.toLocaleString('es-ES')} (${formatOfflineBytes(stored.bytes)} de ${formatOfflineBytes(MAX_DOWNLOADED_IGN_BYTES)}); caché IGN automática: ${automatic.toLocaleString('es-ES')}. La caché persistente de estilos online está desactivada; cualquier tesela online antigua permanece inactiva y se elimina con «Borrar mapas». Los datos guardados consumen cuota del dispositivo. Los errores se pueden reintentar volviendo a pulsar descargar.`;
@@ -1349,9 +1360,10 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                     toast(stopOfflineDownload ? 'Descarga de puntos cancelada; mapa conservado.' : 'Mapa guardado; no se pudieron descargar los puntos de interés.', 7000);
                 }
             }
-            return errors === 0;
+            downloadOutcome.partial = errors > 0;
         }
     } catch (e) {
+        if (downloadOutcome.started) downloadOutcome.partial = true;
         console.error(e);
         $('offline-storage-note').textContent = 'No se pudo iniciar el almacenamiento offline: ' + (e.message || e);
         toast('No se pudo iniciar la descarga de mapas', 5000);
@@ -1359,6 +1371,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
         offlineDownloadRunning = false;
         downloadButton.disabled = false;
     }
+    return downloadOutcome;
 }
 function updateOfflineEstimateUI() {
     const regionSelect = $('offline-region');
@@ -1501,6 +1514,7 @@ if (typeof module !== 'undefined' && module.exports) {
         MAP_TILE_FETCH_TIMEOUT_MS,
         formatOnlineTileCacheStatus,
         isTileProviderRateLimit,
+        shouldAutoDownloadRoutingGraph,
         ignTileUrl,
         tileKey,
         onlineTileKey,
