@@ -1,6 +1,10 @@
 // Sensores Bluetooth LE estándar para el APK.
 // Se empaqueta con esbuild (scripts/prepare-web.js) en www/lib/ble.js y expone window.MtbBle.
 import { BleClient } from '@capacitor-community/bluetooth-le';
+import '../prototypes/virtual-training-cockpit/sensor-protocols.js';
+
+const IndoorProtocols = globalThis.SendaIndoorProtocols;
+const FTMS = IndoorProtocols.UUIDS;
 
 const HR_SERVICE = '0000180d-0000-1000-8000-00805f9b34fb';
 const HR_CHAR = '00002a37-0000-1000-8000-00805f9b34fb';
@@ -9,6 +13,86 @@ const CSC_CHAR = '00002a5b-0000-1000-8000-00805f9b34fb';
 const CYCLING_POWER_SERVICE = '00001818-0000-1000-8000-00805f9b34fb';
 const CYCLING_POWER_CHAR = '00002a63-0000-1000-8000-00805f9b34fb';
 const deviceSessions = new Map();
+const fitnessMachineSessions = new Map();
+
+function canonicalUuid(value) {
+  const uuid = String(value || '').toLowerCase().replace(/^0x/, '');
+  if (/^[0-9a-f]{4}$/.test(uuid)) return `0000${uuid}-0000-1000-8000-00805f9b34fb`;
+  return uuid;
+}
+
+function getService(services, uuid) {
+  const expected = canonicalUuid(uuid);
+  return (services || []).find(service => canonicalUuid(service.uuid) === expected) || null;
+}
+
+function getCharacteristic(service, uuid) {
+  const expected = canonicalUuid(uuid);
+  return service && Array.isArray(service.characteristics)
+    ? service.characteristics.find(characteristic => canonicalUuid(characteristic.uuid) === expected) || null
+    : null;
+}
+
+function ftmsResultMessage(code) {
+  return ({
+    0x02: 'El rodillo no admite esta operación.',
+    0x03: 'El nivel de resistencia está fuera de los parámetros aceptados.',
+    0x04: 'El rodillo no ha podido aplicar el cambio.',
+    0x05: 'El control del rodillo no está permitido en este momento.'
+  })[code] || `El rodillo ha rechazado el comando FTMS (código ${code}).`;
+}
+
+function rejectPendingFitnessMachine(state, error) {
+  if (!state || !state.pending) return;
+  const pending = state.pending;
+  state.pending = null;
+  clearTimeout(pending.timer);
+  pending.reject(error);
+}
+
+function onFitnessMachineControlValue(state, value) {
+  if (!state.pending || state.disconnected) return;
+  let response;
+  try {
+    response = IndoorProtocols.decodeFitnessMachineControlPointResponse(value);
+  } catch (error) {
+    return;
+  }
+  if (response.requestOpcode !== state.pending.opcode) return;
+  const pending = state.pending;
+  state.pending = null;
+  clearTimeout(pending.timer);
+  pending.resolve(response);
+}
+
+async function sendFitnessMachineCommand(state, command, opcode, timeoutMs = 7000) {
+  if (state.disconnected) throw new Error('El rodillo se ha desconectado.');
+  if (state.pending) throw new Error('El rodillo ya está procesando otro comando.');
+  const responsePromise = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (state.pending && state.pending.opcode === opcode) {
+        state.pending = null;
+        reject(new Error('El rodillo no ha confirmado el comando FTMS.'));
+      }
+    }, timeoutMs);
+    state.pending = { opcode, resolve, reject, timer };
+  });
+  try {
+    await BleClient.write(
+      state.deviceId,
+      FTMS.FITNESS_MACHINE,
+      FTMS.FITNESS_MACHINE_CONTROL_POINT,
+      command,
+      { timeout: timeoutMs }
+    );
+  } catch (error) {
+    rejectPendingFitnessMachine(state, error);
+    throw error;
+  }
+  const response = await responsePromise;
+  if (response.resultCode !== 0x01) throw new Error(ftmsResultMessage(response.resultCode));
+  return response;
+}
 
 function channelKey(service, characteristic) {
   return `${service}|${characteristic}`;
@@ -83,7 +167,219 @@ window.MtbBle = {
     return BleClient.isEnabled();
   },
 
-  // Muestra el selector nativo con los pulsómetros cercanos
+  // Selección y sesión FTMS separada, compartiendo el gestor de conexiones BLE.
+  pickFitnessMachine() {
+    return BleClient.requestDevice({ services: [FTMS.FITNESS_MACHINE] });
+  },
+
+  async connectFitnessMachine(device, onData, onDisconnect, options = {}) {
+    const deviceId = device && (device.deviceId || device.id);
+    if (!deviceId) throw new TypeError('Falta el identificador del rodillo.');
+    if (fitnessMachineSessions.has(deviceId)) {
+      throw new Error('Este rodillo ya está conectado al entrenamiento virtual.');
+    }
+
+    const state = {
+      deviceId,
+      deviceName: device.name || 'Rodillo indoor',
+      dataSubscription: null,
+      controlSubscription: null,
+      resistanceRange: null,
+      features: null,
+      controlAvailable: false,
+      controlGranted: false,
+      controlReason: 'El rodillo no ha anunciado control de resistencia.',
+      pending: null,
+      disconnected: false
+    };
+    fitnessMachineSessions.set(deviceId, state);
+
+    const handleDisconnect = () => {
+      if (state.disconnected) return;
+      state.disconnected = true;
+      state.controlGranted = false;
+      rejectPendingFitnessMachine(state, new Error('El rodillo se ha desconectado.'));
+      if (fitnessMachineSessions.get(deviceId) === state) fitnessMachineSessions.delete(deviceId);
+      if (typeof onDisconnect === 'function') onDisconnect(deviceId);
+    };
+
+    try {
+      state.dataSubscription = await this.connectCharacteristic(
+        deviceId,
+        FTMS.FITNESS_MACHINE,
+        FTMS.INDOOR_BIKE_DATA,
+        value => {
+          try {
+            const reading = IndoorProtocols.decodeIndoorBikeData(value);
+            if (typeof onData === 'function') onData({ ...reading, source: 'measured', deviceName: state.deviceName });
+          } catch (error) {
+            if (typeof options.onProtocolError === 'function') options.onProtocolError(error);
+          }
+        },
+        handleDisconnect,
+        options
+      );
+
+      const services = await BleClient.getServices(deviceId);
+      if (state.disconnected) throw new Error('El rodillo se ha desconectado durante la detección.');
+      const service = getService(services, FTMS.FITNESS_MACHINE);
+      if (!service) throw new Error('El dispositivo no expone el servicio FTMS.');
+      const dataCharacteristic = getCharacteristic(service, FTMS.INDOOR_BIKE_DATA);
+      if (!dataCharacteristic || !(dataCharacteristic.properties?.notify || dataCharacteristic.properties?.indicate)) {
+        throw new Error('El rodillo no permite recibir datos Indoor Bike Data.');
+      }
+
+      const featureCharacteristic = getCharacteristic(service, FTMS.FITNESS_MACHINE_FEATURE);
+      if (featureCharacteristic?.properties?.read) {
+        try {
+          state.features = IndoorProtocols.decodeFitnessMachineFeature(
+            await BleClient.read(deviceId, FTMS.FITNESS_MACHINE, FTMS.FITNESS_MACHINE_FEATURE)
+          );
+        } catch (error) {
+          state.controlReason = 'No se pudieron leer las funciones FTMS del rodillo.';
+        }
+      } else {
+        state.controlReason = 'El rodillo no permite leer Fitness Machine Feature.';
+      }
+
+      const rangeCharacteristic = getCharacteristic(service, FTMS.SUPPORTED_RESISTANCE_LEVEL_RANGE);
+      if (rangeCharacteristic?.properties?.read) {
+        try {
+          state.resistanceRange = IndoorProtocols.decodeSupportedResistanceRange(
+            await BleClient.read(deviceId, FTMS.FITNESS_MACHINE, FTMS.SUPPORTED_RESISTANCE_LEVEL_RANGE)
+          );
+        } catch (error) {
+          state.controlReason = 'El rango de resistencia no está disponible o no es válido.';
+        }
+      } else {
+        state.controlReason = 'El rodillo no publica un rango de resistencia verificable.';
+      }
+
+      const controlCharacteristic = getCharacteristic(service, FTMS.FITNESS_MACHINE_CONTROL_POINT);
+      const canWriteControl = Boolean(controlCharacteristic?.properties?.write);
+      const canIndicateControl = Boolean(controlCharacteristic?.properties?.indicate);
+      if (canWriteControl && canIndicateControl) {
+        state.controlSubscription = await this.connectCharacteristic(
+          deviceId,
+          FTMS.FITNESS_MACHINE,
+          FTMS.FITNESS_MACHINE_CONTROL_POINT,
+          value => onFitnessMachineControlValue(state, value),
+          () => {},
+          options
+        );
+      }
+
+      const supportsResistanceTarget = Boolean(state.features?.resistanceTargetSettingSupported);
+      state.controlAvailable = Boolean(
+        supportsResistanceTarget && state.resistanceRange && canWriteControl
+        && canIndicateControl && state.controlSubscription
+      );
+      if (state.controlAvailable) {
+        state.controlReason = '';
+      } else if (!supportsResistanceTarget) {
+        state.controlReason = 'El rodillo no declara compatibilidad con ajuste de resistencia.';
+      } else if (!canWriteControl || !canIndicateControl) {
+        state.controlReason = 'El punto de control FTMS no permite escribir y confirmar comandos.';
+      } else if (!state.resistanceRange) {
+        state.controlReason = 'No hay un rango de resistencia válido para limitar los cambios.';
+      }
+
+      return {
+        deviceId,
+        deviceName: state.deviceName,
+        services: [service.uuid],
+        indoorBikeData: true,
+        features: state.features,
+        resistanceRange: state.resistanceRange,
+        controlAvailable: state.controlAvailable,
+        controlGranted: false,
+        controlReason: state.controlReason
+      };
+    } catch (error) {
+      rejectPendingFitnessMachine(state, error);
+      if (state.controlSubscription) {
+        try {
+          await this.disconnectCharacteristic(
+            deviceId, FTMS.FITNESS_MACHINE, FTMS.FITNESS_MACHINE_CONTROL_POINT, state.controlSubscription
+          );
+        } catch (closeError) {}
+      }
+      if (state.dataSubscription) {
+        try {
+          await this.disconnectCharacteristic(
+            deviceId, FTMS.FITNESS_MACHINE, FTMS.INDOOR_BIKE_DATA, state.dataSubscription
+          );
+        } catch (closeError) {}
+      }
+      if (fitnessMachineSessions.get(deviceId) === state) fitnessMachineSessions.delete(deviceId);
+      throw error;
+    }
+  },
+
+  async requestFitnessMachineControl(deviceId) {
+    const state = fitnessMachineSessions.get(deviceId);
+    if (!state || state.disconnected) throw new Error('No hay un rodillo FTMS conectado.');
+    if (!state.controlAvailable) throw new Error(state.controlReason || 'El control de resistencia no está disponible.');
+    if (state.controlGranted) return { controlGranted: true };
+    const response = await sendFitnessMachineCommand(
+      state,
+      IndoorProtocols.encodeFitnessMachineControlPoint(0x00),
+      0x00
+    );
+    state.controlGranted = true;
+    return { controlGranted: true, response };
+  },
+
+  async setFitnessMachineResistance(deviceId, level) {
+    const state = fitnessMachineSessions.get(deviceId);
+    if (!state || state.disconnected) throw new Error('No hay un rodillo FTMS conectado.');
+    if (!state.controlAvailable) throw new Error(state.controlReason || 'El control de resistencia no está disponible.');
+    if (!state.controlGranted) throw new Error('Primero debes solicitar el control del rodillo.');
+    if (typeof level !== 'number' || !Number.isFinite(level)) throw new TypeError('Nivel de resistencia no válido.');
+
+    const range = state.resistanceRange;
+    const raw = Math.round(level * 10);
+    const min = Math.round(range.min * 10);
+    const max = Math.round(range.max * 10);
+    const increment = Math.round(range.increment * 10);
+    if (raw < min || raw > max || increment <= 0 || (raw - min) % increment !== 0) {
+      throw new RangeError(`La resistencia debe estar entre ${range.min} y ${range.max}, en pasos de ${range.increment}.`);
+    }
+    const response = await sendFitnessMachineCommand(
+      state,
+      IndoorProtocols.encodeSetTargetResistanceLevel(level),
+      0x04
+    );
+    return { applied: true, level, response };
+  },
+
+  async disconnectFitnessMachine(deviceId) {
+    const state = fitnessMachineSessions.get(deviceId);
+    if (!state) return false;
+    state.disconnected = true;
+    state.controlGranted = false;
+    rejectPendingFitnessMachine(state, new Error('Sesión FTMS cerrada.'));
+    fitnessMachineSessions.delete(deviceId);
+    const failures = [];
+    if (state.controlSubscription) {
+      try {
+        await this.disconnectCharacteristic(
+          deviceId, FTMS.FITNESS_MACHINE, FTMS.FITNESS_MACHINE_CONTROL_POINT, state.controlSubscription
+        );
+      } catch (error) { failures.push(error); }
+    }
+    if (state.dataSubscription) {
+      try {
+        await this.disconnectCharacteristic(
+          deviceId, FTMS.FITNESS_MACHINE, FTMS.INDOOR_BIKE_DATA, state.dataSubscription
+        );
+      } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw failures[0];
+    return true;
+  },
+
+  // Muestra el selector Bluetooth para un sensor BLE estándar.
   pick(services = [HR_SERVICE]) {
     return BleClient.requestDevice({ services });
   },
