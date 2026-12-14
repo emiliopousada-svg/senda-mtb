@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble.js'), 'utf
     .replace("import { BleClient } from '@capacitor-community/bluetooth-le';", '')
     .replace("import '../prototypes/virtual-training-cockpit/sensor-protocols.js';", '');
 
-function bleContext() {
+function bleContext({ timer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout } = {}) {
     const calls = [];
     const context = vm.createContext({
         BleClient: {
@@ -25,6 +25,8 @@ function bleContext() {
             async requestDevice() { throw new Error('requestDevice not mocked'); }
         },
         SendaIndoorProtocols: require('../prototypes/virtual-training-cockpit/sensor-protocols.js'),
+        setTimeout: timer,
+        clearTimeout: clearTimer,
         window: {}
     });
     vm.runInContext(source, context);
@@ -378,4 +380,33 @@ test('FTMS indoor bike simulation can control grade without resistance range sup
         [0x11, 0, 0, 13, 2, 40, 51]
     ]);
     await ble.disconnectFitnessMachine('simulation-only-trainer');
+});
+
+
+test('FTMS control is locked until reconnect after a missing response', async () => {
+    const { ble, client } = bleContext({
+        timer: callback => globalThis.setTimeout(callback, 0)
+    });
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    client.startNotifications = async () => {};
+    client.getServices = async () => [{
+        uuid: protocol.UUIDS.FITNESS_MACHINE,
+        characteristics: [
+            { uuid: protocol.UUIDS.INDOOR_BIKE_DATA, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
+            { uuid: protocol.UUIDS.SUPPORTED_RESISTANCE_LEVEL_RANGE, properties: { read: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_STATUS, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
+        ]
+    }];
+    client.read = async (_id, _service, characteristic) => characteristic === protocol.UUIDS.FITNESS_MACHINE_FEATURE
+        ? new DataView(Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0]).buffer)
+        : new DataView(Uint8Array.from([0x0A, 0, 0x64, 0, 0x0A, 0]).buffer);
+    client.write = async () => {};
+
+    const result = await ble.connectFitnessMachine({ deviceId: 'trainer-timeout' }, () => {}, () => {});
+    assert.equal(result.controlAvailable, true);
+    await assert.rejects(ble.requestFitnessMachineControl('trainer-timeout'), /reconecta/);
+    await assert.rejects(ble.requestFitnessMachineControl('trainer-timeout'), /estado incierto/);
+    await ble.disconnectFitnessMachine('trainer-timeout');
 });
