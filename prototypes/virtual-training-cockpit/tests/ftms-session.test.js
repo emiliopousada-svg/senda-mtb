@@ -168,3 +168,27 @@ test('does not restore connected state if the trainer disconnects during discove
     assert.equal(session.snapshot().status, 'disconnected');
     assert.equal(disconnects, 1);
 });
+
+
+test('waits for BLE preparation before opening the device selector', async () => {
+    let finishInit;
+    let initialized = false;
+    const ble = adapter({
+        async init() {
+            await new Promise(resolve => { finishInit = resolve; });
+            initialized = true;
+        },
+        async pickFitnessMachine() {
+            assert.equal(initialized, true);
+            return { deviceId: 'indoor-1', name: 'Trainer' };
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    const preparing = session.prepare();
+    const connecting = session.connect();
+    while (!finishInit) await new Promise(resolve => setImmediate(resolve));
+    finishInit();
+    await preparing;
+    const state = await connecting;
+    assert.equal(state.status, 'connected');
+});
