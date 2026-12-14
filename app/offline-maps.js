@@ -1308,6 +1308,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             $('offline-storage-note').textContent = `IGN respondió HTTP 429 y limitó temporalmente las solicitudes. Se guardaron ${stored.count.toLocaleString('es-ES')} teselas (${formatOfflineBytes(stored.bytes)}). Quedan ${remaining.toLocaleString('es-ES')} teselas sin guardar. Espera antes de volver a intentarlo.`;
             toast('IGN limitó temporalmente las solicitudes. Descarga detenida; inténtalo más tarde.', 8000);
         } else if (budgetReached) {
+            downloadOutcome.partial = true;
             const remaining = await countNewDownloadedTiles(tiles);
             const remainingCapacity = Math.max(0, budget.limitBytes - stored.bytes);
             const fitRemaining = stored.count ? Math.floor(remainingCapacity / (stored.bytes / stored.count)) : null;
