@@ -336,7 +336,7 @@
         elements.simulationGrade.dataset.rangeStep = String(inclineRange.increment);
       }
     }
-    const routeControlsAutomatic = workoutActive && Boolean(selectedRoute);
+    const routeControlsAutomatic = workoutActive && Boolean(selectedRoute && selectedRoute.hasElevation);
     elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
     elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
 
@@ -698,6 +698,24 @@
     if (!workoutRecorder) return;
     try {
       await workoutRecorder.finish();
+      if (session && lastRouteGradeSent !== 0) {
+        const machine = session.snapshot();
+        if (machine.simulationAvailable && machine.controlGranted && !machine.controlBusy) {
+          try {
+            await session.setSimulationGrade(0, {
+              windSpeedMps: 0,
+              rollingResistanceCoefficient: 0.004,
+              windResistanceCoefficient: 0.51
+            });
+            lastRouteGradeSent = 0;
+            lastRouteGradeSentAt = Date.now();
+          } catch (resetError) {
+            $('workout-message').className = 'workout-message error';
+            $('workout-message').textContent = 'Entrenamiento guardado. No se pudo restablecer la pendiente del rodillo: '
+              + (resetError.message || 'error FTMS');
+          }
+        }
+      }
     } catch (error) {
       $('workout-message').className = 'workout-message error';
       $('workout-message').textContent = error.message || 'No se pudo guardar el entrenamiento.';
@@ -750,11 +768,14 @@
 
   elements.applySimulationGrade.addEventListener('click', async () => {
     try {
-      await session.setSimulationGrade(Number(elements.simulationGrade.value), {
+      const grade = Number(elements.simulationGrade.value);
+      await session.setSimulationGrade(grade, {
         windSpeedMps: 0,
         rollingResistanceCoefficient: 0.004,
         windResistanceCoefficient: 0.51
       });
+      lastRouteGradeSent = grade;
+      lastRouteGradeSentAt = Date.now();
     } catch (error) {
       $('error').textContent = error.message || 'No se pudo aplicar la pendiente virtual.';
     }
