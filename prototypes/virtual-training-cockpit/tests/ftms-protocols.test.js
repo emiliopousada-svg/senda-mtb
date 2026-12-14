@@ -49,11 +49,16 @@ test('encodes request-control and resistance commands in little-endian format', 
     assert.deepEqual(Array.from(new Uint8Array(request.buffer)), [0x00]);
     const resistance = ftms.encodeSetTargetResistanceLevel(5.5);
     assert.deepEqual(Array.from(new Uint8Array(resistance.buffer)), [0x04, 0x37, 0x00]);
-    assert.throws(() => ftms.encodeSetTargetResistanceLevel(5.55), /resolución de 0,1/);
+    assert.throws(() => ftms.encodeSetTargetResistanceLevel(5.55), /pasos de 0,1/);
     assert.deepEqual(
         Array.from(new Uint8Array(ftms.encodeSetTargetResistanceLevel(-1.5).buffer)),
         [0x04, 0xF1, 0xFF]
     );
+    assert.deepEqual(
+        Array.from(new Uint8Array(ftms.encodeSetTargetResistanceLevel(5.5, 'uint8').buffer)),
+        [0x04, 0x37]
+    );
+    assert.throws(() => ftms.encodeSetTargetResistanceLevel(30, 'uint8'), /UINT8/);
 });
 
 test('encodes the six simulation parameters with standard resolution', () => {
@@ -68,7 +73,7 @@ test('encodes the six simulation parameters with standard resolution', () => {
     ]);
     assert.throws(() => ftms.encodeSetIndoorBikeSimulationParameters({
         windSpeedMps: 0, gradePercent: 0, crr: 0.03, cw: 0.51
-    }), /fuera de rango/);
+    }), /fuera del rango/);
 });
 
 test('decodes control point responses and rejects non-response packets', () => {
