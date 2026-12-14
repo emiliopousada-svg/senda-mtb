@@ -57,7 +57,7 @@ test('FTMS decodes indoor bike speed, cadence, distance, resistance and power', 
     assert.equal(decoded.speedKmh, 12.34);
     assert.equal(decoded.cadenceRpm, 45);
     assert.equal(decoded.totalDistanceM, 10000);
-    assert.equal(decoded.resistanceLevel, 5);
+    assert.equal(decoded.resistanceLevel, 50);
     assert.equal(decoded.powerWatts, 180);
 });
 
@@ -86,9 +86,9 @@ test('FTMS decodes target-setting feature flags', () => {
 });
 
 test('FTMS validates supported resistance range and increment', () => {
-    const decoded = p.decodeSupportedResistanceRange(bytes([10, 100, 10]));
+    const decoded = p.decodeSupportedResistanceRange(bytes([1, 10, 1]));
     assert.deepEqual(decoded, { min: 1, max: 10, increment: 1 });
-    assert.throws(() => p.decodeSupportedResistanceRange(bytes([100, 10, 0])), /no es válido/);
+    assert.throws(() => p.decodeSupportedResistanceRange(bytes([10, 1, 0])), /no es válido/);
     assert.throws(() => p.decodeSupportedResistanceRange(bytes([1, 10])), /incompleta/);
 });
 
@@ -106,7 +106,7 @@ test('FTMS decodes indoor bike resistance as one unsigned byte', () => {
     const decoded = p.decodeIndoorBikeData(bytes([
         0x20, 0x00, // resistance level present
         0x00, 0x00, // instantaneous speed (More Data = 0)
-        0x78
+        0x0C
     ]));
     assert.equal(decoded.resistanceLevel, 12);
 });
