@@ -315,15 +315,20 @@ test('disconnecting an indoor subscriber preserves another listener on the same 
     client.startNotifications = async (_id, _service, _characteristic, callback) => { callbacks.push(callback); };
     client.stopNotifications = async () => {};
     client.disconnect = async () => { disconnects++; };
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    const existing = await ble.connectCsc('shared-csc', () => {}, () => {});
     const first = await ble.connectIndoorSensor(
         { deviceId: 'shared-csc' }, 'speedCadence', () => {}, () => {}
     );
-    const second = await ble.connectIndoorSensor(
-        { deviceId: 'shared-csc' }, 'speedCadence', () => {}, () => {}
-    ).catch(error => error);
-    assert.ok(second instanceof Error, 'the same device/type session must not be duplicated');
-    assert.equal(disconnects, 0);
-    await ble.disconnectIndoorSensor('shared-csc', 'speedCadence');
-    assert.equal(disconnects, 1);
     assert.ok(first.subscription);
+    assert.equal(callbacks.length, 1, 'one physical notification stream is shared');
+    await ble.disconnectIndoorSensor('shared-csc', 'speedCadence');
+    assert.equal(disconnects, 0, 'the existing CSC subscriber keeps the BLE connection alive');
+    await ble.disconnectCharacteristic(
+        'shared-csc',
+        protocol.UUIDS.CYCLING_SPEED_CADENCE,
+        protocol.UUIDS.CSC_MEASUREMENT,
+        existing
+    );
+    assert.equal(disconnects, 1);
 });
