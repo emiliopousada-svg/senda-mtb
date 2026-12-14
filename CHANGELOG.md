@@ -7,6 +7,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.132] - 2026-12-14
+
 ### Mejorado
 - Las rutas outdoor reconstruyen el tiempo en movimiento/parada desde los timestamps y velocidades del track, recuperando los fixes procesados en ráfagas; intervalos mayores de 5 segundos siguen como desconocidos.
 - Las pausas GPS nativas durante una grabación pausan y conservan el borrador, muestran una franja de estado y requieren reanudación explícita.
