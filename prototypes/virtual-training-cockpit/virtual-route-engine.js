@@ -183,13 +183,14 @@
             if (partialDelta > 0) ascentM += partialDelta;
             else if (partialDelta < 0) descentM += Math.abs(partialDelta);
         }
+        const completed = distance >= route.totalDistanceM;
         return {
             distanceM: distance,
             elevationM: pointAtDistance(route, distance).elevationM,
             ascentM,
             descentM,
-            gradePercent: gradeAtDistance(route, distance, gradeWindowM),
-            completed: distance >= route.totalDistanceM
+            gradePercent: completed ? 0 : gradeAtDistance(route, distance, gradeWindowM),
+            completed
         };
     }
 
