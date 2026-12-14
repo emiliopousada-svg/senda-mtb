@@ -13,7 +13,7 @@ Este módulo contiene decodificadores puros, independientes del fabricante y de 
 - Lee Supported Resistance Level Range (0x2AD6) y valida los límites y pasos.
 - Escucha Fitness Machine Status (0x2ADA) para retirar el permiso local cuando el rodillo notifica Control Permission Lost (0xFF).
 - El Control Point (0x2AD9) requiere escritura e indicaciones. SENDA solicita control con opcode 0x00 y solo permite establecer resistencia después de recibir confirmación satisfactoria.
-- El comando Set Target Resistance Level (0x04) usa un valor SINT16 en décimas; la lectura de resistencia de Indoor Bike Data es un campo separado de un byte. No se reutiliza el formato de lectura para escribir.
+- La lectura de resistencia de Indoor Bike Data, el rango admitido y el comando Set Target Resistance Level (0x04) usan UINT8 con resolución de 0,1. El rango se convierte a unidades reales y se valida antes de enviar el comando.
 
 ## API disponible en `window.MtbBle`
 - `init()`: inicializa el adaptador BLE antes de mostrar la acción de conexión.
