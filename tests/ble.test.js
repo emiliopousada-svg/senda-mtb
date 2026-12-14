@@ -351,6 +351,7 @@ test('FTMS indoor bike simulation can control grade without resistance range sup
             { uuid: protocol.UUIDS.INDOOR_BIKE_DATA, properties: { notify: true } },
             { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
             { uuid: protocol.UUIDS.FITNESS_MACHINE_STATUS, properties: { notify: true } },
+            { uuid: protocol.UUIDS.SUPPORTED_INCLINATION_RANGE, properties: { read: true } },
             { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
         ]
     }];
@@ -417,4 +418,28 @@ test('FTMS control is locked until reconnect after a missing response', async ()
     await assert.rejects(ble.requestFitnessMachineControl('trainer-timeout'), /reconecta/);
     await assert.rejects(ble.requestFitnessMachineControl('trainer-timeout'), /estado incierto/);
     await ble.disconnectFitnessMachine('trainer-timeout');
+});
+
+
+test('FTMS does not enable virtual grade control without a readable supported inclination range', async () => {
+    const { ble, client } = bleContext();
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    client.startNotifications = async () => {};
+    client.getServices = async () => [{
+        uuid: protocol.UUIDS.FITNESS_MACHINE,
+        characteristics: [
+            { uuid: protocol.UUIDS.INDOOR_BIKE_DATA, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_STATUS, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
+        ]
+    }];
+    client.read = async () => new DataView(
+        Uint8Array.from([0, 0, 0, 0, 0, 0x20, 0, 0]).buffer
+    );
+    const result = await ble.connectFitnessMachine({ deviceId: 'no-incline-range' }, () => {}, () => {});
+    assert.equal(result.simulationAvailable, false);
+    assert.equal(result.inclinationRange, null);
+    assert.match(result.controlReason, /rango de inclinación verificable/);
+    await ble.disconnectFitnessMachine('no-incline-range');
 });
