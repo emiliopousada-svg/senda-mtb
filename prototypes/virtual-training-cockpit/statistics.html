@@ -168,9 +168,10 @@
   setText("weekly-total",fmtHours(mins)+" en el periodo");
  }
  function renderWeekly(list){
+  const bucketDays=period===7?7:period===30?7:30;
   const count=period===7?1:period===30?5:13;
-  const buckets=period===7?["7 días"]:Array.from({length:count},(_,i)=>period===30?"Sem. "+(i+1):"Sem. "+(i+1));
-  const values=buckets.map((_,i)=>list.filter(s=>period===7?true:Math.floor(s.days/7)===i).reduce((t,s)=>t+s.min,0));
+  const buckets=period===7?["7 días"]:Array.from({length:count},(_,i)=>period===30?"Sem. "+(i+1):"30d · "+(i+1));
+  const values=buckets.map((_,i)=>list.filter(s=>period===7?true:Math.floor(s.days/bucketDays)===i).reduce((t,s)=>t+s.min,0));
   const max=Math.max(1,...values);
   $("weekly-chart").innerHTML=values.map((value,i)=>'<div class="bar-col"><span class="bar-value">'+(value?num(value):"")+'</span><div class="bar '+(value?"":"dim")+'" style="--h:'+Math.max(3,100*value/max)+'%"></div><span class="bar-label">'+buckets[i]+'</span></div>').join("");
  }
