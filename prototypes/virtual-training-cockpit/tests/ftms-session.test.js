@@ -21,6 +21,7 @@ function adapter(overrides = {}) {
                 deviceId: 'indoor-1',
                 deviceName: 'Trainer',
                 controlAvailable: true,
+                simulationAvailable: true,
                 resistanceRange: { min: 1, max: 10, increment: 1 }
             };
         },
@@ -28,6 +29,10 @@ function adapter(overrides = {}) {
         async setFitnessMachineResistance(_id, level) {
             events.resistance = level;
             return { applied: true, level };
+        },
+        async setFitnessMachineSimulation(_id, parameters) {
+            events.simulation = parameters;
+            return { applied: true, gradePercent: parameters.gradePercent };
         },
         async disconnectFitnessMachine() { events.disconnect = (events.disconnect || 0) + 1; },
         ...overrides
@@ -191,4 +196,50 @@ test('waits for BLE preparation before opening the device selector', async () =>
     await preparing;
     const state = await connecting;
     assert.equal(state.status, 'connected');
+});
+
+
+test('applies virtual grade only after the trainer grants FTMS control', async () => {
+    const ble = adapter({
+        async connectFitnessMachine(_device, _onData, _onDisconnect) {
+            return {
+                deviceId: 'indoor-1',
+                deviceName: 'Simulation trainer',
+                controlAvailable: false,
+                simulationAvailable: true,
+                controlReason: 'El rodillo admite simulación de pendiente FTMS.'
+            };
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    const connected = await session.connect();
+    assert.equal(connected.simulationAvailable, true);
+    assert.equal(connected.controlAvailable, false);
+    await assert.rejects(session.setSimulationGrade(6), /Solicita primero/);
+    await session.requestControl();
+    const result = await session.setSimulationGrade(6.25, { windSpeedMps: 1 });
+    assert.equal(result.applied, true);
+    assert.deepEqual(ble.events.simulation, {
+        gradePercent: 6.25,
+        windSpeedMps: 1
+    });
+});
+
+test('does not request FTMS control when neither resistance nor simulation is supported', async () => {
+    const ble = adapter({
+        async connectFitnessMachine() {
+            return {
+                deviceId: 'indoor-1',
+                deviceName: 'Read-only trainer',
+                controlAvailable: false,
+                simulationAvailable: false,
+                controlReason: 'El rodillo no anuncia control.'
+            };
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    await session.connect();
+    await assert.rejects(session.requestControl(), /no anuncia control/);
 });
