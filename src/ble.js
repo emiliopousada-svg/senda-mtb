@@ -256,9 +256,7 @@ window.MtbBle = {
         options
       );
       if (state.disconnected) {
-        await this.disconnectCharacteristic(
-          deviceId, config.service, config.characteristic, state.subscription
-        );
+        // notifyDisconnected ya ha limpiado todos los listeners físicos de ese dispositivo.
         throw new Error('El sensor se desconectó durante la conexión.');
       }
       return {
