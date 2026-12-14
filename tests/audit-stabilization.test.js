@@ -259,11 +259,12 @@ test('cloudApi rejects empty server URL and preserves caller AbortError', async 
 
 test('BLE parseCsc and parsePower handle truncated DataViews without throwing RangeError', () => {
     const bleSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble.js'), 'utf8')
-        .replace(/^import .*$/m, 'const BleClient = {};')
+        .replace(/^import .*$/gm, '')
         .replace('window.MtbBle =', 'globalThis.MtbBle =');
     const context = vm.createContext({
         window: {},
-        globalThis: {},
+        BleClient: {},
+        globalThis: { SendaIndoorProtocols: require('../prototypes/virtual-training-cockpit/sensor-protocols.js') },
         Map,
         Set,
         Number,

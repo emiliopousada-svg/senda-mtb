@@ -1036,7 +1036,7 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
 .hero-action-buttons,.hero-connectivity-status { display:flex; align-items:center; gap:8px; }
 .hero-action-buttons { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .hero-actions { margin-top:16px; }
-@media (min-width:720px) { .hero-action-buttons { width:auto; grid-template-columns:repeat(2,200px); } }
+@media (min-width:720px) { .hero-action-buttons { width:auto; grid-template-columns:repeat(3,180px); } }
 .hero-connectivity-status { flex-wrap:wrap; }
 .hero-tools-action,.hero-cockpit-action {
     min-height:40px; display:inline-flex; align-items:center; justify-content:center; padding:0 12px;
