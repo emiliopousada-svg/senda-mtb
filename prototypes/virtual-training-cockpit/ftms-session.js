@@ -45,6 +45,7 @@
                 deviceName: null,
                 metrics: emptyMetrics(),
                 metricSources: {},
+                metricUpdatedAt: {},
                 lastReadingAt: null,
                 controlAvailable: false,
                 controlGranted: false,
@@ -91,7 +92,9 @@
             if (!reading || typeof reading !== 'object') return;
             const metrics = { ...this.state.metrics };
             const metricSources = { ...this.state.metricSources };
+            const metricUpdatedAt = { ...this.state.metricUpdatedAt };
             let changed = false;
+            const now = Date.now();
             for (const [key, range] of Object.entries(METRIC_LIMITS)) {
                 if (!Object.prototype.hasOwnProperty.call(reading, key)) continue;
                 const value = reading[key];
@@ -100,13 +103,15 @@
                 metrics[key] = value;
                 metricSources[key] = ['measured', 'estimated'].includes(reading.source)
                     ? reading.source : 'unavailable';
+                metricUpdatedAt[key] = now;
                 changed = true;
             }
             if (!changed) return;
             this.emit({
                 metrics,
                 metricSources,
-                lastReadingAt: Date.now(),
+                metricUpdatedAt,
+                lastReadingAt: now,
                 deviceName: reading.deviceName || this.state.deviceName
             });
         }
@@ -133,6 +138,7 @@
                 controlReason: 'Consultando las capacidades del rodillo.',
                 metrics: emptyMetrics(),
                 metricSources: {},
+                metricUpdatedAt: {},
                 lastReadingAt: null
             });
 
@@ -201,6 +207,7 @@
                 controlBusy: false,
                 metrics: emptyMetrics(),
                 metricSources: {},
+                metricUpdatedAt: {},
                 lastReadingAt: null,
                 controlReason: 'Rodillo desconectado. Vuelve a conectarlo para continuar.',
                 error: null
