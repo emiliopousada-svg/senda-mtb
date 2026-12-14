@@ -243,7 +243,7 @@
         if (v.byteLength !== 6) throw new RangeError('Supported Inclination Range debe contener exactamente 6 bytes.');
         const min = v.getInt16(0, true) / 10;
         const max = v.getInt16(2, true) / 10;
-        const increment = v.getUint16(4, true) / 10;
+        const increment = v.getInt16(4, true) / 10;
         if (min > max || increment <= 0) {
             throw new RangeError('El rango de inclinación FTMS no es válido.');
         }
@@ -275,10 +275,9 @@
         return new DataView(Uint8Array.from([opcode, ...parameters]).buffer);
     }
 
-    // FTMS Set Target Resistance Level: UINT8, unitless, 0.1 resolution.
-    // ESR11 FTMS correction: Set Target Resistance uses SINT16 at 0.1 resolution.
-    // FTMS Set Target Resistance Level: UINT8, unitless, 0.1 resolution.
-    function encodeSetTargetResistanceLevel(level) {
+    // Errata E8991: SINT16 en décimas es el formato por defecto.
+    // Algunos equipos antiguos implementan UINT8; solo se activa explícitamente.
+    function encodeSetTargetResistanceLevel(level, format = 'sint16') {
         if (typeof level !== 'number' || !Number.isFinite(level)) {
             throw new TypeError('La resistencia debe ser un número finito.');
         }
@@ -287,11 +286,16 @@
             throw new RangeError('La resistencia debe expresarse en pasos de 0,1.');
         }
         const raw = Math.round(scaled);
-        if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
-        const buffer = new ArrayBuffer(2);
+        if (format === 'uint8') {
+            if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango UINT8 FTMS.');
+            return new DataView(Uint8Array.from([0x04, raw]).buffer);
+        }
+        if (format !== 'sint16') throw new TypeError('Formato de resistencia FTMS no compatible.');
+        if (raw < -32768 || raw > 32767) throw new RangeError('Resistencia fuera del rango SINT16 FTMS.');
+        const buffer = new ArrayBuffer(3);
         const view = new DataView(buffer);
         view.setUint8(0, 0x04);
-        view.setUint8(1, raw);
+        view.setInt16(1, raw, true);
         return view;
     }
 
