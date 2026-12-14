@@ -1363,7 +1363,10 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             downloadOutcome.partial = errors > 0;
         }
     } catch (e) {
-        if (downloadOutcome.started) downloadOutcome.partial = true;
+        if (downloadOutcome.started) {
+            downloadOutcome.partial = true;
+            downloadOutcome.cancelled = stopOfflineDownload;
+        }
         console.error(e);
         $('offline-storage-note').textContent = 'No se pudo iniciar el almacenamiento offline: ' + (e.message || e);
         toast('No se pudo iniciar la descarga de mapas', 5000);

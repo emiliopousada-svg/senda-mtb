@@ -7,6 +7,20 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.134] - 2026-12-14
+
+### Añadido
+- Integra Virtual Indoor con conexión de sensores BLE, entrenamientos en rutas GPX, grabación de sesiones y estadísticas propias.
+
+### Mejorado
+- La descarga regional de mapas intenta instalar también el grafo de routing aunque la descarga de teselas sea parcial, salvo cancelación manual.
+
+### Corregido
+- Si falla la finalización de una descarga de mapas pausada, se conserva su estado de cancelación y no se inicia la descarga del grafo.
+
+### Validación
+- 1.276 pruebas JavaScript, smoke test offline del navegador, compilación web/Capacitor y `assembleDebug` completados correctamente.
+
 ## [0.2.133] - 2026-12-14
 
 ### Corregido

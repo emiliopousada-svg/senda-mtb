@@ -812,3 +812,58 @@ test('regional routing graph download is allowed after partial map tile attempts
     assert.equal(shouldAutoDownloadRoutingGraph({ started: true, cancelled: true, partial: true }), false);
     assert.equal(shouldAutoDownloadRoutingGraph({ started: false, cancelled: false }), false);
 });
+
+test('a paused map download remains cancelled when final stats fail', async () => {
+    let context;
+    let statsReads = 0;
+    const source = offlineMapsSource;
+    const start = source.indexOf('async function downloadTileSetOffline(');
+    const end = source.indexOf('\nfunction updateOfflineEstimateUI()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    context = vm.createContext({
+        offlineMapsRequireAccount: () => true,
+        offlineDownloadRunning: false,
+        stopOfflineDownload: false,
+        MAX_TILES_PER_DOWNLOAD: 10,
+        MAX_DOWNLOADED_IGN_TILES: 100,
+        MAX_DOWNLOADED_IGN_BYTES: 1024,
+        OFFLINE_TILE_BATCH_SIZE: 10,
+        async getDownloadedIgnStats() {
+            statsReads++;
+            if (statsReads > 1) throw new Error('final stats unavailable');
+            return { count: 0, bytes: 0 };
+        },
+        async countNewDownloadedTiles() { return 1; },
+        async downloadedIgnBudget() { return { availableBytes: 1024, limitBytes: 1024, note: '' }; },
+        formatOfflineBytes: value => String(value),
+        modal: async () => true,
+        toast() {},
+        setOfflineProgress() {},
+        async openOfflineDb() {},
+        async readOfflineTileBatch(batch) {
+            context.stopOfflineDownload = true;
+            return batch.map(tile => ({ tile, downloadedBlob: { size: 1 }, automaticBlob: null }));
+        },
+        async countAutomaticIgnTiles() { return 0; },
+        $: () => ({ textContent: '' }),
+        console: { error() {}, warn() {} }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    const button = { disabled: false };
+    const result = await context.downloadTileSetOffline(
+        [{ z: 1, x: 1, y: 1 }],
+        'Galicia',
+        'estándar',
+        button
+    );
+
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+        started: true,
+        cancelled: true,
+        partial: true
+    });
+    assert.equal(shouldAutoDownloadRoutingGraph(result), false);
+    assert.equal(button.disabled, false);
+});
