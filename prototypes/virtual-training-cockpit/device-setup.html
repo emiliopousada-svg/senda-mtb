@@ -117,7 +117,7 @@
           <input type="range" id="simulation-grade" min="-20" max="20" step="0.1" value="0" disabled aria-label="Pendiente virtual en porcentaje">
           <output class="range-value" id="simulation-grade-value" for="simulation-grade">0,00 %</output>
         </div>
-        <div class="range-meta"><span>−20 % · bajada</span><span>+20 % · subida</span></div>
+        <div class="range-meta"><span id="simulation-grade-min">Límite inferior</span><span id="simulation-grade-max">Límite superior</span></div>
         <button class="btn" type="button" id="apply-simulation-grade" disabled>Aplicar pendiente</button>
       </div>
     </div>
@@ -320,6 +320,8 @@
       elements.simulationGrade.min = String(inclineRange.min);
       elements.simulationGrade.max = String(inclineRange.max);
       elements.simulationGrade.step = String(inclineRange.increment);
+      $('simulation-grade-min').textContent = 'Mín. ' + inclineRange.min + ' %';
+      $('simulation-grade-max').textContent = 'Máx. ' + inclineRange.max + ' %';
       if (elements.simulationGrade.dataset.rangeMin !== String(inclineRange.min)
         || elements.simulationGrade.dataset.rangeMax !== String(inclineRange.max)
         || elements.simulationGrade.dataset.rangeStep !== String(inclineRange.increment)) {
