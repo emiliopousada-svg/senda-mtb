@@ -25,7 +25,7 @@ El adaptador del entrenamiento virtual:
 - Lee Fitness Machine Feature (0x2ACC) para conocer los objetivos que declara admitir el rodillo.
 - Lee Supported Resistance Level Range (0x2AD6), cuando se expone, para validar límites e incrementos.
 - Comprueba que Fitness Machine Control Point (0x2AD9) permita escribir y recibir indicaciones.
-- Detecta si el bit 13 de Target Setting Features anuncia Indoor Bike Simulation Parameters. En ese caso puede enviar viento, pendiente, resistencia a la rodadura y coeficiente aerodinámico mediante el comando FTMS 0x11.
+- Detecta si el bit 13 de Target Setting Features anuncia Indoor Bike Simulation Parameters y lee Supported Inclination Range (0x2AD5). El ajuste de pendiente solo se habilita con un rango de inclinación verificable; cada orden se limita a ese mínimo, máximo e incremento. Entonces puede enviar viento, pendiente, resistencia a la rodadura y coeficiente aerodinámico mediante el comando FTMS 0x11.
 - Escucha Fitness Machine Status (0x2ADA). Una notificación Control Permission Lost (0xFF) revoca inmediatamente el permiso local.
 - Solicita el control mediante Request Control (0x00). No envía el objetivo de resistencia (0x04) hasta recibir una respuesta satisfactoria.
 - La resistencia de telemetría se recibe como un UINT8 de un byte (nivel informado). El rango admitido contiene tres UINT8: mínimo, máximo e incremento. El comando de objetivo usa un UINT8 en décimas (resolución 0,1), por lo que SENDA convierte el objetivo y lo valida contra el rango antes de escribirlo.
