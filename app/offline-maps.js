@@ -1138,17 +1138,17 @@ async function downloadRegionOffline() {
     try { tiles = regionTiles(region, maxZoom); }
     catch (error) { toast(error.message, 7000); return; }
     const detailName = maxZoom === 14 ? 'alto (zoom 7–14)' : 'estándar (zoom 7–13)';
-    const downloaded = await downloadTileSetOffline(
+    const tileDownload = await downloadTileSetOffline(
         tiles,
         regionName,
         detailName,
         $('btn-download-region'),
         { key: region, areas: REGION_BOUNDS[region] }
     );
-    if (downloaded && typeof downloadRoutingGraph === 'function') {
+    if (shouldAutoDownloadRoutingGraph(tileDownload) && typeof downloadRoutingGraph === 'function') {
         await downloadRoutingGraph(region, { showToast: false });
     }
-    return downloaded;
+    return tileDownload;
 }
 
 async function downloadVisibleDetailOffline() {
