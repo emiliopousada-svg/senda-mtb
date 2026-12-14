@@ -386,7 +386,7 @@ test('control center contains recording, sensor, map and miscellaneous settings 
     );
     assert.match(mapsWorkspace, /Cartografía del mapa[\s\S]*id="map-style-select"/);
     assert.match(mapsWorkspace, /id="offline-panel"[\s\S]*Mapas sin conexión/);
-    assert.match(mapsWorkspace, /teselas descargadas guardan solo cartografía[\s\S]*no incluyen la red de caminos/);
+    assert.match(mapsWorkspace, /teselas descargadas guardan la cartografía[\s\S]*instala o actualiza automáticamente el grafo de caminos/);
     assert.match(mapsWorkspace, /guía geométrica[\s\S]*avisos de desvío continúan/);
     assert.match(mapsWorkspace, /origen y el punto de reincorporación[\s\S]*misma región descargada/);
     assert.match(mapsWorkspace, /descarga requiere cuenta y conexión[\s\S]*vuelve a abrir la app/);
