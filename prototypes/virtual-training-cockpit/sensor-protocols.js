@@ -276,6 +276,7 @@
     }
 
     // FTMS Set Target Resistance Level: UINT8, unitless, 0.1 resolution.
+    // ESR11 FTMS correction: Set Target Resistance uses SINT16 at 0.1 resolution.
     function encodeSetTargetResistanceLevel(level) {
         if (typeof level !== 'number' || !Number.isFinite(level)) {
             throw new TypeError('La resistencia debe ser un número finito.');
@@ -285,11 +286,11 @@
             throw new RangeError('La resistencia debe expresarse en pasos de 0,1.');
         }
         const raw = Math.round(scaled);
-        if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
-        const buffer = new ArrayBuffer(2);
+        if (raw < -32768 || raw > 32767) throw new RangeError('Resistencia fuera del rango SINT16 FTMS.');
+        const buffer = new ArrayBuffer(3);
         const view = new DataView(buffer);
         view.setUint8(0, 0x04);
-        view.setUint8(1, raw);
+        view.setInt16(1, raw, true);
         return view;
     }
 
