@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const p = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+const p = require('../sensor-protocols.js');
 
 function bytes(values) { return Uint8Array.from(values).buffer; }
 
@@ -41,4 +41,38 @@ test('rejects truncated or malformed BLE frames', () => {
     assert.throws(() => p.decodeHeartRate(bytes([0])), /incompleta/);
     assert.throws(() => p.decodeCyclingSpeedCadence(bytes([2, 1])), /incompleta/);
     assert.throws(() => p.decodeCyclingPower(bytes([0, 0, 1])), /incompleta/);
+});
+
+
+test('FTMS decodes indoor bike speed, cadence, distance, resistance and power', () => {
+    // Flags: speed, cadence, distance, resistance and instantaneous power.
+    const decoded = p.decodeIndoorBikeData(bytes([
+        0x74, 0x00,
+        0xD2, 0x04,       // 12.34 km/h
+        0x5A, 0x00,       // 45 rpm
+        0x10, 0x27, 0x00, // 10000 m
+        0xF6, 0xFF,       // -1.0 resistance level
+        0xB4, 0x00        // 180 W
+    ]));
+    assert.equal(decoded.speedKmh, 12.34);
+    assert.equal(decoded.cadenceRpm, 45);
+    assert.equal(decoded.totalDistanceM, 10000);
+    assert.equal(decoded.resistanceLevel, -1);
+    assert.equal(decoded.powerWatts, 180);
+});
+
+test('FTMS More Data flag omits instantaneous speed and decodes optional fields in order', () => {
+    const decoded = p.decodeIndoorBikeData(bytes([
+        0x05, 0x02, // More Data + cadence + heart rate
+        0x50, 0x00, // 40 rpm
+        0x8C        // 140 bpm
+    ]));
+    assert.equal(Object.hasOwn(decoded, 'speedKmh'), false);
+    assert.equal(decoded.cadenceRpm, 40);
+    assert.equal(decoded.heartRateBpm, 140);
+});
+
+test('FTMS rejects truncated optional fields and trailing bytes', () => {
+    assert.throws(() => p.decodeIndoorBikeData(bytes([0x40, 0x00, 0x01])), /incompleta/);
+    assert.throws(() => p.decodeIndoorBikeData(bytes([0x00, 0x00, 0x01])), /no interpretados/);
 });
