@@ -300,6 +300,184 @@
         return view;
     }
 
+    function decodeFitnessMachineFeature(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 8, 'Fitness Machine Feature');
+        if (v.byteLength !== 8) throw new RangeError('Fitness Machine Feature debe contener exactamente 8 bytes.');
+        const machineFeatures = v.getUint32(0, true);
+        const targetSettingFeatures = v.getUint32(4, true);
+        const machine = bit => (machineFeatures & (1 << bit)) !== 0;
+        const target = bit => (targetSettingFeatures & (1 << bit)) !== 0;
+        return {
+            machineFeatures,
+            targetSettingFeatures,
+            averageSpeedSupported: machine(0),
+            cadenceSupported: machine(1),
+            totalDistanceSupported: machine(2),
+            inclinationSupported: machine(3),
+            elevationGainSupported: machine(4),
+            paceSupported: machine(5),
+            stepCountSupported: machine(6),
+            resistanceLevelSupported: machine(7),
+            strideCountSupported: machine(8),
+            expendedEnergySupported: machine(9),
+            heartRateMeasurementSupported: machine(10),
+            metabolicEquivalentSupported: machine(11),
+            elapsedTimeSupported: machine(12),
+            remainingTimeSupported: machine(13),
+            powerMeasurementSupported: machine(14),
+            forceOnBeltAndPowerOutputSupported: machine(15),
+            userDataRetentionSupported: machine(16),
+            speedTargetSettingSupported: target(0),
+            inclinationTargetSettingSupported: target(1),
+            resistanceTargetSettingSupported: target(2),
+            powerTargetSettingSupported: target(3),
+            heartRateTargetSettingSupported: target(4),
+            targetedExpendedEnergyConfigurationSupported: target(5),
+            targetedStepNumberConfigurationSupported: target(6),
+            targetedStrideNumberConfigurationSupported: target(7),
+            targetedDistanceConfigurationSupported: target(8),
+            targetedTrainingTimeConfigurationSupported: target(9),
+            targetedTimeInTwoHeartRateZonesConfigurationSupported: target(10),
+            targetedTimeInThreeHeartRateZonesConfigurationSupported: target(11),
+            targetedTimeInFiveHeartRateZonesConfigurationSupported: target(12),
+            indoorBikeSimulationSupported: target(13),
+            wheelCircumferenceConfigurationSupported: target(14),
+            spinDownControlSupported: target(15),
+            targetedCadenceConfigurationSupported: target(16)
+        };
+    }
+
+    // FTMS resistance range uses SINT16/SINT16/UINT16, all at 0.1 resolution.
+    function decodeSupportedResistanceRange(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 6, 'Supported Resistance Level Range');
+        if (v.byteLength !== 6) throw new RangeError('Supported Resistance Level Range debe contener exactamente 6 bytes.');
+        const min = v.getInt16(0, true) / 10;
+        const max = v.getInt16(2, true) / 10;
+        const increment = v.getUint16(4, true) / 10;
+        if (min > max || increment <= 0) {
+            throw new RangeError('El rango de resistencia FTMS no es válido.');
+        }
+        return { min, max, increment };
+    }
+
+    function decodeFitnessMachineControlPointResponse(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 3, 'Fitness Machine Control Point Response');
+        const responseCode = v.getUint8(0);
+        if (responseCode !== 0x80) throw new RangeError('La respuesta FTMS no contiene el código 0x80.');
+        return {
+            responseCode,
+            requestOpcode: v.getUint8(1),
+            resultCode: v.getUint8(2),
+            responseParameters: Array.from({ length: Math.max(0, v.byteLength - 3) }, (_, i) => v.getUint8(i + 3))
+        };
+    }
+
+    function encodeFitnessMachineControlPoint(opcode, parameters = []) {
+        if (!Number.isInteger(opcode) || opcode < 0 || opcode > 0xFF) {
+            throw new TypeError('El opcode FTMS debe ser un entero entre 0 y 255.');
+        }
+        if (!Array.isArray(parameters) || parameters.some(value =>
+            !Number.isInteger(value) || value < 0 || value > 0xFF)) {
+            throw new TypeError('Los parámetros FTMS deben ser una lista de bytes.');
+        }
+        const buffer = new ArrayBuffer(1 + parameters.length);
+        const view = new DataView(buffer);
+        view.setUint8(0, opcode);
+        parameters.forEach((value, index) => view.setUint8(index + 1, value));
+        return view;
+    }
+
+    function encodeSetTargetResistanceLevel(level) {
+        if (typeof level !== 'number' || !Number.isFinite(level)) {
+            throw new TypeError('El nivel de resistencia debe ser un número finito.');
+        }
+        const scaled = Math.round(level * 10);
+        if (Math.abs(level * 10 - scaled) > 1e-7 || scaled < -32768 || scaled > 32767) {
+            throw new RangeError('El nivel de resistencia debe caber en FTMS con resolución de 0,1.');
+        }
+        const buffer = new ArrayBuffer(3);
+        const view = new DataView(buffer);
+        view.setUint8(0, 0x04);
+        view.setInt16(1, scaled, true);
+        return view;
+    }
+
+    function encodeSetIndoorBikeSimulationParameters(parameters = {}) {
+        const values = [
+            ['windSpeedMps', 1000, -32768, 32767],
+            ['gradePercent', 100, -32768, 32767],
+            ['crr', 10000, 0, 255],
+            ['cw', 100, 0, 255]
+        ];
+        const scaled = values.map(([key, factor, min, max]) => {
+            const value = parameters[key];
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                throw new TypeError('Falta un parámetro FTMS válido: ' + key + '.');
+            }
+            const encoded = Math.round(value * factor);
+            if (encoded < min || encoded > max) {
+                throw new RangeError('El parámetro FTMS está fuera de rango: ' + key + '.');
+            }
+            return encoded;
+        });
+        const buffer = new ArrayBuffer(7);
+        const view = new DataView(buffer);
+        view.setUint8(0, 0x11);
+        view.setInt16(1, scaled[0], true);
+        view.setInt16(3, scaled[1], true);
+        view.setUint8(5, scaled[2]);
+        view.setUint8(6, scaled[3]);
+        return view;
+    }
+
+    function decodeFitnessMachineStatus(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 1, 'Fitness Machine Status');
+        const opcode = v.getUint8(0);
+        const result = {
+            opcode,
+            controlPermissionLost: opcode === 0xFF,
+            parameters: Array.from({ length: v.byteLength - 1 }, (_, i) => v.getUint8(i + 1))
+        };
+        if (opcode === 0x02) {
+            requireBytes(v, 1, 1, 'Control Information FTMS');
+            result.controlInformation = v.getUint8(1);
+            result.action = result.controlInformation === 0x01 ? 'stopped' :
+                result.controlInformation === 0x02 ? 'paused' : 'unknown';
+        } else if (opcode === 0x03) {
+            result.action = 'stopped-by-safety-key';
+        } else if (opcode === 0x04) {
+            result.action = 'started-or-resumed';
+        } else if (opcode === 0x05) {
+            requireBytes(v, 1, 2, 'nuevo objetivo de velocidad FTMS');
+            result.targetSpeedKmh = v.getUint16(1, true) / 100;
+        } else if (opcode === 0x06) {
+            requireBytes(v, 1, 2, 'nuevo objetivo de inclinación FTMS');
+            result.targetInclinationPercent = v.getInt16(1, true) / 10;
+        } else if (opcode === 0x07) {
+            requireBytes(v, 1, 2, 'nuevo objetivo de resistencia FTMS');
+            result.targetResistanceLevel = v.getInt16(1, true) / 10;
+        } else if (opcode === 0x08) {
+            requireBytes(v, 1, 2, 'nuevo objetivo de potencia FTMS');
+            result.targetPowerWatts = v.getInt16(1, true);
+        } else if (opcode === 0x09) {
+            requireBytes(v, 1, 1, 'nuevo objetivo de pulso FTMS');
+            result.targetHeartRateBpm = v.getUint8(1);
+        } else if (opcode === 0x12) {
+            requireBytes(v, 1, 6, 'parámetros de simulación FTMS');
+            result.simulation = {
+                windSpeedMps: v.getInt16(1, true) / 1000,
+                gradePercent: v.getInt16(3, true) / 100,
+                crr: v.getUint8(5) / 10000,
+                cw: v.getUint8(6) / 100
+            };
+        }
+        return result;
+    }
+
     function capabilitiesFromServices(services) {
         const set = new Set((services || []).map(value => String(value).toLowerCase()));
         const has = short => set.has(short) || set.has(UUIDS[short]);
