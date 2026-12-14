@@ -219,7 +219,7 @@ test('FTMS telemetry stays available but resistance control is denied without ta
     const result = await ble.connectFitnessMachine({ deviceId: 'trainer-2' }, () => {}, () => {});
     assert.equal(result.indoorBikeData, true);
     assert.equal(result.controlAvailable, false);
-    await assert.rejects(ble.requestFitnessMachineControl('trainer-2'), /no declara compatibilidad/);
+    await assert.rejects(ble.requestFitnessMachineControl('trainer-2'), /no declara control de resistencia/);
     await ble.disconnectFitnessMachine('trainer-2');
 });
 
@@ -244,7 +244,7 @@ test('FTMS telemetry works but resistance control stays disabled without status 
     const result = await ble.connectFitnessMachine({ deviceId: 'trainer-3' }, () => {}, () => {});
     assert.equal(result.indoorBikeData, true);
     assert.equal(result.controlAvailable, false);
-    assert.match(result.controlReason, /avisos de pérdida del control/);
+    assert.match(result.controlReason, /avisos de estado/);
     await assert.rejects(ble.requestFitnessMachineControl('trainer-3'), /avisos de pérdida del control/);
     await ble.disconnectFitnessMachine('trainer-3');
 });
@@ -264,7 +264,7 @@ test('indoor heart-rate sensor uses the standard service and filters invalid con
 
     const device = await ble.pickIndoorSensor('heartRate');
     const connected = await ble.connectIndoorSensor(device, 'heartRate', reading => readings.push(reading), () => {});
-    assert.deepEqual(selectedServices, [protocol.UUIDS.HEART_RATE]);
+    assert.deepEqual(Array.from(selectedServices), [protocol.UUIDS.HEART_RATE]);
     assert.equal(connected.profile, 'heart-rate');
     notify(new DataView(Uint8Array.from([0, 142]).buffer));
     notify(new DataView(Uint8Array.from([0x06, 0, 0]).buffer));
