@@ -132,3 +132,29 @@ test('Cycling Power consumes complete wheel and crank revolution structures', ()
     assert.equal(decoded.cumulativeCrankRevolutions, 42);
     assert.equal(decoded.lastCrankEventTime, 1024);
 });
+
+
+test('FTMS detects Indoor Bike Simulation target setting support', () => {
+    const decoded = p.decodeFitnessMachineFeature(bytes([0, 0, 0, 0, 0, 0x20, 0, 0]));
+    assert.equal(decoded.indoorBikeSimulationSupported, true);
+});
+
+test('FTMS encodes indoor bike simulation wind, grade and resistance coefficients', () => {
+    const command = p.encodeSetIndoorBikeSimulationParameters({
+        windSpeedMps: 0,
+        gradePercent: 5.25,
+        rollingResistanceCoefficient: 0.004,
+        windResistanceCoefficient: 0.51
+    });
+    assert.deepEqual(
+        Array.from(new Uint8Array(command.buffer)),
+        [0x11, 0, 0, 13, 2, 40, 51]
+    );
+    const descent = p.encodeSetIndoorBikeSimulationParameters({ gradePercent: -7.5 });
+    assert.deepEqual(
+        Array.from(new Uint8Array(descent.buffer)),
+        [0x11, 0, 0, 0x12, 0xFD, 40, 51]
+    );
+    assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ gradePercent: 400 }), /fuera del rango/);
+    assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ rollingResistanceCoefficient: -0.1 }), /fuera del rango/);
+});
