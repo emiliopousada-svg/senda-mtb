@@ -101,3 +101,23 @@ test('validates ordered, bounded telemetry samples', () => {
         { elapsedSec: 0, powerWatts: 4000 }
     ]), /fuera de rango/);
 });
+
+
+test('preserves unavailable distance and elevation provenance for free indoor rides', () => {
+    const session = store.validateSession(validSession({
+        distanceKm: 0,
+        distanceSource: 'unavailable',
+        ascentM: 0,
+        descentM: 0,
+        elevationSource: 'unavailable',
+        metrics: {
+            speedKmh: { average: null, maximum: null, source: 'unavailable' },
+            cadenceRpm: { average: 80, maximum: 95, source: 'measured' },
+            heartRateBpm: { average: null, maximum: null, source: 'unavailable' },
+            powerWatts: { average: 190, maximum: 250, source: 'measured' }
+        }
+    }));
+    assert.equal(session.distanceSource, 'unavailable');
+    assert.equal(session.elevationSource, 'unavailable');
+    assert.equal(session.distanceKm, 0);
+});
