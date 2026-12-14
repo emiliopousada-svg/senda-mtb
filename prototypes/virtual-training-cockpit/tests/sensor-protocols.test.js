@@ -105,6 +105,7 @@ test('FTMS decodes control point responses and resistance commands', () => {
 test('FTMS decodes indoor bike resistance as one unsigned byte', () => {
     const decoded = p.decodeIndoorBikeData(bytes([
         0x20, 0x00, // resistance level present
+        0x00, 0x00, // instantaneous speed (More Data = 0)
         0x0C
     ]));
     assert.equal(decoded.resistanceLevel, 12);
