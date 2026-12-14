@@ -315,8 +315,9 @@
     $('simulation-controls').hidden = !state.controlGranted || !state.simulationAvailable;
     elements.resistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
     elements.applyResistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
-    elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy;
-    elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy;
+    const routeControlsAutomatic = workoutActive && Boolean(selectedRoute);
+    elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy || routeControlsAutomatic;
+    elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy || routeControlsAutomatic;
 
     const mode = connecting ? 'busy' : connected ? 'ready' : state.status === 'error' ? 'error' : 'idle';
     const title = connecting ? 'Buscando y conectando…'
@@ -371,6 +372,9 @@
     } else {
       delete elements.resistance.dataset.configured;
       $('control-description').textContent = state.controlReason || '';
+    }
+    if (workoutActive && selectedRoute && state.simulationAvailable) {
+      $('control-description').textContent = 'La pendiente automática de la ruta controla el rodillo durante el entrenamiento.';
     }
     $('error').textContent = state.error || '';
   }
@@ -680,6 +684,8 @@
     if (!session) return;
     $('error').textContent = '';
     try {
+      lastRouteGradeSent = null;
+      lastRouteGradeSentAt = 0;
       await session.connect();
     } catch (error) {
       $('error').textContent = error.message || 'No se pudo conectar el rodillo.';
@@ -689,6 +695,8 @@
   elements.disconnect.addEventListener('click', async () => {
     try {
       await session.disconnect();
+      lastRouteGradeSent = null;
+      lastRouteGradeSentAt = 0;
       elements.resistance.value = elements.resistance.min;
     } catch (error) {
       $('error').textContent = error.message || 'No se pudo desconectar el rodillo.';
@@ -736,7 +744,13 @@
   });
 
   try {
-    await refreshRouteLibrary();
+    try {
+      await refreshRouteLibrary();
+    } catch (routeError) {
+      $('route-info').textContent = 'La biblioteca local de rutas no está disponible: ' + (routeError.message || 'error');
+      elements.routeSelect.disabled = true;
+      elements.importRoute.disabled = true;
+    }
     const adapter = await loadBleAdapter();
     session = new window.SendaIndoorTrainer.IndoorTrainerSession(adapter, render);
     await session.prepare();
