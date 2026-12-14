@@ -41,6 +41,7 @@
       <div class="metric"><span>Cadencia</span><strong id="cadence">—<small>rpm</small></strong><em id="cadence-source">Sin lectura</em></div>
       <div class="metric"><span>Potencia</span><strong id="power">—<small>W</small></strong><em id="power-source">Sin lectura</em></div>
       <div class="metric"><span>Pulso</span><strong id="heart">—<small>lpm</small></strong><em id="heart-source">Sin lectura</em></div>
+      <div class="metric"><span>Resistencia actual</span><strong id="resistance-level">—<small>nivel</small></strong><em id="resistance-level-source">Sin lectura</em></div>
     </div>
 
     <div class="capabilities">
@@ -148,6 +149,7 @@
     metric('cadence', m.cadenceRpm, 'rpm', s.cadenceRpm);
     metric('power', m.powerWatts, 'W', s.powerWatts);
     metric('heart', m.heartRateBpm, 'lpm', s.heartRateBpm);
+    metric('resistance-level', m.resistanceLevel, 'nivel', s.resistanceLevel);
 
     if (connected && state.controlAvailable && state.resistanceRange) {
       const range = state.resistanceRange;
