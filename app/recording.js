@@ -500,12 +500,18 @@ async function prepareAppExit() {
             try { await releaseWake(); }
             catch (error) { console.warn('No se pudo liberar el bloqueo de pantalla al salir:', error); }
             if (nativeGpsRecordingSessionAvailable()) {
-                await nativeGpsLifecyclePromise;
-                await window.MtbNativeGps.pause({
-                    sessionId: recordingNativeGpsSessionId,
-                    mode: 'recording',
-                    recordWhilePaused: shouldRecordQueuedFixes
-                });
+                try {
+                    await nativeGpsLifecyclePromise;
+                    await window.MtbNativeGps.pause({
+                        sessionId: recordingNativeGpsSessionId,
+                        mode: 'recording',
+                        recordWhilePaused: shouldRecordQueuedFixes
+                    });
+                } finally {
+                    if (window.MtbNativeGps.endPauseTransition) {
+                        window.MtbNativeGps.endPauseTransition();
+                    }
+                }
             }
             if (!await saveDraft()) throw new Error('No se pudo guardar el borrador de la ruta.');
             let liveLocationRemovalFailed = false;
@@ -1070,7 +1076,15 @@ function pauseRecording(automatic = false) {
     autoPaused = automatic;
     resetCadenceDisplay();
     if (typeof resetSensorRecordingBaselines === 'function') resetSensorRecordingBaselines();
-    if (!recordingIndoor) refreshGpsMode();
+    if (!recordingIndoor) {
+        refreshGpsMode();
+        if (!automatic && followedRoute && window.MtbNativeGps
+            && window.MtbNativeGps.endPauseTransition) {
+            Promise.resolve(nativeGpsLifecyclePromise)
+                .catch(() => {})
+                .finally(() => window.MtbNativeGps.endPauseTransition());
+        }
+    }
     stopAutoPauseMonitor();
     pauseTimers();
     stopRideAdvisories();
@@ -1082,6 +1096,10 @@ function pauseRecording(automatic = false) {
                 console.warn('No se pudo pausar el GPS al detener la grabación:', error);
                 if (!(typeof recordingFinalizationPending !== 'undefined' && recordingFinalizationPending)) {
                     toast('No se pudo detener correctamente el GPS; la grabación permanece en pausa.', 7000);
+                }
+            }).finally(() => {
+                if (window.MtbNativeGps && window.MtbNativeGps.endPauseTransition) {
+                    window.MtbNativeGps.endPauseTransition();
                 }
             });
         }

@@ -45,7 +45,7 @@ class SendaLocationPlugin : Plugin() {
             return
         }
 
-        val store = SendaLocationStore(getContext())
+        val store = SendaLocationStore.getInstance(getContext())
         try {
             store.activateSession(sessionId, mode)
             val intent = Intent(getContext(), SendaLocationService::class.java).apply {
@@ -71,7 +71,7 @@ class SendaLocationPlugin : Plugin() {
             call.reject("Los datos del modo GPS no son válidos.")
             return
         }
-        val store = SendaLocationStore(getContext())
+        val store = SendaLocationStore.getInstance(getContext())
         val active = store.getActiveSession()
         if (active?.sessionId != sessionId) {
             call.reject("La sesión GPS indicada no está activa.")
@@ -99,7 +99,7 @@ class SendaLocationPlugin : Plugin() {
             call.reject("Falta el identificador de sesión GPS.")
             return
         }
-        val store = SendaLocationStore(getContext())
+        val store = SendaLocationStore.getInstance(getContext())
         val active = store.getActiveSession()
         if (active != null && active.sessionId != sessionId) {
             call.reject("La sesión GPS activa no coincide con la solicitada.")
@@ -112,8 +112,9 @@ class SendaLocationPlugin : Plugin() {
 
     @PluginMethod
     fun getStatus(call: PluginCall) {
-        val store = SendaLocationStore(getContext())
-        val session = store.getActiveSession() ?: store.getLatestSession()
+        SendaLocationService.noteJavascriptHeartbeat()
+        val snapshot = SendaLocationStore.getInstance(getContext()).statusSnapshot()
+        val session = snapshot.session
         val response = JSObject()
         response.put("active", session?.active ?: false)
         response.put("sessionId", session?.sessionId ?: JSONObject.NULL)
@@ -121,8 +122,9 @@ class SendaLocationPlugin : Plugin() {
         response.put("paused", session?.paused ?: false)
         response.put("lastFixAt", session?.lastFixAt ?: 0L)
         response.put("lastError", session?.lastError ?: JSONObject.NULL)
-        response.put("pendingCount", session?.let { store.pendingCount(it.sessionId) } ?: 0)
-        response.put("lastSequence", session?.let { store.lastSequence(it.sessionId) } ?: 0L)
+        response.put("stoppedByUser", session?.stoppedByUser ?: false)
+        response.put("pendingCount", snapshot.pendingCount)
+        response.put("lastSequence", snapshot.lastSequence)
         response.put("serviceRunning", isLocationServiceRunning())
         call.resolve(response)
     }
@@ -140,8 +142,9 @@ class SendaLocationPlugin : Plugin() {
             return
         }
         val limit = (call.getInt("limit") ?: 250).coerceIn(1, 1000)
-        val store = SendaLocationStore(getContext())
-        val events = store.pendingEvents(sessionId, afterSequence, limit)
+        val page = SendaLocationStore.getInstance(getContext())
+            .pendingEventsPage(sessionId, afterSequence, limit)
+        val events = page.events
         val array = JSArray()
         events.forEach { event ->
             val coords = JSObject()
@@ -162,9 +165,7 @@ class SendaLocationPlugin : Plugin() {
         val response = JSObject()
         response.put("sessionId", sessionId)
         response.put("events", array)
-        response.put("hasMore", store.pendingEvents(
-            sessionId, events.lastOrNull()?.sequence ?: afterSequence, 1
-        ).isNotEmpty())
+        response.put("hasMore", page.hasMore)
         call.resolve(response)
     }
 
@@ -177,7 +178,8 @@ class SendaLocationPlugin : Plugin() {
             return
         }
         try {
-            val deleted = SendaLocationStore(getContext()).acknowledge(sessionId, throughSequence)
+            val deleted = SendaLocationStore.getInstance(getContext()).acknowledge(sessionId, throughSequence)
+            SendaLocationService.noteJavascriptHeartbeat()
             call.resolve(JSObject().put("acknowledged", deleted).put("throughSequence", throughSequence))
         } catch (error: Exception) {
             call.reject(error.message ?: "No se pudieron confirmar las posiciones GPS.")
@@ -192,7 +194,7 @@ class SendaLocationPlugin : Plugin() {
             return
         }
         try {
-            SendaLocationStore(getContext()).discardSession(sessionId)
+            SendaLocationStore.getInstance(getContext()).discardSession(sessionId)
             call.resolve(JSObject().put("discarded", true).put("sessionId", sessionId))
         } catch (error: Exception) {
             call.reject(error.message ?: "No se pudo eliminar la sesión GPS.")

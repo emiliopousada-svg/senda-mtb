@@ -12,7 +12,7 @@ function fixture(options = {}) {
     const status = {
         active: false, sessionId: null, mode: null, paused: false,
         lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0,
-        serviceRunning: false
+        serviceRunning: false, stoppedByUser: false
     };
     let session = { sessionId: 'ride-1', lastSequence: 0 };
     let appVisible = options.appVisible !== false;
@@ -246,6 +246,35 @@ test('native GPS manual pause stops inserts and commits already queued fixes', a
     assert.equal(f.queue.length, 0);
 });
 
+test('native GPS clears pause transition when draining fails after pausing', async () => {
+    const f = fixture({
+        failAcknowledge: args => args.throughSequence > 0
+            ? new Error('simulated acknowledgement failure')
+            : null
+    });
+    await f.bridge.start();
+    f.addEvent(1);
+
+    await assert.rejects(f.bridge.pause(), /simulated acknowledgement failure/);
+
+    assert.equal(f.bridge.isPauseTransition(), false);
+    assert.equal(f.bridge.isPaused(), true);
+    assert.equal(f.queue.length, 1);
+});
+
+test('native GPS lets lifecycle callers always release an explicit pause transition', async () => {
+    const f = fixture({ autoPoll: true });
+    await f.bridge.start();
+
+    f.bridge.beginPauseTransition();
+    assert.equal(f.bridge.isPauseTransition(), true);
+    f.bridge.endPauseTransition();
+
+    assert.equal(f.bridge.isPauseTransition(), false);
+    await f.runNextPoll();
+    assert.ok(f.calls.some(call => call[0] === 'getStatus'));
+});
+
 test('native GPS resumes the same paused session and restarts polling state', async () => {
     const f = fixture();
     await f.bridge.start();
@@ -295,6 +324,33 @@ test('native GPS restarts a persisted session when Android no longer has the ser
     assert.equal(f.status.active, true);
     assert.equal(f.status.serviceRunning, true);
     assert.equal(f.calls.filter(call => call[0] === 'start').length, 2);
+});
+
+test('native GPS does not automatically restart after the notification stop action', async () => {
+    const f = fixture({ autoPoll: true });
+    await f.bridge.start();
+    f.status.active = false;
+    f.status.serviceRunning = false;
+    f.status.stoppedByUser = true;
+
+    await f.runNextPoll();
+
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+    assert.equal(f.bridge.isActive(), false);
+    assert.ok(f.calls.some(call => call[0] === 'error'
+        && /las posiciones pendientes se conservan/.test(call[1])));
+});
+
+test('native GPS reports a service-side pause after its JS heartbeat expires', async () => {
+    const f = fixture({ autoPoll: true });
+    await f.bridge.start();
+    f.status.paused = true;
+
+    await f.runNextPoll();
+
+    assert.equal(f.bridge.isPaused(), true);
+    assert.ok(f.calls.some(call => call[0] === 'error'
+        && /15 minutos sin confirmación/.test(call[1])));
 });
 
 test('native GPS automatic resume from onPosition does not deadlock an active drain', async () => {

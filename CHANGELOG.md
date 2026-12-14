@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.131] - 2026-12-13
+
+### Corregido
+- GPS nativo Android: reutiliza un único almacén SQLite por proceso y reduce las lecturas de estado y cola.
+- Servicio GPS: inicia el modo foreground antes de procesar comandos, separa los avisos de error y añade una acción de detención en la notificación.
+- Fiabilidad de grabación: limita las carreras de arranque/parada, reintenta bloqueos SQLite puntuales y evita dobles paradas o reanudaciones contradictorias.
+- Ciclo de vida JavaScript: libera las transiciones de pausa en caso de error y reconcilia el estado nativo antes de continuar.
+
+### Documentación y pruebas
+- Documenta la migración SQLite v3, el heartbeat de 15 minutos, el timeout de reconfiguración y la acción de parada desde notificación.
+- Amplía las pruebas instrumentadas de SQLite y las regresiones del puente GPS.
+- Validación: `npm test` (1.175 pruebas aprobadas) y compilación de app/pruebas Android Kotlin aprobada. Las pruebas instrumentadas físicas esperan un dispositivo Android online.
+
 ## [0.2.130] - 2026-12-13
 
 ### Añadido

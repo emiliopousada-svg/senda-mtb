@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -23,6 +24,7 @@ class SendaLocationStoreTest {
 
     @Before
     fun setUp() {
+        SendaLocationStore.closeSharedInstanceForTests()
         context.deleteDatabase("senda_location.db")
         store = SendaLocationStore(context)
     }
@@ -30,7 +32,96 @@ class SendaLocationStoreTest {
     @After
     fun tearDown() {
         store?.close()
+        SendaLocationStore.closeSharedInstanceForTests()
         context.deleteDatabase("senda_location.db")
+    }
+
+    @Test
+    fun storeProviderReturnsOneApplicationScopedInstance() {
+        val first = SendaLocationStore.getInstance(context)
+        val second = SendaLocationStore.getInstance(context.applicationContext)
+
+        assertSame(first, second)
+    }
+
+    @Test
+    fun pendingEventPageReportsWhetherMoreRowsRemain() {
+        val current = requireNotNull(store)
+        current.activateSession("page-session", "recording")
+        for (index in 1..2) {
+            val location = Location("test-provider").apply {
+                latitude = 42.0 + index / 1000.0
+                longitude = -8.0
+                time = 1_765_000_000_000L + index
+                accuracy = 5f
+            }
+            assertTrue(current.insertLocation("page-session", location))
+        }
+
+        val firstPage = current.pendingEventsPage("page-session", 0L, 1)
+        assertEquals(1, firstPage.events.size)
+        assertTrue(firstPage.hasMore)
+
+        val lastEvent = current.pendingEventsPage(
+            "page-session", firstPage.events.single().sequence, 1
+        )
+        assertEquals(1, lastEvent.events.size)
+        assertFalse(lastEvent.hasMore)
+    }
+
+    @Test
+    fun statusSnapshotIncludesQueueStateForTheSelectedSession() {
+        val current = requireNotNull(store)
+        current.activateSession("snapshot-session", "recording")
+        val location = Location("test-provider").apply {
+            latitude = 42.0
+            longitude = -8.0
+            time = 1_765_000_000_000L
+            accuracy = 5f
+        }
+        assertTrue(current.insertLocation("snapshot-session", location))
+
+        val snapshot = current.statusSnapshot()
+
+        assertEquals("snapshot-session", snapshot.session?.sessionId)
+        assertEquals(1, snapshot.pendingCount)
+        assertEquals(current.lastSequence("snapshot-session"), snapshot.lastSequence)
+    }
+
+    @Test
+    fun userStopPreservesQueuedEventsAndCanBeClearedByResume() {
+        val current = requireNotNull(store)
+        current.activateSession("user-stop-session", "recording")
+        val location = Location("test-provider").apply {
+            latitude = 42.0
+            longitude = -8.0
+            time = 1_765_000_000_000L
+            accuracy = 5f
+        }
+        assertTrue(current.insertLocation("user-stop-session", location))
+
+        current.markInactive("user-stop-session", stoppedByUser = true)
+
+        val stopped = current.statusSnapshot()
+        assertTrue(stopped.session?.stoppedByUser == true)
+        assertEquals(1, current.pendingEvents("user-stop-session", 0L, 10).size)
+
+        current.activateSession("user-stop-session", "recording")
+        val reactivated = current.getActiveSession()
+        assertNotNull(reactivated)
+        assertEquals("user-stop-session", reactivated?.sessionId)
+        assertFalse(reactivated?.stoppedByUser == true)
+    }
+
+    @Test
+    fun normalStopDoesNotClearNotificationStopMarker() {
+        val current = requireNotNull(store)
+        current.activateSession("marker-session", "recording")
+        current.markInactive("marker-session", stoppedByUser = true)
+
+        current.markInactive("marker-session")
+
+        assertTrue(current.statusSnapshot().session?.stoppedByUser == true)
     }
 
     @Test
