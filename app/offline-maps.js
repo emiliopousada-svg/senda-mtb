@@ -1302,6 +1302,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             $('offline-progress-text').textContent += ' · Pausado';
             toast('Descarga pausada. Puedes reanudarla más tarde.');
         } else if (providerRateLimited) {
+            downloadOutcome.partial = true;
             const remaining = await countNewDownloadedTiles(tiles);
             $('offline-progress-text').textContent += ' · Límite del proveedor';
             $('offline-storage-note').textContent = `IGN respondió HTTP 429 y limitó temporalmente las solicitudes. Se guardaron ${stored.count.toLocaleString('es-ES')} teselas (${formatOfflineBytes(stored.bytes)}). Quedan ${remaining.toLocaleString('es-ES')} teselas sin guardar. Espera antes de volver a intentarlo.`;
