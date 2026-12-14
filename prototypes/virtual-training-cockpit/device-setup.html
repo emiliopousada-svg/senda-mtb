@@ -778,6 +778,9 @@
     await session.prepare();
     elements.connect.disabled = false;
     render(session.snapshot());
+    window.setInterval(() => {
+      if (session) render(session.snapshot());
+    }, 1000);
   } catch (error) {
     initError = error.message || 'Bluetooth BLE no está disponible en este dispositivo.';
     setStatus('Bluetooth no disponible', initError, 'error');
