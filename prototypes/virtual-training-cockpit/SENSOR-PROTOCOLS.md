@@ -22,6 +22,9 @@ Este módulo contiene decodificadores puros, independientes del fabricante y de 
 - `requestFitnessMachineControl(deviceId)`: solicita permiso FTMS explícito.
 - `setFitnessMachineResistance(deviceId, level)`: valida rango/pasos y envía el objetivo solo con permiso concedido.
 - `disconnectFitnessMachine(deviceId)`: cierra únicamente las suscripciones FTMS, conservando otros canales si comparten el dispositivo.
+- `pickIndoorSensor(type)`: selecciona un pulsómetro (`heartRate`), sensor de velocidad/cadencia (`speedCadence`) o potenciómetro (`power`).
+- `connectIndoorSensor(device, type, onData, onDisconnect, options)`: lee perfiles HR, CSC o Cycling Power y conserva la procedencia medida.
+- `disconnectIndoorSensor(deviceId, type)`: cierra solo la suscripción del sensor indoor seleccionado.
 
 ## Límites deliberados
 - Los decodificadores puros no realizan escaneo ni conexión BLE.
