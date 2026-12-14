@@ -115,3 +115,20 @@ test('FTMS decodes loss of control permission status', () => {
     assert.equal(status.controlPermissionLost, true);
     assert.deepEqual(status.parameters, []);
 });
+
+
+test('Cycling Power consumes complete wheel and crank revolution structures', () => {
+    const decoded = p.decodeCyclingPower(bytes([
+        0x30, 0x00,       // wheel and crank revolution data present
+        0xB4, 0x00,       // 180 W
+        0x78, 0x56, 0x34, 0x12, // wheel cumulative revolutions
+        0x00, 0x08,       // wheel event time
+        0x2A, 0x00,       // crank cumulative revolutions
+        0x00, 0x04        // crank event time
+    ]));
+    assert.equal(decoded.powerWatts, 180);
+    assert.equal(decoded.cumulativeWheelRevolutions, 0x12345678);
+    assert.equal(decoded.lastWheelEventTime, 2048);
+    assert.equal(decoded.cumulativeCrankRevolutions, 42);
+    assert.equal(decoded.lastCrankEventTime, 1024);
+});
