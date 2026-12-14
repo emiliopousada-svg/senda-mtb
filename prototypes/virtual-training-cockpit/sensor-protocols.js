@@ -19,6 +19,9 @@
         POWER_MEASUREMENT: '00002a63-0000-1000-8000-00805f9b34fb',
         FITNESS_MACHINE: '00001826-0000-1000-8000-00805f9b34fb',
         INDOOR_BIKE_DATA: '00002ad2-0000-1000-8000-00805f9b34fb',
+        FITNESS_MACHINE_FEATURE: '00002acc-0000-1000-8000-00805f9b34fb',
+        FITNESS_MACHINE_CONTROL_POINT: '00002ad9-0000-1000-8000-00805f9b34fb',
+        FITNESS_MACHINE_STATUS: '00002ada-0000-1000-8000-00805f9b34fb',
         BATTERY: '0000180f-0000-1000-8000-00805f9b34fb'
     });
 
@@ -128,6 +131,45 @@
         return result;
     }
 
+    // FTMS Indoor Bike Data (0x2AD2). Units and field order follow the
+    // Fitness Machine Service profile. The "More Data" flag suppresses speed.
+    function decodeIndoorBikeData(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 2, 'FTMS Indoor Bike Data flags');
+        const flags = v.getUint16(0, true);
+        let offset = 2;
+        const result = {};
+        const read = (size, label, getter) => {
+            requireBytes(v, offset, size, label);
+            const value = getter(v, offset);
+            offset += size;
+            return value;
+        };
+        if (!(flags & 0x0001)) result.speedKmh = read(2, 'velocidad FTMS', (d, o) => d.getUint16(o, true) / 100);
+        if (flags & 0x0002) result.averageSpeedKmh = read(2, 'velocidad media FTMS', (d, o) => d.getUint16(o, true) / 100);
+        if (flags & 0x0004) result.cadenceRpm = read(2, 'cadencia FTMS', (d, o) => d.getUint16(o, true) / 2);
+        if (flags & 0x0008) result.averageCadenceRpm = read(2, 'cadencia media FTMS', (d, o) => d.getUint16(o, true) / 2);
+        if (flags & 0x0010) result.totalDistanceM = read(3, 'distancia FTMS', (d, o) => d.getUint8(o) | (d.getUint8(o + 1) << 8) | (d.getUint8(o + 2) << 16));
+        if (flags & 0x0020) result.resistanceLevel = read(2, 'resistencia FTMS', (d, o) => d.getInt16(o, true) / 10);
+        if (flags & 0x0040) result.powerWatts = read(2, 'potencia FTMS', (d, o) => d.getInt16(o, true));
+        if (flags & 0x0080) result.averagePowerWatts = read(2, 'potencia media FTMS', (d, o) => d.getInt16(o, true));
+        if (flags & 0x0100) {
+            requireBytes(v, offset, 5, 'energía FTMS');
+            result.energy = {
+                totalKcal: v.getUint16(offset, true),
+                perHourKcal: v.getUint16(offset + 2, true),
+                perMinuteKcal: v.getUint8(offset + 4)
+            };
+            offset += 5;
+        }
+        if (flags & 0x0200) result.heartRateBpm = read(1, 'frecuencia cardíaca FTMS', (d, o) => d.getUint8(o));
+        if (flags & 0x0400) result.metabolicEquivalent = read(1, 'equivalente metabólico FTMS', (d, o) => d.getUint8(o) / 10);
+        if (flags & 0x0800) result.elapsedTimeSec = read(2, 'tiempo transcurrido FTMS', (d, o) => d.getUint16(o, true));
+        if (flags & 0x1000) result.remainingTimeSec = read(2, 'tiempo restante FTMS', (d, o) => d.getUint16(o, true));
+        if (offset !== v.byteLength) throw new RangeError('La trama FTMS contiene bytes no interpretados.');
+        return result;
+    }
+
     function capabilitiesFromServices(services) {
         const set = new Set((services || []).map(value => String(value).toLowerCase()));
         const has = short => set.has(short) || set.has(UUIDS[short]);
@@ -144,6 +186,7 @@
         decodeHeartRate,
         decodeCyclingSpeedCadence,
         decodeCyclingPower,
+        decodeIndoorBikeData,
         capabilitiesFromServices
     });
 });
