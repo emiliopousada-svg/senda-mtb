@@ -129,7 +129,7 @@
             const elapsedMs = Math.max(0, now - this.lastTickAt);
             this.lastTickAt = now;
             if (elapsedMs < 250) return this.snapshot();
-            const deltaSec = Math.min(5, elapsedMs / 1000);
+            const deltaSec = elapsedMs / 1000;
             this.elapsedSec += deltaSec;
             const metrics = this.currentMetrics();
             const speed = metrics.speedKmh;
@@ -174,7 +174,7 @@
         }
 
         async finish() {
-            if (!['running', 'paused'].includes(this.status)) {
+            if (!['running', 'paused', 'save-error'].includes(this.status)) {
                 throw new Error('No hay un entrenamiento indoor que finalizar.');
             }
             if (this.status === 'running') this.tick();
