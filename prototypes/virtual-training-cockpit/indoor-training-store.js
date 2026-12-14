@@ -54,6 +54,43 @@
         return { average, maximum, source };
     }
 
+    function normalizeSensorDevices(input) {
+        if (input == null) return [];
+        if (!Array.isArray(input)) throw new TypeError('sensorDevices debe ser una lista.');
+        return input.map((device, index) => {
+            if (!device || typeof device !== 'object' || Array.isArray(device)) {
+                throw new TypeError('El dispositivo indoor ' + index + ' no es válido.');
+            }
+            const cleanText = (value, limit) => typeof value === 'string' && value.trim()
+                ? value.trim().slice(0, limit)
+                : null;
+            const profiles = Array.isArray(device.profiles)
+                ? [...new Set(device.profiles
+                    .filter(value => typeof value === 'string' && value.trim())
+                    .map(value => value.trim().toLowerCase().slice(0, 80)))]
+                : [];
+            const services = Array.isArray(device.services)
+                ? [...new Set(device.services
+                    .filter(value => typeof value === 'string' && value.trim())
+                    .map(value => value.trim().toLowerCase().slice(0, 80)))]
+                : [];
+            const capabilities = Array.isArray(device.capabilities)
+                ? [...new Set(device.capabilities.filter(value =>
+                    typeof value === 'string' && Object.prototype.hasOwnProperty.call(METRIC_LIMITS, value)))]
+                : [];
+            const transport = cleanText(device.transport, 40) || 'bluetooth-le';
+            return {
+                name: cleanText(device.name, 100),
+                manufacturer: cleanText(device.manufacturer, 100),
+                model: cleanText(device.model, 100),
+                transport,
+                profiles,
+                services,
+                capabilities
+            };
+        });
+    }
+
     function validateSession(input) {
         if (!input || typeof input !== 'object' || Array.isArray(input)) {
             throw new TypeError('Se requiere una sesión indoor.');
@@ -76,6 +113,7 @@
         const descentM = nonNegative(input.descentM == null ? 0 : input.descentM, 'descentM');
         const caloriesKcal = input.caloriesKcal == null ? null : nonNegative(input.caloriesKcal, 'caloriesKcal');
         const metrics = input.metrics || {};
+        const sensorDevices = normalizeSensorDevices(input.sensorDevices);
         const sensorSources = {};
         for (const key of Object.keys(METRIC_LIMITS)) {
             const source = input.sensorSources && input.sensorSources[key];
@@ -102,6 +140,7 @@
             routeName: typeof input.routeName === 'string' ? input.routeName.slice(0, 120) : 'Rodaje libre',
             metrics: {},
             sensorSources,
+            sensorDevices,
             createdAt: new Date().toISOString()
         };
         for (const key of Object.keys(METRIC_LIMITS)) {
@@ -275,6 +314,7 @@
         open,
         validateSession,
         validateSamples,
+        normalizeSensorDevices,
         saveSession,
         listSessions,
         getSession,
