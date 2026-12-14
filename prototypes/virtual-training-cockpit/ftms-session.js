@@ -185,9 +185,11 @@
                     simulationAvailable: Boolean(info.simulationAvailable),
                     controlGranted: false,
                     resistanceRange: info.resistanceRange || null,
-                    controlReason: info.controlAvailable
-                        ? 'El rodillo permite control de resistencia.'
-                        : (info.controlReason || 'El rodillo permite transmitir datos, pero no controlar la resistencia.'),
+                    controlReason: info.controlAvailable && info.simulationAvailable
+                        ? 'El rodillo permite control de resistencia y simulación de pendiente.'
+                        : info.controlAvailable
+                            ? 'El rodillo permite control de resistencia.'
+                            : (info.controlReason || 'El rodillo permite transmitir datos, pero no controlar la resistencia.'),
                     error: null
                 });
             } catch (error) {
@@ -236,7 +238,7 @@
                 return this.emit({
                     controlGranted: true,
                     controlBusy: false,
-                    controlReason: 'Control de resistencia autorizado por el rodillo.'
+                    controlReason: 'Control del rodillo autorizado.'
                 });
             } catch (error) {
                 if (generation === this.generation) {
