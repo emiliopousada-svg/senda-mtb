@@ -184,7 +184,8 @@
             targetSettingFeatures,
             resistanceTargetSettingSupported: (targetSettingFeatures & (1 << 2)) !== 0,
             powerTargetSettingSupported: (targetSettingFeatures & (1 << 3)) !== 0,
-            heartRateTargetSettingSupported: (targetSettingFeatures & (1 << 4)) !== 0
+            heartRateTargetSettingSupported: (targetSettingFeatures & (1 << 4)) !== 0,
+            indoorBikeSimulationSupported: (targetSettingFeatures & (1 << 13)) !== 0
         };
     }
 
@@ -199,6 +200,52 @@
             throw new RangeError('El rango de resistencia FTMS no es válido.');
         }
         return { min, max, increment };
+    }
+
+    function encodeSetIndoorBikeSimulationParameters(parameters = {}) {
+        if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+            throw new TypeError('Los parámetros de simulación FTMS no son válidos.');
+        }
+        const windSpeedMps = parameters.windSpeedMps == null ? 0 : parameters.windSpeedMps;
+        const gradePercent = parameters.gradePercent == null ? 0 : parameters.gradePercent;
+        const rollingResistanceCoefficient = parameters.rollingResistanceCoefficient == null
+            ? 0.004 : parameters.rollingResistanceCoefficient;
+        const windResistanceCoefficient = parameters.windResistanceCoefficient == null
+            ? 0.51 : parameters.windResistanceCoefficient;
+        for (const [name, value] of Object.entries({
+            windSpeedMps,
+            gradePercent,
+            rollingResistanceCoefficient,
+            windResistanceCoefficient
+        })) {
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                throw new TypeError(name + ' debe ser un número finito.');
+            }
+        }
+        const windRaw = Math.round(windSpeedMps * 1000);
+        const gradeRaw = Math.round(gradePercent * 100);
+        const rollingRaw = Math.round(rollingResistanceCoefficient * 10000);
+        const windResistanceRaw = Math.round(windResistanceCoefficient * 100);
+        if (windRaw < -32768 || windRaw > 32767) {
+            throw new RangeError('La velocidad del viento queda fuera del rango FTMS.');
+        }
+        if (gradeRaw < -32768 || gradeRaw > 32767) {
+            throw new RangeError('La pendiente queda fuera del rango FTMS.');
+        }
+        if (rollingRaw < 0 || rollingRaw > 255) {
+            throw new RangeError('El coeficiente de rodadura queda fuera del rango FTMS.');
+        }
+        if (windResistanceRaw < 0 || windResistanceRaw > 255) {
+            throw new RangeError('El coeficiente aerodinámico queda fuera del rango FTMS.');
+        }
+        const buffer = new ArrayBuffer(7);
+        const view = new DataView(buffer);
+        view.setUint8(0, 0x11);
+        view.setInt16(1, windRaw, true);
+        view.setInt16(3, gradeRaw, true);
+        view.setUint8(5, rollingRaw);
+        view.setUint8(6, windResistanceRaw);
+        return view;
     }
 
     function decodeFitnessMachineStatus(input) {
@@ -276,6 +323,7 @@
         decodeFitnessMachineStatus,
         encodeFitnessMachineControlPoint,
         encodeSetTargetResistanceLevel,
+        encodeSetIndoorBikeSimulationParameters,
         capabilitiesFromServices
     });
 });
