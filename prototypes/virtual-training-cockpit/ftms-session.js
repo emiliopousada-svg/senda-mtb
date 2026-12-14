@@ -289,6 +289,7 @@
                 error: null,
                 metrics: emptyMetrics(),
                 metricSources: {},
+                metricUpdatedAt: {},
                 lastReadingAt: null
             });
             if (deviceId && typeof this.adapter.disconnectFitnessMachine === 'function') {
