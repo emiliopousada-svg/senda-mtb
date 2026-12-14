@@ -16,7 +16,7 @@
         cadenceRpm: [0, 250],
         heartRateBpm: [0, 250],
         powerWatts: [0, 3000],
-        resistanceLevel: [0, 25.5],
+        resistanceLevel: [0, 255],
         averageSpeedKmh: [0, 120],
         averageCadenceRpm: [0, 250],
         averagePowerWatts: [0, 3000],
