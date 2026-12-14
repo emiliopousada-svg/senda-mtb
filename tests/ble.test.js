@@ -144,7 +144,7 @@ test('FTMS discovers resistance control and shares the existing device connectio
             return new DataView(Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0]).buffer);
         }
         if (characteristic === protocol.UUIDS.SUPPORTED_RESISTANCE_LEVEL_RANGE) {
-            return new DataView(Uint8Array.from([10, 0, 100, 0, 10, 0]).buffer);
+            return new DataView(Uint8Array.from([1, 10, 1]).buffer);
         }
         throw new Error('unknown characteristic');
     };
@@ -171,7 +171,7 @@ test('FTMS discovers resistance control and shares the existing device connectio
     await ble.requestFitnessMachineControl('trainer-1');
     const changed = await ble.setFitnessMachineResistance('trainer-1', 4);
     assert.equal(changed.applied, true);
-    assert.deepEqual(writes, [[0x00], [0x04, 40, 0]]);
+    assert.deepEqual(writes, [[0x00], [0x04, 40]]);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.5), /pasos/);
 
     assert.equal(calls.filter(call => call[0] === 'connect').length, 1);
@@ -201,7 +201,7 @@ test('FTMS telemetry stays available but resistance control is denied without ta
     }];
     client.read = async (_id, _service, characteristic) => characteristic === protocol.UUIDS.FITNESS_MACHINE_FEATURE
         ? new DataView(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0]).buffer)
-        : new DataView(Uint8Array.from([10, 0, 100, 0, 10, 0]).buffer);
+        : new DataView(Uint8Array.from([1, 10, 1]).buffer);
 
     const result = await ble.connectFitnessMachine({ deviceId: 'trainer-2' }, () => {}, () => {});
     assert.equal(result.indoorBikeData, true);
