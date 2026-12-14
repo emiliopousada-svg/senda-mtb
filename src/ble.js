@@ -309,6 +309,8 @@ window.MtbBle = {
       resistanceRange: null,
       features: null,
       controlAvailable: false,
+      simulationAvailable: false,
+      controlRequestAvailable: false,
       controlGranted: false,
       controlPermissionLost: false,
       controlReason: 'El rodillo no ha anunciado control de resistencia.',
@@ -422,21 +424,28 @@ window.MtbBle = {
         );
       }
 
+      const controlPointAvailable = Boolean(
+        canWriteControl && canIndicateControl
+        && state.controlSubscription && state.statusSubscription
+      );
       const supportsResistanceTarget = Boolean(state.features?.resistanceTargetSettingSupported);
       state.controlAvailable = Boolean(
-        supportsResistanceTarget && state.resistanceRange && canWriteControl
-        && canIndicateControl && state.controlSubscription && state.statusSubscription
+        supportsResistanceTarget && state.resistanceRange && controlPointAvailable
       );
+      state.simulationAvailable = Boolean(
+        state.features?.indoorBikeSimulationSupported && controlPointAvailable
+      );
+      state.controlRequestAvailable = state.controlAvailable || state.simulationAvailable;
       if (state.controlAvailable) {
         state.controlReason = '';
-      } else if (!supportsResistanceTarget) {
-        state.controlReason = 'El rodillo no declara compatibilidad con ajuste de resistencia.';
-      } else if (!canWriteControl || !canIndicateControl) {
-        state.controlReason = 'El punto de control FTMS no permite escribir y confirmar comandos.';
-      } else if (!state.resistanceRange) {
+      } else if (state.simulationAvailable) {
+        state.controlReason = 'El rodillo admite simulación de pendiente FTMS.';
+      } else if (!controlPointAvailable && (supportsResistanceTarget || state.features?.indoorBikeSimulationSupported)) {
+        state.controlReason = 'El punto de control FTMS no permite escribir y confirmar con avisos de estado.';
+      } else if (!supportsResistanceTarget && !state.features?.indoorBikeSimulationSupported) {
+        state.controlReason = 'El rodillo no declara control de resistencia ni simulación de pendiente.';
+      } else if (!state.resistanceRange && supportsResistanceTarget) {
         state.controlReason = 'No hay un rango de resistencia válido para limitar los cambios.';
-      } else if (!state.statusSubscription) {
-        state.controlReason = 'El rodillo no permite recibir avisos de pérdida del control.';
       }
 
       return {
@@ -447,6 +456,8 @@ window.MtbBle = {
         features: state.features,
         resistanceRange: state.resistanceRange,
         controlAvailable: state.controlAvailable,
+        simulationAvailable: state.simulationAvailable,
+        controlRequestAvailable: state.controlRequestAvailable,
         controlGranted: false,
         controlReason: state.controlReason
       };
@@ -481,7 +492,7 @@ window.MtbBle = {
   async requestFitnessMachineControl(deviceId) {
     const state = fitnessMachineSessions.get(deviceId);
     if (!state || state.disconnected) throw new Error('No hay un rodillo FTMS conectado.');
-    if (!state.controlAvailable) throw new Error(state.controlReason || 'El control de resistencia no está disponible.');
+    if (!state.controlRequestAvailable) throw new Error(state.controlReason || 'El control del rodillo no está disponible.');
     if (state.controlGranted) return { controlGranted: true };
     state.controlPermissionLost = false;
     const response = await sendFitnessMachineCommand(
@@ -518,6 +529,22 @@ window.MtbBle = {
       0x04
     );
     return { applied: true, level, response };
+  },
+
+  async setFitnessMachineSimulation(deviceId, parameters = {}) {
+    const state = fitnessMachineSessions.get(deviceId);
+    if (!state || state.disconnected) throw new Error('No hay un rodillo FTMS conectado.');
+    if (!state.simulationAvailable) {
+      throw new Error('El rodillo no anuncia compatibilidad con simulación de pendiente.');
+    }
+    if (!state.controlGranted) throw new Error('Primero debes solicitar el control del rodillo.');
+    const payload = IndoorProtocols.encodeSetIndoorBikeSimulationParameters(parameters);
+    const response = await sendFitnessMachineCommand(state, payload, 0x11);
+    return {
+      applied: true,
+      gradePercent: parameters.gradePercent == null ? 0 : parameters.gradePercent,
+      response
+    };
   },
 
   async disconnectFitnessMachine(deviceId) {
