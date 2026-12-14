@@ -1123,6 +1123,10 @@ function setOfflineProgress(done, total, errors, stats = null) {
     const storage = stats ? ` · ${formatOfflineBytes(stats.bytes)} / ${formatOfflineBytes(OFFLINE_BYTE_LIMIT)}` : '';
     $('offline-progress-text').textContent = `${done.toLocaleString('es-ES')} / ${total.toLocaleString('es-ES')} teselas (${pct}%)${errors ? ` · ${errors} errores` : ''}${storage}`;
 }
+function shouldAutoDownloadRoutingGraph(tileDownload) {
+    return Boolean(tileDownload && tileDownload.started && !tileDownload.cancelled);
+}
+
 async function downloadRegionOffline() {
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
