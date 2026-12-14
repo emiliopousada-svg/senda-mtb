@@ -240,7 +240,11 @@
         if (typeof level !== 'number' || !Number.isFinite(level)) {
             throw new TypeError('La resistencia debe ser un número finito.');
         }
-        const raw = Math.round(level * 10);
+        const scaled = level * 10;
+        if (Math.abs(scaled - Math.round(scaled)) > 1e-8) {
+            throw new RangeError('La resistencia debe expresarse en pasos de 0,1.');
+        }
+        const raw = Math.round(scaled);
         if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
         const bytes = new ArrayBuffer(2);
         const view = new DataView(bytes);
