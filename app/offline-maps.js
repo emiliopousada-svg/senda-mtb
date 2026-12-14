@@ -1371,6 +1371,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
         offlineDownloadRunning = false;
         downloadButton.disabled = false;
     }
+    return downloadOutcome;
 }
 function updateOfflineEstimateUI() {
     const regionSelect = $('offline-region');
@@ -1513,6 +1514,7 @@ if (typeof module !== 'undefined' && module.exports) {
         MAP_TILE_FETCH_TIMEOUT_MS,
         formatOnlineTileCacheStatus,
         isTileProviderRateLimit,
+        shouldAutoDownloadRoutingGraph,
         ignTileUrl,
         tileKey,
         onlineTileKey,
