@@ -47,7 +47,7 @@ fs.cpSync(path.join(root, 'app'), path.join(www, 'app'), {
 const indoorSource = path.join(root, 'prototypes', 'virtual-training-cockpit');
 const indoorTarget = path.join(www, 'prototypes', 'virtual-training-cockpit');
 fs.mkdirSync(indoorTarget, { recursive: true });
-for (const file of ['device-setup.html', 'ftms-session.js']) {
+for (const file of ['device-setup.html', 'ftms-session.js', 'indoor-training-store.js', 'indoor-workout-recorder.js']) {
   fs.copyFileSync(path.join(indoorSource, file), path.join(indoorTarget, file));
 }
 const appConfig = path.join(www, 'app', 'config.js');
