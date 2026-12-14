@@ -1,12 +1,12 @@
 // Grupos globales para MTBPro. Los helpers viven en groups_utils.js (cada handler se ejecuta aislado).
 
 routerAdd("POST", "/api/mtb/groups/create", (e) => {
-    const { requireSafeValue, requireNickname, requireVerifiedCommunityUser } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireNickname, requireVerifiedCommunityUser, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     const { enforceCommunityWriteQuota } = require(`${__hooks}/community_quota_utils.js`);
     const { validateJpegWithoutMetadata } = require(`${__hooks}/jpeg_metadata_utils.js`);
     try {
         const body = new DynamicModel({ name: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const name = String(body.name || "").trim().slice(0, 40);
         if (!name) return e.json(400, { message: "Escribe un nombre para el grupo." });
         // Sin icono la app envía JSON; findUploadedFiles falla si la petición no es multipart.
@@ -53,13 +53,13 @@ routerAdd("POST", "/api/mtb/groups/create", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/join", (e) => {
-    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership } = require(`${__hooks}/groups_utils.js`);
+    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     const failedAttemptQuota = "group_join_invite";
     const failedAttemptLimit = 5;
     const failedAttemptWindowSeconds = 15 * 60;
     try {
         const body = new DynamicModel({ code: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const code = String(body.code || "").trim().toUpperCase();
         if (!SAFE_INVITE_RE.test(code)) return e.json(400, { message: "El código de invitación no es válido." });
         let response;
@@ -135,10 +135,10 @@ routerAdd("POST", "/api/mtb/groups/join", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/select", (e) => {
-    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership } = require(`${__hooks}/groups_utils.js`);
+    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ groupId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const groupId = requireSafeValue(body.groupId, "groupId");
         let result;
         $app.runInTransaction((txApp) => {
@@ -220,10 +220,10 @@ routerAdd("GET", "/api/mtb/groups/members", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/transfer", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, clientError } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, clientError, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ userId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const user = $app.findRecordById("users", e.auth.id);
         requireVerifiedCommunityUser(user);
         const groupId = user.getString("groupCode");
@@ -402,7 +402,8 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
         groupRankingSummaryFromEntries,
         calculateGroupActivityMetrics,
         requireVerifiedCommunityUser,
-        clientError
+        clientError,
+        bindGroupBody
     } = require(`${__hooks}/groups_utils.js`);
     const readSynchronizedRouteTrack = (route) => {
         const filename = route.getString("track");
@@ -454,7 +455,7 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             maxSpeedKmh: 0.1,
             elevationGain: 0.1
         });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const clientId = Number(body.clientId);
         if (!Number.isFinite(clientId) || clientId <= 0 || Math.floor(clientId) !== clientId || clientId > 9007199254740991) {
             throw clientError("Las marcas de la actividad no son válidas.");
@@ -614,10 +615,10 @@ routerAdd("GET", "/api/mtb/groups/rankings/review", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/rankings/review", (e) => {
-    const { requireSafeValue, safeMembership, requireVerifiedCommunityUser, clientError } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, safeMembership, requireVerifiedCommunityUser, clientError, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ entryId: "", decision: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const entryId = requireSafeValue(body.entryId, "entryId");
         const decision = String(body.decision || "");
         if (decision !== "approved" && decision !== "rejected") {
@@ -656,12 +657,12 @@ routerAdd("POST", "/api/mtb/groups/rankings/review", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/rankings/delete", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const user = $app.findRecordById("users", e.auth.id);
         requireVerifiedCommunityUser(user);
         const body = new DynamicModel({ clientId: 0 });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const clientId = Number(body.clientId);
         if (!Number.isFinite(clientId) || clientId <= 0 || Math.floor(clientId) !== clientId || clientId > 9007199254740991) {
             return e.json(400, { message: "El identificador de la actividad no es válido." });
@@ -729,10 +730,10 @@ routerAdd("POST", "/api/mtb/groups/icon", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/revoke", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, safeMembership, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, safeMembership, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ userId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const targetId = requireSafeValue(body.userId, "userId");
         let result;
         $app.runInTransaction((txApp) => {
@@ -778,10 +779,10 @@ routerAdd("POST", "/api/mtb/groups/revoke", (e) => {
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/leave", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ groupId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         let result;
         $app.runInTransaction((txApp) => {
             const user = txApp.findRecordById("users", e.auth.id);

@@ -122,6 +122,32 @@ test('network-first falls back to the cached app asset on server errors', async 
     assert.equal(cacheWrites, 0);
 });
 
+test('network-first preserves a successful response when optional cache storage fails', async () => {
+    let cacheWrites = 0;
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('fresh network asset'),
+        caches: {
+            async open() {
+                return {
+                    async match() { return new Response('stale cached asset'); },
+                    async put() {
+                        cacheWrites++;
+                        throw new Error('storage quota exceeded');
+                    }
+                };
+            }
+        }
+    });
+
+    const response = await policy.networkFirstInCache(
+        new Request('https://example.test/mtb/app/styles.css?v=current'),
+        'shell-test'
+    );
+
+    assert.equal(await response.text(), 'fresh network asset');
+    assert.equal(cacheWrites, 1);
+});
+
 test('service worker does not cache private, no-store, or vary-star responses', () => {
     const policy = serviceWorkerPolicy();
     assert.equal(policy.isCacheableResponse(new Response('ok')), true);

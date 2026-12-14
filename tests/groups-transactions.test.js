@@ -236,6 +236,18 @@ test('group creation rolls back group and membership if updating the user fails'
     assert.equal(getRecords('users')[0].getString('groupCode'), '');
 });
 
+test('malformed group request bodies return a safe client error', () => {
+    const { routes, getRecords } = groupHookEnvironment();
+    const request = createGroupRequest();
+    request.bindBody = () => { throw new Error('invalid JSON'); };
+
+    const response = routes.get('/api/mtb/groups/create')(request);
+
+    assert.equal(response.status, 400);
+    assert.equal(response.body.message, 'El cuerpo de la solicitud no es válido.');
+    assert.deepEqual(getRecords('mtb_groups'), []);
+});
+
 test('group creation and icon updates reject JPEG metadata markers', () => {
     for (const marker of [0xe1, 0xed, 0xfe]) {
         const creation = groupHookEnvironment();

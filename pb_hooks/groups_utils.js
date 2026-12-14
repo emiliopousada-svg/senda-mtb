@@ -20,6 +20,14 @@ function clientError(message, status = 400) {
     return error;
 }
 
+function bindGroupBody(e, body) {
+    try {
+        e.bindBody(body);
+    } catch (_) {
+        throw clientError("El cuerpo de la solicitud no es válido.");
+    }
+}
+
 function groupsHandleError(e, err, fallback, operation) {
     const clientMessage = err && typeof err.clientMessage === "string" ? err.clientMessage : "";
     const status = err && Number.isInteger(err.status) && err.status >= 400 && err.status <= 599
@@ -687,6 +695,7 @@ module.exports = {
     requireNickname,
     requireVerifiedCommunityUser,
     clientError,
+    bindGroupBody,
     groupsHandleError,
     safeMembership,
     findRecordsByIds,

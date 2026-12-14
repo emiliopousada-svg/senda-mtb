@@ -40,11 +40,16 @@ function loadReviewHandlers({ isAdmin = true } = {}) {
                 : [];
         },
         requireVerifiedCommunityUser() {},
+        bindGroupBody(event, body) { event.bindBody(body); },
         clientError(message, status = 400) {
             const error = new Error(message);
             error.status = status;
             error.clientMessage = message;
             return error;
+        },
+        groupsHandleError(event, error, fallback) {
+            const status = Number.isInteger(error.status) ? error.status : 500;
+            return event.json(status, { message: error.clientMessage || fallback });
         }
     };
     const app = {

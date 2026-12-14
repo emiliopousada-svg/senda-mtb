@@ -274,14 +274,18 @@ function isCacheableResponse(response) {
 async function networkFirstInCache(req, cacheName) {
   const cache = await caches.open(cacheName);
   const cacheKey = appCacheKey(req);
+  let response;
   try {
-    const response = await fetch(req);
-    if (response.status >= 500) return (await cache.match(cacheKey)) || response;
-    if (isCacheableResponse(response)) await cache.put(cacheKey, response.clone());
-    return response;
+    response = await fetch(req);
   } catch (error) {
     return (await cache.match(cacheKey)) || Response.error();
   }
+  if (response.status >= 500) return (await cache.match(cacheKey)) || response;
+  if (isCacheableResponse(response)) {
+    try { await cache.put(cacheKey, response.clone()); }
+    catch (error) { console.warn('No se pudo guardar en caché el recurso de la app:', error); }
+  }
+  return response;
 }
 
 async function networkFirst(req) {

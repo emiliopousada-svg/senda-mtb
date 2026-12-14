@@ -16,9 +16,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 - Android deriva `versionCode` de SemVer y reserva un desplazamiento de migración, evitando que reconstruir una etiqueta antigua produzca un código mayor que una versión posterior.
 - Al restaurar una sesión al arrancar, también se reintenta la sincronización de puntos compartidos que antes podía ejecutarse antes de autenticar.
 - El panel de routing sin conexión vuelve a consultar la caché al iniciar y muestra los grafos compatibles instalados.
+- Los hooks de grupos responden con HTTP 400 ante cuerpos JSON inválidos, sin clasificar errores de petición como fallos internos.
+- El outbox conserva el plazo de reintento más próximo si falla la persistencia final.
+- El service worker devuelve la respuesta de red aunque falle su escritura opcional en caché.
 
 ### Pruebas
-- `npm test`: 1.196 pruebas aprobadas.
+- `npm test`: 1.199 pruebas aprobadas.
 
 ## [0.2.132] - 2026-12-14
 
