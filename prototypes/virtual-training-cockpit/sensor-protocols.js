@@ -407,13 +407,13 @@
 
     function encodeSetIndoorBikeSimulationParameters(parameters = {}) {
         const values = [
-            ['windSpeedMps', 1000, -32768, 32767],
-            ['gradePercent', 100, -32768, 32767],
-            ['crr', 10000, 0, 255],
-            ['cw', 100, 0, 255]
+            ['windSpeedMps', 0, 1000, -32768, 32767],
+            ['gradePercent', undefined, 100, -32768, 32767],
+            ['crr', 0.004, 10000, 0, 255],
+            ['cw', 0.51, 100, 0, 255]
         ];
-        const scaled = values.map(([key, factor, min, max]) => {
-            const value = parameters[key];
+        const scaled = values.map(([key, fallback, factor, min, max]) => {
+            const value = parameters[key] == null ? fallback : parameters[key];
             if (typeof value !== 'number' || !Number.isFinite(value)) {
                 throw new TypeError('Falta un parámetro FTMS válido: ' + key + '.');
             }
