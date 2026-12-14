@@ -76,3 +76,30 @@ test('FTMS rejects truncated optional fields and trailing bytes', () => {
     assert.throws(() => p.decodeIndoorBikeData(bytes([0x40, 0x00, 0x01])), /incompleta/);
     assert.throws(() => p.decodeIndoorBikeData(bytes([0x00, 0x00, 0x01])), /no interpretados/);
 });
+
+
+test('FTMS decodes target-setting feature flags', () => {
+    const decoded = p.decodeFitnessMachineFeature(bytes([0, 0, 0, 0, 0x0C, 0, 0, 0]));
+    assert.equal(decoded.resistanceTargetSettingSupported, true);
+    assert.equal(decoded.powerTargetSettingSupported, true);
+    assert.equal(decoded.heartRateTargetSettingSupported, false);
+});
+
+test('FTMS validates supported resistance range and increment', () => {
+    const decoded = p.decodeSupportedResistanceRange(bytes([
+        100, 0,  // minimum 10.0
+        100, 1,  // maximum 35.6
+        50, 0    // increment 5.0
+    ]));
+    assert.deepEqual(decoded, { min: 10, max: 35.6, increment: 5 });
+    assert.throws(() => p.decodeSupportedResistanceRange(bytes([10, 0, 0, 0, 0, 0])), /no es válido/);
+});
+
+test('FTMS decodes control point responses and resistance commands', () => {
+    const response = p.decodeFitnessMachineControlPointResponse(bytes([0x80, 0x04, 0x01]));
+    assert.equal(response.requestOpcode, 0x04);
+    assert.equal(response.resultCode, 0x01);
+    const command = p.encodeSetTargetResistanceLevel(12.3);
+    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123, 0]);
+    assert.throws(() => p.decodeFitnessMachineControlPointResponse(bytes([0x7f, 0, 1])), /no reconocida/);
+});
