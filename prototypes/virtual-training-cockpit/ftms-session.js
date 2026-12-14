@@ -48,6 +48,7 @@
                 metricUpdatedAt: {},
                 lastReadingAt: null,
                 controlAvailable: false,
+                simulationAvailable: false,
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
@@ -133,6 +134,7 @@
                 deviceName: null,
                 error: null,
                 controlAvailable: false,
+                simulationAvailable: false,
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
@@ -180,6 +182,7 @@
                     status: 'connected',
                     deviceName: info.deviceName || device.name || 'Rodillo indoor',
                     controlAvailable: Boolean(info.controlAvailable),
+                    simulationAvailable: Boolean(info.simulationAvailable),
                     controlGranted: false,
                     resistanceRange: info.resistanceRange || null,
                     controlReason: info.controlAvailable
@@ -219,8 +222,8 @@
             if (this.state.status !== 'connected' || !this.deviceId) {
                 throw new Error('No hay un rodillo conectado.');
             }
-            if (!this.state.controlAvailable) {
-                throw new Error(this.state.controlReason || 'El control de resistencia no está disponible.');
+            if (!this.state.controlAvailable && !this.state.simulationAvailable) {
+                throw new Error(this.state.controlReason || 'El control del rodillo no está disponible.');
             }
             if (this.state.controlGranted) return this.snapshot();
             if (this.state.controlBusy) throw new Error('Ya se está solicitando el control del rodillo.');
@@ -241,6 +244,39 @@
                         controlGranted: false,
                         controlBusy: false,
                         controlReason: error && error.message ? error.message : 'El rodillo ha rechazado el control.'
+                    });
+                }
+                throw error;
+            }
+        }
+
+        async setSimulationGrade(gradePercent, options = {}) {
+            if (this.state.status !== 'connected' || !this.deviceId) {
+                throw new Error('No hay un rodillo conectado.');
+            }
+            if (!this.state.simulationAvailable) {
+                throw new Error('El rodillo no admite simulación de pendiente FTMS.');
+            }
+            if (!this.state.controlGranted) {
+                throw new Error('Solicita primero el control del rodillo.');
+            }
+            if (this.state.controlBusy) throw new Error('El rodillo está procesando otra operación.');
+            const deviceId = this.deviceId;
+            const generation = this.generation;
+            this.emit({ controlBusy: true });
+            try {
+                const result = await this.adapter.setFitnessMachineSimulation(deviceId, {
+                    ...options,
+                    gradePercent
+                });
+                if (generation !== this.generation || deviceId !== this.deviceId) return result;
+                this.emit({ controlBusy: false });
+                return result;
+            } catch (error) {
+                if (generation === this.generation) {
+                    this.emit({
+                        controlBusy: false,
+                        error: error && error.message ? error.message : 'No se pudo aplicar la pendiente virtual.'
                     });
                 }
                 throw error;
@@ -282,6 +318,7 @@
                 status: 'idle',
                 deviceName: null,
                 controlAvailable: false,
+                simulationAvailable: false,
                 controlGranted: false,
                 controlBusy: false,
                 resistanceRange: null,
