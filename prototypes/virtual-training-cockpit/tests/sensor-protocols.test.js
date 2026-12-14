@@ -74,7 +74,7 @@ test('FTMS More Data flag omits instantaneous speed and decodes optional fields 
 
 test('FTMS rejects truncated optional fields and trailing bytes', () => {
     assert.throws(() => p.decodeIndoorBikeData(bytes([0x40, 0x00, 0x01])), /incompleta/);
-    assert.throws(() => p.decodeIndoorBikeData(bytes([0x00, 0x00, 0x01])), /no interpretados/);
+    assert.throws(() => p.decodeIndoorBikeData(bytes([0x01, 0x00, 0x01])), /no interpretados/);
 });
 
 
@@ -97,8 +97,8 @@ test('FTMS decodes control point responses and resistance commands', () => {
     assert.equal(response.requestOpcode, 0x04);
     assert.equal(response.resultCode, 0x01);
     const command = p.encodeSetTargetResistanceLevel(12.3);
-    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123]);
-    assert.throws(() => p.decodeFitnessMachineControlPointResponse(bytes([0x7f, 0, 1])), /no reconocida/);
+    assert.deepEqual(Array.from(new Uint8Array(command.buffer)), [0x04, 123, 0x00]);
+    assert.throws(() => p.decodeFitnessMachineControlPointResponse(bytes([0x7f, 0, 1])), /0x80/);
 });
 
 
