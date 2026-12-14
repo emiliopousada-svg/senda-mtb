@@ -295,7 +295,7 @@ test('regional map download also installs or refreshes the routing graph automat
     const offlineMapsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
     assert.match(
         offlineMapsSource,
-        /const downloaded = await downloadTileSetOffline[\s\S]*?if \(downloaded && typeof downloadRoutingGraph === 'function'\)[\s\S]*?await downloadRoutingGraph\(region, \{ showToast: false \}\)/
+        /const tileDownload = await downloadTileSetOffline[\s\S]*?if \(shouldAutoDownloadRoutingGraph\(tileDownload\) && typeof downloadRoutingGraph === 'function'\)[\s\S]*?await downloadRoutingGraph\(region, \{ showToast: false \}\)/
     );
 });
 
