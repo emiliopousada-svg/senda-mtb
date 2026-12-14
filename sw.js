@@ -238,12 +238,12 @@ async function routingGraphNetworkFirst(req, url) {
 
 function isAppRequest(req, url) {
   if (url.origin !== APP_SCOPE.origin || isExcludedAppPath(url)) return false;
-  if (url.search || req.cache === 'no-store' || req.headers.has('authorization')) return false;
+  if (req.cache === 'no-store' || req.headers.has('authorization')) return false;
   if (req.mode === 'navigate') {
-    return url.pathname === APP_SCOPE.pathname
-      || url.pathname === new URL('index.html', APP_SCOPE).pathname;
+    return !url.search && (url.pathname === APP_SCOPE.pathname
+      || url.pathname === new URL('index.html', APP_SCOPE).pathname);
   }
-  return APP_PATHS.has(url.pathname);
+  return APP_PATHS.has(url.pathname) && hasOnlyVersionQuery(url);
 }
 
 function isExcludedAppPath(url) {
@@ -251,6 +251,18 @@ function isExcludedAppPath(url) {
     ? url.pathname.slice(APP_SCOPE.pathname.length)
     : url.pathname;
   return relativePath.split('/').some(segment => /^(api|auth|oauth|login|logout)$/i.test(segment));
+}
+
+function hasOnlyVersionQuery(url) {
+  if (!url.search) return true;
+  const params = Array.from(url.searchParams.entries());
+  return params.length === 1 && params[0][0] === 'v' && params[0][1] !== '';
+}
+
+function appCacheKey(req) {
+  const url = new URL(req.url);
+  if (APP_PATHS.has(url.pathname) && hasOnlyVersionQuery(url)) url.search = '';
+  return url.href;
 }
 
 function isCacheableResponse(response) {
@@ -261,12 +273,14 @@ function isCacheableResponse(response) {
 
 async function networkFirstInCache(req, cacheName) {
   const cache = await caches.open(cacheName);
+  const cacheKey = appCacheKey(req);
   try {
     const response = await fetch(req);
-    if (isCacheableResponse(response)) await cache.put(req, response.clone());
+    if (response.status >= 500) return (await cache.match(cacheKey)) || response;
+    if (isCacheableResponse(response)) await cache.put(cacheKey, response.clone());
     return response;
   } catch (error) {
-    return (await cache.match(req)) || Response.error();
+    return (await cache.match(cacheKey)) || Response.error();
   }
 }
 

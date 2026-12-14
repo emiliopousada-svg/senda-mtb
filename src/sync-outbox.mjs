@@ -542,11 +542,7 @@ export function createSyncOutbox(options = {}) {
             }
         }
 
-        if (changed) {
-            try {
-                await persist();
-            } catch (_error) {}
-        }
+        if (changed) await persist();
         backoffExpiredDuringPass = [...backoffDeferredIds].some(id => {
             const entry = entries.get(id);
             return entry && entry.nextRetryAt > 0 && entry.nextRetryAt <= now();

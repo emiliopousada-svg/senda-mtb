@@ -20,6 +20,19 @@ function clientError(message, status = 400) {
     return error;
 }
 
+function groupsHandleError(e, err, fallback, operation) {
+    const clientMessage = err && typeof err.clientMessage === "string" ? err.clientMessage : "";
+    const status = err && Number.isInteger(err.status) && err.status >= 400 && err.status <= 599
+        ? err.status
+        : clientMessage ? 400 : 500;
+    if (status >= 500) {
+        console.log(`[groups/${operation}] Unexpected failure:`, err);
+    } else if (operation === "rankings/share" && clientMessage) {
+        console.log("[groups/rankings/share] Request rejected:", status, clientMessage);
+    }
+    return e.json(status, { message: clientMessage || fallback });
+}
+
 function requireSafeValue(value, label, pattern = SAFE_ID_RE) {
     const str = String(value ?? "").trim();
     if (!str || !pattern.test(str)) {
@@ -674,6 +687,7 @@ module.exports = {
     requireNickname,
     requireVerifiedCommunityUser,
     clientError,
+    groupsHandleError,
     safeMembership,
     findRecordsByIds,
     findAllRecordsByFilter,

@@ -127,7 +127,28 @@ function groupHookEnvironment({ failUserSave = false, enforceQuota = () => {}, v
         $apis: { requireAuth() { return () => {}; } },
         $security: { randomString() { return 'ABCDEF123456'; } },
         __hooks: 'hooks',
-        routerAdd(_method, route, handler) { routes.set(route, handler); },
+        routerAdd(_method, route, handler) {
+            const isolatedHandler = vm.runInNewContext(`(${handler.toString()})`, {
+                $app: app,
+                $apis: { requireAuth() { return () => {}; } },
+                $security: { randomString() { return 'ABCDEF123456'; } },
+                __hooks: 'hooks',
+                require(name) {
+                    if (name === 'hooks/community_quota_utils.js') {
+                        return { enforceCommunityWriteQuota: enforceQuota };
+                    }
+                    if (name === 'hooks/jpeg_metadata_utils.js') {
+                        return { validateJpegWithoutMetadata };
+                    }
+                    return groupsUtils;
+                },
+                DynamicModel: class {
+                    constructor(defaults) { Object.assign(this, defaults); }
+                },
+                Record: MockRecord
+            });
+            routes.set(route, isolatedHandler);
+        },
         require(name) {
             if (name === 'hooks/community_quota_utils.js') {
                 return { enforceCommunityWriteQuota: enforceQuota };
@@ -208,7 +229,7 @@ test('group creation rolls back group and membership if updating the user fails'
 
     const response = routes.get('/api/mtb/groups/create')(createGroupRequest());
 
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 500);
     assert.equal(response.body.message, 'No se pudo crear el grupo.');
     assert.deepEqual(getRecords('mtb_groups'), []);
     assert.deepEqual(getRecords('mtb_group_members'), []);
@@ -300,7 +321,7 @@ test('group creation returns a safe message for internal errors', () => {
 
     const response = routes.get('/api/mtb/groups/create')(createGroupRequest());
 
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 500);
     assert.equal(response.body.message, 'No se pudo crear el grupo.');
     assert.doesNotMatch(response.body.message, /injected save failure/);
 });

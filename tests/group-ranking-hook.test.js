@@ -119,7 +119,26 @@ function rankingHookContext({
         },
         console: { log(...args) { loggedErrors.push(args); } },
         require() { return utils; },
-        routerAdd(_method, routePath, handler) { routes.set(routePath, handler); }
+        routerAdd(_method, routePath, handler) {
+            const isolatedHandler = vm.runInNewContext(`(${handler.toString()})`, {
+                $app: app,
+                $apis: { requireAuth() { return () => {}; } },
+                $filepath: { join(...parts) { return parts.join('/'); } },
+                __hooks: 'hooks',
+                DynamicModel: class {
+                    constructor(shape) { Object.assign(this, shape); }
+                },
+                Record: class {
+                    constructor(collection) { this.collection = collection; this.values = {}; }
+                    set(name, value) { this.values[name] = value; }
+                    getString(name) { return String(this.values[name] ?? ''); }
+                    getFloat(name) { return Number(this.values[name]) || 0; }
+                },
+                console: { log(...args) { loggedErrors.push(args); } },
+                require() { return utils; }
+            });
+            routes.set(routePath, isolatedHandler);
+        }
     });
     vm.runInContext(hookSource, context, { filename: 'groups.pb.js' });
 
@@ -131,15 +150,20 @@ function rankingHookContext({
         get response() { return response; },
         async invoke(payload) {
             response = null;
-            const result = await this.handler({
-                auth: { id: 'user-1' },
-                bindBody(body) { Object.assign(body, payload); },
-                json(status, body) {
-                    response = { status, body };
-                    return response;
-                }
-            });
-            return result;
+            const originalLog = console.log;
+            console.log = (...args) => loggedErrors.push(args);
+            try {
+                return await this.handler({
+                    auth: { id: 'user-1' },
+                    bindBody(body) { Object.assign(body, payload); },
+                    json(status, body) {
+                        response = { status, body };
+                        return response;
+                    }
+                });
+            } finally {
+                console.log = originalLog;
+            }
         }
     };
 }
@@ -330,7 +354,7 @@ test('group ranking share logs unexpected server errors without exposing them to
 
     const result = await context.invoke({ clientId: 456 });
 
-    assert.equal(result.status, 400);
+    assert.equal(result.status, 500);
     assert.equal(result.body.message, 'No se pudieron compartir las marcas de la actividad.');
     assert.equal(context.loggedErrors.length, 1);
     assert.equal(context.loggedErrors[0][0], '[groups/rankings/share] Unexpected failure:');

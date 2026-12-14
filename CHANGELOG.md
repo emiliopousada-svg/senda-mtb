@@ -7,6 +7,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Corregido
+- El service worker ahora atiende las hojas de estilo con query de versión desde la caché offline y usa la copia precargada ante respuestas HTTP 5xx.
+- El outbox propaga fallos al persistir el resultado de una sincronización; el reintento conserva la cola sin volver a ejecutar el trabajo completado.
+- Los hooks de grupos distinguen errores internos (HTTP 500, registrados en servidor) de errores de entrada y autorización, en lugar de devolver fallos inesperados como HTTP 400.
+- Android deriva `versionCode` de SemVer y reserva un desplazamiento de migración, evitando que reconstruir una etiqueta antigua produzca un código mayor que una versión posterior.
+
 ## [0.2.132] - 2026-12-14
 
 ### Mejorado

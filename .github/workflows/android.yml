@@ -105,7 +105,7 @@ jobs:
           MTB_SIGNING_STORE_PASSWORD: ${{ secrets.MTB_SIGNING_STORE_PASSWORD }}
           MTB_SIGNING_KEY_ALIAS: ${{ secrets.MTB_SIGNING_KEY_ALIAS }}
           MTB_SIGNING_KEY_PASSWORD: ${{ secrets.MTB_SIGNING_KEY_PASSWORD }}
-        run: gradle -p android assembleRelease bundleRelease -PandroidBuildNumber=${{ github.run_number }}
+        run: gradle -p android assembleRelease bundleRelease
       - name: Prepare release artifacts
         run: |
           APP_VERSION="$(node -p "require('./package.json').version")"

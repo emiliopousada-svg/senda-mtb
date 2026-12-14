@@ -569,10 +569,7 @@ test('outbox does not rerun completed work when persisting its deletion fails', 
     await outbox.ready();
     outbox.registerHandler('routes', async () => { handlerCalls++; return true; });
 
-    const result = await outbox.flush();
-
-    assert.equal(result.succeeded, 1);
-    assert.equal(result.remaining, 0);
+    await assert.rejects(outbox.flush(), /storage-quota/);
     assert.equal(outbox.list().length, 0);
     assert.equal(outbox.getStatus().persistenceError, 'storage-quota');
 
@@ -610,8 +607,7 @@ test('outbox retries a failed completion save without repeating the handler', as
     });
     outbox.registerHandler('routes', async () => { handlerCalls++; return true; });
 
-    const result = await outbox.flush();
-    assert.equal(result.succeeded, 1);
+    await assert.rejects(outbox.flush(), /temporary-storage-failure/);
     assert.equal(outbox.getStatus().persistenceError, 'temporary-storage-failure');
     const activeTimer = timers.find(timer => !timer.cancelled && !timer.fired);
     assert.ok(activeTimer);

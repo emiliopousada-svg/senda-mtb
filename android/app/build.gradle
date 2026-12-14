@@ -9,16 +9,14 @@ if (!versionMatcher.matches()) {
 def versionMajor = versionMatcher[0][1].toLong()
 def versionMinor = versionMatcher[0][2].toLong()
 def versionPatch = versionMatcher[0][3].toLong()
-def buildNumber = project.hasProperty('androidBuildNumber')
-    ? project.property('androidBuildNumber').toString()
-    : '0'
 if (versionMinor > 999 || versionPatch > 999) {
     throw new GradleException("Version components must be less than 1000: ${appVersion}")
 }
-if (!(buildNumber ==~ /^\d+$/)) {
-    throw new GradleException("Invalid Android build number: ${buildNumber}")
-}
-def appVersionCodeLong = versionMajor * 1000000L + versionMinor * 1000L + versionPatch + buildNumber.toLong()
+def versionCodeMigrationOffset = 1000000L // Keep SemVer-derived codes above legacy CI-suffixed releases.
+def appVersionCodeLong = versionCodeMigrationOffset +
+    versionMajor * 1000000L +
+    versionMinor * 1000L +
+    versionPatch
 if (appVersionCodeLong < 1 || appVersionCodeLong > 2100000000L) {
     throw new GradleException("Version code is outside Android's supported range: ${appVersion}")
 }
