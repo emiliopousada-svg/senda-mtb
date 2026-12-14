@@ -104,3 +104,20 @@ test('keeps estimated source when multiple readings are estimated', async () => 
     assert.equal(store.saved.session.metrics.powerWatts.source, 'estimated');
     recorder.dispose();
 });
+
+
+test('does not trust metric values without freshness timestamps', async () => {
+    let now = 1000;
+    const store = fakeStore();
+    const snapshot = connectedSnapshot();
+    delete snapshot.metricUpdatedAt;
+    const recorder = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recorder.start(snapshot);
+    now += 1000;
+    recorder.tick(now);
+    await recorder.finish();
+    assert.equal(store.saved.session.metrics.powerWatts.average, null);
+    assert.equal(store.saved.session.metrics.powerWatts.source, 'unavailable');
+    assert.equal(store.saved.samples[0].powerWatts, null);
+    recorder.dispose();
+});
