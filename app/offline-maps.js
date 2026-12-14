@@ -1337,7 +1337,8 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                 $('offline-progress-text').textContent += ' · Teselas pendientes';
                 $('offline-storage-note').textContent = `Proceso terminado parcialmente. Quedan ${remaining.toLocaleString('es-ES')} teselas de esta selección sin guardar. Repite la descarga para completar el mapa.`;
                 toast(`Mapa parcialmente guardado: quedan ${remaining.toLocaleString('es-ES')} teselas`, 7000);
-                return false;
+                downloadOutcome.partial = true;
+                return downloadOutcome;
             }
             setOfflineProgress(done, tiles.length, errors, stored);
             $('offline-storage-note').textContent = `Proceso terminado. Teselas IGN descargadas: ${stored.count.toLocaleString('es-ES')} (${formatOfflineBytes(stored.bytes)} de ${formatOfflineBytes(MAX_DOWNLOADED_IGN_BYTES)}); caché IGN automática: ${automatic.toLocaleString('es-ES')}. La caché persistente de estilos online está desactivada; cualquier tesela online antigua permanece inactiva y se elimina con «Borrar mapas». Los datos guardados consumen cuota del dispositivo. Los errores se pueden reintentar volviendo a pulsar descargar.`;
