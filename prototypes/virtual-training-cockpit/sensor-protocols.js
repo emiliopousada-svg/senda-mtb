@@ -20,6 +20,7 @@
         FITNESS_MACHINE: '00001826-0000-1000-8000-00805f9b34fb',
         INDOOR_BIKE_DATA: '00002ad2-0000-1000-8000-00805f9b34fb',
         FITNESS_MACHINE_FEATURE: '00002acc-0000-1000-8000-00805f9b34fb',
+        SUPPORTED_INCLINATION_RANGE: '00002ad5-0000-1000-8000-00805f9b34fb',
         SUPPORTED_RESISTANCE_LEVEL_RANGE: '00002ad6-0000-1000-8000-00805f9b34fb',
         FITNESS_MACHINE_CONTROL_POINT: '00002ad9-0000-1000-8000-00805f9b34fb',
         FITNESS_MACHINE_STATUS: '00002ada-0000-1000-8000-00805f9b34fb',
@@ -236,6 +237,19 @@
         return { min, max, increment };
     }
 
+    function decodeSupportedInclinationRange(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 6, 'Supported Inclination Range');
+        if (v.byteLength !== 6) throw new RangeError('Supported Inclination Range debe contener exactamente 6 bytes.');
+        const min = v.getInt16(0, true) / 10;
+        const max = v.getInt16(2, true) / 10;
+        const increment = v.getUint16(4, true) / 10;
+        if (min > max || increment <= 0) {
+            throw new RangeError('El rango de inclinación FTMS no es válido.');
+        }
+        return { min, max, increment };
+    }
+
     function decodeFitnessMachineControlPointResponse(input) {
         const v = viewOf(input);
         requireBytes(v, 0, 3, 'Fitness Machine Control Point Response');
@@ -395,6 +409,7 @@
         decodeIndoorBikeData,
         decodeFitnessMachineFeature,
         decodeSupportedResistanceRange,
+        decodeSupportedInclinationRange,
         decodeFitnessMachineControlPointResponse,
         decodeFitnessMachineStatus,
         encodeFitnessMachineControlPoint,
