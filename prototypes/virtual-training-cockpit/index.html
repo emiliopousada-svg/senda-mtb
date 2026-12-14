@@ -21,6 +21,109 @@
 @media(max-width:1060px){.experience{height:690px}.route-card{width:245px}.speed-module{top:128px}.below{grid-template-columns:repeat(2,1fr)}.controls-panel{justify-content:stretch}.controls-panel button{flex:1}}
 @media(max-width:720px){.app{padding:11px 10px 18px}.topbar{height:46px;margin-bottom:13px}.brand-symbol{width:33px;height:33px}.brand-name{font-size:13px}.brand-sub{font-size:7px}.top-center{display:none}.pill.demo{font-size:8px;padding:7px 8px}.icon-btn{width:32px;height:32px}.heading{display:block}.heading h1{font-size:25px}.heading-note{display:block;margin-top:6px}.experience{height:auto;min-height:820px;border-radius:18px}.scene-photo{background-position:center center}.scene-top{left:14px;right:14px;top:14px}.route-emblem{width:32px;height:32px}.route-copy small{font-size:7px}.route-copy strong{font-size:12px}.scene-right{gap:4px}.glass-chip{font-size:7px;padding:7px 8px}.glass-chip:first-child{display:none}.speed-module{left:17px;top:90px;width:auto;gap:10px}.speed-gauge{width:84px;height:84px}.gauge-center strong{font-size:21px}.speed-copy .micro{font-size:8px}.speed-value{font-size:57px}.speed-value span{font-size:10px}.moving{font-size:9px;margin-top:5px}.route-card{right:12px;top:190px;width:calc(100% - 24px);padding:11px 13px}.elevation-chart{height:62px;margin-top:5px}.readouts{left:11px;right:11px;bottom:119px;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.readout{min-height:68px;padding:9px 10px}.readout-number{font-size:23px}.readout-label{font-size:7px}.readout-icon{width:26px;height:26px}.scene-bottom{left:12px;right:12px;bottom:10px;grid-template-columns:repeat(3,1fr);gap:2px}.scene-stat{padding:7px 5px}.scene-stat span{font-size:7px}.scene-stat strong{font-size:16px}.zone-track{margin-top:5px}.below{grid-template-columns:repeat(2,1fr);gap:7px;margin-top:9px}.info-panel{padding:11px}.info-main{font-size:17px}.controls-panel{grid-column:1/-1}.control-btn{height:43px}.disclaimer{display:block;line-height:1.6}.disclaimer .right{text-align:left;margin-top:2px}}
 @media(max-width:390px){.scene-right .glass-chip.orange{display:none}.speed-value{font-size:51px}.route-card{top:180px}.experience{min-height:790px}.readouts{bottom:111px}.scene-bottom{bottom:7px}.control-btn{padding:0 10px;min-width:0!important}}
+
+/* SENDA MOBILE COCKPIT — diseño específico para teléfono */
+@media (max-width:720px) {
+  .app{padding:9px 9px 18px}
+  .topbar{height:42px;margin:0 1px 9px}
+  .brand{gap:8px}.brand-symbol{width:31px;height:31px;border-radius:10px}
+  .brand-name{font-size:12px;letter-spacing:.1em}.brand-sub{font-size:6px;letter-spacing:.16em}
+  .top-center,.heading{display:none}
+  .top-actions{gap:5px}.pill.demo{font-size:7px;letter-spacing:.05em;padding:6px 8px}
+  .icon-btn{width:31px;height:31px;border-radius:9px}
+
+  /* En vertical, el paisaje pasa a ser una cabecera inmersiva compacta. */
+  .experience{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:"hero hero" "speed route" "metrics metrics" "stats stats";
+    gap:8px;height:auto;min-height:0;max-height:none;overflow:visible;
+    padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;
+  }
+  .experience:before{content:"";grid-area:hero;height:204px;min-width:0}
+  .scene-photo,.scene-shade{inset:0 0 auto;height:204px;border-radius:16px;overflow:hidden}
+  .scene-photo{z-index:-3;background-position:center 55%;transform:none}
+  .scene-shade{z-index:-2;border:1px solid #ffffff25;border-radius:16px;
+    background:linear-gradient(90deg,#071015a8 0%,#07101520 75%),linear-gradient(0deg,#070c10b8,transparent 58%),linear-gradient(180deg,#07101575,transparent 45%)}
+  .scene-top{left:12px;right:12px;top:12px;gap:8px;z-index:2}
+  .route-emblem{width:29px;height:29px;border-radius:9px}
+  .route-copy small{font-size:6px;letter-spacing:.12em}
+  .route-copy strong{font-size:11px}
+  .scene-right{gap:4px}.glass-chip{font-size:6px;padding:6px 7px}
+  .glass-chip:first-child{display:none}
+
+  /* Velocidad y pendiente quedan juntas, justo debajo de la imagen. */
+  .speed-module{
+    grid-area:speed;position:relative;left:auto;top:auto;width:auto;margin:0;min-width:0;
+    display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:10px;
+    border:1px solid #ffffff25;border-radius:14px;background:linear-gradient(145deg,#17242bdc,#0b1319eb);
+    box-shadow:0 8px 24px #0004;backdrop-filter:blur(16px)
+  }
+  .speed-gauge{width:49px;height:49px;flex:0 0 49px}
+  .speed-gauge svg{width:49px;height:49px}
+  .gauge-center strong{font-size:12px}.gauge-center small{font-size:6px}
+  .speed-copy{min-width:0}.speed-copy .micro{font-size:7px;white-space:nowrap}
+  .speed-value{font-size:clamp(27px,8vw,36px);line-height:1}
+  .speed-value span{font-size:7px;margin-left:3px}
+  .moving{font-size:6px;margin-top:4px;letter-spacing:.08em}
+
+  .route-card{
+    grid-area:route;position:relative;right:auto;top:auto;width:auto;min-width:0;margin:0;
+    padding:10px;border-radius:14px;border:1px solid #ffffff25;background:linear-gradient(145deg,#17242bdc,#0b1319eb);
+    box-shadow:0 8px 24px #0004;backdrop-filter:blur(16px)
+  }
+  .card-head{font-size:8px;gap:4px}.card-head b{font-size:12px}
+  .elevation-chart{height:43px;margin-top:5px}
+  .chart-foot{font-size:6px;gap:2px}.chart-foot span{display:none}.chart-foot strong{font-size:8px}
+
+  .readouts{
+    grid-area:metrics;position:relative;left:auto;right:auto;bottom:auto;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px
+  }
+  .readout{min-height:67px;padding:9px 11px;border-radius:13px;gap:5px}
+  .readout-label{font-size:8px;letter-spacing:.04em}
+  .readout-number{font-size:25px;line-height:1.05}
+  .readout-number small{font-size:8px;margin-left:3px}
+  .readout-icon{width:27px;height:27px;flex:0 0 27px}.readout-icon svg{width:16px;height:16px}
+
+  .scene-bottom{
+    grid-area:stats;position:relative;left:auto;right:auto;bottom:auto;
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0
+  }
+  .scene-stat{min-width:0;padding:9px 7px;border-radius:12px;border:1px solid #ffffff22;background:#0b141bdc}
+  .scene-stat span{font-size:7px;white-space:normal;line-height:1.2}
+  .scene-stat strong{font-size:15px;white-space:nowrap}
+  .scene-stat strong small{font-size:8px}
+  .zone-track{display:none}
+
+  .below{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
+  .info-panel{min-width:0;padding:10px 11px;border-radius:13px}
+  .info-title{font-size:8px}.info-main{font-size:19px}
+  .controls-panel{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0;background:transparent;border:0}
+  .control-btn{height:52px;min-width:0!important;padding:0 10px;border-radius:13px;font-size:10px}
+  .control-btn svg{width:17px;height:17px}
+  .disclaimer{display:block;font-size:8px;line-height:1.5;margin-top:9px}
+  .disclaimer .right{display:block;text-align:left;margin-top:3px}
+}
+@media(max-width:390px) {
+  .app{padding-left:8px;padding-right:8px}
+  .experience{gap:7px}
+  .experience:before,.scene-photo,.scene-shade{height:190px}
+  .speed-module,.route-card{padding:8px}
+  .speed-gauge,.speed-gauge svg{width:43px;height:43px}.speed-gauge{flex-basis:43px}
+  .speed-value{font-size:27px}
+  .readout{min-height:63px;padding:8px 9px}
+  .readout-label{font-size:7px}.readout-number{font-size:23px}
+  .scene-stat{padding:8px 5px}.scene-stat span{font-size:6px}.scene-stat strong{font-size:14px}
+}
+@media(max-width:720px) and (orientation:landscape) {
+  .topbar{margin-bottom:6px}
+  .experience{grid-template-columns:1.1fr 1fr 1fr;grid-template-areas:"hero hero hero" "speed metrics metrics" "route metrics metrics" "stats stats stats"}
+  .experience:before,.scene-photo,.scene-shade{height:142px}
+  .speed-module{align-self:stretch}.route-card{align-self:stretch}
+  .readouts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .readout{min-height:54px}.scene-bottom{grid-template-columns:repeat(3,1fr)}
+}
+
 </style>
 </head>
 <body>
