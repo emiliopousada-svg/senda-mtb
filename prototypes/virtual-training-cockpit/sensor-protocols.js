@@ -186,19 +186,15 @@
 
     function decodeSupportedResistanceRange(input) {
         const v = viewOf(input);
-        requireBytes(v, 0, 6, 'Supported Resistance Level Range');
-        if (v.byteLength !== 6) throw new RangeError('El rango de resistencia FTMS tiene una longitud no válida.');
-        const minRaw = v.getInt16(0, true);
-        const maxRaw = v.getInt16(2, true);
-        const incrementRaw = v.getUint16(4, true);
-        if (minRaw > maxRaw || incrementRaw <= 0) {
+        requireBytes(v, 0, 3, 'Supported Resistance Level Range');
+        if (v.byteLength !== 3) throw new RangeError('El rango de resistencia FTMS tiene una longitud no válida.');
+        const min = v.getUint8(0);
+        const max = v.getUint8(1);
+        const increment = v.getUint8(2);
+        if (min > max || increment <= 0) {
             throw new RangeError('El rango de resistencia FTMS no es válido.');
         }
-        return {
-            min: minRaw / 10,
-            max: maxRaw / 10,
-            increment: incrementRaw / 10
-        };
+        return { min, max, increment };
     }
 
     function decodeFitnessMachineControlPointResponse(input) {
@@ -231,11 +227,11 @@
             throw new TypeError('La resistencia debe ser un número finito.');
         }
         const raw = Math.round(level * 10);
-        if (raw < -32768 || raw > 32767) throw new RangeError('Resistencia fuera del rango FTMS.');
-        const bytes = new ArrayBuffer(3);
+        if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
+        const bytes = new ArrayBuffer(2);
         const view = new DataView(bytes);
         view.setUint8(0, 0x04);
-        view.setInt16(1, raw, true);
+        view.setUint8(1, raw);
         return view;
     }
 
