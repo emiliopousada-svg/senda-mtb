@@ -158,3 +158,11 @@ test('FTMS encodes indoor bike simulation wind, grade and resistance coefficient
     assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ gradePercent: 400 }), /fuera del rango/);
     assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ rollingResistanceCoefficient: -0.1 }), /fuera del rango/);
 });
+
+
+test('FTMS decodes supported inclination range in tenths of a percent', () => {
+    const decoded = p.decodeSupportedInclinationRange(bytes([106, 255, 200, 0, 1, 0]));
+    assert.deepEqual(decoded, { min: -15, max: 20, increment: 0.1 });
+    assert.throws(() => p.decodeSupportedInclinationRange(bytes([0, 0, 0, 0, 0, 0])), /no es válido/);
+    assert.throws(() => p.decodeSupportedInclinationRange(bytes([0, 0, 0])), /incompleta/);
+});
