@@ -21,7 +21,8 @@ function bleContext() {
             async stopNotifications() {},
             async getServices() { return []; },
             async read() { throw new Error('read not mocked'); },
-            async write() { throw new Error('write not mocked'); }
+            async write() { throw new Error('write not mocked'); },
+            async requestDevice() { throw new Error('requestDevice not mocked'); }
         },
         SendaIndoorProtocols: require('../prototypes/virtual-training-cockpit/sensor-protocols.js'),
         window: {}
@@ -243,4 +244,86 @@ test('FTMS telemetry works but resistance control stays disabled without status 
     assert.match(result.controlReason, /avisos de pérdida del control/);
     await assert.rejects(ble.requestFitnessMachineControl('trainer-3'), /avisos de pérdida del control/);
     await ble.disconnectFitnessMachine('trainer-3');
+});
+
+
+test('indoor heart-rate sensor uses the standard service and filters invalid contact readings', async () => {
+    const { ble, client, calls } = bleContext();
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    let notify;
+    let selectedServices;
+    const readings = [];
+    client.requestDevice = async options => {
+        selectedServices = options.services;
+        return { deviceId: 'hr-indoor', name: 'Wahoo HR' };
+    };
+    client.startNotifications = async (_id, _service, _characteristic, callback) => { notify = callback; };
+
+    const device = await ble.pickIndoorSensor('heartRate');
+    const connected = await ble.connectIndoorSensor(device, 'heartRate', reading => readings.push(reading), () => {});
+    assert.deepEqual(selectedServices, [protocol.UUIDS.HEART_RATE]);
+    assert.equal(connected.profile, 'heart-rate');
+    notify(new DataView(Uint8Array.from([0, 142]).buffer));
+    notify(new DataView(Uint8Array.from([0x06, 0, 0]).buffer));
+    assert.equal(readings.length, 1);
+    assert.equal(readings[0].heartRateBpm, 142);
+    assert.equal(readings[0].source, 'measured');
+    await ble.disconnectIndoorSensor('hr-indoor', 'heartRate');
+    assert.equal(calls.filter(call => call[0] === 'connect').length, 1);
+});
+
+test('indoor CSC sensor derives cadence and wheel speed when circumference is supplied', async () => {
+    const { ble, client } = bleContext();
+    const readings = [];
+    let notify;
+    client.startNotifications = async (_id, _service, _characteristic, callback) => { notify = callback; };
+    const device = { deviceId: 'csc-indoor', name: 'Speed and cadence' };
+    await ble.connectIndoorSensor(device, 'speedCadence', reading => readings.push(reading), () => {}, {
+        wheelCircumferenceMm: 2100
+    });
+    notify(new DataView(Uint8Array.from([3, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0]).buffer));
+    notify(new DataView(Uint8Array.from([3, 1, 0, 0, 0, 0, 4, 11, 0, 0, 4]).buffer));
+    assert.equal(readings.length, 1);
+    assert.equal(readings[0].cadenceRpm, 60);
+    assert.equal(readings[0].speedKmh, 7.56);
+    assert.equal(readings[0].source, 'measured');
+    await ble.disconnectIndoorSensor('csc-indoor', 'speedCadence');
+});
+
+test('indoor power sensor decodes standard Cycling Power Measurement', async () => {
+    const { ble, client } = bleContext();
+    const readings = [];
+    let notify;
+    client.startNotifications = async (_id, _service, _characteristic, callback) => { notify = callback; };
+    await ble.connectIndoorSensor(
+        { deviceId: 'power-indoor', name: 'Power meter' },
+        'power',
+        reading => readings.push(reading),
+        () => {}
+    );
+    notify(new DataView(Uint8Array.from([0, 0, 180, 0]).buffer));
+    assert.equal(readings[0].powerWatts, 180);
+    assert.equal(readings[0].source, 'measured');
+    await ble.disconnectIndoorSensor('power-indoor', 'power');
+});
+
+test('disconnecting an indoor subscriber preserves another listener on the same BLE channel', async () => {
+    const { ble, client } = bleContext();
+    const callbacks = [];
+    let disconnects = 0;
+    client.connect = async () => {};
+    client.startNotifications = async (_id, _service, _characteristic, callback) => { callbacks.push(callback); };
+    client.stopNotifications = async () => {};
+    client.disconnect = async () => { disconnects++; };
+    const first = await ble.connectIndoorSensor(
+        { deviceId: 'shared-csc' }, 'speedCadence', () => {}, () => {}
+    );
+    const second = await ble.connectIndoorSensor(
+        { deviceId: 'shared-csc' }, 'speedCadence', () => {}, () => {}
+    ).catch(error => error);
+    assert.ok(second instanceof Error, 'the same device/type session must not be duplicated');
+    assert.equal(disconnects, 0);
+    await ble.disconnectIndoorSensor('shared-csc', 'speedCadence');
+    assert.equal(disconnects, 1);
+    assert.ok(first.subscription);
 });
