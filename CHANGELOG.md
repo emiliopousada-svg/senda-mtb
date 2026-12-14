@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [Unreleased]
+
+### Mejorado
+- Las rutas outdoor reconstruyen el tiempo en movimiento/parada desde los timestamps y velocidades del track, recuperando los fixes procesados en ráfagas; intervalos mayores de 5 segundos siguen como desconocidos.
+- Las pausas GPS nativas durante una grabación pausan y conservan el borrador, muestran una franja de estado y requieren reanudación explícita.
+- El resumen al guardar informa el número y la duración de los huecos GPS, con causas conocidas conservadas en los metadatos de tiempo.
+
+### Pruebas
+- Añade pruebas de 60 fixes atrasados, intervalos GPS desconocidos, interrupción nativa y reanudación manual.
+
 ## [0.2.131] - 2026-12-13
 
 ### Corregido

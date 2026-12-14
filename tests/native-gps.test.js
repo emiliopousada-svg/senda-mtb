@@ -9,6 +9,7 @@ function fixture(options = {}) {
     const queue = [];
     const saved = new Map();
     const timers = new Map();
+    const interruptions = [];
     const status = {
         active: false, sessionId: null, mode: null, paused: false,
         lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0,
@@ -31,6 +32,7 @@ function fixture(options = {}) {
             status.paused = false;
             status.lastError = null;
             status.serviceRunning = true;
+            status.stoppedByUser = false;
         },
         async setMode(args) {
             calls.push(['setMode', args]);
@@ -100,6 +102,8 @@ function fixture(options = {}) {
             return true;
         },
         onError: error => calls.push(['error', error.message]),
+        onInterrupted: interruption => interruptions.push(interruption),
+        isRecording: () => options.isRecording === true,
         isVisible: () => true,
         isAppVisible: () => appVisible,
         setTimeout(callback, delay) {
@@ -127,7 +131,7 @@ function fixture(options = {}) {
     }
 
     return {
-        bridge, calls, queue, saved, status, plugin, addEvent,
+        bridge, calls, queue, saved, status, plugin, addEvent, interruptions,
         getSession: () => ({ ...session }),
         setSession: value => { session = value; },
         setAppVisible: value => { appVisible = value; },
@@ -314,6 +318,27 @@ test('native GPS refuses direct service starts while the app is backgrounded', a
         && /abre SENDA para reanudar/.test(call[1])));
 });
 
+test('a new recording starts when Android has no prior GPS service session', async () => {
+    const f = fixture({ isRecording: true });
+
+    assert.equal(await f.bridge.start(), true);
+    assert.equal(f.bridge.isInterrupted(), false);
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+});
+
+test('starting an interrupted recording does not silently restart its stopped service', async () => {
+    const f = fixture({ isRecording: true });
+    await f.bridge.start();
+    f.status.active = false;
+    f.status.serviceRunning = false;
+    f.status.lastError = null;
+
+    assert.equal(await f.bridge.start(), false);
+    assert.equal(f.bridge.isInterrupted(), true);
+    assert.equal(f.interruptions[0].reason, 'service-stopped');
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+});
+
 test('native GPS restarts a persisted session when Android no longer has the service running', async () => {
     const f = fixture({ autoPoll: true });
     await f.bridge.start();
@@ -351,6 +376,43 @@ test('native GPS reports a service-side pause after its JS heartbeat expires', a
     assert.equal(f.bridge.isPaused(), true);
     assert.ok(f.calls.some(call => call[0] === 'error'
         && /15 minutos sin confirmación/.test(call[1])));
+});
+
+test('recording interruptions require an explicit resume and preserve the pending session', async () => {
+    const f = fixture({ autoPoll: true, isRecording: true });
+    await f.bridge.start();
+    f.status.paused = true;
+
+    await f.runNextPoll();
+
+    assert.equal(f.bridge.isInterrupted(), true);
+    assert.equal(f.interruptions[0].reason, 'heartbeat-timeout');
+    assert.equal(await f.bridge.start(), false);
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+
+    f.bridge.allowManualResume();
+    assert.equal(await f.bridge.start(), true);
+    assert.equal(f.status.paused, false);
+    assert.equal(f.bridge.isInterrupted(), false);
+});
+
+test('a notification stop pauses recording until the user explicitly resumes it', async () => {
+    const f = fixture({ autoPoll: true, isRecording: true });
+    await f.bridge.start();
+    f.status.active = false;
+    f.status.serviceRunning = false;
+    f.status.stoppedByUser = true;
+
+    await f.runNextPoll();
+
+    assert.equal(f.bridge.isInterrupted(), true);
+    assert.equal(f.interruptions[0].reason, 'user-stopped');
+    assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+
+    f.bridge.allowManualResume();
+    assert.equal(await f.bridge.start(), true);
+    assert.equal(f.status.stoppedByUser, false);
+    assert.equal(f.bridge.isInterrupted(), false);
 });
 
 test('native GPS automatic resume from onPosition does not deadlock an active drain', async () => {

@@ -16,10 +16,14 @@ let recordingLiveLocationEnabled = false;
 let recordingLiveLocationScope = '';
 let routePhotoCapturePosition = null;
 let routePhotoProcessing = null;
+let recordingGpsInterruption = null;
+let recordingPendingGpsGap = null;
+let recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
 const DRAFT_SAVE_DEBOUNCE_MS = 1500;
 const DRAFT_SAVE_MAX_WAIT_MS = 5000;
 const DRAFT_POINTS_CHUNK_SIZE = 500;
 const DRAFT_SENSOR_SAMPLES_CHUNK_SIZE = 500;
+const GPS_TIME_RECONSTRUCTION_MAX_GAP_MS = 5000;
 let draftSaveTimer = null;
 let draftSaveMaxWaitTimer = null;
 let draftSavePromise = null;
@@ -71,6 +75,14 @@ function renderRecordingSegments(routeSegments) {
             start = end - 1;
         }
     });
+    for (let index = points.length - 1; index >= 0; index--) {
+        const point = points[index];
+        if (Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])
+            && Number.isFinite(point[3])) {
+            lastAccepted = { ll: [point[0], point[1]], t: point[3] };
+            break;
+        }
+    }
     routeRenderedPointCount = points.length;
 }
 
@@ -200,6 +212,9 @@ function createNativeGpsRecordingSessionId() {
 }
 
 function startBgWatcher() {
+    if (typeof recordingGpsInterruption !== 'undefined' && recordingGpsInterruption) {
+        return Promise.resolve(false);
+    }
     const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
     const recordingNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
     const hasRecording = isRecording && !recordingIndoor;
@@ -496,6 +511,7 @@ async function prepareAppExit() {
             stopTimers();
             stopRideAdvisories();
             setBtnState('paused');
+            if (typeof renderRecordingGpsInterruption === 'function') renderRecordingGpsInterruption();
             $('m-speed').textContent = '0.0';
             try { await releaseWake(); }
             catch (error) { console.warn('No se pudo liberar el bloqueo de pantalla al salir:', error); }
@@ -587,7 +603,7 @@ function startTrackingSafely(showToast, useGps, operation) {
         if (started || !useGps || !isRecording || isPaused || appExitInProgress) return;
         if (nativeGpsRecordingSessionAvailable()) {
             // No arrancar el watcher antiguo en paralelo si falla el servicio nativo.
-            pauseRecording();
+            recordingHandleNativeGpsInterruption('service-start-failed');
             return;
         }
         if (!(typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) {
@@ -600,7 +616,7 @@ function startTrackingSafely(showToast, useGps, operation) {
             || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
         if (nativeGpsRecordingSessionAvailable()) {
             toast(`No se pudo iniciar el GPS nativo: ${error.message || 'error del servicio'}.`, 7000);
-            pauseRecording();
+            recordingHandleNativeGpsInterruption('service-start-failed');
             return;
         }
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
@@ -614,8 +630,10 @@ function createRecordingTimeTracker(saved, now = Date.now()) {
     const totals = {
         movingMs: validMs(saved && saved.movingMs),
         stoppedMs: validMs(saved && saved.stoppedMs),
-        unknownMs: validMs(saved && saved.unknownMs)
+        unknownMs: validMs(saved && saved.unknownMs),
+        pausedMs: validMs(saved && saved.pausedMs)
     };
+    const timeReconstructionReady = !saved || saved.timeReconstructionReady === true;
     if (saved && Number.isFinite(saved.at) && now > saved.at) totals.unknownMs += now - saved.at;
     let lastAt = now;
     let paused = false;
@@ -630,6 +648,7 @@ function createRecordingTimeTracker(saved, now = Date.now()) {
             const end = paused || !reading ? at : Math.min(at, reading.until);
             const key = paused ? 'stoppedMs' : !reading ? 'unknownMs' : reading.moving ? 'movingMs' : 'stoppedMs';
             totals[key] += end - cursor;
+            if (paused) totals.pausedMs += end - cursor;
             cursor = end;
         }
         lastAt = at;
@@ -649,9 +668,184 @@ function createRecordingTimeTracker(saved, now = Date.now()) {
         },
         snapshot(at = Date.now()) {
             advance(at);
-            return { ...totals, at: lastAt };
+            return { ...totals, timeReconstructionReady, at: lastAt };
         }
     };
+}
+
+function reconstructOutdoorRecordingTimeStats(points, startedAt, finishedAt, trackerStats, gapSummary = {}) {
+    if (!Array.isArray(points) || !trackerStats || trackerStats.timeReconstructionReady !== true) return null;
+    const startMs = Number.isFinite(startedAt) ? startedAt : Date.parse(startedAt);
+    if (!Number.isFinite(startMs) || !Number.isFinite(finishedAt) || finishedAt < startMs) return null;
+    const elapsedMs = finishedAt - startMs;
+    const maxGapMs = GPS_TIME_RECONSTRUCTION_MAX_GAP_MS;
+    let movingMs = 0;
+    let stoppedFromFixesMs = 0;
+    let derivedGapCount = 0;
+    let derivedGapDurationMs = 0;
+    let previous = null;
+    let separated = true;
+    let validPointCount = 0;
+
+    const recordGap = durationMs => {
+        if (durationMs <= maxGapMs) return;
+        derivedGapCount++;
+        derivedGapDurationMs += durationMs;
+    };
+
+    for (const point of points) {
+        if (point === null) {
+            separated = true;
+            continue;
+        }
+        if (!Array.isArray(point)) {
+            previous = null;
+            separated = true;
+            continue;
+        }
+        const at = Number(point[3]);
+        const speedKmh = typeof point[6] === 'number' ? point[6] : NaN;
+        if (!Number.isFinite(at) || at < startMs || at > finishedAt) {
+            separated = true;
+            continue;
+        }
+        validPointCount++;
+        if (previous && at <= previous.at) {
+            separated = true;
+            continue;
+        }
+        const breaksBefore = separated || point[5] === 1;
+        if (previous) {
+            const intervalMs = at - previous.at;
+            if (intervalMs > 0) {
+                if (intervalMs > maxGapMs) {
+                    recordGap(intervalMs);
+                } else if (!breaksBefore && Number.isFinite(speedKmh) && speedKmh >= 0) {
+                    if (speedKmh >= 1.8) movingMs += intervalMs;
+                    else stoppedFromFixesMs += intervalMs;
+                }
+            }
+        } else {
+            recordGap(at - startMs);
+        }
+        previous = { at };
+        separated = false;
+    }
+    if (previous) recordGap(finishedAt - previous.at);
+    else if (validPointCount === 0) recordGap(elapsedMs);
+
+    const pausedMs = Math.min(elapsedMs, validRecordingTimeMs(trackerStats.pausedMs));
+    const stoppedMs = Math.min(elapsedMs - Math.min(elapsedMs, movingMs), pausedMs + stoppedFromFixesMs);
+    movingMs = Math.min(movingMs, elapsedMs - stoppedMs);
+    const unknownMs = Math.max(0, elapsedMs - movingMs - stoppedMs);
+
+    const byReason = {};
+    const savedReasons = gapSummary && gapSummary.byReason && typeof gapSummary.byReason === 'object'
+        ? gapSummary.byReason : {};
+    let savedReasonCount = 0;
+    for (const [reason, count] of Object.entries(savedReasons)) {
+        if (Number.isSafeInteger(count) && count > 0) {
+            byReason[reason] = count;
+            savedReasonCount += count;
+        }
+    }
+    const gpsGapCount = Math.max(derivedGapCount,
+        Number.isSafeInteger(gapSummary.count) && gapSummary.count > 0 ? gapSummary.count : 0);
+    const unclassifiedGaps = Math.max(0, gpsGapCount - savedReasonCount);
+    if (unclassifiedGaps) byReason['gps-signal'] = (byReason['gps-signal'] || 0) + unclassifiedGaps;
+
+    return {
+        movingMs,
+        stoppedMs,
+        unknownMs,
+        at: finishedAt,
+        gpsGapCount,
+        gpsGapDurationMs: Math.max(derivedGapDurationMs,
+            validRecordingTimeMs(gapSummary.durationMs)),
+        gpsGapReasons: byReason
+    };
+}
+
+function validRecordingTimeMs(value) {
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function recordingHasGpsInterruption() {
+    return Boolean(recordingGpsInterruption);
+}
+
+function renderRecordingGpsInterruption() {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('recording-gps-interruption');
+    const message = document.getElementById('recording-gps-interruption-message');
+    if (!banner || !message) return;
+    banner.hidden = !isRecording || !recordingGpsInterruption;
+    if (!recordingGpsInterruption) return;
+    const messages = {
+        'user-stopped': 'El GPS se detuvo desde la notificación.',
+        'heartbeat-timeout': 'El GPS se pausó porque SENDA dejó de confirmar la sesión.',
+        'service-error': 'El servicio GPS se detuvo por un error.',
+        'service-stopped': 'El servicio GPS dejó de estar activo.',
+        'service-unavailable': 'Android no permite reanudar el GPS en este momento.',
+        'service-start-failed': 'No se pudo iniciar el servicio GPS.'
+    };
+    message.textContent = `${messages[recordingGpsInterruption.reason] || 'La captura GPS se ha interrumpido.'} La ruta está guardada hasta el último punto.`;
+}
+
+function recordingHandleNativeGpsInterruption(reason) {
+    if (!isRecording || recordingIndoor) return;
+    const normalizedReason = typeof reason === 'string' ? reason : 'service-stopped';
+    const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
+    if (nativeGps && typeof nativeGps.isInterrupted === 'function'
+        && !nativeGps.isInterrupted() && typeof nativeGps.requireManualResume === 'function') {
+        nativeGps.requireManualResume();
+    }
+    recordingGpsInterruption = {
+        reason: normalizedReason,
+        detectedAt: Date.now()
+    };
+    recordingPendingGpsGap = {
+        reason: normalizedReason,
+        notBeforeMs: recordingGpsInterruption.detectedAt
+    };
+    if (!isPaused) pauseRecording();
+    renderRecordingGpsInterruption();
+    draftStateVersion++;
+    scheduleDraftSave(0);
+}
+
+function recordingResolveGpsGap(previousAt, currentAt) {
+    if (!recordingPendingGpsGap || !Number.isFinite(currentAt)
+        || currentAt < recordingPendingGpsGap.notBeforeMs) return;
+    const startAt = Number.isFinite(previousAt) ? previousAt : Date.parse(startedAt);
+    const durationMs = currentAt - startAt;
+    if (!Number.isFinite(startAt) || durationMs <= 0) return;
+    if (Number.isFinite(startAt) && durationMs > GPS_TIME_RECONSTRUCTION_MAX_GAP_MS) {
+        const reason = recordingPendingGpsGap.reason || 'gps-signal';
+        recordingGpsGapSummary.count++;
+        recordingGpsGapSummary.durationMs += durationMs;
+        recordingGpsGapSummary.byReason[reason] = (recordingGpsGapSummary.byReason[reason] || 0) + 1;
+    }
+    recordingPendingGpsGap = null;
+    recordingGpsInterruption = null;
+    renderRecordingGpsInterruption();
+    if (isRecording) scheduleDraftSave(0);
+}
+
+function recordingFinalizePendingGpsGap(finishedAt) {
+    if (!recordingPendingGpsGap) return;
+    const lastPoint = lastAccepted && Number.isFinite(lastAccepted.t)
+        ? lastAccepted.t : Date.parse(startedAt);
+    const durationMs = Number.isFinite(lastPoint) ? finishedAt - lastPoint : 0;
+    if (durationMs > GPS_TIME_RECONSTRUCTION_MAX_GAP_MS) {
+        const reason = recordingPendingGpsGap.reason || 'gps-signal';
+        recordingGpsGapSummary.count++;
+        recordingGpsGapSummary.durationMs += durationMs;
+        recordingGpsGapSummary.byReason[reason] = (recordingGpsGapSummary.byReason[reason] || 0) + 1;
+    }
+    recordingPendingGpsGap = null;
+    recordingGpsInterruption = null;
+    renderRecordingGpsInterruption();
 }
 
 let recordingTimeTracker = null;
@@ -905,6 +1099,10 @@ function resetRecordingState() {
     recordingLiveLocationEnabled = false;
     recordingLiveLocationScope = '';
     recordingSensorSamples = [];
+    recordingGpsInterruption = null;
+    recordingPendingGpsGap = null;
+    recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
+    if (typeof renderRecordingGpsInterruption === 'function') renderRecordingGpsInterruption();
     points = [];
     draftSavedPointCount = 0;
     draftSavedPointChunkCount = 0;
@@ -1027,6 +1225,12 @@ function startRecording(activityType, indoor = false, shareLiveLocation = false)
         ? createNativeGpsRecordingSessionId() : null;
     recordingNativeGpsLastSequence = 0;
     recordingNativeGpsPendingSequence = null;
+    if (typeof recordingGpsInterruption !== 'undefined') recordingGpsInterruption = null;
+    if (typeof recordingPendingGpsGap !== 'undefined') recordingPendingGpsGap = null;
+    if (typeof recordingGpsGapSummary !== 'undefined') {
+        recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
+    }
+    if (typeof renderRecordingGpsInterruption === 'function') renderRecordingGpsInterruption();
     rememberLastRecordingActivityType(recordingActivityType);
     isRecording = true;
     isPaused = false;
@@ -1060,13 +1264,21 @@ function startRecording(activityType, indoor = false, shareLiveLocation = false)
 
 function pauseRecording(automatic = false) {
     if (!isRecording || isPaused) return;
-    if (!automatic && nativeGpsRecordingSessionAvailable()
+    const interruptedGps = typeof recordingGpsInterruption !== 'undefined'
+        && Boolean(recordingGpsInterruption);
+    if (!automatic && !interruptedGps && nativeGpsRecordingSessionAvailable()
         && window.MtbNativeGps.beginPauseTransition) {
         window.MtbNativeGps.beginPauseTransition();
     }
     const pauseAt = automatic && autoPauseLastMovementAt !== null
         ? autoPauseLastMovementAt
         : Date.now();
+    if (automatic && typeof recordingPendingGpsGap !== 'undefined' && !recordingPendingGpsGap) {
+        recordingPendingGpsGap = { reason: 'auto-pause', notBeforeMs: pauseAt };
+    } else if (!automatic && !interruptedGps
+        && typeof recordingPendingGpsGap !== 'undefined' && !recordingPendingGpsGap && !recordingIndoor) {
+        recordingPendingGpsGap = { reason: 'manual-pause', notBeforeMs: pauseAt };
+    }
     if (segStart !== null) {
         movingMs += Math.max(0, pauseAt - segStart);
         segStart = null;
@@ -1089,7 +1301,7 @@ function pauseRecording(automatic = false) {
     pauseTimers();
     stopRideAdvisories();
     releaseWake();
-    if (!automatic && !followedRoute) {
+    if (!automatic && !followedRoute && !interruptedGps) {
         const stoppingGps = stopBgWatcher({ resumeForegroundGps: !recordingIndoor });
         if (stoppingGps && typeof stoppingGps.catch === 'function') {
             stoppingGps.catch(error => {
@@ -1118,6 +1330,14 @@ function pauseRecording(automatic = false) {
 
 function resumeRecording(automatic = false, position = null, signalTimestamp = null) {
     if (appExitInProgress) return false;
+    if (!automatic) {
+        const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
+        if (nativeGps && typeof nativeGps.allowManualResume === 'function') {
+            nativeGps.allowManualResume();
+        }
+        if (typeof recordingGpsInterruption !== 'undefined') recordingGpsInterruption = null;
+        if (typeof renderRecordingGpsInterruption === 'function') renderRecordingGpsInterruption();
+    }
     unlockOffRouteSound();
     isPaused = false;
     autoPaused = false;
@@ -1447,6 +1667,14 @@ if (activityTypeStart && activityTypeDialog) {
     });
 }
 
+const recordingGpsResumeButton = typeof document !== 'undefined'
+    && typeof document.getElementById === 'function'
+    ? document.getElementById('recording-gps-resume') : null;
+recordingGpsResumeButton?.addEventListener('click', () => {
+    if (!isRecording || !recordingGpsInterruption) return;
+    resumeRecording();
+});
+
 if (typeof btnStart !== 'undefined' && btnStart) {
     bindMapRecordingHold(btnStart);
     btnStart.addEventListener('click', async () => {
@@ -1497,8 +1725,17 @@ async function finishRecording() {
         if (!wasPaused && isRecording && isPaused) resumeRecording();
     };
     const minDistance = ({ mtb: 0.5, road: 0.5, hiking: 0.1, running: 0.1, horse: 0.2 })[recordingActivityType] ?? 0.5;
-    const currentMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
-        ? recordingTimeTracker.snapshot().movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
+    const currentTimeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+        ? recordingTimeTracker.snapshot() : null;
+    const currentReconstructedStats = !recordingIndoor && currentTimeStats
+        && typeof reconstructOutdoorRecordingTimeStats === 'function'
+        ? reconstructOutdoorRecordingTimeStats(
+            points, startedAt, currentTimeStats.at, currentTimeStats,
+            typeof recordingGpsGapSummary !== 'undefined' ? recordingGpsGapSummary : {}
+        ) : null;
+    const currentMovingMs = currentReconstructedStats
+        ? currentReconstructedStats.movingMs
+        : currentTimeStats ? currentTimeStats.movingMs : movingMs + (segStart ? Math.max(0, Date.now() - segStart) : 0);
     const isShort = currentMovingMs < 120000 || (!recordingIndoor && totalDistance < minDistance);
     let choice;
     let routeName = null;
@@ -1521,8 +1758,17 @@ async function finishRecording() {
         }
 
         if (choice === 'extra') {
-            const latestMovingMs = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
-                ? recordingTimeTracker.snapshot().movingMs : movingMs;
+            const latestTimeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+                ? recordingTimeTracker.snapshot() : null;
+            const latestReconstructedStats = !recordingIndoor && latestTimeStats
+                && typeof reconstructOutdoorRecordingTimeStats === 'function'
+                ? reconstructOutdoorRecordingTimeStats(
+                    points, startedAt, latestTimeStats.at, latestTimeStats,
+                    typeof recordingGpsGapSummary !== 'undefined' ? recordingGpsGapSummary : {}
+                ) : null;
+            const latestMovingMs = latestReconstructedStats
+                ? latestReconstructedStats.movingMs
+                : latestTimeStats ? latestTimeStats.movingMs : movingMs;
             if (latestMovingMs >= 120000 && (recordingIndoor || totalDistance >= minDistance)) {
                 const confirmed = await modal({
                     message: 'La actividad ya no es corta. ¿Quieres descartarla sin guardarla?',
@@ -1555,9 +1801,33 @@ async function finishRecording() {
     }
     const hasRoute = choice !== 'extra';
     const finishedAt = Date.now();
-    const timeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
+    if (typeof recordingFinalizePendingGpsGap === 'function') recordingFinalizePendingGpsGap(finishedAt);
+    const trackerTimeStats = typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker
         ? recordingTimeTracker.snapshot(finishedAt) : null;
-    if (timeStats) recordingTimeTracker.pause(true, finishedAt);
+    const reconstructedTimeStats = !recordingIndoor && trackerTimeStats
+        && typeof reconstructOutdoorRecordingTimeStats === 'function'
+        ? reconstructOutdoorRecordingTimeStats(
+            points, startedAt, finishedAt, trackerTimeStats,
+            typeof recordingGpsGapSummary !== 'undefined' ? recordingGpsGapSummary : {}
+        ) : null;
+    const gapSummary = typeof recordingGpsGapSummary !== 'undefined' && recordingGpsGapSummary
+        ? recordingGpsGapSummary : { count: 0, durationMs: 0, byReason: {} };
+    const timeStats = trackerTimeStats
+        ? reconstructedTimeStats || {
+            movingMs: trackerTimeStats.movingMs,
+            stoppedMs: trackerTimeStats.stoppedMs,
+            unknownMs: trackerTimeStats.unknownMs,
+            at: trackerTimeStats.at,
+            ...(gapSummary.count > 0 ? {
+                gpsGapCount: gapSummary.count,
+                gpsGapDurationMs: gapSummary.durationMs,
+                gpsGapReasons: { ...gapSummary.byReason }
+            } : {})
+        }
+        : null;
+    if (typeof recordingTimeTracker !== 'undefined' && recordingTimeTracker) {
+        recordingTimeTracker.pause(true, finishedAt);
+    }
     const sec = Math.round((timeStats ? timeStats.movingMs : movingMs) / 1000);
     let routeSaved = !hasRoute;
     try {
@@ -1615,9 +1885,12 @@ async function finishRecording() {
             }
             routeSaved = true;
             if (!recordingIndoor) scheduleRouteElevationCorrection(route);
+            const gapNotice = timeStats && timeStats.gpsGapCount > 0
+                ? ` · GPS: ${timeStats.gpsGapCount} huecos (${fmtDur(Math.round(timeStats.gpsGapDurationMs / 1000))})`
+                : '';
             toast(recordingIndoor
                 ? `✅ Actividad indoor guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)}`
-                : `✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m`, 5000);
+                : `✅ Ruta guardada: ${route.distanceKm.toFixed(2)} km · ${fmtDur(sec)} · +${route.elevationGain} m${gapNotice}`, 7000);
         } else {
             toast('Actividad descartada.');
         }
@@ -1635,6 +1908,12 @@ async function finishRecording() {
             isRecording = false;
             isPaused = false;
             recordingIndoor = false;
+            if (typeof recordingGpsInterruption !== 'undefined') recordingGpsInterruption = null;
+            if (typeof recordingPendingGpsGap !== 'undefined') recordingPendingGpsGap = null;
+            if (typeof recordingGpsGapSummary !== 'undefined') {
+                recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
+            }
+            if (typeof renderRecordingGpsInterruption === 'function') renderRecordingGpsInterruption();
             recordingLiveLocationEnabled = false;
             recordingLiveLocationScope = '';
             await runCleanup('borrar el borrador', () => clearDraft({ throwOnError: true }));
@@ -1862,6 +2141,17 @@ function saveDraft() {
                 autoPaused,
                 movingMs: movingMsSnapshot,
                 timeStats,
+                gpsInterruption: typeof recordingGpsInterruption !== 'undefined'
+                    ? recordingGpsInterruption : null,
+                pendingGpsGap: typeof recordingPendingGpsGap !== 'undefined'
+                    ? recordingPendingGpsGap : null,
+                gpsGapSummary: {
+                    count: typeof recordingGpsGapSummary !== 'undefined' ? recordingGpsGapSummary.count : 0,
+                    durationMs: typeof recordingGpsGapSummary !== 'undefined'
+                        ? recordingGpsGapSummary.durationMs : 0,
+                    byReason: typeof recordingGpsGapSummary !== 'undefined'
+                        ? { ...recordingGpsGapSummary.byReason } : {}
+                },
                 totalDistance,
                 savedAt: Date.now(),
                 nativeGpsSessionId: recordingNativeGpsSessionId,
@@ -2032,6 +2322,32 @@ function restoreDraft(d) {
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
         : [];
+    recordingGpsInterruption = d.gpsInterruption
+        && typeof d.gpsInterruption.reason === 'string'
+        ? { reason: d.gpsInterruption.reason, detectedAt: Number.isFinite(d.gpsInterruption.detectedAt)
+            ? d.gpsInterruption.detectedAt : Date.now() }
+        : null;
+    recordingPendingGpsGap = d.pendingGpsGap
+        && typeof d.pendingGpsGap.reason === 'string'
+        ? { reason: d.pendingGpsGap.reason, notBeforeMs: Number.isFinite(d.pendingGpsGap.notBeforeMs)
+            ? d.pendingGpsGap.notBeforeMs : Date.now() }
+        : null;
+    const savedGpsGapSummary = d.gpsGapSummary;
+    recordingGpsGapSummary = {
+        count: Number.isSafeInteger(savedGpsGapSummary && savedGpsGapSummary.count)
+            && savedGpsGapSummary.count >= 0 ? savedGpsGapSummary.count : 0,
+        durationMs: Number.isFinite(savedGpsGapSummary && savedGpsGapSummary.durationMs)
+            && savedGpsGapSummary.durationMs >= 0 ? savedGpsGapSummary.durationMs : 0,
+        byReason: {}
+    };
+    if (savedGpsGapSummary && savedGpsGapSummary.byReason
+        && typeof savedGpsGapSummary.byReason === 'object') {
+        Object.entries(savedGpsGapSummary.byReason).forEach(([reason, count]) => {
+            if (typeof reason === 'string' && Number.isSafeInteger(count) && count > 0) {
+                recordingGpsGapSummary.byReason[reason] = count;
+            }
+        });
+    }
     draftSavedSensorSampleCount = d.format === 3 || d.format === 4 ? recordingSensorSamples.length : 0;
     showRoutePoisOnMap([...(followedRoute ? followedRoute.pois : []), ...recordingPois]);
     movingMs = d.movingMs || 0;
@@ -2261,5 +2577,6 @@ if (typeof module !== 'undefined' && module.exports) {
         autoResumeMovementThreshold,
         isDraftRecoverable,
         createRecordingTimeTracker,
+        reconstructOutdoorRecordingTimeStats,
     };
 }

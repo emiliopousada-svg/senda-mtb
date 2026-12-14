@@ -57,6 +57,10 @@
                         <i aria-hidden="true"></i><span data-gps-status-label>GPS</span>
                     </button>
                 </div>
+                <div id="recording-gps-interruption" class="recording-gps-interruption" role="status" aria-live="assertive" hidden>
+                    <span id="recording-gps-interruption-message"></span>
+                    <button id="recording-gps-resume" type="button">Reanudar grabación</button>
+                </div>
                 <div class="map-live-metrics">
                     <div class="map-live-metric" data-metric="elev" role="button" tabindex="0" aria-label="Desnivel positivo"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19 9 8l3 5 3.5-7L21 19H3Z"/></svg></span><strong><span id="m-elevation">0</span><small> m</small></strong><span>Desnivel +</span></div>
                     <div class="map-live-metric" data-metric="map-distance" role="button" tabindex="0" aria-label="Distancia recorrida"><span class="map-live-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 17 6-6 4 3 6-8"/><path d="M15 6h5v5"/></svg></span><strong><span id="m-dist">0.00</span><small> km</small></strong><span>Distancia</span></div>

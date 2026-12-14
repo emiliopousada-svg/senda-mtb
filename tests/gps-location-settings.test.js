@@ -193,6 +193,99 @@ test('foreground resume falls back to foreground GPS if a silent watcher cannot 
     assert.equal(calls.find(([name]) => name === 'startGps')[1], true);
 });
 
+test('foreground resume pauses a recording if the native service stopped without an error', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsNativeStartPending: false,
+        isRecording: true,
+        recordingIndoor: false,
+        isPaused: false,
+        recordingNativeGpsSessionId: 'ride-1',
+        navigationNativeGpsSessionId: null,
+        followedRoute: null,
+        recordingHasGpsInterruption: () => false,
+        recordingHandleNativeGpsInterruption: reason => calls.push(['recordingInterrupted', reason]),
+        gpsNativeShouldOwnLocation: () => false,
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() {
+                    return {
+                        sessionId: 'ride-1',
+                        active: false,
+                        serviceRunning: false,
+                        paused: false,
+                        stoppedByUser: false,
+                        lastError: null
+                    };
+                },
+                handleInterruption: reason => calls.push(['nativeInterrupted', reason]),
+                async start() { calls.push(['start']); },
+                async flush() { calls.push(['flush']); }
+            }
+        },
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        startGps: () => calls.push(['startGps']),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+
+    assert.deepEqual(calls, [['nativeInterrupted', 'service-stopped']]);
+    assert.equal(context.gpsResumeCheckPending, false);
+});
+
+test('foreground resume does not restart navigation GPS stopped from its notification', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsNativeStartPending: false,
+        isRecording: false,
+        recordingIndoor: false,
+        isPaused: false,
+        recordingNativeGpsSessionId: null,
+        navigationNativeGpsSessionId: 'route-1',
+        followedRoute: { id: 'route-1' },
+        recordingHasGpsInterruption: () => false,
+        gpsNativeShouldOwnLocation: () => false,
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() {
+                    return {
+                        sessionId: 'route-1',
+                        active: false,
+                        serviceRunning: false,
+                        stoppedByUser: true,
+                        lastError: null
+                    };
+                },
+                handleInterruption: reason => calls.push(['nativeInterrupted', reason]),
+                async start() { calls.push(['start']); },
+                async flush() { calls.push(['flush']); }
+            }
+        },
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        startGps: () => calls.push(['startGps']),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+
+    assert.deepEqual(calls, []);
+});
+
 test('route guidance starts background GPS on screen lock without losing the foreground fallback', () => {
     const calls = [];
     const listeners = new Map();

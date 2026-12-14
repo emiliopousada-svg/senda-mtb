@@ -23,7 +23,8 @@ const {
     autoPauseMovementThreshold,
     autoResumeMovementThreshold,
     isDraftRecoverable,
-    createRecordingTimeTracker
+    createRecordingTimeTracker,
+    reconstructOutdoorRecordingTimeStats
 } = require('../app/recording.js');
 const MTBElevationCorrection = require('../app/elevation-correction.js');
 
@@ -321,6 +322,43 @@ test('cancelling finish resumes an active recording but leaves a previously paus
     await paused.context.finishRecording();
     assert.equal(paused.context.isPaused, true);
     assert.equal(paused.calls.some(call => call[0] === 'resumeRecording'), false);
+});
+
+test('finishing a burst-processed outdoor route saves reconstructed moving time', async () => {
+    const { context, calls } = recordingFinishContext();
+    const startedAtMs = Date.now() - 179000;
+    context.startedAt = new Date(startedAtMs).toISOString();
+    context.points = Array.from({ length: 180 }, (_, index) => [
+        42, -8, 100, startedAtMs + index * 1000, null, null, 12, null, null
+    ]);
+    context.recordingTimeTracker = createRecordingTimeTracker(null, startedAtMs);
+    context.reconstructOutdoorRecordingTimeStats = reconstructOutdoorRecordingTimeStats;
+    context.recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
+    context.recordingFinalizePendingGpsGap = () => {};
+
+    await context.finishRecording();
+
+    const savedRoute = calls.find(([name]) => name === 'put')[1];
+    assert.equal(savedRoute.timeStats.movingMs, 179000);
+    assert.equal(savedRoute.movingTimeSec, 179);
+});
+
+test('finishing an older draft falls back to its saved time stats without GPS gap metadata', async () => {
+    const { context, calls } = recordingFinishContext();
+    context.recordingTimeTracker = createRecordingTimeTracker({
+        movingMs: 120000,
+        stoppedMs: 0,
+        unknownMs: 0,
+        pausedMs: 0,
+        timeReconstructionReady: false
+    }, Date.parse(context.startedAt));
+    context.reconstructOutdoorRecordingTimeStats = reconstructOutdoorRecordingTimeStats;
+
+    await assert.doesNotReject(context.finishRecording());
+
+    const savedRoute = calls.find(([name]) => name === 'put')[1];
+    assert.equal(savedRoute.timeStats.movingMs, 120000);
+    assert.equal(savedRoute.timeStats.gpsGapCount, undefined);
 });
 
 test('cancelling the route name prompt resumes the active recording', async () => {
@@ -2159,6 +2197,94 @@ test('recording time prefers fresh wheel speed and preserves unknown recovery ti
     assert.equal(recovered.movingMs, 3000);
     assert.equal(recovered.stoppedMs, 1000);
     assert.equal(recovered.unknownMs, 6000);
+});
+
+test('outdoor time reconstruction recovers movement from a burst of delayed fixes', () => {
+    const startedAt = 100000;
+    const points = Array.from({ length: 60 }, (_, index) => [
+        42, -8, 100, startedAt + index * 1000, null, null,
+        index < 30 ? 12 : 0, null, null
+    ]);
+
+    const stats = reconstructOutdoorRecordingTimeStats(
+        points,
+        startedAt,
+        startedAt + 59000,
+        { timeReconstructionReady: true, pausedMs: 0 }
+    );
+
+    assert.equal(stats.movingMs, 29000);
+    assert.equal(stats.stoppedMs, 30000);
+    assert.equal(stats.unknownMs, 0);
+});
+
+test('outdoor time reconstruction leaves long GPS gaps unknown and preserves explicit pauses', () => {
+    const startedAt = 100000;
+    const tracker = createRecordingTimeTracker(null, startedAt);
+    tracker.pause(true, startedAt + 9000);
+    tracker.pause(false, startedAt + 14000);
+    const points = [
+        [42, -8, 100, startedAt, null, null, 10, null, null],
+        [42, -8, 100, startedAt + 1000, null, null, 10, null, null],
+        [42, -8, 100, startedAt + 2000, null, null, 10, null, null],
+        [42, -8, 100, startedAt + 22000, null, 1, 10, null, null],
+        [42, -8, 100, startedAt + 23000, null, null, 10, null, null]
+    ];
+
+    const stats = reconstructOutdoorRecordingTimeStats(
+        points,
+        startedAt,
+        startedAt + 23000,
+        tracker.snapshot(startedAt + 23000)
+    );
+
+    assert.equal(stats.movingMs, 3000);
+    assert.equal(stats.stoppedMs, 5000);
+    assert.equal(stats.unknownMs, 15000);
+    assert.equal(stats.gpsGapCount, 1);
+    assert.equal(stats.gpsGapDurationMs, 20000);
+});
+
+test('a native GPS interruption pauses recording and keeps a manual-resume reason in the draft state', () => {
+    const interruptions = [];
+    const context = vm.createContext({
+        isRecording: true,
+        isPaused: false,
+        recordingIndoor: false,
+        recordingGpsInterruption: null,
+        recordingPendingGpsGap: null,
+        recordingGpsGapSummary: { count: 0, durationMs: 0, byReason: {} },
+        draftStateVersion: 4,
+        window: {
+            MtbNativeGps: {
+                isInterrupted: () => false,
+                requireManualResume: () => interruptions.push('manual-resume-required')
+            }
+        },
+        pauseRecording() {
+            interruptions.push('paused');
+            context.isPaused = true;
+        },
+        renderRecordingGpsInterruption() {
+            interruptions.push('rendered');
+        },
+        scheduleDraftSave(delay) {
+            interruptions.push(['saved', delay]);
+        },
+        Date
+    });
+    const start = recordingSource.indexOf('function recordingHandleNativeGpsInterruption(reason) {');
+    const end = recordingSource.indexOf('\nfunction recordingResolveGpsGap', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.recordingHandleNativeGpsInterruption('user-stopped');
+
+    assert.equal(context.isPaused, true);
+    assert.equal(context.recordingGpsInterruption.reason, 'user-stopped');
+    assert.equal(context.recordingPendingGpsGap.reason, 'user-stopped');
+    assert.ok(interruptions.includes('manual-resume-required'));
+    assert.ok(interruptions.includes('paused'));
+    assert.ok(interruptions.some(call => Array.isArray(call) && call[0] === 'saved' && call[1] === 0));
 });
 
 test('automatic pause triggers after the movement timeout only while GPS fixes are fresh', () => {

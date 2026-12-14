@@ -575,6 +575,10 @@ function startGps(force = false) {
 }
 
 function refreshGpsMode() {
+    if (typeof recordingHasGpsInterruption === 'function' && recordingHasGpsInterruption()) {
+        clearGpsWatch();
+        return;
+    }
     const recordingNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
     const navigationNeedsGps = Boolean(followedRoute);
     if (typeof startBgWatcher === 'function'
@@ -592,10 +596,43 @@ function refreshGpsMode() {
 
 async function resumeGpsAfterForeground() {
     if (gpsAppExitPrepared || document.visibilityState === 'hidden' || gpsResumeCheckPending) return;
+    if (typeof recordingHasGpsInterruption === 'function' && recordingHasGpsInterruption()) return;
     gpsResumeCheckPending = true;
     try {
+        const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+        if (nativeGps && nativeGps.isAvailable() && !gpsNativeStartPending
+            && typeof nativeGps.getStatus === 'function') {
+            const status = await nativeGps.getStatus();
+            const isRecordingSession = Boolean(isRecording && !recordingIndoor
+                && status && status.sessionId === recordingNativeGpsSessionId);
+            const isNavigationSession = Boolean(followedRoute && status
+                && status.sessionId === navigationNativeGpsSessionId);
+            if (status && status.stoppedByUser === true
+                && (isRecordingSession || isNavigationSession)) {
+                if (isRecordingSession) {
+                    if (typeof nativeGps.handleInterruption === 'function') {
+                        nativeGps.handleInterruption('user-stopped', status);
+                    } else if (typeof recordingHandleNativeGpsInterruption === 'function') {
+                        recordingHandleNativeGpsInterruption('user-stopped');
+                    }
+                }
+                return;
+            }
+            if (isRecordingSession && !isPaused
+                && ((status.active === true && status.paused === true)
+                    || status.active === false || status.serviceRunning === false)) {
+                const reason = status.active === true && status.paused === true
+                    ? 'heartbeat-timeout'
+                    : status.lastError ? 'service-error' : 'service-stopped';
+                if (typeof nativeGps.handleInterruption === 'function') {
+                    nativeGps.handleInterruption(reason, status);
+                } else if (typeof recordingHandleNativeGpsInterruption === 'function') {
+                    recordingHandleNativeGpsInterruption(reason);
+                }
+                return;
+            }
+        }
         if (gpsNativeShouldOwnLocation()) {
-            const nativeGps = window.MtbNativeGps;
             await nativeGps.start({
                 mode: followedRoute && isPaused ? 'following' : 'recording',
                 paused: false
@@ -849,6 +886,9 @@ function onPos(pos) {
     if (!isRecording || (isPaused && !nativeReplayDuringPause) || indoorRecording) return;
 
     if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > GPS_MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
+    if (typeof recordingResolveGpsGap === 'function') {
+        recordingResolveGpsGap(lastAccepted && lastAccepted.t, t);
+    }
     publishMyLocation();
 
     let add = 0, brk = false;
@@ -938,6 +978,14 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
         onCheckpoint(sessionId, sequence) {
             if (typeof recordingCommitNativeGpsCheckpoint !== 'function') return false;
             return recordingCommitNativeGpsCheckpoint(sessionId, sequence);
+        },
+        isRecording() {
+            return Boolean(isRecording && !recordingIndoor);
+        },
+        onInterrupted(interruption) {
+            if (typeof recordingHandleNativeGpsInterruption === 'function') {
+                recordingHandleNativeGpsInterruption(interruption && interruption.reason);
+            }
         },
         isVisible() {
             return typeof document === 'undefined' || document.visibilityState === 'visible'
