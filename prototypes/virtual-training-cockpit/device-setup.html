@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090d11">
+<title>SENDA MTB · Preparar entrenamiento</title>
+<style>
+:root{color-scheme:dark;--bg:#090d11;--panel:#111a20;--panel2:#17232a;--line:#ffffff18;--white:#f5f7f6;--muted:#91a0a5;--orange:#f28b35;--orange2:#ffb15e;--lime:#c0dc86;--red:#f07878}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}body{background:radial-gradient(ellipse at 50% -18%,#20323a 0,transparent 46%),#090d11}.page{max-width:980px;margin:auto;padding:20px clamp(14px,3vw,34px) 36px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:32px}.brand{display:flex;align-items:center;gap:11px}.symbol{width:39px;height:39px;display:grid;place-items:center;border:1px solid #f28b355b;border-radius:12px;color:var(--orange2);background:#f28b3510;font-size:23px}.brand strong{font-size:14px;letter-spacing:.13em}.brand small{display:block;color:#809096;font-size:8px;letter-spacing:.2em;margin-top:3px}.back{color:#c6d0d0;text-decoration:none;border:1px solid var(--line);border-radius:11px;padding:9px 13px;font-size:11px}.back:hover{border-color:#f28b3570;color:var(--orange2)}.eyebrow{font-size:9px;color:var(--orange2);font-weight:850;letter-spacing:.24em;text-transform:uppercase}.heading{margin-bottom:20px}.heading h1{font-size:clamp(28px,5vw,46px);line-height:1.04;letter-spacing:-.05em;margin:8px 0}.heading p{color:var(--muted);font-size:13px;line-height:1.6;max-width:660px;margin:0}.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:14px}.card{border:1px solid var(--line);border-radius:19px;background:linear-gradient(145deg,#17232a,#0d151a);padding:19px;box-shadow:0 20px 55px #0005}.card h2{font-size:15px;margin:0 0 6px;letter-spacing:-.02em}.sub{color:var(--muted);font-size:11px;line-height:1.5;margin:0 0 18px}.status{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff06;margin-bottom:14px}.dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#738288;box-shadow:0 0 0 4px #73828818}.dot.ready{background:var(--lime);box-shadow:0 0 0 4px #c0dc8620}.dot.busy{background:var(--orange2);box-shadow:0 0 0 4px #f28b3520}.dot.error{background:var(--red);box-shadow:0 0 0 4px #f0787820}.status strong{display:block;font-size:12px}.status small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.45}.actions{display:flex;flex-wrap:wrap;gap:8px}.btn{border:1px solid transparent;border-radius:10px;min-height:42px;padding:0 14px;font:inherit;font-size:11px;font-weight:800;cursor:pointer;background:var(--orange);color:#17120e}.btn.secondary{border-color:var(--line);background:#ffffff08;color:var(--white)}.btn:disabled{opacity:.42;cursor:not-allowed}.note{font-size:10px;color:#819096;line-height:1.6;margin:14px 0 0}.error{color:#ffaaa0;font-size:11px;line-height:1.5;margin-top:10px;min-height:16px}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}.metric{border:1px solid var(--line);border-radius:12px;background:#ffffff05;padding:12px}.metric span{display:block;color:#91a0a5;font-size:8px;text-transform:uppercase;letter-spacing:.13em}.metric strong{display:block;font-size:24px;line-height:1.2;margin-top:6px;letter-spacing:-.04em}.metric small{font-size:9px;color:#8e9da0;margin-left:3px;letter-spacing:0}.metric em{display:block;font-style:normal;color:#75858a;font-size:8px;margin-top:5px}.capabilities{margin-top:15px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff05}.capabilities strong{font-size:10px}.capabilities p{font-size:10px;color:var(--muted);line-height:1.5;margin:5px 0 0}.control{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.control[hidden]{display:none}.control h3{font-size:12px;margin:0 0 6px}.control p{font-size:10px;color:var(--muted);line-height:1.5;margin:0 0 13px}.range-row{display:flex;align-items:center;gap:12px}.range-row input{width:100%;accent-color:var(--orange)}.range-value{min-width:58px;text-align:right;font-size:17px;font-weight:800;color:var(--orange2)}.range-meta{display:flex;justify-content:space-between;color:#809096;font-size:9px;margin:6px 0 12px}.footer{margin-top:15px;color:#6f7e83;font-size:9px;line-height:1.65}.footer strong{color:#a5b0b0}.secondary-card{align-self:start}.compat-list{display:grid;gap:9px;margin-top:14px}.compat-item{display:flex;gap:10px;align-items:flex-start;color:#bdc8c8;font-size:10px;line-height:1.5}.check{color:var(--lime);font-weight:900}.info{color:var(--orange2);font-weight:900}.tag{display:inline-block;margin-top:12px;border:1px solid #f28b3540;border-radius:100px;padding:6px 9px;color:#efb57e;font-size:8px;letter-spacing:.12em;text-transform:uppercase}
+@media(max-width:720px){.page{padding:14px 11px 25px}.top{margin-bottom:25px}.layout{grid-template-columns:1fr}.card{padding:15px}.secondary-card{order:2}.heading p{font-size:12px}.metric strong{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="top">
+  <div class="brand"><div class="symbol" aria-hidden="true">⌁</div><div><strong>SENDA MTB</strong><small>VIRTUAL TRAINING STUDIO</small></div></div>
+  <a class="back" href="../../index.html">← Volver a Inicio</a>
+</header>
+<section class="heading">
+  <div class="eyebrow">INDOOR · PREPARACIÓN</div>
+  <h1>Prepara tu entrenamiento.</h1>
+  <p>Conecta un rodillo inteligente compatible con Fitness Machine Service (FTMS). SENDA detectará lo que el equipo puede transmitir y solo activará la resistencia si confirma que admite control.</p>
+</section>
+<div class="layout">
+  <section class="card" aria-labelledby="trainer-title">
+    <h2 id="trainer-title">Rodillo inteligente</h2>
+    <p class="sub">El emparejamiento se inicia cuando pulsas el botón. No se busca ni se conecta a dispositivos en segundo plano.</p>
+    <div class="status" role="status" aria-live="polite">
+      <i class="dot" id="status-dot"></i>
+      <div><strong id="status-title">Preparando Bluetooth…</strong><small id="status-detail">Inicializando el adaptador de SENDA.</small></div>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="connect" disabled>Buscar rodillo FTMS</button>
+      <button class="btn secondary" type="button" id="disconnect" disabled>Desconectar</button>
+    </div>
+    <div class="error" id="error" role="alert"></div>
+
+    <div class="metrics" aria-label="Datos recibidos del rodillo">
+      <div class="metric"><span>Velocidad</span><strong id="speed">—<small>km/h</small></strong><em id="speed-source">Sin lectura</em></div>
+      <div class="metric"><span>Cadencia</span><strong id="cadence">—<small>rpm</small></strong><em id="cadence-source">Sin lectura</em></div>
+      <div class="metric"><span>Potencia</span><strong id="power">—<small>W</small></strong><em id="power-source">Sin lectura</em></div>
+      <div class="metric"><span>Pulso</span><strong id="heart">—<small>lpm</small></strong><em id="heart-source">Sin lectura</em></div>
+    </div>
+
+    <div class="capabilities">
+      <strong id="device-name">Ningún rodillo conectado</strong>
+      <p id="capability-summary">Al conectar, aquí aparecerán los perfiles detectados y las funciones disponibles.</p>
+    </div>
+
+    <div class="control" id="control-panel" hidden>
+      <h3>Control de resistencia</h3>
+      <p id="control-description">El rodillo admite control, pero primero debes solicitar permiso explícito.</p>
+      <button class="btn" type="button" id="request-control" disabled>Solicitar control al rodillo</button>
+      <div id="resistance-controls" hidden>
+        <div class="range-row">
+          <input type="range" id="resistance" min="0" max="10" step="1" value="1" disabled aria-label="Nivel de resistencia objetivo">
+          <output class="range-value" id="resistance-value" for="resistance">1.0</output>
+        </div>
+        <div class="range-meta"><span id="resistance-min">Mínimo</span><span id="resistance-max">Máximo</span></div>
+        <button class="btn" type="button" id="apply-resistance" disabled>Aplicar resistencia</button>
+      </div>
+    </div>
+    <p class="note">Esta pantalla comprueba conexión y telemetría BLE. Todavía no inicia ni guarda una sesión; las estadísticas indoor se almacenarán por separado del historial de rutas GPS.</p>
+  </section>
+
+  <aside class="card secondary-card">
+    <div class="eyebrow">COMPATIBILIDAD</div>
+    <h2>Sin depender de una marca.</h2>
+    <p class="sub">Wahoo es compatible cuando el dispositivo publica perfiles Bluetooth estándar admitidos por SENDA. También se aceptan equipos de otros fabricantes con los mismos perfiles.</p>
+    <div class="compat-list">
+      <div class="compat-item"><span class="check">✓</span><span>Rodillos que anuncian FTMS para telemetría indoor.</span></div>
+      <div class="compat-item"><span class="check">✓</span><span>Potencia, cadencia, velocidad y pulso si el rodillo los transmite.</span></div>
+      <div class="compat-item"><span class="check">✓</span><span>Control de resistencia solo cuando las funciones, el rango y el punto de control son verificables.</span></div>
+      <div class="compat-item"><span class="info">i</span><span>La conexión BLE depende del dispositivo, permisos y soporte de la plataforma. ANT+ y protocolos propietarios no están cubiertos por esta primera versión.</span></div>
+    </div>
+    <span class="tag">BLE · FTMS estándar</span>
+    <div class="footer"><strong>Importante:</strong> la resistencia que muestra un rodillo no demuestra que SENDA pueda modificarla. El permiso de control siempre se solicita y el dispositivo puede retirarlo.</div>
+  </aside>
+</div>
+</div>
+
+<script src="ftms-session.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  const elements = {
+    connect: $('connect'),
+    disconnect: $('disconnect'),
+    requestControl: $('request-control'),
+    resistance: $('resistance'),
+    applyResistance: $('apply-resistance')
+  };
+  let session = null;
+  let initError = null;
+
+  function setStatus(title, detail, mode = 'idle') {
+    $('status-title').textContent = title;
+    $('status-detail').textContent = detail;
+    $('status-dot').className = 'dot' + (mode === 'ready' ? ' ready' : mode === 'busy' ? ' busy' : mode === 'error' ? ' error' : '');
+  }
+
+  function metric(id, value, unit, source) {
+    $(id).innerHTML = (Number.isFinite(value) ? (Number.isInteger(value) ? String(value) : value.toFixed(1)) : '—')
+      + '<small>' + unit + '</small>';
+    $(id + '-source').textContent = source === 'measured' ? 'Dato medido · BLE'
+      : source === 'estimated' ? 'Dato estimado' : 'Sin lectura';
+  }
+
+  function render(state) {
+    const connected = state.status === 'connected';
+    const connecting = state.status === 'connecting';
+    elements.connect.disabled = connecting || connected || Boolean(initError);
+    elements.connect.textContent = connecting ? 'Conectando…' : 'Buscar rodillo FTMS';
+    elements.disconnect.disabled = !connected;
+    elements.requestControl.disabled = !connected || !state.controlAvailable || state.controlGranted || state.controlBusy;
+    $('control-panel').hidden = !connected || !state.controlAvailable;
+    $('resistance-controls').hidden = !state.controlGranted;
+    elements.resistance.disabled = !state.controlGranted || state.controlBusy;
+    elements.applyResistance.disabled = !state.controlGranted || state.controlBusy;
+
+    const mode = connecting ? 'busy' : connected ? 'ready' : state.status === 'error' ? 'error' : 'idle';
+    const title = connecting ? 'Buscando y conectando…'
+      : connected ? 'Rodillo conectado'
+      : state.status === 'disconnected' ? 'Rodillo desconectado'
+      : state.status === 'error' ? 'No se pudo conectar'
+      : 'Bluetooth preparado';
+    const detail = connected
+      ? (state.controlAvailable
+          ? (state.controlGranted ? 'Control autorizado por el rodillo.' : 'Telemetría activa · control disponible bajo petición.')
+          : 'Telemetría activa · este rodillo no permite control de resistencia.')
+      : connecting ? 'Esperando selección y negociación de servicios FTMS.'
+      : initError ? initError
+      : 'Listo para buscar un rodillo compatible.';
+    setStatus(title, detail, mode);
+
+    $('device-name').textContent = connected ? state.deviceName : 'Ningún rodillo conectado';
+    $('capability-summary').textContent = connected
+      ? (state.controlAvailable
+          ? 'FTMS detectado. Rango de resistencia: ' + state.resistanceRange.min + ' a ' + state.resistanceRange.max
+            + ' · pasos de ' + state.resistanceRange.increment + '.'
+          : state.controlReason || 'El rodillo transmite datos, pero no ofrece control verificable.')
+      : 'Al conectar, aquí aparecerán los perfiles detectados y las funciones disponibles.';
+
+    const m = state.metrics;
+    const s = state.metricSources;
+    metric('speed', m.speedKmh, 'km/h', s.speedKmh);
+    metric('cadence', m.cadenceRpm, 'rpm', s.cadenceRpm);
+    metric('power', m.powerWatts, 'W', s.powerWatts);
+    metric('heart', m.heartRateBpm, 'lpm', s.heartRateBpm);
+
+    if (connected && state.controlAvailable && state.resistanceRange) {
+      const range = state.resistanceRange;
+      elements.resistance.min = String(range.min);
+      elements.resistance.max = String(range.max);
+      elements.resistance.step = String(range.increment);
+      if (!elements.resistance.dataset.configured) {
+        elements.resistance.value = String(range.min);
+        elements.resistance.dataset.configured = 'true';
+      }
+      $('resistance-value').textContent = Number(elements.resistance.value).toFixed(1);
+      $('resistance-min').textContent = 'Mín. ' + range.min;
+      $('resistance-max').textContent = 'Máx. ' + range.max;
+      $('control-description').textContent = state.controlGranted
+        ? state.controlReason
+        : 'El rodillo admite control. Solicita permiso antes de cambiar la resistencia.';
+    } else {
+      delete elements.resistance.dataset.configured;
+      $('control-description').textContent = state.controlReason || '';
+    }
+    $('error').textContent = state.error || '';
+  }
+
+  async function loadBleAdapter() {
+    if (window.MtbBle) return window.MtbBle;
+    const candidates = ['../../lib/ble.js', '../../www/lib/ble.js'];
+    let lastError = null;
+    for (const src of candidates) {
+      try {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = src;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('No se pudo cargar ' + src));
+          document.head.appendChild(script);
+        });
+        if (window.MtbBle) return window.MtbBle;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('El adaptador Bluetooth de SENDA no está disponible.');
+  }
+
+  elements.connect.addEventListener('click', async () => {
+    if (!session) return;
+    $('error').textContent = '';
+    try {
+      await session.connect();
+    } catch (error) {
+      $('error').textContent = error.message || 'No se pudo conectar el rodillo.';
+    }
+  });
+
+  elements.disconnect.addEventListener('click', async () => {
+    try {
+      await session.disconnect();
+      elements.resistance.value = elements.resistance.min;
+    } catch (error) {
+      $('error').textContent = error.message || 'No se pudo desconectar el rodillo.';
+    }
+  });
+
+  elements.requestControl.addEventListener('click', async () => {
+    try {
+      await session.requestControl();
+    } catch (error) {
+      $('error').textContent = error.message || 'El rodillo no ha concedido el control.';
+    }
+  });
+
+  elements.resistance.addEventListener('input', () => {
+    $('resistance-value').textContent = Number(elements.resistance.value).toFixed(1);
+  });
+
+  elements.applyResistance.addEventListener('click', async () => {
+    try {
+      await session.setResistance(Number(elements.resistance.value));
+    } catch (error) {
+      $('error').textContent = error.message || 'No se pudo aplicar la resistencia.';
+    }
+  });
+
+  try {
+    const adapter = await loadBleAdapter();
+    session = new window.SendaIndoorTrainer.IndoorTrainerSession(adapter, render);
+    await session.prepare();
+    elements.connect.disabled = false;
+    render(session.snapshot());
+  } catch (error) {
+    initError = error.message || 'Bluetooth BLE no está disponible en este dispositivo.';
+    setStatus('Bluetooth no disponible', initError, 'error');
+    $('error').textContent = initError;
+    elements.connect.disabled = true;
+  }
+})();
+</script>
+</body>
+</html>
