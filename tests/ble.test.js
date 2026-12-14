@@ -168,7 +168,7 @@ test('FTMS discovers resistance control and shares the existing device connectio
 
     assert.equal(result.controlAvailable, true);
     assert.deepEqual(result.resistanceRange, { min: 1, max: 10, increment: 1 });
-    dataListener(new DataView(Uint8Array.from([0x41, 0xB4, 0]).buffer));
+    dataListener(new DataView(Uint8Array.from([0x41, 0x00, 0xB4, 0x00]).buffer));
     assert.equal(readings[0].powerWatts, 180);
     assert.equal(readings[0].source, 'measured');
 
