@@ -65,3 +65,14 @@ test('supports route points when GPX uses rtept instead of trkpt', () => {
     assert.equal(route.points.length, 2);
     assert.equal(route.totalAscentM, 2);
 });
+
+
+test('accepts self-closing GPX points without elevation', () => {
+    const route = engine.parseGpx(`<gpx><trk><trkseg>
+      <trkpt lat="42" lon="-8"/>
+      <trkpt lat="42.0001" lon="-8"/>
+    </trkseg></trk></gpx>`);
+    assert.equal(route.points.length, 2);
+    assert.equal(route.hasElevation, false);
+    assert.equal(route.totalAscentM, 0);
+});
