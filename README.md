@@ -21,6 +21,7 @@ El proyecto cuenta con especificaciones completas para cada área técnica y de 
 - [Modelo de Datos (DATA_MODEL.md)](DATA_MODEL.md): Entidades y esquemas de IndexedDB y colecciones remotas de PocketBase.
 - [Proveedores de Mapas y Política Offline (MAP_PROVIDERS.md)](MAP_PROVIDERS.md): Capas, condiciones de uso de teselas y límites offline.
 - [Seguridad y Privacidad (SECURITY_AND_PRIVACY.md)](SECURITY_AND_PRIVACY.md): Aislamiento, permisos Android, Guardian Mode y protección de ubicación.
+- [Planificador de Rutas Offline (docs/OFFLINE_ROUTE_PLANNER.md)](docs/OFFLINE_ROUTE_PLANNER.md): Requisitos de grafos, cálculo, cancelación, límites y validación del planificador local.
 - [Plan de Pruebas (TEST_PLAN.md)](TEST_PLAN.md): Pruebas automatizadas, de hardware y criterios de aceptación por fase.
 - [Historial de Cambios (CHANGELOG.md)](CHANGELOG.md): Registro de versiones y cambios del proyecto.
 - [Plan de Extracción (EXTRACTION_PLAN.md)](EXTRACTION_PLAN.md): Trazabilidad de código y aislamiento respecto al repositorio original.

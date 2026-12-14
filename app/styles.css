@@ -1800,16 +1800,17 @@ body {
 
 @media (max-width:719px) {
     #page-routes .routes-sticky-block {
-        padding: 18px 8px 7px;
+        padding: 12px 8px 6px;
+        background-position: center, center 25%, center;
     }
     #page-routes .routes-sticky-block .page-intro {
-        min-height: 150px;
+        min-height: 130px;
         margin-bottom: 0;
-        padding: 14px 14px;
+        padding: 10px 12px;
     }
     #page-routes .routes-sticky-block .page-intro h1 {
-        margin: 7px 0 6px;
-        font-size: clamp(1.85rem,9vw,2.45rem);
+        margin: 5px 0 4px;
+        font-size: clamp(1.8rem,8vw,2.25rem);
     }
     #page-routes .routes-sticky-block .page-intro p {
         max-width: 66%;
@@ -1820,11 +1821,21 @@ body {
         padding: 0 6px 7px;
     }
     #page-routes .route-summary-card {
-        min-height: 82px;
+        min-height: 76px;
+        padding: 6px 4px;
         border-radius: 14px;
+        gap: 2px;
+    }
+    #page-routes .route-summary-card .tab-ico,
+    #page-routes .route-summary-card .tab-ico svg {
+        width: 20px;
+        height: 20px;
+    }
+    #page-routes .route-summary-card strong {
+        font-size: 1.4rem;
     }
     #page-routes .route-summary-label {
-        font-size: clamp(.52rem, 2.4vw, .62rem);
+        font-size: clamp(.62rem, 2.8vw, .7rem);
         line-height: 1.05;
     }
 }

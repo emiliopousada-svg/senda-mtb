@@ -371,6 +371,50 @@ function routeManeuversFromLeg(leg) {
     return maneuvers;
 }
 
+async function createOfflineRouteEngine(manifestUrl, signal) {
+    const throwIfAborted = () => {
+        if (!signal || !signal.aborted) return;
+        const error = new Error('Cálculo cancelado.');
+        error.name = 'AbortError';
+        throw error;
+    };
+    throwIfAborted();
+    if (!window.MTBRouteEngine) {
+        await new Promise((resolve, reject) => {
+            const finish = (callback, value) => {
+                clearTimeout(timeout);
+                if (typeof window.removeEventListener === 'function') {
+                    window.removeEventListener('mtb-route-engine-ready', onReady);
+                }
+                if (signal) signal.removeEventListener('abort', onAbort);
+                callback(value);
+            };
+            const onReady = () => finish(resolve);
+            const onAbort = () => {
+                const error = new Error('Cálculo cancelado.');
+                error.name = 'AbortError';
+                finish(reject, error);
+            };
+            const timeout = setTimeout(
+                () => finish(reject, new Error('El motor de routing local no está disponible.')),
+                10000
+            );
+            window.addEventListener('mtb-route-engine-ready', onReady, { once: true });
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            if (signal && signal.aborted) onAbort();
+        });
+    }
+    throwIfAborted();
+    return window.MTBRouteEngine.createRouter({
+        manifestUrl,
+        transport: 'individual-tiles',
+        workerUrl: new URL('lib/worker.js', document.baseURI),
+        wasmUrl: new URL('lib/valhalla-browser.wasm', document.baseURI),
+        timeoutMs: 15000,
+        memoryBudgetBytes: 32 * 1024 * 1024
+    });
+}
+
 async function getOfflineRouteEngine(manifestUrl) {
     if (offlineRouteEngine && offlineRouteEngineManifest === manifestUrl) return offlineRouteEngine;
     const pending = offlineRouteEngineInitializations.get(manifestUrl);
@@ -381,23 +425,7 @@ async function getOfflineRouteEngine(manifestUrl) {
         offlineRouteEngine = null;
         offlineRouteEngineManifest = null;
         if (previousEngine) await previousEngine.dispose();
-        if (!window.MTBRouteEngine) {
-            await new Promise((resolve, reject) => {
-                const timeout = setTimeout(() => reject(new Error('El motor de routing local no está disponible.')), 10000);
-                window.addEventListener('mtb-route-engine-ready', () => {
-                    clearTimeout(timeout);
-                    resolve();
-                }, { once: true });
-            });
-        }
-        const engine = await window.MTBRouteEngine.createRouter({
-            manifestUrl,
-            transport: 'individual-tiles',
-            workerUrl: new URL('lib/worker.js', document.baseURI),
-            wasmUrl: new URL('lib/valhalla-browser.wasm', document.baseURI),
-            timeoutMs: 15000,
-            memoryBudgetBytes: 32 * 1024 * 1024
-        });
+        const engine = await createOfflineRouteEngine(manifestUrl);
         offlineRouteEngine = engine;
         offlineRouteEngineManifest = manifestUrl;
         return engine;

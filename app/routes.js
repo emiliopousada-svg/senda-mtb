@@ -811,6 +811,7 @@ function setRoutesTab(tab) {
     const communityTab = tab === 'community';
     document.querySelectorAll('[data-routes-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.routesTab === tab)));
     routesUpdateImportAccess();
+    $('route-planner').hidden = tab !== 'done';
     $('routes-latest-section').hidden = tab !== 'done' && tab !== 'pending';
     $('routes-show-all').hidden = tab !== 'done' && tab !== 'pending';
     $('routes-latest-title').textContent = tab === 'pending' ? 'Últimas rutas guardadas' : 'Últimas actividades';

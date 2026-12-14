@@ -174,6 +174,7 @@ test('saved routes tab exposes the expand button and clears filters from other t
     assert.notEqual(buttonEnd, -1);
     let expand;
     const elements = new Map([
+        ['route-planner', { hidden: false }],
         ['route-activity-filter', { value: 'running' }],
         ['route-sort-filter', {}],
         ['routes-latest-section', {}],
@@ -202,6 +203,39 @@ test('saved routes tab exposes the expand button and clears filters from other t
     assert.equal(context.routesShowAll, true);
     expand();
     assert.equal(context.routesShowAll, false);
+});
+
+test('offline route planner is visible only in the completed-routes tab', () => {
+    const start = routesSource.indexOf('function setRoutesTab(tab) {');
+    const end = routesSource.indexOf("\ndocument.querySelectorAll('[data-routes-tab]')", start);
+    const elements = new Map([
+        ['route-planner', { hidden: false }],
+        ['route-activity-filter', { value: 'all' }],
+        ['route-sort-filter', { value: 'recent' }],
+        ['routes-latest-section', { hidden: false }],
+        ['routes-show-all', { hidden: false }],
+        ['routes-latest-title', { textContent: '' }],
+        ['community-tab', { hidden: true }],
+        ['routes-tab-hint', { textContent: '' }]
+    ]);
+    const context = vm.createContext({
+        routesTab: 'done',
+        routesShowAll: false,
+        routeSortByTab: { done: 'recent', pending: 'recent', virtual: 'recent' },
+        $: id => elements.get(id),
+        document: { querySelectorAll: () => [] },
+        requireSignedIn: () => true,
+        DB: { purgeExpiredTrashedRoutes: () => Promise.resolve() },
+        refreshRouteTrash() {},
+        routesUpdateImportAccess() {},
+        renderSavedRoutes() {}
+    });
+    vm.runInContext(routesSource.slice(start, end), context);
+
+    for (const tab of ['done', 'community', 'pending', 'virtual', 'trash']) {
+        context.setRoutesTab(tab);
+        assert.equal(elements.get('route-planner').hidden, tab !== 'done', `${tab} tab`);
+    }
 });
 
 test('route tab buttons return the routes page to the beginning', () => {

@@ -88,6 +88,14 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 * Solo se transmite a un grupo; seleccionar otro también actualiza el grupo activo de la aplicación.
 * No se transmite en actividades indoor ni si cambió el grupo activo respecto al seleccionado al iniciar.
 
+### 2.9. Planificador de rutas offline (`tests/route-planner.test.js`, `tests/route-following.test.js`, `tests/routes-virtual-tab.test.js`)
+* El planificador aparece solo en la pestaña de rutas realizadas.
+* El motor de cálculo es independiente del motor cacheado por el seguimiento de rutas y se libera al terminar.
+* Cancelar durante una consulta de grafo instalado o durante el cálculo termina con estado de cancelación, no publica una ruta y permite volver a intentarlo.
+* Las rutas MTB usan el coste de bicicleta de montaña; senderismo usa coste peatonal.
+* El cálculo circular devuelve un trazado cerrado y prefiere las variantes con menos solapamiento.
+* La revisión visual manual comprueba etiquetas legibles en teléfonos estrechos y en orientación horizontal.
+
 ## 3. Matriz de Pruebas por Fase del Roadmap
 
 | Fase | Área | Prueba / Criterio de Aceptación | Método |
@@ -112,4 +120,6 @@ Ninguna fase del desarrollo se considerará completada si:
 1. `npm test` falla o se desactivan pruebas sin justificación.
 2. Existen llamadas directas no autorizadas entre la capa de presentación y el almacenamiento o backend.
 3. Se detecta cualquier fuga de datos, clave o reutilización de caché respecto a la aplicación original.
+
+Para el alcance y las limitaciones del planificador local, consultar [docs/OFFLINE_ROUTE_PLANNER.md](docs/OFFLINE_ROUTE_PLANNER.md).
 

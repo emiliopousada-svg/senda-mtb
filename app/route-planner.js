@@ -6,6 +6,8 @@ let routePlannerDestination = null;
 let routePlannerPreviewLayer = null;
 let routePlannerLastResult = null;
 let routePlannerDestinationMarker = null;
+let routePlannerCalculationController = null;
+let routePlannerCalculationRouter = null;
 
 function routePlannerElement(id) {
     return typeof $ === 'function' ? $(id) : document.getElementById(id);
@@ -14,6 +16,56 @@ function routePlannerElement(id) {
 function routePlannerStatus(message) {
     const status = routePlannerElement('route-planner-status');
     if (status) status.textContent = message;
+}
+
+function routePlannerAbortError() {
+    const error = new Error('Cálculo cancelado.');
+    error.name = 'AbortError';
+    return error;
+}
+
+function routePlannerThrowIfAborted(signal) {
+    if (signal && signal.aborted) throw routePlannerAbortError();
+}
+
+function routePlannerAwaitWithAbort(promise, signal) {
+    if (!signal) return Promise.resolve(promise);
+    routePlannerThrowIfAborted(signal);
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (callback, value) => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            callback(value);
+        };
+        const onAbort = () => finish(reject, routePlannerAbortError());
+        signal.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(promise).then(
+            value => finish(resolve, value),
+            error => finish(reject, error)
+        );
+        if (signal.aborted) onAbort();
+    });
+}
+
+function routePlannerCancelCalculation() {
+    const controller = routePlannerCalculationController;
+    if (!controller || controller.signal.aborted) return;
+    routePlannerStatus('Cancelando cálculo de la ruta…');
+    const button = routePlannerElement('route-planner-calculate');
+    if (button) {
+        button.textContent = 'Cancelando…';
+        button.disabled = true;
+    }
+    controller.abort();
+}
+
+async function routePlannerCreateRouter(manifestUrl, signal) {
+    const router = await createOfflineRouteEngine(manifestUrl, signal);
+    routePlannerCalculationRouter = router;
+    routePlannerThrowIfAborted(signal);
+    return router;
 }
 
 function routePlannerSetDestinationPicking(active) {
@@ -146,11 +198,13 @@ function routePlannerBearing(origin, destination) {
 }
 
 async function routePlannerCalculateLeg(router, origin, destination, costing, signal) {
+    routePlannerThrowIfAborted(signal);
     const result = await router.route({
         origin: { lat: origin[0], lon: origin[1] },
         destination: { lat: destination[0], lon: destination[1] },
         ...costing
     }, { signal });
+    routePlannerThrowIfAborted(signal);
     const leg = result && result.native && result.native.trip
         && result.native.trip.legs && result.native.trip.legs[0];
     if (!leg || typeof leg.shape !== 'string' || !Number.isFinite(Number(leg.summary && leg.summary.length))) {
@@ -161,7 +215,14 @@ async function routePlannerCalculateLeg(router, origin, destination, costing, si
     return { points, distanceMeters: Number(leg.summary.length) * 1000 };
 }
 
-async function routePlannerCalculatePointToPoint(origin, directionPoint, targetMeters, costing, signal) {
+async function routePlannerCalculatePointToPoint(
+    origin,
+    directionPoint,
+    targetMeters,
+    costing,
+    signal,
+    routerFactory = getOfflineRouteEngine
+) {
     const bearing = routePlannerBearing(origin, directionPoint);
     let directDistanceMeters = targetMeters / 1.5;
     let selectedGraph = null;
@@ -169,14 +230,15 @@ async function routePlannerCalculatePointToPoint(origin, directionPoint, targetM
     let best = null;
 
     for (let attempt = 0; attempt < 3; attempt++) {
+        routePlannerThrowIfAborted(signal);
         const endpoint = routePlannerOffsetPoint(origin, directDistanceMeters, bearing);
-        const graph = await routePlannerFindInstalledGraph([origin, endpoint]);
+        const graph = await routePlannerFindInstalledGraph([origin, endpoint], signal);
         if (selectedGraph && graph.release !== selectedGraph.release) {
             throw new Error('La distancia objetivo cruza regiones con grafos distintos; todavía no está disponible.');
         }
         if (!selectedGraph) {
             selectedGraph = graph;
-            router = await getOfflineRouteEngine(graph.manifestUrl);
+            router = await routerFactory(graph.manifestUrl, signal);
         }
 
         const result = await routePlannerCalculateLeg(router, origin, endpoint, costing, signal);
@@ -192,11 +254,17 @@ async function routePlannerCalculatePointToPoint(origin, directionPoint, targetM
     return best;
 }
 
-async function routePlannerFindInstalledGraph(points) {
+async function routePlannerFindInstalledGraph(points, signal) {
+    let selectedGraph = null;
     for (let index = 1; index < points.length; index++) {
-        const graph = await getOfflineRoutingGraphForRoute(points[index - 1], points[index]);
+        routePlannerThrowIfAborted(signal);
+        const graph = await routePlannerAwaitWithAbort(
+            getOfflineRoutingGraphForRoute(points[index - 1], points[index]),
+            signal
+        );
+        routePlannerThrowIfAborted(signal);
         if (!graph) throw new Error('No hay un grafo offline instalado que cubra todo el recorrido. Descarga primero el grafo de la región.');
-        if (index === 1) var selectedGraph = graph;
+        if (index === 1) selectedGraph = graph;
         else if (graph.release !== selectedGraph.release) {
             throw new Error('El recorrido cruza regiones con grafos distintos; todavía no está disponible.');
         }
@@ -212,9 +280,10 @@ async function routePlannerCalculateCircular(router, origin, targetMeters, costi
         let radius = targetMeters / 5.2;
         try {
             for (let attempt = 0; attempt < 2; attempt++) {
+                routePlannerThrowIfAborted(signal);
                 const waypoints = order.map(angle => routePlannerOffsetPoint(origin, radius, angle));
                 const stops = [origin, ...waypoints, origin];
-                await routePlannerFindInstalledGraph(stops);
+                await routePlannerFindInstalledGraph(stops, signal);
                 const legs = [];
                 let distanceMeters = 0;
                 for (let index = 1; index < stops.length; index++) {
@@ -410,14 +479,16 @@ function routePlannerShowResult(result, activity, circular) {
 }
 
 async function routePlannerCalculate() {
+    if (routePlannerCalculationController) return;
     const button = routePlannerElement('route-planner-calculate');
-    if (button) button.disabled = true;
+    const controller = new AbortController();
+    routePlannerCalculationController = controller;
+    if (button) button.textContent = 'Cancelar cálculo';
     const resultLabel = routePlannerElement('route-planner-result');
     const followButton = routePlannerElement('route-planner-follow');
     if (resultLabel) resultLabel.hidden = true;
     if (followButton) followButton.hidden = true;
     routePlannerLastResult = null;
-    const controller = new AbortController();
     try {
         if (!Number.isFinite(lastLat) || !Number.isFinite(lastLon)) {
             throw new Error('Necesitas una posición GPS válida para iniciar el recorrido.');
@@ -443,8 +514,10 @@ async function routePlannerCalculate() {
                 origin,
                 ...[0, 120, 240].map(angle => routePlannerOffsetPoint(origin, targetMeters / 5.2, angle)),
                 origin
-            ]);
-            const router = await getOfflineRouteEngine(graph.manifestUrl);
+            ], controller.signal);
+            routePlannerThrowIfAborted(controller.signal);
+            const router = await routePlannerCreateRouter(graph.manifestUrl, controller.signal);
+            routePlannerThrowIfAborted(controller.signal);
             routePlannerStatus('Calculando recorrido offline…');
             result = await routePlannerCalculateCircular(router, origin, targetMeters, costing, controller.signal);
         } else {
@@ -453,19 +526,38 @@ async function routePlannerCalculate() {
                 routePlannerDestination,
                 targetMeters,
                 costing,
-                controller.signal
+                controller.signal,
+                routePlannerCreateRouter
             );
         }
+        routePlannerThrowIfAborted(controller.signal);
         const routeId = routePlannerShowResult(result, activity, circular);
         routePlannerStatus(circular
             ? `Ruta circular cerrada calculada; se eligió la variante con menos solapamiento.${result.optimizationIncomplete ? ' No se pudieron evaluar todas las variantes.' : ''} Revisa el trazado antes de iniciar.`
             : 'Ruta calculada en el dispositivo. Revisa el trazado antes de iniciar.');
         void routePlannerUpdateDifficulty(routeId, result.points, result.distanceMeters);
     } catch (error) {
-        console.error('Error al planificar la ruta:', error);
-        routePlannerStatus(error.message || 'No se pudo calcular la ruta.');
+        if (controller.signal.aborted || error.name === 'AbortError' || error.code === 'CANCELLED') {
+            routePlannerStatus('Cálculo de ruta cancelado.');
+        } else {
+            console.error('Error al planificar la ruta:', error);
+            routePlannerStatus(error.message || 'No se pudo calcular la ruta.');
+        }
     } finally {
-        if (button) button.disabled = false;
+        const router = routePlannerCalculationRouter;
+        routePlannerCalculationRouter = null;
+        if (router && typeof router.dispose === 'function') {
+            try {
+                await router.dispose();
+            } catch (error) {
+                console.warn('No se pudo liberar el motor de routing de la ruta planificada:', error);
+            }
+        }
+        if (routePlannerCalculationController === controller) routePlannerCalculationController = null;
+        if (button) {
+            button.textContent = 'Calcular ruta offline';
+            button.disabled = false;
+        }
     }
 }
 
@@ -477,7 +569,13 @@ function routePlannerFollow() {
 
 if (typeof document !== 'undefined') {
     routePlannerElement('route-planner-pick-destination')?.addEventListener('click', routePlannerChooseDestination);
-    routePlannerElement('route-planner-calculate')?.addEventListener('click', () => { void routePlannerCalculate(); });
+    routePlannerElement('route-planner-calculate')?.addEventListener('click', () => {
+        if (routePlannerCalculationController) {
+            routePlannerCancelCalculation();
+            return;
+        }
+        void routePlannerCalculate();
+    });
     routePlannerElement('route-planner-follow')?.addEventListener('click', routePlannerFollow);
     routePlannerElement('route-planner-kind')?.addEventListener('change', event => {
         const circular = event.target.value === 'circular';

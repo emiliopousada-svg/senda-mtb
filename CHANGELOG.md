@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [Unreleased]
+
+### Mejorado
+- Planificador offline: usa un motor independiente del seguimiento, permite cancelar incluso durante la búsqueda del grafo y solo aparece en la pestaña de rutas realizadas.
+- Interfaz de rutas: compacta la cabecera móvil manteniendo un tamaño mínimo legible en las etiquetas.
+
+### Documentación y pruebas
+- Documenta requisitos, limitaciones, cancelación y validación del planificador offline.
+- Añade regresiones para cancelar mientras se consulta el grafo y para la visibilidad por pestaña.
+
 ## [0.2.131] - 2026-12-13
 
 ### Corregido

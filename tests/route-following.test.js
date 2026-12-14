@@ -117,7 +117,7 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
         navigationWakes,
         backgroundStops,
         elements,
-        api: vm.runInContext('({ announceRouteVoice, buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, getOfflineRouteEngine, calculateRouteRecalculation, requestRouteRecalculation })', context)
+        api: vm.runInContext('({ announceRouteVoice, buildRouteCumulativeDistances, buildRouteManeuvers, buildRouteDirectionsSegments, buildRouteSpatialIndex, findRouteSpatialMatch, findFollowedRouteMatch, followRoute, unfollowRoute, updateMapRouteProfilePosition, checkUpcomingRouteTurn, checkOffRoute, routeRejoinTargetIndex, createOfflineRouteEngine, getOfflineRouteEngine, calculateRouteRecalculation, requestRouteRecalculation })', context)
     };
 }
 
@@ -417,6 +417,26 @@ test('concurrent requests share one offline engine initialization', async () => 
     const [firstEngine, secondEngine] = await Promise.all([first, second]);
     assert.equal(firstEngine, engine);
     assert.equal(secondEngine, engine);
+});
+
+test('creating a route-planning engine does not replace the navigation engine', async () => {
+    const { api, context } = routeContext();
+    const engines = [];
+    context.window.MTBRouteEngine = {
+        async createRouter(options) {
+            const engine = { options, async dispose() {} };
+            engines.push(engine);
+            return engine;
+        }
+    };
+
+    const navigationEngine = await api.getOfflineRouteEngine('region-a');
+    const planningEngine = await api.createOfflineRouteEngine('region-a');
+
+    assert.notEqual(planningEngine, navigationEngine);
+    assert.equal(planningEngine.options.manifestUrl, 'region-a');
+    assert.equal(await api.getOfflineRouteEngine('region-a'), navigationEngine);
+    assert.equal(engines.length, 2);
 });
 
 test('internal AbortError releases route rerouting state for a later retry', async () => {

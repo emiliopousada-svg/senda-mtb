@@ -15,9 +15,12 @@ function plannerApi() {
         const element = {
             id,
             textContent: '',
+            value: '',
+            disabled: false,
             hidden: false,
             children: [],
             listeners: new Map(),
+            attributes: new Map(),
             classList: {
                 toggle(name, force) {
                     if (force) classes.add(name);
@@ -26,7 +29,7 @@ function plannerApi() {
                 contains(name) { return classes.has(name); }
             },
             addEventListener(type, callback) { this.listeners.set(type, callback); },
-            setAttribute() {},
+            setAttribute(name, value) { this.attributes.set(name, String(value)); },
             append(...children) { children.forEach(child => this.appendChild(child)); },
             appendChild(child) {
                 child.parentNode = this;
@@ -44,24 +47,41 @@ function plannerApi() {
         };
         return element;
     };
-    for (const id of ['page-map', 'route-planner-status', 'route-planner-destination']) {
+    for (const id of [
+        'page-map',
+        'route-planner-status',
+        'route-planner-destination',
+        'route-planner-calculate',
+        'route-planner-result',
+        'route-planner-follow',
+        'route-planner-activity',
+        'route-planner-kind',
+        'route-planner-distance',
+        'route-planner-point-fields'
+    ]) {
         elements.set(id, makeElement(id));
     }
+    elements.get('route-planner-calculate').textContent = 'Calcular ruta offline';
+    elements.get('route-planner-activity').value = 'mtb';
+    elements.get('route-planner-kind').value = 'point';
+    elements.get('route-planner-distance').value = '20';
     const getElement = id => elements.get(id) || null;
     const pageCalls = [];
     const messages = [];
     const addedMarkers = [];
     const routeRequests = [];
+    let routerDisposeCount = 0;
     let decodedPoints = [];
     let routeFactory = null;
+    let graphLookupFactory = async () => ({ release: 'test-release', manifestUrl: 'test-manifest' });
     const router = {
-        async route(request) {
+        async route(request, options) {
             routeRequests.push(request);
             decodedPoints = [
                 [request.origin.lat, request.origin.lon],
                 [request.destination.lat, request.destination.lon]
             ];
-            if (routeFactory) return routeFactory(request, routeRequests.length - 1);
+            if (routeFactory) return routeFactory(request, routeRequests.length - 1, options);
             const latitude1 = request.origin.lat * Math.PI / 180;
             const latitude2 = request.destination.lat * Math.PI / 180;
             const deltaLatitude = latitude2 - latitude1;
@@ -82,7 +102,8 @@ function plannerApi() {
                     }
                 }
             };
-        }
+        },
+        async dispose() { routerDisposeCount++; }
     };
     const map = {
         removedMarkers: [],
@@ -105,6 +126,10 @@ function plannerApi() {
         Number,
         Date,
         console,
+        AbortController,
+        navigator: { onLine: false },
+        lastLat: 42.5,
+        lastLon: -8.5,
         document: {
             getElementById: getElement,
             createElement: tagName => {
@@ -117,9 +142,10 @@ function plannerApi() {
         map,
         L,
         decodeRoutePolyline6: () => decodedPoints,
-        async getOfflineRoutingGraphForRoute() {
-            return { release: 'test-release', manifestUrl: 'test-manifest' };
+        getOfflineRoutingGraphForRoute(...args) {
+            return graphLookupFactory(...args);
         },
+        async createOfflineRouteEngine() { return router; },
         async getOfflineRouteEngine() { return router; },
         following: true,
         updateCenterBtn() {},
@@ -135,13 +161,17 @@ function plannerApi() {
             routePlannerCalculatePointToPoint,
             routePlannerCalculateCircular,
             routePlannerCircularOverlapRatio,
+            routePlannerCalculate,
+            routePlannerCancelCalculation,
             routePlannerDifficulty,
+            routePlannerSetDestination,
             routePlannerChooseDestination,
             routePlannerHandleMapClick,
             routePlannerCancelDestinationPicking,
             get destination() { return routePlannerDestination; },
             get picking() { return routePlannerPickingDestination; },
-            get marker() { return routePlannerDestinationMarker; }
+            get marker() { return routePlannerDestinationMarker; },
+            get calculationActive() { return Boolean(routePlannerCalculationController); }
         };
     `, context);
     const api = context.testApi;
@@ -151,7 +181,9 @@ function plannerApi() {
     api.addedMarkers = addedMarkers;
     api.routeRequests = routeRequests;
     api.router = router;
+    api.getRouterDisposeCount = () => routerDisposeCount;
     api.setRouteFactory = factory => { routeFactory = factory; };
+    api.setGraphLookupFactory = factory => { graphLookupFactory = factory; };
     api.setDecodedPoints = points => { decodedPoints = points; };
     api.map = map;
     api.isFollowing = () => context.following;
@@ -225,6 +257,73 @@ test('point-to-point route approaches its target distance along the selected for
     assert.ok(result.distanceMeters >= 8000 && result.distanceMeters <= 12000);
     assert.ok(result.points[result.points.length - 1][1] > origin[1]);
     assert.equal(api.routeRequests.length, 2);
+});
+
+test('route calculation can be cancelled from its button while routing is in progress', async () => {
+    const api = plannerApi();
+    const button = api.elements.get('route-planner-calculate');
+    let routeStarted;
+    const started = new Promise(resolve => { routeStarted = resolve; });
+    let routeSignal;
+    api.setRouteFactory((request, index, options) => {
+        routeSignal = options.signal;
+        routeStarted();
+        return new Promise((resolve, reject) => {
+            const rejectOnAbort = () => {
+                const error = new Error('Route calculation aborted.');
+                error.name = 'AbortError';
+                reject(error);
+            };
+            routeSignal.addEventListener('abort', rejectOnAbort, { once: true });
+            if (routeSignal.aborted) rejectOnAbort();
+        });
+    });
+    api.routePlannerSetDestination({ lat: 42.5, lng: -8.4 });
+
+    const calculation = api.routePlannerCalculate();
+    assert.equal(button.textContent, 'Cancelar cálculo');
+    assert.equal(button.disabled, false);
+    await started;
+    button.listeners.get('click')();
+    await calculation;
+
+    assert.equal(routeSignal.aborted, true);
+    assert.equal(api.calculationActive, false);
+    assert.equal(button.textContent, 'Calcular ruta offline');
+    assert.equal(button.disabled, false);
+    assert.equal(api.elements.get('route-planner-status').textContent, 'Cálculo de ruta cancelado.');
+    assert.equal(api.getRouterDisposeCount(), 1);
+});
+
+test('cancelling while checking installed graphs finishes without publishing a route', async () => {
+    const api = plannerApi();
+    const button = api.elements.get('route-planner-calculate');
+    let resolveGraphLookup;
+    let graphLookupStarted;
+    const started = new Promise(resolve => { graphLookupStarted = resolve; });
+    api.setGraphLookupFactory(() => new Promise(resolve => {
+        resolveGraphLookup = resolve;
+        graphLookupStarted();
+    }));
+    api.elements.get('route-planner-kind').value = 'circular';
+
+    const calculation = api.routePlannerCalculate();
+    await started;
+    button.listeners.get('click')();
+    await calculation;
+
+    assert.equal(api.calculationActive, false);
+    assert.equal(button.textContent, 'Calcular ruta offline');
+    assert.equal(button.disabled, false);
+    assert.equal(api.elements.get('route-planner-status').textContent, 'Cálculo de ruta cancelado.');
+
+    resolveGraphLookup({ release: 'test-release', manifestUrl: 'test-manifest' });
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(api.routeRequests.length, 0);
+    assert.equal(api.calculationActive, false);
+    assert.equal(api.elements.get('route-planner-status').textContent, 'Cálculo de ruta cancelado.');
 });
 
 test('circular routes close exactly at their start and avoid repeated track sections', async () => {
