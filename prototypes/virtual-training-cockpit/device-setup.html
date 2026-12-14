@@ -322,6 +322,9 @@
       elements.simulationGrade.step = String(inclineRange.increment);
       $('simulation-grade-min').textContent = 'Mín. ' + inclineRange.min + ' %';
       $('simulation-grade-max').textContent = 'Máx. ' + inclineRange.max + ' %';
+      $('control-description').textContent = state.inclinationRangeSource === 'device'
+        ? 'Rango de pendiente publicado por el rodillo. El control requiere autorización.'
+        : 'El rodillo admite simulación, pero no publica rango. SENDA limita la pendiente a ±10 % por seguridad.';
       if (elements.simulationGrade.dataset.rangeMin !== String(inclineRange.min)
         || elements.simulationGrade.dataset.rangeMax !== String(inclineRange.max)
         || elements.simulationGrade.dataset.rangeStep !== String(inclineRange.increment)) {
@@ -360,7 +363,7 @@
             ? 'FTMS detectado. Rango de resistencia: ' + state.resistanceRange.min + ' a ' + state.resistanceRange.max
               + ' · pasos de ' + state.resistanceRange.increment + '.'
             : state.simulationAvailable
-              ? 'FTMS detectado: pendiente virtual entre ' + state.inclinationRange.min + ' % y ' + state.inclinationRange.max + ' % (pasos de ' + state.inclinationRange.increment + ' %).'
+              ? 'FTMS detectado: pendiente virtual entre ' + state.inclinationRange.min + ' % y ' + state.inclinationRange.max + ' % (pasos de ' + state.inclinationRange.increment + ' %). ' + (state.inclinationRangeSource === 'device' ? 'Rango publicado por el rodillo.' : 'Límite prudente aplicado por SENDA al no publicar rango el rodillo.')
               : state.controlReason || 'El rodillo transmite datos, pero no ofrece control verificable.')
       : 'Al conectar, aquí aparecerán los perfiles detectados y las funciones disponibles.';
 
