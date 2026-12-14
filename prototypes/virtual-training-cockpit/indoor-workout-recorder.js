@@ -11,6 +11,10 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     const METRICS = ['speedKmh', 'cadenceRpm', 'heartRateBpm', 'powerWatts'];
 
+    function rootRouteEngine() {
+        return typeof globalThis !== 'undefined' ? globalThis.SendaVirtualRouteEngine : null;
+    }
+
     function blankAggregate() {
         return Object.fromEntries(METRICS.map(key => [key, {
             total: 0, count: 0, maximum: null, sources: new Set()
@@ -38,6 +42,11 @@
             this.sensorDevices = [];
             this.saveResult = null;
             this.error = null;
+            this.route = null;
+            this.routeProgress = null;
+            this.routeGradePercent = null;
+            this.ascentM = 0;
+            this.descentM = 0;
         }
 
         snapshot() {
@@ -47,6 +56,14 @@
                 distanceKm: this.distanceKm,
                 metrics: this.currentMetrics(),
                 sampleCount: this.samples.length,
+                routeId: this.route ? this.route.id : null,
+                routeName: this.route ? this.route.name : 'Rodaje libre',
+                routeProgressM: this.routeProgress ? this.routeProgress.distanceM : 0,
+                routeTotalDistanceM: this.route ? this.route.totalDistanceM : null,
+                routeGradePercent: this.routeGradePercent,
+                routeCompleted: Boolean(this.routeProgress && this.routeProgress.completed),
+                ascentM: this.ascentM,
+                descentM: this.descentM,
                 error: this.error,
                 saveResult: this.saveResult
             };
@@ -83,7 +100,7 @@
             return current;
         }
 
-        start(snapshot, sensorDevices = []) {
+        start(snapshot, sensorDevices = [], route = null) {
             if (!snapshot || snapshot.status !== 'connected') {
                 throw new Error('Conecta un rodillo o sensor antes de iniciar el entrenamiento.');
             }
@@ -91,6 +108,20 @@
                 throw new Error('Ya hay un entrenamiento indoor activo.');
             }
             this.snapshotValue = snapshot;
+            if (route !== null) {
+                if (!route || route.source !== 'gpx' || !Array.isArray(route.points)
+                    || !Number.isFinite(route.totalDistanceM) || route.totalDistanceM <= 0
+                    || !rootRouteEngine()) {
+                    throw new Error('El recorrido virtual seleccionado no es válido.');
+                }
+                this.route = route;
+            } else {
+                this.route = null;
+            }
+            this.routeProgress = null;
+            this.routeGradePercent = null;
+            this.ascentM = 0;
+            this.descentM = 0;
             this.startedAt = new Date(this.clock());
             this.lastTickAt = this.clock();
             this.elapsedSec = 0;
@@ -136,6 +167,13 @@
             const metrics = this.currentMetrics();
             const speed = metrics.speedKmh;
             if (speed !== null && speed > 0) this.distanceKm += speed * deltaSec / 3600;
+            if (this.route) {
+                const engine = rootRouteEngine();
+                this.routeProgress = engine.progressAtDistance(this.route, this.distanceKm * 1000);
+                this.routeGradePercent = this.routeProgress.gradePercent;
+                this.ascentM = this.routeProgress.ascentM;
+                this.descentM = this.routeProgress.descentM;
+            }
 
             for (const key of METRICS) {
                 const value = metrics[key];
@@ -206,9 +244,9 @@
                 durationSec: this.elapsedSec,
                 distanceKm: this.distanceKm,
                 distanceSource: this.distanceKm > 0 ? 'virtual' : 'unavailable',
-                ascentM: 0,
-                descentM: 0,
-                elevationSource: 'unavailable',
+                ascentM: this.route && this.route.hasElevation ? this.ascentM : 0,
+                descentM: this.route && this.route.hasElevation ? this.descentM : 0,
+                elevationSource: this.route && this.route.hasElevation ? 'virtual-route' : 'unavailable',
                 caloriesKcal: null,
                 routeName: 'Rodaje libre',
                 metrics,
