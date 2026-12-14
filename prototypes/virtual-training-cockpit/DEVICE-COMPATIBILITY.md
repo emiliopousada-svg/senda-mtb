@@ -36,12 +36,13 @@ Su selección y conexión se basa en los servicios BLE estándar, no en la marca
 
 **Pendiente de implementar para el entrenamiento virtual:**
 - Descubrimiento de servicios y características para construir un mapa de capacidades por dispositivo.
-- Decodificador FTMS (Fitness Machine Service, 0x1826), incluida Indoor Bike Data.
+- Decodificador FTMS Indoor Bike Data (0x2AD2): velocidad, cadencia, distancia, resistencia reportada, potencia, pulso, energía y tiempos cuando estén presentes en la trama.
+- Lectura de Fitness Machine Feature (0x2ACC) y de las características de control antes de habilitar cualquier comando.
 - Diferenciar rodillos que solo transmiten telemetría de los que aceptan control de resistencia.
 - Negociar y validar las capacidades de control antes de enviar comandos.
 - Adaptadores específicos opcionales cuando algún fabricante use un protocolo propietario.
 
-No se debe afirmar que todos los rodillos son controlables solo por tener Bluetooth. La resistencia solo se cambiará cuando el equipo anuncie y permita el control correspondiente.
+No se debe afirmar que todos los rodillos son controlables solo por tener Bluetooth. La resistencia que aparece en Indoor Bike Data es solo una lectura reportada por el rodillo; no demuestra que SENDA pueda modificarla. El control requiere comprobar Fitness Machine Feature, Control Point (0x2AD9), respuesta de control y los rangos/procedimientos admitidos. Hasta completar esa validación, SENDA solo leerá datos FTMS y no enviará comandos de resistencia.
 
 ## Alcance multiplataforma
 
