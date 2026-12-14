@@ -51,7 +51,7 @@ test('FTMS decodes indoor bike speed, cadence, distance, resistance and power', 
         0xD2, 0x04,       // 12.34 km/h
         0x5A, 0x00,       // 45 rpm
         0x10, 0x27, 0x00, // 10000 m
-        0x32,             // resistance level 5.0 (UINT8, resolution 0.1)
+        0x32,             // resistance level 50 (UINT8, unitless)
         0xB4, 0x00        // 180 W
     ]));
     assert.equal(decoded.speedKmh, 12.34);
@@ -153,7 +153,7 @@ test('FTMS encodes indoor bike simulation wind, grade and resistance coefficient
     const descent = p.encodeSetIndoorBikeSimulationParameters({ gradePercent: -7.5 });
     assert.deepEqual(
         Array.from(new Uint8Array(descent.buffer)),
-        [0x11, 0, 0, 0x12, 0xFD, 40, 51]
+        [0x11, 0, 0, 18, 253, 40, 51]
     );
     assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ gradePercent: 400 }), /fuera del rango/);
     assert.throws(() => p.encodeSetIndoorBikeSimulationParameters({ rollingResistanceCoefficient: -0.1 }), /fuera del rango/);
