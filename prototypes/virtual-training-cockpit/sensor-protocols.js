@@ -222,14 +222,14 @@
         };
     }
 
-    // FTMS resistance range uses SINT16/SINT16/UINT16, all at 0.1 resolution.
+    // GATT Supplement 2026-02-05: UINT8 minimum, maximum and increment.
     function decodeSupportedResistanceRange(input) {
         const v = viewOf(input);
-        requireBytes(v, 0, 6, 'Supported Resistance Level Range');
-        if (v.byteLength !== 6) throw new RangeError('Supported Resistance Level Range debe contener exactamente 6 bytes.');
-        const min = v.getInt16(0, true) / 10;
-        const max = v.getInt16(2, true) / 10;
-        const increment = v.getUint16(4, true) / 10;
+        requireBytes(v, 0, 3, 'Supported Resistance Level Range');
+        if (v.byteLength !== 3) throw new RangeError('Supported Resistance Level Range debe contener exactamente 3 bytes.');
+        const min = v.getUint8(0);
+        const max = v.getUint8(1);
+        const increment = v.getUint8(2);
         if (min > max || increment <= 0) {
             throw new RangeError('El rango de resistencia FTMS no es válido.');
         }
@@ -245,65 +245,87 @@
             responseCode,
             requestOpcode: v.getUint8(1),
             resultCode: v.getUint8(2),
-            responseParameters: Array.from({ length: Math.max(0, v.byteLength - 3) }, (_, i) => v.getUint8(i + 3))
+            responseParameters: Array.from(
+                { length: v.byteLength - 3 },
+                (_, index) => v.getUint8(index + 3)
+            )
         };
     }
 
     function encodeFitnessMachineControlPoint(opcode, parameters = []) {
-        if (!Number.isInteger(opcode) || opcode < 0 || opcode > 0xFF) {
-            throw new TypeError('El opcode FTMS debe ser un entero entre 0 y 255.');
+        if (!Number.isInteger(opcode) || opcode < 0 || opcode > 0xff
+            || !Array.isArray(parameters)
+            || parameters.some(value => !Number.isInteger(value) || value < 0 || value > 0xff)) {
+            throw new TypeError('Comando FTMS no válido.');
         }
-        if (!Array.isArray(parameters) || parameters.some(value =>
-            !Number.isInteger(value) || value < 0 || value > 0xFF)) {
-            throw new TypeError('Los parámetros FTMS deben ser una lista de bytes.');
-        }
-        const buffer = new ArrayBuffer(1 + parameters.length);
-        const view = new DataView(buffer);
-        view.setUint8(0, opcode);
-        parameters.forEach((value, index) => view.setUint8(index + 1, value));
-        return view;
+        return new DataView(Uint8Array.from([opcode, ...parameters]).buffer);
     }
 
+    // FTMS Set Target Resistance Level: UINT8, unitless, 0.1 resolution.
     function encodeSetTargetResistanceLevel(level) {
         if (typeof level !== 'number' || !Number.isFinite(level)) {
-            throw new TypeError('El nivel de resistencia debe ser un número finito.');
+            throw new TypeError('La resistencia debe ser un número finito.');
         }
-        const scaled = Math.round(level * 10);
-        if (Math.abs(level * 10 - scaled) > 1e-7 || scaled < -32768 || scaled > 32767) {
-            throw new RangeError('El nivel de resistencia debe caber en FTMS con resolución de 0,1.');
+        const scaled = level * 10;
+        if (Math.abs(scaled - Math.round(scaled)) > 1e-8) {
+            throw new RangeError('La resistencia debe expresarse en pasos de 0,1.');
         }
-        const buffer = new ArrayBuffer(3);
+        const raw = Math.round(scaled);
+        if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
+        const buffer = new ArrayBuffer(2);
         const view = new DataView(buffer);
         view.setUint8(0, 0x04);
-        view.setInt16(1, scaled, true);
+        view.setUint8(1, raw);
         return view;
     }
 
+    // FTMS Set Indoor Bike Simulation Parameters (opcode 0x11).
     function encodeSetIndoorBikeSimulationParameters(parameters = {}) {
-        const values = [
-            ['windSpeedMps', 0, 1000, -32768, 32767],
-            ['gradePercent', undefined, 100, -32768, 32767],
-            ['crr', 0.004, 10000, 0, 255],
-            ['cw', 0.51, 100, 0, 255]
-        ];
-        const scaled = values.map(([key, fallback, factor, min, max]) => {
-            const value = parameters[key] == null ? fallback : parameters[key];
+        if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+            throw new TypeError('Los parámetros de simulación FTMS no son válidos.');
+        }
+        const windSpeedMps = parameters.windSpeedMps == null ? 0 : parameters.windSpeedMps;
+        const gradePercent = parameters.gradePercent == null ? 0 : parameters.gradePercent;
+        const rollingResistanceCoefficient = parameters.rollingResistanceCoefficient == null
+            ? (parameters.crr == null ? 0.004 : parameters.crr)
+            : parameters.rollingResistanceCoefficient;
+        const windResistanceCoefficient = parameters.windResistanceCoefficient == null
+            ? (parameters.cw == null ? 0.51 : parameters.cw)
+            : parameters.windResistanceCoefficient;
+        const values = {
+            windSpeedMps,
+            gradePercent,
+            rollingResistanceCoefficient,
+            windResistanceCoefficient
+        };
+        for (const [name, value] of Object.entries(values)) {
             if (typeof value !== 'number' || !Number.isFinite(value)) {
-                throw new TypeError('Falta un parámetro FTMS válido: ' + key + '.');
+                throw new TypeError(name + ' debe ser un número finito.');
             }
-            const encoded = Math.round(value * factor);
-            if (encoded < min || encoded > max) {
-                throw new RangeError('El parámetro FTMS está fuera de rango: ' + key + '.');
-            }
-            return encoded;
-        });
+        }
+        const windRaw = Math.round(windSpeedMps * 1000);
+        const gradeRaw = Math.round(gradePercent * 100);
+        const rollingRaw = Math.round(rollingResistanceCoefficient * 10000);
+        const windResistanceRaw = Math.round(windResistanceCoefficient * 100);
+        if (windRaw < -32768 || windRaw > 32767) {
+            throw new RangeError('La velocidad del viento queda fuera del rango FTMS.');
+        }
+        if (gradeRaw < -32768 || gradeRaw > 32767) {
+            throw new RangeError('La pendiente queda fuera del rango FTMS.');
+        }
+        if (rollingRaw < 0 || rollingRaw > 255) {
+            throw new RangeError('El coeficiente de rodadura queda fuera del rango FTMS.');
+        }
+        if (windResistanceRaw < 0 || windResistanceRaw > 255) {
+            throw new RangeError('El coeficiente aerodinámico queda fuera del rango FTMS.');
+        }
         const buffer = new ArrayBuffer(7);
         const view = new DataView(buffer);
         view.setUint8(0, 0x11);
-        view.setInt16(1, scaled[0], true);
-        view.setInt16(3, scaled[1], true);
-        view.setUint8(5, scaled[2]);
-        view.setUint8(6, scaled[3]);
+        view.setInt16(1, windRaw, true);
+        view.setInt16(3, gradeRaw, true);
+        view.setUint8(5, rollingRaw);
+        view.setUint8(6, windResistanceRaw);
         return view;
     }
 
@@ -313,14 +335,14 @@
         const opcode = v.getUint8(0);
         const result = {
             opcode,
-            controlPermissionLost: opcode === 0xFF,
-            parameters: Array.from({ length: v.byteLength - 1 }, (_, i) => v.getUint8(i + 1))
+            controlPermissionLost: opcode === 0xff,
+            parameters: Array.from({ length: v.byteLength - 1 }, (_, index) => v.getUint8(index + 1))
         };
         if (opcode === 0x02) {
             requireBytes(v, 1, 1, 'Control Information FTMS');
             result.controlInformation = v.getUint8(1);
-            result.action = result.controlInformation === 0x01 ? 'stopped' :
-                result.controlInformation === 0x02 ? 'paused' : 'unknown';
+            result.action = result.controlInformation === 0x01 ? 'stopped'
+                : result.controlInformation === 0x02 ? 'paused' : 'unknown';
         } else if (opcode === 0x03) {
             result.action = 'stopped-by-safety-key';
         } else if (opcode === 0x04) {
@@ -332,8 +354,10 @@
             requireBytes(v, 1, 2, 'nuevo objetivo de inclinación FTMS');
             result.targetInclinationPercent = v.getInt16(1, true) / 10;
         } else if (opcode === 0x07) {
-            requireBytes(v, 1, 2, 'nuevo objetivo de resistencia FTMS');
-            result.targetResistanceLevel = v.getInt16(1, true) / 10;
+            const parameterLength = v.byteLength - 1;
+            if (parameterLength === 1) result.targetResistanceLevel = v.getUint8(1) / 10;
+            else if (parameterLength === 2) result.targetResistanceLevel = v.getInt16(1, true) / 10;
+            else throw new RangeError('Longitud del objetivo de resistencia FTMS no válida.');
         } else if (opcode === 0x08) {
             requireBytes(v, 1, 2, 'nuevo objetivo de potencia FTMS');
             result.targetPowerWatts = v.getInt16(1, true);
@@ -345,8 +369,8 @@
             result.simulation = {
                 windSpeedMps: v.getInt16(1, true) / 1000,
                 gradePercent: v.getInt16(3, true) / 100,
-                crr: v.getUint8(5) / 10000,
-                cw: v.getUint8(6) / 100
+                rollingResistanceCoefficient: v.getUint8(5) / 10000,
+                windResistanceCoefficient: v.getUint8(6) / 100
             };
         }
         return result;
