@@ -14,6 +14,12 @@ const CYCLING_POWER_SERVICE = '00001818-0000-1000-8000-00805f9b34fb';
 const CYCLING_POWER_CHAR = '00002a63-0000-1000-8000-00805f9b34fb';
 const deviceSessions = new Map();
 const fitnessMachineSessions = new Map();
+const indoorSensorSessions = new Map();
+const INDOOR_SENSOR_CONFIG = Object.freeze({
+  heartRate: { service: HR_SERVICE, characteristic: HR_CHAR, profile: 'heart-rate', metric: 'heartRateBpm' },
+  speedCadence: { service: CSC_SERVICE, characteristic: '00002a5b-0000-1000-8000-00805f9b34fb', profile: 'cycling-speed-cadence' },
+  power: { service: CYCLING_POWER_SERVICE, characteristic: '00002a63-0000-1000-8000-00805f9b34fb', profile: 'cycling-power', metric: 'powerWatts' }
+});
 
 function canonicalUuid(value) {
   const uuid = String(value || '').toLowerCase().replace(/^0x/, '');
@@ -165,6 +171,123 @@ window.MtbBle = {
 
   isEnabled() {
     return BleClient.isEnabled();
+  },
+
+  // Sensores auxiliares independientes del rodillo, con perfiles GATT estándar.
+  pickIndoorSensor(type) {
+    const config = INDOOR_SENSOR_CONFIG[type];
+    if (!config) throw new TypeError('Tipo de sensor indoor no compatible.');
+    return BleClient.requestDevice({ services: [config.service] });
+  },
+
+  async connectIndoorSensor(device, type, onData, onDisconnect, options = {}) {
+    const config = INDOOR_SENSOR_CONFIG[type];
+    if (!config) throw new TypeError('Tipo de sensor indoor no compatible.');
+    const deviceId = device && (device.deviceId || device.id);
+    if (!deviceId) throw new TypeError('Falta el identificador del sensor.');
+    const key = `${deviceId}|${type}`;
+    if (indoorSensorSessions.has(key)) throw new Error('Este sensor ya está conectado al entrenamiento virtual.');
+
+    const state = {
+      deviceId,
+      type,
+      deviceName: device.name || type,
+      previousCsc: {},
+      subscription: null,
+      disconnected: false
+    };
+    indoorSensorSessions.set(key, state);
+
+    const handleDisconnect = () => {
+      if (state.disconnected) return;
+      state.disconnected = true;
+      state.subscription = null;
+      if (indoorSensorSessions.get(key) === state) indoorSensorSessions.delete(key);
+      if (typeof onDisconnect === 'function') onDisconnect(deviceId, type);
+    };
+
+    try {
+      state.subscription = await this.connectCharacteristic(
+        deviceId,
+        config.service,
+        config.characteristic,
+        value => {
+          if (state.disconnected) return;
+          try {
+            let reading = null;
+            if (type === 'heartRate') {
+              if (value && value.byteLength > 0) {
+                const flags = value.getUint8(0);
+                if ((flags & 0x04) !== 0 && (flags & 0x02) === 0) return;
+              }
+              const decoded = IndoorProtocols.decodeHeartRate(value);
+              if (decoded.heartRateBpm > 0 && decoded.heartRateBpm <= 250) {
+                reading = { heartRateBpm: decoded.heartRateBpm };
+              }
+            } else if (type === 'speedCadence') {
+              const decoded = IndoorProtocols.decodeCyclingSpeedCadence(value, state.previousCsc);
+              state.previousCsc = decoded;
+              reading = {};
+              if (Number.isFinite(decoded.cadenceRpm) && decoded.cadenceRpm >= 0 && decoded.cadenceRpm <= 250) {
+                reading.cadenceRpm = decoded.cadenceRpm;
+              }
+              const circumference = Number(options.wheelCircumferenceMm);
+              if (Number.isFinite(decoded.wheelRpm) && circumference >= 500 && circumference <= 4000) {
+                const speedKmh = decoded.wheelRpm * circumference * 60 / 1000000;
+                if (Number.isFinite(speedKmh) && speedKmh >= 0 && speedKmh <= 120) {
+                  reading.speedKmh = speedKmh;
+                }
+              }
+              if (!Object.keys(reading).length) reading = null;
+            } else if (type === 'power') {
+              const decoded = IndoorProtocols.decodeCyclingPower(value);
+              if (decoded.powerWatts >= 0 && decoded.powerWatts <= 3000) {
+                reading = { powerWatts: decoded.powerWatts };
+              }
+            }
+            if (reading && typeof onData === 'function') {
+              onData({ ...reading, source: 'measured', deviceName: state.deviceName, sensorType: type });
+            }
+          } catch (error) {
+            if (typeof options.onProtocolError === 'function') options.onProtocolError(error);
+          }
+        },
+        handleDisconnect,
+        options
+      );
+      if (state.disconnected) {
+        await this.disconnectCharacteristic(
+          deviceId, config.service, config.characteristic, state.subscription
+        );
+        throw new Error('El sensor se desconectó durante la conexión.');
+      }
+      return {
+        deviceId,
+        deviceName: state.deviceName,
+        type,
+        profile: config.profile,
+        subscription: state.subscription
+      };
+    } catch (error) {
+      indoorSensorSessions.delete(key);
+      throw error;
+    }
+  },
+
+  async disconnectIndoorSensor(deviceId, type) {
+    const config = INDOOR_SENSOR_CONFIG[type];
+    if (!config) throw new TypeError('Tipo de sensor indoor no compatible.');
+    const key = `${deviceId}|${type}`;
+    const state = indoorSensorSessions.get(key);
+    if (!state) return false;
+    state.disconnected = true;
+    indoorSensorSessions.delete(key);
+    if (state.subscription) {
+      await this.disconnectCharacteristic(
+        deviceId, config.service, config.characteristic, state.subscription
+      );
+    }
+    return true;
   },
 
   // Selección y sesión FTMS separada, compartiendo el gestor de conexiones BLE.
