@@ -121,6 +121,14 @@
                 ? source.trim().slice(0, 60)
                 : 'not-connected';
         }
+        const distanceSource = input.distanceSource == null ? 'virtual' : input.distanceSource;
+        const elevationSource = input.elevationSource == null ? 'virtual-route' : input.elevationSource;
+        if (!['virtual', 'unavailable'].includes(distanceSource)) {
+            throw new TypeError('distanceSource no es válido.');
+        }
+        if (!['virtual-route', 'unavailable'].includes(elevationSource)) {
+            throw new TypeError('elevationSource no es válido.');
+        }
         const session = {
             schemaVersion: 1,
             id: typeof input.id === 'string' && input.id.trim()
@@ -131,10 +139,10 @@
             endedAt: endedAt ? endedAt.toISOString() : null,
             durationSec,
             distanceKm,
-            distanceSource: 'virtual',
+            distanceSource,
             ascentM,
             descentM,
-            elevationSource: 'virtual-route',
+            elevationSource,
             caloriesKcal,
             routeId: typeof input.routeId === 'string' ? input.routeId.slice(0, 120) : null,
             routeName: typeof input.routeName === 'string' ? input.routeName.slice(0, 120) : 'Rodaje libre',
