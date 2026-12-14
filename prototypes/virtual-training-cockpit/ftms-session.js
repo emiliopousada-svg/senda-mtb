@@ -60,11 +60,22 @@
         }
 
         snapshot() {
+            const metrics = { ...this.state.metrics };
+            const metricSources = { ...this.state.metricSources };
+            const metricUpdatedAt = { ...this.state.metricUpdatedAt };
+            const now = Date.now();
+            for (const key of Object.keys(metrics)) {
+                const updatedAt = metricUpdatedAt[key];
+                if (typeof updatedAt !== 'number' || now < updatedAt || now - updatedAt > 5000) {
+                    metrics[key] = null;
+                    metricSources[key] = 'unavailable';
+                }
+            }
             return {
                 ...this.state,
-                metrics: { ...this.state.metrics },
-                metricSources: { ...this.state.metricSources },
-                metricUpdatedAt: { ...this.state.metricUpdatedAt },
+                metrics,
+                metricSources,
+                metricUpdatedAt,
                 resistanceRange: this.state.resistanceRange ? { ...this.state.resistanceRange } : null,
                 inclinationRange: this.state.inclinationRange ? { ...this.state.inclinationRange } : null
             };
