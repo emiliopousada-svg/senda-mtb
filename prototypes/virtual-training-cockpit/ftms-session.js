@@ -61,6 +61,7 @@
                 ...this.state,
                 metrics: { ...this.state.metrics },
                 metricSources: { ...this.state.metricSources },
+                metricUpdatedAt: { ...this.state.metricUpdatedAt },
                 resistanceRange: this.state.resistanceRange ? { ...this.state.resistanceRange } : null
             };
         }
