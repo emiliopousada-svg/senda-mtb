@@ -117,7 +117,7 @@
             const attributes = match[1];
             const body = match[2];
             const getAttribute = name => {
-                const found = attributes.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(["\\'])(.*?)\\1', 'i'));
+                const found = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*([\"\'])(.*?)\\1", "i"));
                 return found ? Number(found[2]) : NaN;
             };
             const elevationMatch = body.match(/<(?:[\w-]+:)?ele\b[^>]*>\s*([-+\d.eE]+)\s*<\/(?:[\w-]+:)?ele\s*>/i);
