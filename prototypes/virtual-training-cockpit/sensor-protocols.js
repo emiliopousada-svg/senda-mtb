@@ -154,7 +154,7 @@
         if (flags & 0x0004) result.cadenceRpm = read(2, 'cadencia FTMS', (d, o) => d.getUint16(o, true) / 2);
         if (flags & 0x0008) result.averageCadenceRpm = read(2, 'cadencia media FTMS', (d, o) => d.getUint16(o, true) / 2);
         if (flags & 0x0010) result.totalDistanceM = read(3, 'distancia FTMS', (d, o) => d.getUint8(o) | (d.getUint8(o + 1) << 8) | (d.getUint8(o + 2) << 16));
-        if (flags & 0x0020) result.resistanceLevel = read(1, 'resistencia FTMS', (d, o) => d.getUint8(o));
+        if (flags & 0x0020) result.resistanceLevel = read(1, 'resistencia FTMS', (d, o) => d.getUint8(o) / 10);
         if (flags & 0x0040) result.powerWatts = read(2, 'potencia FTMS', (d, o) => d.getInt16(o, true));
         if (flags & 0x0080) result.averagePowerWatts = read(2, 'potencia media FTMS', (d, o) => d.getInt16(o, true));
         if (flags & 0x0100) {
@@ -198,7 +198,7 @@
         if (min > max || increment <= 0) {
             throw new RangeError('El rango de resistencia FTMS no es válido.');
         }
-        return { min, max, increment };
+        return { min: min / 10, max: max / 10, increment: increment / 10 };
     }
 
     function decodeFitnessMachineStatus(input) {
@@ -241,11 +241,11 @@
             throw new TypeError('La resistencia debe ser un número finito.');
         }
         const raw = Math.round(level * 10);
-        if (raw < -32768 || raw > 32767) throw new RangeError('Resistencia fuera del rango FTMS.');
-        const bytes = new ArrayBuffer(3);
+        if (raw < 0 || raw > 0xff) throw new RangeError('Resistencia fuera del rango FTMS.');
+        const bytes = new ArrayBuffer(2);
         const view = new DataView(bytes);
         view.setUint8(0, 0x04);
-        view.setInt16(1, raw, true);
+        view.setUint8(1, raw);
         return view;
     }
 
