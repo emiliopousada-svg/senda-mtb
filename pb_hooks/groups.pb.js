@@ -1,12 +1,12 @@
 // Grupos globales para MTBPro. Los helpers viven en groups_utils.js (cada handler se ejecuta aislado).
 
 routerAdd("POST", "/api/mtb/groups/create", (e) => {
-    const { requireSafeValue, requireNickname, requireVerifiedCommunityUser } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireNickname, requireVerifiedCommunityUser, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     const { enforceCommunityWriteQuota } = require(`${__hooks}/community_quota_utils.js`);
     const { validateJpegWithoutMetadata } = require(`${__hooks}/jpeg_metadata_utils.js`);
     try {
         const body = new DynamicModel({ name: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const name = String(body.name || "").trim().slice(0, 40);
         if (!name) return e.json(400, { message: "Escribe un nombre para el grupo." });
         // Sin icono la app envía JSON; findUploadedFiles falla si la petición no es multipart.
@@ -47,18 +47,19 @@ routerAdd("POST", "/api/mtb/groups/create", (e) => {
 
         return e.json(200, response);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo crear el grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo crear el grupo.", "create");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/join", (e) => {
-    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership } = require(`${__hooks}/groups_utils.js`);
+    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     const failedAttemptQuota = "group_join_invite";
     const failedAttemptLimit = 5;
     const failedAttemptWindowSeconds = 15 * 60;
     try {
         const body = new DynamicModel({ code: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const code = String(body.code || "").trim().toUpperCase();
         if (!SAFE_INVITE_RE.test(code)) return e.json(400, { message: "El código de invitación no es válido." });
         let response;
@@ -128,15 +129,16 @@ routerAdd("POST", "/api/mtb/groups/join", (e) => {
         });
         return e.json(response.status, response.body);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo encontrar el grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo encontrar el grupo.", "join");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/select", (e) => {
-    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership } = require(`${__hooks}/groups_utils.js`);
+    const { SAFE_INVITE_RE, requireSafeValue, requireNickname, requireVerifiedCommunityUser, safeMembership, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ groupId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const groupId = requireSafeValue(body.groupId, "groupId");
         let result;
         $app.runInTransaction((txApp) => {
@@ -160,7 +162,8 @@ routerAdd("POST", "/api/mtb/groups/select", (e) => {
         });
         return e.json(result.status, result.body);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo activar el grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo activar el grupo.", "select");
     }
 }, $apis.requireAuth("users"));
 
@@ -183,7 +186,8 @@ routerAdd("GET", "/api/mtb/groups/my", (e) => {
         }
         return e.json(200, { groups, activeGroupId: user.getString("groupCode") });
     } catch (err) {
-        return e.json(401, { message: err.clientMessage || "Inicia sesión." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudieron cargar tus grupos.", "my");
     }
 }, $apis.requireAuth("users"));
 
@@ -210,15 +214,16 @@ routerAdd("GET", "/api/mtb/groups/members", (e) => {
         });
         return e.json(200, { members });
     } catch (err) {
-        return e.json(400, { message: err.clientMessage || "No se pudieron cargar los miembros." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudieron cargar los miembros.", "members");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/transfer", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, clientError } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, clientError, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ userId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const user = $app.findRecordById("users", e.auth.id);
         requireVerifiedCommunityUser(user);
         const groupId = user.getString("groupCode");
@@ -254,7 +259,8 @@ routerAdd("POST", "/api/mtb/groups/transfer", (e) => {
 
         return e.json(200, { ok: true, groupId: safeGroupId, ownerId: targetId });
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo transferir la administración." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo transferir la administración.", "transfer");
     }
 }, $apis.requireAuth("users"));
 
@@ -312,7 +318,8 @@ routerAdd("GET", "/api/mtb/groups/live", (e) => {
         });
         return e.json(200, { items });
     } catch (err) {
-        return e.json(400, { message: err.clientMessage || "No se pudieron cargar las posiciones del grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudieron cargar las posiciones del grupo.", "live");
     }
 }, $apis.requireAuth("users"));
 
@@ -381,7 +388,8 @@ routerAdd("GET", "/api/mtb/groups/rankings", (e) => {
             members
         });
     } catch (err) {
-        return e.json(400, { message: err.clientMessage || "No se pudo cargar el ranking del grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo cargar el ranking del grupo.", "rankings");
     }
 }, $apis.requireAuth("users"));
 
@@ -394,7 +402,8 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
         groupRankingSummaryFromEntries,
         calculateGroupActivityMetrics,
         requireVerifiedCommunityUser,
-        clientError
+        clientError,
+        bindGroupBody
     } = require(`${__hooks}/groups_utils.js`);
     const readSynchronizedRouteTrack = (route) => {
         const filename = route.getString("track");
@@ -446,7 +455,7 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             maxSpeedKmh: 0.1,
             elevationGain: 0.1
         });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const clientId = Number(body.clientId);
         if (!Number.isFinite(clientId) || clientId <= 0 || Math.floor(clientId) !== clientId || clientId > 9007199254740991) {
             throw clientError("Las marcas de la actividad no son válidas.");
@@ -553,12 +562,8 @@ routerAdd("POST", "/api/mtb/groups/rankings/share", (e) => {
             reviewReason: entry.getString("reviewReason")
         });
     } catch (err) {
-        if (err && err.clientMessage) {
-            console.log("[groups/rankings/share] Request rejected:", err.status || 400, err.clientMessage);
-        } else {
-            console.log("[groups/rankings/share] Unexpected failure:", err);
-        }
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudieron compartir las marcas de la actividad." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudieron compartir las marcas de la actividad.", "rankings/share");
     }
 }, $apis.requireAuth("users"));
 
@@ -604,15 +609,16 @@ routerAdd("GET", "/api/mtb/groups/rankings/review", (e) => {
             })
         });
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudieron cargar las marcas pendientes." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudieron cargar las marcas pendientes.", "rankings/review");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/rankings/review", (e) => {
-    const { requireSafeValue, safeMembership, requireVerifiedCommunityUser, clientError } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, safeMembership, requireVerifiedCommunityUser, clientError, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ entryId: "", decision: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const entryId = requireSafeValue(body.entryId, "entryId");
         const decision = String(body.decision || "");
         if (decision !== "approved" && decision !== "rejected") {
@@ -645,17 +651,18 @@ routerAdd("POST", "/api/mtb/groups/rankings/review", (e) => {
         });
         return e.json(200, result);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo guardar la revisión." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo guardar la revisión.", "rankings/review");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/rankings/delete", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const user = $app.findRecordById("users", e.auth.id);
         requireVerifiedCommunityUser(user);
         const body = new DynamicModel({ clientId: 0 });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const clientId = Number(body.clientId);
         if (!Number.isFinite(clientId) || clientId <= 0 || Math.floor(clientId) !== clientId || clientId > 9007199254740991) {
             return e.json(400, { message: "El identificador de la actividad no es válido." });
@@ -672,7 +679,8 @@ routerAdd("POST", "/api/mtb/groups/rankings/delete", (e) => {
         });
         return e.json(200, { deleted });
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo retirar la marca de la actividad." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo retirar la marca de la actividad.", "rankings/delete");
     }
 }, $apis.requireAuth("users"));
 
@@ -690,7 +698,8 @@ routerAdd("POST", "/api/mtb/groups/rotate-invite", (e) => {
         $app.save(group);
         return e.json(200, { group: { id: group.id, name: group.getString("name"), icon: group.getString("icon"), isAdmin: true, inviteCode: group.getString("inviteCode") } });
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo renovar la invitación." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo renovar la invitación.", "rotate-invite");
     }
 }, $apis.requireAuth("users"));
 
@@ -715,15 +724,16 @@ routerAdd("POST", "/api/mtb/groups/icon", (e) => {
             group: { id: group.id, name: group.getString("name"), icon: group.getString("icon"), isAdmin: true }
         });
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo actualizar el logo del grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo actualizar el logo del grupo.", "icon");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/revoke", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, safeMembership, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, safeMembership, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ userId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         const targetId = requireSafeValue(body.userId, "userId");
         let result;
         $app.runInTransaction((txApp) => {
@@ -763,15 +773,16 @@ routerAdd("POST", "/api/mtb/groups/revoke", (e) => {
         });
         return e.json(result.status, result.body);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo revocar el acceso." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo revocar el acceso.", "revoke");
     }
 }, $apis.requireAuth("users"));
 
 routerAdd("POST", "/api/mtb/groups/leave", (e) => {
-    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter } = require(`${__hooks}/groups_utils.js`);
+    const { requireSafeValue, requireVerifiedCommunityUser, deleteAllRecordsByFilter, bindGroupBody } = require(`${__hooks}/groups_utils.js`);
     try {
         const body = new DynamicModel({ groupId: "" });
-        e.bindBody(body);
+        bindGroupBody(e, body);
         let result;
         $app.runInTransaction((txApp) => {
             const user = txApp.findRecordById("users", e.auth.id);
@@ -801,7 +812,8 @@ routerAdd("POST", "/api/mtb/groups/leave", (e) => {
         });
         return e.json(result.status, result.body);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo salir del grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo salir del grupo.", "leave");
     }
 }, $apis.requireAuth("users"));
 
@@ -843,6 +855,7 @@ routerAdd("POST", "/api/mtb/groups/delete", (e) => {
         });
         return e.json(result.status, result.body);
     } catch (err) {
-        return e.json(err.status || 400, { message: err.clientMessage || "No se pudo eliminar el grupo." });
+        const { groupsHandleError } = require(`${__hooks}/groups_utils.js`);
+        return groupsHandleError(e, err, "No se pudo eliminar el grupo.", "delete");
     }
 }, $apis.requireAuth("users"));

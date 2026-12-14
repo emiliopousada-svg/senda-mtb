@@ -32,7 +32,7 @@ function serviceWorkerPolicy({
         .replace("'__CLOUD_SERVER__'", "'https://example.test'")
         .replace("'__GRAPH_SERVER__'", JSON.stringify(graphServer));
     vm.runInContext(source, context);
-    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingEngineRequest, isRoutingGraphRequest, routingEngineNetworkFirst, routingGraphNetworkFirst, ROUTING_ENGINE_CACHE })', context);
+    return vm.runInContext('({ isAppRequest, isCacheableResponse, isRoutingEngineRequest, isRoutingGraphRequest, networkFirstInCache, routingEngineNetworkFirst, routingGraphNetworkFirst, ROUTING_ENGINE_CACHE })', context);
 }
 
 function request(overrides = {}) {
@@ -58,6 +58,94 @@ test('service worker handles only app shell routes and safe navigations', () => 
     assert.equal(policy.isAppRequest(request({ cache: 'no-store' }), new URL('https://example.test/mtb/index.html')), false);
     assert.equal(policy.isAppRequest(request({ mode: 'navigate' }), new URL('https://example.test/mtb/')), true);
     assert.equal(policy.isAppRequest(request({ mode: 'navigate' }), new URL('https://example.test/mtb/api/')), false);
+});
+
+test('service worker handles versioned app assets without caching private query strings', () => {
+    const policy = serviceWorkerPolicy();
+    const stylesUrl = new URL('https://example.test/mtb/app/styles.css?v=virtual-activity-chart');
+
+    assert.equal(policy.isAppRequest(new Request(stylesUrl), stylesUrl), true);
+    assert.equal(policy.isAppRequest(request(), new URL(`${stylesUrl.href}&token=private`)), false);
+    assert.equal(policy.isAppRequest(request(), new URL(`${stylesUrl.href}&v=another`)), false);
+    assert.equal(policy.isAppRequest(request({ mode: 'navigate' }), new URL('https://example.test/mtb/?v=2')), false);
+});
+
+test('network-first serves the precached versioned app asset when offline', async () => {
+    const cacheKey = 'https://example.test/mtb/app/styles.css';
+    let matchedKey = '';
+    const policy = serviceWorkerPolicy({
+        fetch: async () => { throw new Error('offline'); },
+        caches: {
+            async open() {
+                return {
+                    async match(request) {
+                        matchedKey = typeof request === 'string' ? request : request.url;
+                        return new Response('cached styles');
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const requestUrl = new URL(`${cacheKey}?v=virtual-activity-chart`);
+
+    const response = await policy.networkFirstInCache(new Request(requestUrl), 'shell-test');
+
+    assert.equal(matchedKey, cacheKey);
+    assert.equal(await response.text(), 'cached styles');
+});
+
+test('network-first falls back to the cached app asset on server errors', async () => {
+    const cacheKey = 'https://example.test/mtb/app/dashboard.css';
+    let cacheWrites = 0;
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('temporarily unavailable', { status: 503 }),
+        caches: {
+            async open() {
+                return {
+                    async match(request) {
+                        assert.equal(request, cacheKey);
+                        return new Response('cached dashboard');
+                    },
+                    async put() { cacheWrites++; }
+                };
+            }
+        }
+    });
+
+    const response = await policy.networkFirstInCache(
+        new Request(`${cacheKey}?v=recording-icons`),
+        'shell-test'
+    );
+
+    assert.equal(await response.text(), 'cached dashboard');
+    assert.equal(cacheWrites, 0);
+});
+
+test('network-first preserves a successful response when optional cache storage fails', async () => {
+    let cacheWrites = 0;
+    const policy = serviceWorkerPolicy({
+        fetch: async () => new Response('fresh network asset'),
+        caches: {
+            async open() {
+                return {
+                    async match() { return new Response('stale cached asset'); },
+                    async put() {
+                        cacheWrites++;
+                        throw new Error('storage quota exceeded');
+                    }
+                };
+            }
+        }
+    });
+
+    const response = await policy.networkFirstInCache(
+        new Request('https://example.test/mtb/app/styles.css?v=current'),
+        'shell-test'
+    );
+
+    assert.equal(await response.text(), 'fresh network asset');
+    assert.equal(cacheWrites, 1);
 });
 
 test('service worker does not cache private, no-store, or vary-star responses', () => {
@@ -591,7 +679,7 @@ test('offline routing survives a service worker update that purges old app shell
 
     // 2. Download graph and routing engine through SW v1 while online
     const downloadElements = new Map([
-        ['offline-region', { value: 'galicia', selectedIndex: 0, options: [{ text: 'Galicia' }] }],
+        ['offline-region', { value: 'galicia', selectedIndex: 0, options: [{ text: 'Galicia' }], addEventListener() {} }],
         ['btn-download-routing-graph', { disabled: false, addEventListener() {} }],
         ['btn-cancel-routing-graph', { disabled: true, addEventListener() {} }],
         ['btn-clear-routing-graphs', { addEventListener() {} }],

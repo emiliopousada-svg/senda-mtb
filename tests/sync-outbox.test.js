@@ -569,10 +569,7 @@ test('outbox does not rerun completed work when persisting its deletion fails', 
     await outbox.ready();
     outbox.registerHandler('routes', async () => { handlerCalls++; return true; });
 
-    const result = await outbox.flush();
-
-    assert.equal(result.succeeded, 1);
-    assert.equal(result.remaining, 0);
+    await assert.rejects(outbox.flush(), /storage-quota/);
     assert.equal(outbox.list().length, 0);
     assert.equal(outbox.getStatus().persistenceError, 'storage-quota');
 
@@ -610,8 +607,7 @@ test('outbox retries a failed completion save without repeating the handler', as
     });
     outbox.registerHandler('routes', async () => { handlerCalls++; return true; });
 
-    const result = await outbox.flush();
-    assert.equal(result.succeeded, 1);
+    await assert.rejects(outbox.flush(), /temporary-storage-failure/);
     assert.equal(outbox.getStatus().persistenceError, 'temporary-storage-failure');
     const activeTimer = timers.find(timer => !timer.cancelled && !timer.fired);
     assert.ok(activeTimer);
@@ -621,6 +617,47 @@ test('outbox retries a failed completion save without repeating the handler', as
 
     assert.equal(handlerCalls, 1);
     assert.deepEqual(persisted, []);
+});
+
+test('a failed final save schedules the earlier entry retry deadline', async () => {
+    const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
+    let loadCalls = 0;
+    let saveCalls = 0;
+    let signalBackgroundSave;
+    const backgroundSave = new Promise(resolve => { signalBackgroundSave = resolve; });
+    const timers = [];
+    const outbox = createSyncOutbox({
+        load: async () => {
+            if (loadCalls++ === 0) throw new Error('temporary-load-failure');
+            return [];
+        },
+        save: async () => {
+            saveCalls++;
+            if (saveCalls === 1) signalBackgroundSave();
+            if (saveCalls === 3) throw new Error('final-save-failure');
+        },
+        now: () => 10000,
+        baseRetryMs: 1000,
+        maxRetryMs: 8000,
+        setTimeout(callback, delay) {
+            const timer = { callback, delay, cancelled: false, unref() {} };
+            timers.push(timer);
+            return timer;
+        },
+        clearTimeout(timer) { timer.cancelled = true; }
+    });
+
+    await assert.rejects(outbox.flush(), /temporary-load-failure/);
+    await outbox.ready();
+    outbox.registerHandler('routes', async () => { throw new Error('temporary-network-failure'); });
+    outbox.enqueue({ type: 'routes', key: 'earlier-retry', priority: 30 });
+    await backgroundSave;
+
+    await assert.rejects(outbox.flush(), /final-save-failure/);
+
+    const activeTimers = timers.filter(timer => !timer.cancelled);
+    assert.equal(activeTimers.length, 1);
+    assert.equal(activeTimers[0].delay, 1000);
 });
 
 test('outbox retries a failed initial load without discarding in-memory mutations', async () => {

@@ -128,6 +128,31 @@ async function getOfflineRoutingGraphForRoute(origin, destination) {
     return null;
 }
 
+async function routingGraphRenderInstalled(status = $('offline-routing-graph-status')) {
+    if (!status) return;
+    try {
+        const installed = await Promise.all(Object.keys(REGION_BOUNDS).map(async region => ({
+            region,
+            graph: await getInstalledRoutingGraph(region)
+        })));
+        const ready = installed.filter(item => item.graph);
+        if (!ready.length) {
+            status.textContent = 'No hay grafos offline compatibles instalados.';
+            return;
+        }
+        const regionSelect = typeof $ === 'function' ? $('offline-region') : null;
+        const names = ready.map(({ region, graph }) => {
+            const option = Array.from(regionSelect?.options || [])
+                .find(item => item.value === region);
+            return `${option ? option.text : region} (${graph.release})`;
+        });
+        status.textContent = `Grafos offline listos: ${names.join(', ')}. Se usarán automáticamente al recalcular rutas dentro de una misma región.`;
+    } catch (error) {
+        console.error('No se pudo comprobar el estado de los grafos offline:', error);
+        status.textContent = 'No se pudo comprobar el estado de los grafos offline.';
+    }
+}
+
 function routingGraphSetProgress(message, fraction = null) {
     const status = $('offline-routing-graph-status');
     const fill = $('offline-routing-graph-progress-fill');
@@ -321,6 +346,7 @@ async function downloadRoutingGraph() {
         }));
         downloadSucceeded = true;
         routingGraphSetProgress(`Grafo offline listo (${formatOfflineBytes(totalBytes)}).`, null);
+        await routingGraphRenderInstalled();
         toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
     } catch (error) {
         if (error.name === 'AbortError') {
@@ -357,7 +383,7 @@ async function clearOfflineRoutingGraphs() {
         caches.delete(ROUTING_GRAPH_CACHE_NAME),
         caches.delete(ROUTING_GRAPH_META_CACHE_NAME)
     ]);
-    routingGraphSetProgress('Grafos offline eliminados.', null);
+    await routingGraphRenderInstalled();
     toast('Grafos de caminos offline eliminados.');
 }
 
@@ -365,4 +391,6 @@ if (typeof $ === 'function') {
     $('btn-download-routing-graph')?.addEventListener('click', () => { void downloadRoutingGraph(); });
     $('btn-cancel-routing-graph')?.addEventListener('click', cancelRoutingGraphDownload);
     $('btn-clear-routing-graphs')?.addEventListener('click', () => { void clearOfflineRoutingGraphs(); });
+    $('offline-region')?.addEventListener('change', () => { void routingGraphRenderInstalled(); });
+    void routingGraphRenderInstalled();
 }

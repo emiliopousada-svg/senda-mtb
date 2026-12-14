@@ -180,6 +180,30 @@ export function createSyncOutbox(options = {}) {
         automaticRetryDelay = Math.min(maxRetryMs, automaticRetryDelay * 2);
     }
 
+    function scheduleStorageRetryConsideringEntries() {
+        const retryTimes = [...entries.values()]
+            .map(entry => entry.nextRetryAt)
+            .filter(value => Number.isFinite(value) && value > 0)
+            .sort((a, b) => a - b);
+        const retryAt = retryTimes[0];
+        if (!retryAt) {
+            scheduleStorageRetry();
+            return;
+        }
+        const backoffDelay = Math.max(0, retryAt - now());
+        if (backoffDelay === 0) {
+            scheduleAutomaticRetry(0);
+            return;
+        }
+        const storageDelay = automaticRetryDelay;
+        if (storageDelay < backoffDelay) {
+            scheduleAutomaticRetry(storageDelay);
+            automaticRetryDelay = Math.min(maxRetryMs, storageDelay * 2);
+        } else {
+            scheduleAutomaticRetry(backoffDelay);
+        }
+    }
+
     function applyPersistedState(result, entriesToSave, versionsAtSave) {
         if (!result || !Array.isArray(result.persistedEntries)
             || !Array.isArray(result.supersededIds)) return;
@@ -542,11 +566,7 @@ export function createSyncOutbox(options = {}) {
             }
         }
 
-        if (changed) {
-            try {
-                await persist();
-            } catch (_error) {}
-        }
+        if (changed) await persist();
         backoffExpiredDuringPass = [...backoffDeferredIds].some(id => {
             const entry = entries.get(id);
             return entry && entry.nextRetryAt > 0 && entry.nextRetryAt <= now();
@@ -592,7 +612,7 @@ export function createSyncOutbox(options = {}) {
             }
             return result;
         }, error => {
-            scheduleStorageRetry();
+            scheduleStorageRetryConsideringEntries();
             throw error;
         }).finally(() => {
             inFlight = false;

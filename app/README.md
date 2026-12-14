@@ -46,6 +46,6 @@ Garage maintenance alerts use local ride history to track chain distance, tubele
 
 ## APK versions and updates
 
-`package.json` is the single source of truth for the app version. Before publishing an APK update, increment its patch, minor, or major version. The web bundle and Android APK use that version. GitHub Actions also adds the workflow run number to Android's `versionCode`, so every CI build has a higher code while local builds continue to use the semantic-version code.
+`package.json` is the single source of truth for the app version. Before publishing an APK update, increment its patch, minor, or major version. The web bundle and Android APK use that version. Android's `versionCode` is derived deterministically from SemVer; GitHub Actions run numbers do not affect it.
 
 GitHub Actions signs release APKs using the dedicated keystore configured by the `MTB_SIGNING_*` secrets and checks its SHA-256 against the `MTB_SIGNING_CERT_SHA256` Actions variable. The new signing certificate differs from previously published APKs, so uninstall those versions before installing the new release; this removes local app data. Export or synchronize routes first if you need to keep them. Keep the new keystore unchanged for all later updates. Local debug builds use a separate debug keystore and cannot update a release APK.

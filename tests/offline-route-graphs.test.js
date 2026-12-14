@@ -49,7 +49,7 @@ function graphContext({ fetch = async () => new Response('fresh'), caches = memo
         fetch
     });
     vm.runInContext(source, context);
-    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
+    return vm.runInContext('({ validateRoutingGraphCatalog, loadRoutingGraphCatalog, routingGraphCacheFile, routingGraphCachedFileMatches, routingGraphFilesToFetch, routingGraphCleanupFailedAttempt, routingGraphAwaitWorkers, cacheRoutingEngineAssets, getInstalledRoutingGraph, getOfflineRoutingGraphForRoute, routingGraphRenderInstalled, routingGraphMarkerUrl, ROUTING_ENGINE_ASSETS, ROUTING_ENGINE_CACHE_NAME, ROUTING_ENGINE_VERSION, ROUTING_GRAPH_SUPPORTED_SCHEMA, ROUTING_ENGINE_COMPATIBILITY })', context);
 }
 
 test('graph catalog reports a deployment-specific message when the endpoint is missing', async () => {
@@ -272,6 +272,31 @@ test('installed graph remains usable after shell activation purges the previous 
     assert.equal((await caches.keys()).includes('mtbpro-shell-old'), false);
     assert.equal((await caches.keys()).includes(app.ROUTING_ENGINE_CACHE_NAME), true);
     assert.equal((await app.getOfflineRoutingGraphForRoute([42, -8], [43, -7])).release, 'r1');
+});
+
+test('startup status reports locally installed compatible graphs', async () => {
+    const caches = memoryCacheStorage();
+    const app = graphContext({
+        caches,
+        fetch: async url => new Response(`asset:${url}`)
+    });
+    await app.cacheRoutingEngineAssets(new AbortController().signal);
+    const metaCache = await caches.open('mtbpro-routing-graph-index-v1');
+    await metaCache.put(app.routingGraphMarkerUrl('galicia').href, new Response(JSON.stringify({
+        region: 'galicia',
+        release: 'r1',
+        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/r1/manifest.json',
+        schema: app.ROUTING_GRAPH_SUPPORTED_SCHEMA,
+        engineVersion: app.ROUTING_ENGINE_VERSION,
+        engineCacheName: app.ROUTING_ENGINE_CACHE_NAME,
+        engineCompatibility: app.ROUTING_ENGINE_COMPATIBILITY
+    })));
+    const status = { textContent: '' };
+
+    await app.routingGraphRenderInstalled(status);
+
+    assert.match(status.textContent, /galicia \(r1\)/);
+    assert.match(status.textContent, /automáticamente/);
 });
 
 test('unavailable or incompatible engine assets do not discard the installed graph marker', async () => {
