@@ -80,16 +80,27 @@
     </div>
 
     <div class="control" id="control-panel" hidden>
-      <h3>Control de resistencia</h3>
-      <p id="control-description">El rodillo admite control, pero primero debes solicitar permiso explícito.</p>
+      <h3>Control del rodillo</h3>
+      <p id="control-description">El rodillo permite controlar la sesión, pero primero debes solicitar permiso explícito.</p>
       <button class="btn" type="button" id="request-control" disabled>Solicitar control al rodillo</button>
       <div id="resistance-controls" hidden>
+        <h3 style="margin-top:16px">Resistencia manual</h3>
         <div class="range-row">
           <input type="range" id="resistance" min="0" max="10" step="1" value="1" disabled aria-label="Nivel de resistencia objetivo">
           <output class="range-value" id="resistance-value" for="resistance">1.0</output>
         </div>
         <div class="range-meta"><span id="resistance-min">Mínimo</span><span id="resistance-max">Máximo</span></div>
         <button class="btn" type="button" id="apply-resistance" disabled>Aplicar resistencia</button>
+      </div>
+      <div id="simulation-controls" hidden>
+        <h3 style="margin-top:16px">Pendiente virtual</h3>
+        <p>Envía la inclinación de la ruta al rodillo. Solo aparece si el equipo anuncia Indoor Bike Simulation FTMS.</p>
+        <div class="range-row">
+          <input type="range" id="simulation-grade" min="-20" max="20" step="0.25" value="0" disabled aria-label="Pendiente virtual en porcentaje">
+          <output class="range-value" id="simulation-grade-value" for="simulation-grade">0,00 %</output>
+        </div>
+        <div class="range-meta"><span>−20 % · bajada</span><span>+20 % · subida</span></div>
+        <button class="btn" type="button" id="apply-simulation-grade" disabled>Aplicar pendiente</button>
       </div>
     </div>
     <p class="note">El rodaje libre guarda tiempo, distancia virtual cuando hay velocidad reciente y métricas recibidas. El desnivel queda como no disponible hasta elegir un recorrido virtual.</p>
@@ -148,6 +159,8 @@
     requestControl: $('request-control'),
     resistance: $('resistance'),
     applyResistance: $('apply-resistance'),
+    simulationGrade: $('simulation-grade'),
+    applySimulationGrade: $('apply-simulation-grade'),
     startWorkout: $('start-workout'),
     auxConnect: {
       heartRate: $('aux-hr-connect'),
@@ -257,11 +270,15 @@
     elements.startWorkout.hidden = !canStart || workoutActive;
     elements.startWorkout.textContent = workoutStatus === 'saved' ? 'Iniciar otro entrenamiento' : 'Iniciar entrenamiento';
     renderAuxiliarySensors();
-    elements.requestControl.disabled = !connected || !state.controlAvailable || state.controlGranted || state.controlBusy;
-    $('control-panel').hidden = !connected || !state.controlAvailable;
-    $('resistance-controls').hidden = !state.controlGranted;
-    elements.resistance.disabled = !state.controlGranted || state.controlBusy;
-    elements.applyResistance.disabled = !state.controlGranted || state.controlBusy;
+    const controlPossible = Boolean(state.controlAvailable || state.simulationAvailable);
+    elements.requestControl.disabled = !connected || !controlPossible || state.controlGranted || state.controlBusy;
+    $('control-panel').hidden = !connected || !controlPossible;
+    $('resistance-controls').hidden = !state.controlGranted || !state.controlAvailable;
+    $('simulation-controls').hidden = !state.controlGranted || !state.simulationAvailable;
+    elements.resistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
+    elements.applyResistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
+    elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy;
+    elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy;
 
     const mode = connecting ? 'busy' : connected ? 'ready' : state.status === 'error' ? 'error' : 'idle';
     const title = connecting ? 'Buscando y conectando…'
@@ -280,10 +297,14 @@
 
     $('device-name').textContent = connected ? state.deviceName : 'Ningún rodillo conectado';
     $('capability-summary').textContent = connected
-      ? (state.controlAvailable
-          ? 'FTMS detectado. Rango de resistencia: ' + state.resistanceRange.min + ' a ' + state.resistanceRange.max
-            + ' · pasos de ' + state.resistanceRange.increment + '.'
-          : state.controlReason || 'El rodillo transmite datos, pero no ofrece control verificable.')
+      ? (state.controlAvailable && state.simulationAvailable
+          ? 'FTMS detectado: control de resistencia y simulación de pendiente disponibles.'
+          : state.controlAvailable
+            ? 'FTMS detectado. Rango de resistencia: ' + state.resistanceRange.min + ' a ' + state.resistanceRange.max
+              + ' · pasos de ' + state.resistanceRange.increment + '.'
+            : state.simulationAvailable
+              ? 'FTMS detectado: el rodillo admite pendientes virtuales, pero no declara ajuste manual de resistencia.'
+              : state.controlReason || 'El rodillo transmite datos, pero no ofrece control verificable.')
       : 'Al conectar, aquí aparecerán los perfiles detectados y las funciones disponibles.';
 
     const m = combined.metrics;
@@ -307,8 +328,8 @@
       $('resistance-min').textContent = 'Mín. ' + range.min;
       $('resistance-max').textContent = 'Máx. ' + range.max;
       $('control-description').textContent = state.controlGranted
-        ? state.controlReason
-        : 'El rodillo admite control. Solicita permiso antes de cambiar la resistencia.';
+        ? 'Control autorizado por el rodillo. Puedes usar solo las funciones compatibles que aparecen debajo.'
+        : 'El equipo anuncia una función de control. Solicita permiso explícito antes de cambiar resistencia o pendiente.';
     } else {
       delete elements.resistance.dataset.configured;
       $('control-description').textContent = state.controlReason || '';
@@ -516,6 +537,23 @@
 
   elements.resistance.addEventListener('input', () => {
     $('resistance-value').textContent = Number(elements.resistance.value).toFixed(1);
+  });
+
+  elements.simulationGrade.addEventListener('input', () => {
+    $('simulation-grade-value').textContent =
+      Number(elements.simulationGrade.value).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %';
+  });
+
+  elements.applySimulationGrade.addEventListener('click', async () => {
+    try {
+      await session.setSimulationGrade(Number(elements.simulationGrade.value), {
+        windSpeedMps: 0,
+        rollingResistanceCoefficient: 0.004,
+        windResistanceCoefficient: 0.51
+      });
+    } catch (error) {
+      $('error').textContent = error.message || 'No se pudo aplicar la pendiente virtual.';
+    }
   });
 
   elements.applyResistance.addEventListener('click', async () => {
