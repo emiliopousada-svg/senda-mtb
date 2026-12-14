@@ -38,6 +38,7 @@
             this.adapter = adapter;
             this.onChange = typeof onChange === 'function' ? onChange : () => {};
             this.preparation = null;
+            this.prepared = false;
             this.generation = 0;
             this.deviceId = null;
             this.state = {
@@ -80,9 +81,13 @@
             }
             this.preparation = Promise.resolve()
                 .then(() => this.adapter.init())
-                .then(() => true)
+                .then(() => {
+                    this.prepared = true;
+                    return true;
+                })
                 .catch(error => {
                     this.preparation = null;
+                    this.prepared = false;
                     this.emit({ error: error && error.message ? error.message : 'No se pudo preparar Bluetooth.' });
                     throw error;
                 });
@@ -125,8 +130,10 @@
             if (this.state.status === 'connected') {
                 throw new Error('Ya hay un rodillo conectado.');
             }
-            if (!this.preparation) await this.prepare();
-            else await this.preparation;
+            if (!this.prepared) {
+                if (this.preparation) await this.preparation;
+                else await this.prepare();
+            }
             const generation = ++this.generation;
             this.deviceId = null;
             this.emit({
