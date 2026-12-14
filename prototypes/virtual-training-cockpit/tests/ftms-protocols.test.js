@@ -72,7 +72,6 @@ test('decodes permission lost and relevant fitness machine status events', () =>
     const lost = ftms.decodeFitnessMachineStatus(bytes([0xFF]));
     assert.equal(lost.controlPermissionLost, true);
     const status = ftms.decodeFitnessMachineStatus(bytes([0x07, 0x2D, 0x00]));
-    assert.equal(status.targetResistanceLevel, undefined);
-    assert.equal(status.targetResistanceLevel, undefined);
+    assert.equal(status.targetResistanceLevel, 4.5);
     assert.equal(status.opcode, 0x07);
 });
