@@ -62,9 +62,16 @@ function onFitnessMachineControlValue(state, value) {
   try {
     response = IndoorProtocols.decodeFitnessMachineControlPointResponse(value);
   } catch (error) {
+    state.controlFaulted = true;
+    if (typeof state.onProtocolError === 'function') state.onProtocolError(error);
+    rejectPendingFitnessMachine(state, new Error('Respuesta FTMS no válida; reconecta el rodillo antes de volver a controlarlo.'));
     return;
   }
-  if (response.requestOpcode !== state.pending.opcode) return;
+  if (response.requestOpcode !== state.pending.opcode) {
+    state.controlFaulted = true;
+    rejectPendingFitnessMachine(state, new Error('La respuesta FTMS no corresponde al último comando; reconecta el rodillo.'));
+    return;
+  }
   const pending = state.pending;
   state.pending = null;
   clearTimeout(pending.timer);
@@ -73,12 +80,14 @@ function onFitnessMachineControlValue(state, value) {
 
 async function sendFitnessMachineCommand(state, command, opcode, timeoutMs = 7000) {
   if (state.disconnected) throw new Error('El rodillo se ha desconectado.');
+  if (state.controlFaulted) throw new Error('La comunicación de control FTMS quedó en estado incierto; desconecta y vuelve a conectar el rodillo.');
   if (state.pending) throw new Error('El rodillo ya está procesando otro comando.');
   const responsePromise = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       if (state.pending && state.pending.opcode === opcode) {
         state.pending = null;
-        reject(new Error('El rodillo no ha confirmado el comando FTMS.'));
+        state.controlFaulted = true;
+        reject(new Error('El rodillo no ha confirmado el comando FTMS; reconecta antes de volver a controlarlo.'));
       }
     }, timeoutMs);
     state.pending = { opcode, resolve, reject, timer };
@@ -92,6 +101,7 @@ async function sendFitnessMachineCommand(state, command, opcode, timeoutMs = 700
       { timeout: timeoutMs }
     );
   } catch (error) {
+    state.controlFaulted = true;
     rejectPendingFitnessMachine(state, error);
     throw error;
   }
@@ -313,6 +323,8 @@ window.MtbBle = {
       controlRequestAvailable: false,
       controlGranted: false,
       controlPermissionLost: false,
+      controlFaulted: false,
+      onProtocolError: options.onProtocolError,
       controlReason: 'El rodillo no ha anunciado control de resistencia.',
       pending: null,
       disconnected: false
