@@ -1162,6 +1162,7 @@ async function downloadVisibleDetailOffline() {
 }
 
 async function downloadTileSetOffline(tiles, regionName, detailName, downloadButton, poiRegion = null) {
+    let downloadOutcome = { started: false, cancelled: false, partial: false };
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
     if (!tiles.length) { toast('No hay teselas en el área seleccionada.'); return; }
