@@ -1,4 +1,4 @@
-// Sensores Bluetooth LE estándar para el APK.
+// Adaptador Bluetooth LE estándar para la app Capacitor (Android, iOS y web compatible).
 // Se empaqueta con esbuild (scripts/prepare-web.js) en www/lib/ble.js y expone window.MtbBle.
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import '../prototypes/virtual-training-cockpit/sensor-protocols.js';
