@@ -106,6 +106,8 @@ async function cacheRoutingEngineAssets(signal) {
     const cache = await caches.open(ROUTING_ENGINE_CACHE_NAME);
     for (const asset of ROUTING_ENGINE_ASSETS) {
         const url = routingGraphAppUrl(asset);
+        const cached = await cache.match(url.href);
+        if (cached && cached.ok) continue;
         const response = await fetch(url.href, { signal, cache: 'reload' });
         if (response.status !== 200 || response.type === 'opaque') {
             throw new Error('No se pudo preparar el motor de routing offline.');
@@ -233,7 +235,7 @@ function cancelRoutingGraphDownload() {
     routingGraphDownloadController.abort();
 }
 
-async function downloadRoutingGraph() {
+async function downloadRoutingGraph(regionOverride = null, options = {}) {
     if (routingGraphDownloadController) return;
     if (!offlineMapsRequireAccount()) return;
     if (!navigator.onLine || !navigator.serviceWorker || !navigator.serviceWorker.controller) {
@@ -241,7 +243,7 @@ async function downloadRoutingGraph() {
         return;
     }
     const regionSelect = $('offline-region');
-    const region = regionSelect && regionSelect.value;
+    const region = regionOverride || (regionSelect && regionSelect.value);
     const downloadButton = $('btn-download-routing-graph');
     const cancelButton = $('btn-cancel-routing-graph');
     if (!region || !Object.prototype.hasOwnProperty.call(REGION_BOUNDS, region)) return;
@@ -347,7 +349,9 @@ async function downloadRoutingGraph() {
         downloadSucceeded = true;
         routingGraphSetProgress(`Grafo offline listo (${formatOfflineBytes(totalBytes)}).`, null);
         await routingGraphRenderInstalled();
-        toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
+        if (options.showToast !== false) {
+            toast(`Grafo de caminos descargado para ${regionSelect.options[regionSelect.selectedIndex].text}.`, 5000);
+        }
     } catch (error) {
         if (error.name === 'AbortError') {
             routingGraphSetProgress('Descarga del grafo detenida. Puedes reanudarla cuando quieras.', null);

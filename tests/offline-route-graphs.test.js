@@ -274,6 +274,31 @@ test('installed graph remains usable after shell activation purges the previous 
     assert.equal((await app.getOfflineRoutingGraphForRoute([42, -8], [43, -7])).release, 'r1');
 });
 
+test('routing engine assets already cached are not downloaded again', async () => {
+    const caches = memoryCacheStorage();
+    let fetchCount = 0;
+    const app = graphContext({
+        caches,
+        fetch: async url => {
+            fetchCount++;
+            return new Response(`asset:${url}`);
+        }
+    });
+
+    await app.cacheRoutingEngineAssets(new AbortController().signal);
+    await app.cacheRoutingEngineAssets(new AbortController().signal);
+
+    assert.equal(fetchCount, app.ROUTING_ENGINE_ASSETS.length);
+});
+
+test('regional map download also installs or refreshes the routing graph automatically', () => {
+    const offlineMapsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-maps.js'), 'utf8');
+    assert.match(
+        offlineMapsSource,
+        /const downloaded = await downloadTileSetOffline[\s\S]*?if \(downloaded && typeof downloadRoutingGraph === 'function'\)[\s\S]*?await downloadRoutingGraph\(region, \{ showToast: false \}\)/
+    );
+});
+
 test('startup status reports locally installed compatible graphs', async () => {
     const caches = memoryCacheStorage();
     const app = graphContext({
