@@ -170,6 +170,75 @@
         return result;
     }
 
+    function decodeFitnessMachineFeature(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 8, 'Fitness Machine Feature');
+        const machineFeatures = v.getUint32(0, true);
+        const targetSettingFeatures = v.getUint32(4, true);
+        return {
+            machineFeatures,
+            targetSettingFeatures,
+            resistanceTargetSettingSupported: (targetSettingFeatures & (1 << 2)) !== 0,
+            powerTargetSettingSupported: (targetSettingFeatures & (1 << 3)) !== 0,
+            heartRateTargetSettingSupported: (targetSettingFeatures & (1 << 4)) !== 0
+        };
+    }
+
+    function decodeSupportedResistanceRange(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 6, 'Supported Resistance Level Range');
+        if (v.byteLength !== 6) throw new RangeError('El rango de resistencia FTMS tiene una longitud no válida.');
+        const minRaw = v.getInt16(0, true);
+        const maxRaw = v.getInt16(2, true);
+        const incrementRaw = v.getUint16(4, true);
+        if (minRaw > maxRaw || incrementRaw <= 0) {
+            throw new RangeError('El rango de resistencia FTMS no es válido.');
+        }
+        return {
+            min: minRaw / 10,
+            max: maxRaw / 10,
+            increment: incrementRaw / 10
+        };
+    }
+
+    function decodeFitnessMachineControlPointResponse(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 3, 'Fitness Machine Control Point Response');
+        const responseCode = v.getUint8(0);
+        if (responseCode !== 0x80) throw new RangeError('Respuesta FTMS no reconocida.');
+        return {
+            responseCode,
+            requestOpcode: v.getUint8(1),
+            resultCode: v.getUint8(2),
+            responseParameters: Array.from(
+                { length: v.byteLength - 3 },
+                (_, index) => v.getUint8(index + 3)
+            )
+        };
+    }
+
+    function encodeFitnessMachineControlPoint(opcode, parameters = []) {
+        if (!Number.isInteger(opcode) || opcode < 0 || opcode > 0xff
+            || !Array.isArray(parameters)
+            || parameters.some(value => !Number.isInteger(value) || value < 0 || value > 0xff)) {
+            throw new TypeError('Comando FTMS no válido.');
+        }
+        return new DataView(Uint8Array.from([opcode, ...parameters]).buffer);
+    }
+
+    function encodeSetTargetResistanceLevel(level) {
+        if (typeof level !== 'number' || !Number.isFinite(level)) {
+            throw new TypeError('La resistencia debe ser un número finito.');
+        }
+        const raw = Math.round(level * 10);
+        if (raw < -32768 || raw > 32767) throw new RangeError('Resistencia fuera del rango FTMS.');
+        const bytes = new ArrayBuffer(3);
+        const view = new DataView(bytes);
+        view.setUint8(0, 0x04);
+        view.setInt16(1, raw, true);
+        return view;
+    }
+
     function capabilitiesFromServices(services) {
         const set = new Set((services || []).map(value => String(value).toLowerCase()));
         const has = short => set.has(short) || set.has(UUIDS[short]);
@@ -187,6 +256,11 @@
         decodeCyclingSpeedCadence,
         decodeCyclingPower,
         decodeIndoorBikeData,
+        decodeFitnessMachineFeature,
+        decodeSupportedResistanceRange,
+        decodeFitnessMachineControlPointResponse,
+        encodeFitnessMachineControlPoint,
+        encodeSetTargetResistanceLevel,
         capabilitiesFromServices
     });
 });
