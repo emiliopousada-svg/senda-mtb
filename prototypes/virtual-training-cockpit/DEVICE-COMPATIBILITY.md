@@ -27,7 +27,7 @@ El adaptador del entrenamiento virtual:
 - Comprueba que Fitness Machine Control Point (0x2AD9) permita escribir y recibir indicaciones.
 - Escucha Fitness Machine Status (0x2ADA). Una notificación Control Permission Lost (0xFF) revoca inmediatamente el permiso local.
 - Solicita el control mediante Request Control (0x00). No envía el objetivo de resistencia (0x04) hasta recibir una respuesta satisfactoria.
-- Valida el valor solicitado contra rango e incremento antes de escribirlo.
+- La resistencia de telemetría, el rango de resistencia y el objetivo usan UINT8 con resolución de 0,1. Valida el valor solicitado contra rango e incremento antes de escribirlo.
 
 Si el rodillo transmite datos pero no cumple todos los requisitos de control, SENDA conserva la telemetría y deshabilita el ajuste de resistencia. La resistencia leída del rodillo no se considera prueba de que sea controlable.
 
@@ -71,4 +71,4 @@ La sesión indoor guarda sus sensores y capacidades en almacenamiento separado. 
 4. Procedencia y unidades correctas.
 5. En rodillos controlables, concesión/revocación de control y respuesta real a cambios de resistencia.
 
-El código FTMS ya está implementado en la rama de desarrollo, pero estas pruebas físicas y la integración final del cockpit siguen pendientes.
+La pantalla de preparación ya permite conectar rodillo FTMS y sensores HR/CSC/potencia independientes, iniciar, pausar, reanudar y guardar un rodaje libre en el historial indoor. Quedan pendientes el cockpit definitivo con recorridos virtuales y desnivel simulado, y las pruebas físicas de compatibilidad/control en cada plataforma.
