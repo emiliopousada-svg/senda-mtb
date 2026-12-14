@@ -298,14 +298,14 @@
     if (workoutRecorder) workoutRecorder.updateReadings(combined);
     const connected = state.status === 'connected';
     const bluetoothOff = state.bluetoothEnabled === false;
-    elements.enableBluetooth.hidden = !bluetoothOff;
-    elements.enableBluetooth.disabled = Boolean(state.bluetoothBusy) || workoutActive;
-    elements.enableBluetooth.textContent = state.bluetoothBusy ? 'Activando…' : 'Activar Bluetooth';
     const hasAuxiliarySensor = Object.keys(auxiliarySensors).length > 0;
     const canStart = connected || hasAuxiliarySensor;
     const connecting = state.status === 'connecting';
     const workoutStatus = workoutRecorder ? workoutRecorder.status : 'idle';
     const workoutActive = ['running', 'paused', 'saving'].includes(workoutStatus);
+    elements.enableBluetooth.hidden = !bluetoothOff;
+    elements.enableBluetooth.disabled = Boolean(state.bluetoothBusy) || workoutActive;
+    elements.enableBluetooth.textContent = state.bluetoothBusy ? 'Activando…' : 'Activar Bluetooth';
     elements.routeSelect.disabled = workoutActive;
     elements.importRoute.disabled = workoutActive;
     elements.deleteRoute.disabled = workoutActive || !selectedRoute;
