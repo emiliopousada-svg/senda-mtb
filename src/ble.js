@@ -317,6 +317,7 @@ window.MtbBle = {
       controlSubscription: null,
       statusSubscription: null,
       resistanceRange: null,
+      inclinationRange: null,
       features: null,
       controlAvailable: false,
       simulationAvailable: false,
@@ -392,6 +393,17 @@ window.MtbBle = {
         state.controlReason = 'El rodillo no publica un rango de resistencia verificable.';
       }
 
+      const inclinationCharacteristic = getCharacteristic(service, FTMS.SUPPORTED_INCLINATION_RANGE);
+      if (inclinationCharacteristic?.properties?.read) {
+        try {
+          state.inclinationRange = IndoorProtocols.decodeSupportedInclinationRange(
+            await BleClient.read(deviceId, FTMS.FITNESS_MACHINE, FTMS.SUPPORTED_INCLINATION_RANGE)
+          );
+        } catch (error) {
+          state.inclinationRange = null;
+        }
+      }
+
       const statusCharacteristic = getCharacteristic(service, FTMS.FITNESS_MACHINE_STATUS);
       const canReceiveStatus = Boolean(statusCharacteristic?.properties?.notify || statusCharacteristic?.properties?.indicate);
       if (canReceiveStatus) {
@@ -445,13 +457,15 @@ window.MtbBle = {
         supportsResistanceTarget && state.resistanceRange && controlPointAvailable
       );
       state.simulationAvailable = Boolean(
-        state.features?.indoorBikeSimulationSupported && controlPointAvailable
+        state.features?.indoorBikeSimulationSupported && state.inclinationRange && controlPointAvailable
       );
       state.controlRequestAvailable = state.controlAvailable || state.simulationAvailable;
       if (state.controlAvailable) {
         state.controlReason = '';
       } else if (state.simulationAvailable) {
         state.controlReason = 'El rodillo admite simulación de pendiente FTMS.';
+      } else if (state.features?.indoorBikeSimulationSupported && !state.inclinationRange) {
+        state.controlReason = 'El rodillo anuncia simulación, pero no ofrece un rango de inclinación verificable.';
       } else if (!controlPointAvailable && (supportsResistanceTarget || state.features?.indoorBikeSimulationSupported)) {
         state.controlReason = 'El punto de control FTMS no permite escribir y confirmar con avisos de estado.';
       } else if (!supportsResistanceTarget && !state.features?.indoorBikeSimulationSupported) {
@@ -467,6 +481,7 @@ window.MtbBle = {
         indoorBikeData: true,
         features: state.features,
         resistanceRange: state.resistanceRange,
+        inclinationRange: state.inclinationRange,
         controlAvailable: state.controlAvailable,
         simulationAvailable: state.simulationAvailable,
         controlRequestAvailable: state.controlRequestAvailable,
@@ -550,6 +565,18 @@ window.MtbBle = {
       throw new Error('El rodillo no anuncia compatibilidad con simulación de pendiente.');
     }
     if (!state.controlGranted) throw new Error('Primero debes solicitar el control del rodillo.');
+    const gradePercent = parameters.gradePercent == null ? 0 : parameters.gradePercent;
+    if (typeof gradePercent !== 'number' || !Number.isFinite(gradePercent)) {
+      throw new TypeError('La pendiente debe ser un número finito.');
+    }
+    const range = state.inclinationRange;
+    if (!range || gradePercent < range.min || gradePercent > range.max || range.increment <= 0
+      || Math.abs((gradePercent - range.min) / range.increment
+        - Math.round((gradePercent - range.min) / range.increment)) > 1e-8) {
+      throw new RangeError(range
+        ? `La pendiente debe estar entre ${range.min} % y ${range.max} %, en pasos de ${range.increment} %.`
+        : 'No hay un rango de inclinación seguro para este rodillo.');
+    }
     const payload = IndoorProtocols.encodeSetIndoorBikeSimulationParameters(parameters);
     const response = await sendFitnessMachineCommand(state, payload, 0x11);
     return {
