@@ -1360,9 +1360,10 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                     toast(stopOfflineDownload ? 'Descarga de puntos cancelada; mapa conservado.' : 'Mapa guardado; no se pudieron descargar los puntos de interés.', 7000);
                 }
             }
-            return errors === 0;
+            downloadOutcome.partial = errors > 0;
         }
     } catch (e) {
+        if (downloadOutcome.started) downloadOutcome.partial = true;
         console.error(e);
         $('offline-storage-note').textContent = 'No se pudo iniciar el almacenamiento offline: ' + (e.message || e);
         toast('No se pudo iniciar la descarga de mapas', 5000);
