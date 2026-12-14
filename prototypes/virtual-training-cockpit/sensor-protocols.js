@@ -108,7 +108,7 @@
         const fields = [
             [0x0001, 1, 'pedalPowerBalance'],
             [0x0004, 2, 'accumulatedTorque'],
-            [0x0010, 4, 'wheelRevolutions'],
+            [0x0010, 6, 'wheelRevolutions'],
             [0x0020, 4, 'crankRevolutions'],
             [0x0040, 1, 'extremeForceMagnitudes'],
             [0x0080, 1, 'extremeTorqueMagnitudes'],
@@ -122,7 +122,10 @@
             const actualLength = (mask === 0x0040 || mask === 0x0080) ? 4 :
                 (mask === 0x0100 ? 3 : length);
             requireBytes(v, offset, actualLength, name);
-            if (mask === 0x0020) {
+            if (mask === 0x0010) {
+                result.cumulativeWheelRevolutions = v.getUint32(offset, true);
+                result.lastWheelEventTime = v.getUint16(offset + 4, true);
+            } else if (mask === 0x0020) {
                 result.cumulativeCrankRevolutions = v.getUint16(offset, true);
                 result.lastCrankEventTime = v.getUint16(offset + 2, true);
             }
