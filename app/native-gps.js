@@ -6,7 +6,9 @@ function createNativeGpsBridge(dependencies = {}) {
         getSession,
         onPosition,
         onCheckpoint,
+        onInterrupted = () => {},
         onError = () => {},
+        isRecording = () => false,
         isVisible = () => true,
         isAppVisible = isVisible,
         setTimeout: scheduleTimeout = setTimeout,
@@ -31,6 +33,8 @@ function createNativeGpsBridge(dependencies = {}) {
     let durableSequence = 0;
     let lastError = null;
     let recoveryAttempt = 0;
+    let interruptionRequiresManualResume = false;
+    let manualResumeRequested = false;
     let lifecycleGeneration = 0;
     const backgroundRestartBlockedMessage =
         'Android detuvo el servicio GPS mientras la app estaba en segundo plano. Las posiciones pendientes se conservan; abre SENDA para reanudar.';
@@ -87,6 +91,39 @@ function createNativeGpsBridge(dependencies = {}) {
     function reportError(error) {
         lastError = error instanceof Error ? error : new Error(String(error || 'Error del GPS nativo.'));
         try { onError(lastError); } catch (_) {}
+    }
+
+    function isRecordingSession() {
+        return typeof isRecording === 'function' && isRecording();
+    }
+
+    function notifyInterruption(reason, status) {
+        if (isRecordingSession()) {
+            interruptionRequiresManualResume = true;
+            manualResumeRequested = false;
+        }
+        onInterrupted({ reason, status: status || null });
+    }
+
+    function guardStartForInterruption(status, sessionId) {
+        if (!isRecordingSession() || manualResumeRequested || !status
+            || status.sessionId !== sessionId
+            || activeSessionId !== sessionId || !serviceActive) return false;
+        const stoppedByUser = status.stoppedByUser === true;
+        const serviceWasPaused = status.active === true && status.paused === true;
+        const stopped = status.active === false || status.serviceRunning === false;
+        if (!stoppedByUser && !serviceWasPaused && !stopped) return false;
+        interruptionRequiresManualResume = true;
+        serviceActive = status.active === true;
+        servicePaused = true;
+        clearPoll();
+        const reason = stoppedByUser
+            ? 'user-stopped'
+            : serviceWasPaused
+                ? 'heartbeat-timeout'
+                : status.lastError ? 'service-error' : 'service-stopped';
+        notifyInterruption(reason, status);
+        return true;
     }
 
     function canStartService() {
@@ -278,6 +315,7 @@ function createNativeGpsBridge(dependencies = {}) {
             serviceActive = false;
             servicePaused = true;
             clearPoll();
+            notifyInterruption('user-stopped', status);
             return;
         }
         if (status && status.active === true && status.paused === true && !servicePaused) {
@@ -286,6 +324,7 @@ function createNativeGpsBridge(dependencies = {}) {
                 'El GPS se pausó tras 15 minutos sin confirmación de SENDA; reanuda la sesión desde la app.'
             ));
             clearPoll();
+            notifyInterruption('heartbeat-timeout', status);
             return;
         }
         if (status && status.lastError) {
@@ -293,6 +332,13 @@ function createNativeGpsBridge(dependencies = {}) {
             if (!lastError || message !== lastError.message) reportError(new Error(message));
         }
         if (status && (status.active === false || status.serviceRunning === false)) {
+            if (isRecordingSession()) {
+                serviceActive = false;
+                servicePaused = true;
+                clearPoll();
+                notifyInterruption(status.lastError ? 'service-error' : 'service-stopped', status);
+                return;
+            }
             if (!canStartService()) return;
             const delays = [2000, 5000, 15000];
             const delay = delays[Math.min(recoveryAttempt, delays.length - 1)];
@@ -312,6 +358,12 @@ function createNativeGpsBridge(dependencies = {}) {
 
     async function start(options = {}) {
         const requestedSession = currentSession();
+        if (activeSessionId && requestedSession
+            && activeSessionId !== requestedSession.sessionId) {
+            interruptionRequiresManualResume = false;
+            manualResumeRequested = false;
+        }
+        if (interruptionRequiresManualResume && !manualResumeRequested) return false;
         if (startPromise) {
             // Automatic resume can be requested by onPos() while the first start()
             // is awaiting the drain that is currently invoking onPos(). Reusing
@@ -326,6 +378,7 @@ function createNativeGpsBridge(dependencies = {}) {
                 if (status && status.active && status.sessionId !== requestedSession.sessionId) {
                     throw new Error('Android mantiene otra sesión GPS activa.');
                 }
+                if (guardStartForInterruption(status, requestedSession.sessionId)) return false;
                 if (status && status.active) {
                     await api.setMode({
                         sessionId: requestedSession.sessionId,
@@ -343,6 +396,8 @@ function createNativeGpsBridge(dependencies = {}) {
                 activeMode = mode;
                 serviceActive = true;
                 servicePaused = paused;
+                interruptionRequiresManualResume = false;
+                manualResumeRequested = false;
                 pauseTransition = false;
                 return true;
             }
@@ -384,6 +439,7 @@ function createNativeGpsBridge(dependencies = {}) {
                 if (status && status.active && status.sessionId !== sessionId) {
                     throw new Error('Android mantiene otra sesión GPS activa.');
                 }
+                if (guardStartForInterruption(status, sessionId)) return false;
                 if (lifecycleGeneration !== startGeneration) {
                     throw new Error('El inicio GPS fue invalidado por una operación posterior.');
                 }
@@ -457,6 +513,8 @@ function createNativeGpsBridge(dependencies = {}) {
                 activeMode = mode;
                 serviceActive = true;
                 servicePaused = paused;
+                interruptionRequiresManualResume = false;
+                manualResumeRequested = false;
                 pauseTransition = false;
                 lifecycleGeneration++;
                 if (durableSessionId !== sessionId) {
@@ -565,6 +623,8 @@ function createNativeGpsBridge(dependencies = {}) {
             }
             serviceActive = false;
             servicePaused = true;
+            interruptionRequiresManualResume = false;
+            manualResumeRequested = false;
             return true;
         });
     }
@@ -606,6 +666,8 @@ function createNativeGpsBridge(dependencies = {}) {
             serviceActive = false;
             servicePaused = true;
             activeMode = 'recording';
+            interruptionRequiresManualResume = false;
+            manualResumeRequested = false;
             return true;
         });
     }
@@ -669,6 +731,25 @@ function createNativeGpsBridge(dependencies = {}) {
         clearPoll();
     }
 
+    function allowManualResume() {
+        manualResumeRequested = true;
+    }
+
+    function requireManualResume() {
+        if (!isRecordingSession()) return;
+        interruptionRequiresManualResume = true;
+        manualResumeRequested = false;
+        servicePaused = true;
+        clearPoll();
+    }
+
+    function handleInterruption(reason, status) {
+        serviceActive = Boolean(status && status.active === true);
+        servicePaused = true;
+        clearPoll();
+        notifyInterruption(reason, status);
+    }
+
     return {
         isAvailable,
         isActive: () => serviceActive,
@@ -678,6 +759,10 @@ function createNativeGpsBridge(dependencies = {}) {
         endPauseTransition,
         getSessionId: () => activeSessionId,
         getLastError: () => lastError,
+        isInterrupted: () => interruptionRequiresManualResume,
+        allowManualResume,
+        requireManualResume,
+        handleInterruption,
         start,
         pause,
         stop,

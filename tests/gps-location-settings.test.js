@@ -193,6 +193,99 @@ test('foreground resume falls back to foreground GPS if a silent watcher cannot 
     assert.equal(calls.find(([name]) => name === 'startGps')[1], true);
 });
 
+test('foreground resume pauses a recording if the native service stopped without an error', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsNativeStartPending: false,
+        isRecording: true,
+        recordingIndoor: false,
+        isPaused: false,
+        recordingNativeGpsSessionId: 'ride-1',
+        navigationNativeGpsSessionId: null,
+        followedRoute: null,
+        recordingHasGpsInterruption: () => false,
+        recordingHandleNativeGpsInterruption: reason => calls.push(['recordingInterrupted', reason]),
+        gpsNativeShouldOwnLocation: () => false,
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() {
+                    return {
+                        sessionId: 'ride-1',
+                        active: false,
+                        serviceRunning: false,
+                        paused: false,
+                        stoppedByUser: false,
+                        lastError: null
+                    };
+                },
+                handleInterruption: reason => calls.push(['nativeInterrupted', reason]),
+                async start() { calls.push(['start']); },
+                async flush() { calls.push(['flush']); }
+            }
+        },
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        startGps: () => calls.push(['startGps']),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+
+    assert.deepEqual(calls, [['nativeInterrupted', 'service-stopped']]);
+    assert.equal(context.gpsResumeCheckPending, false);
+});
+
+test('foreground resume does not restart navigation GPS stopped from its notification', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsResumeCheckPending: false,
+        gpsNativeStartPending: false,
+        isRecording: false,
+        recordingIndoor: false,
+        isPaused: false,
+        recordingNativeGpsSessionId: null,
+        navigationNativeGpsSessionId: 'route-1',
+        followedRoute: { id: 'route-1' },
+        recordingHasGpsInterruption: () => false,
+        gpsNativeShouldOwnLocation: () => false,
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() {
+                    return {
+                        sessionId: 'route-1',
+                        active: false,
+                        serviceRunning: false,
+                        stoppedByUser: true,
+                        lastError: null
+                    };
+                },
+                handleInterruption: reason => calls.push(['nativeInterrupted', reason]),
+                async start() { calls.push(['start']); },
+                async flush() { calls.push(['flush']); }
+            }
+        },
+        document: { visibilityState: 'visible' },
+        navigator: { permissions: { async query() { return { state: 'granted' }; } } },
+        startGps: () => calls.push(['startGps']),
+        console
+    });
+    const start = source.indexOf('async function resumeGpsAfterForeground() {');
+    const end = source.indexOf('\nif (typeof document !==', start);
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.resumeGpsAfterForeground();
+
+    assert.deepEqual(calls, []);
+});
+
 test('route guidance starts background GPS on screen lock without losing the foreground fallback', () => {
     const calls = [];
     const listeners = new Map();
@@ -403,7 +496,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
     assert.notEqual(onPosEnd, -1);
     const onPosSource = source.slice(onPosStart, onPosEnd);
 
-    function recordHeartRate(lastReadingAt) {
+    function recordHeartRate(lastReadingAt, replayDuringPause = false) {
         const points = [];
         const visualStates = [];
         const now = Date.now();
@@ -414,7 +507,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             MIN_STEP_M: 4,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
-            isPaused: false,
+            isPaused: replayDuringPause,
             autoPaused: false,
             recordingIndoor: false,
             followedRoute: null,
@@ -428,15 +521,15 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             lastPosSave: now,
             lastReliableGpsTimestamp: null,
             pendingGpsTrackBreak: false,
-            currentBleSpeed: null,
-            currentBleSpeedAt: 0,
+            currentBleSpeed: replayDuringPause ? 36 : null,
+            currentBleSpeedAt: now,
             currentHr: 150,
-            currentCadence: null,
-            currentPower: null,
+            currentCadence: replayDuringPause ? 88 : null,
+            currentPower: replayDuringPause ? 220 : null,
             sensorStates: {
                 hr: { lastReadingAt },
-                cadence: { lastCadenceAt: 0 },
-                power: { lastReadingAt: 0 }
+                cadence: { lastCadenceAt: replayDuringPause ? now : 0 },
+                power: { lastReadingAt: replayDuringPause ? now : 0 }
             },
             resumeBreak: false,
             lastAccepted: { ll: [42, -8], t: 1000 },
@@ -448,7 +541,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             localStorage: { setItem() {} },
             gpsSpeedFromFix: () => 0,
             resolveGpsSpeedKmh,
-            preferredSpeedKmh: () => 0,
+            preferredSpeedKmh: () => replayDuringPause ? 36 : 0,
             scheduleGpsVisualUpdate(state) { visualStates.push(state); },
             scheduleDraftSave() {},
             updateAutoPauseMovement() {},
@@ -461,15 +554,22 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
         vm.runInContext(onPosSource, context);
         context.onPos({
             coords: { latitude: 42, longitude: -7.999, accuracy: 10, speed: 0 },
-            timestamp: 2000
+            timestamp: 2000,
+            nativeReplayDuringPause: replayDuringPause
         });
-        return { heartRate: points[0][4], visualUpdates: visualStates.length };
+        return { point: points[0], visualUpdates: visualStates.length };
     }
 
     const fresh = recordHeartRate(Date.now() - 1000);
-    assert.equal(fresh.heartRate, 150);
+    assert.equal(fresh.point[4], 150);
     assert.equal(fresh.visualUpdates, 1);
     const stale = recordHeartRate(Date.now() - 6000);
-    assert.equal(stale.heartRate, null);
+    assert.equal(stale.point[4], null);
     assert.equal(stale.visualUpdates, 1);
+
+    const replay = recordHeartRate(Date.now(), true);
+    assert.equal(replay.point[4], null);
+    assert.equal(replay.point[6], 0);
+    assert.equal(replay.point[7], null);
+    assert.equal(replay.point[8], null);
 });

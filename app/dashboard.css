@@ -1500,6 +1500,10 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-live-gps[data-gps-quality="2"] { color:#ffc247; }
 .map-live-gps[data-gps-quality="3"],.map-live-gps[data-gps-quality="4"] { color:#28d17c; }
 .map-live-gps i { width:7px; height:7px; border-radius:50%; background:currentColor; box-shadow:0 0 9px currentColor; }
+.recording-gps-interruption { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:9px; padding:9px 10px; border:1px solid rgba(255,173,50,.38); border-radius:12px; background:rgba(120,72,8,.28); color:#ffe0a6; font-size:.68rem; line-height:1.4; }
+.recording-gps-interruption[hidden] { display:none !important; }
+.recording-gps-interruption button { flex:0 0 auto; min-height:36px; padding:0 10px; border:1px solid rgba(255,190,92,.46); border-radius:9px; background:rgba(255,173,50,.16); color:#fff1cf; font:inherit; font-size:.66rem; font-weight:800; cursor:pointer; }
+.recording-gps-interruption button:focus-visible { outline:2px solid #ffd28a; outline-offset:2px; }
 .map-live-metrics { display:grid; grid-template-columns:repeat(var(--map-live-metric-columns,4),minmax(0,1fr)); padding-top:10px; }
 .map-live-times { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; padding-top:8px; color:#aeb5bf; font-size:.68rem; }
 .map-live-times strong { color:#f5f6f8; font-variant-numeric:tabular-nums; }

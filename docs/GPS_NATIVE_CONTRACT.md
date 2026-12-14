@@ -210,3 +210,11 @@ La versión `0.2.127` en `main` incorpora la integración entre `SendaLocation` 
 - Comprobar la continuidad después de destrucción del proceso y las restricciones de batería específicas del fabricante.
 - No se ha eliminado el proveedor anterior; la integración de `main` conserva los escenarios web/PWA e indoor.
 
+## 12. Interrupciones y contabilidad de tiempo en rutas largas
+
+- Si el puente detecta que Android ha pausado o detenido el servicio durante una grabación outdoor, actualiza la sesión a pausada, conserva el borrador y muestra una franja con la causa conocida. El reinicio al volver al primer plano no es automático; `Reanudar grabación` (o el control habitual de reanudación) es una acción explícita del piloto.
+- La parada desde la notificación, la pausa por falta de heartbeat y un error que deja inactivo el servicio requieren reanudación manual. El estado se persiste en el borrador para que la pantalla de recuperación no reactive el GPS silenciosamente.
+- Al guardar, las grabaciones outdoor nuevas reconstruyen `movingMs`, `stoppedMs` y `unknownMs` con los timestamps y velocidades del track. Se clasifican intervalos de hasta 5 segundos; intervalos mayores quedan desconocidos. Las pausas que el tracker registró explícitamente se conservan como tiempo parado.
+- Los borradores anteriores que no guardaron `timeReconstructionReady` mantienen sus estadísticas históricas: no se reconstruyen con información incompleta de pausas. Los tracks registran el número y la duración acumulada de huecos y, cuando se conoce, la causa (pausa manual/automática, parada desde notificación, heartbeat o error del servicio).
+- La validación automatizada cubre ráfagas de fixes, huecos largos, pausas e interrupciones. Aún se necesita una prueba física con pantalla bloqueada y políticas de batería de fabricantes distintos para determinar el comportamiento real del WebView y Android.
+
