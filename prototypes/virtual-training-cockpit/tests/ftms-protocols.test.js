@@ -39,7 +39,8 @@ test('decodes the six-byte signed inclination range at 0.1 percent resolution', 
 });
 
 test('decodes Indoor Bike Data resistance as a one-byte field before power', () => {
-    const decoded = ftms.decodeIndoorBikeData(bytes([0x60, 0x00, 9, 0xB4, 0x00]));
+    const decoded = ftms.decodeIndoorBikeData(bytes([0x60, 0x00, 0xD2, 0x04, 9, 0xB4, 0x00]));
+    assert.equal(decoded.speedKmh, 12.34);
     assert.equal(decoded.resistanceLevel, 9);
     assert.equal(decoded.powerWatts, 180);
 });

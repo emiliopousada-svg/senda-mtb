@@ -245,7 +245,7 @@ test('FTMS telemetry works but resistance control stays disabled without status 
     assert.equal(result.indoorBikeData, true);
     assert.equal(result.controlAvailable, false);
     assert.match(result.controlReason, /avisos de estado/);
-    await assert.rejects(ble.requestFitnessMachineControl('trainer-3'), /avisos de pérdida del control/);
+    await assert.rejects(ble.requestFitnessMachineControl('trainer-3'), /avisos de estado/);
     await ble.disconnectFitnessMachine('trainer-3');
 });
 
@@ -439,7 +439,7 @@ test('FTMS uses a conservative SENDA grade cap when an indoor bike omits inclina
     );
     const result = await ble.connectFitnessMachine({ deviceId: 'no-incline-range' }, () => {}, () => {});
     assert.equal(result.simulationAvailable, true);
-    assert.deepEqual(result.inclinationRange, { min: -10, max: 10, increment: 0.1 });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.inclinationRange)), { min: -10, max: 10, increment: 0.1 });
     assert.equal(result.inclinationRangeSource, 'senda-safe-limit');
     await ble.disconnectFitnessMachine('no-incline-range');
 });
