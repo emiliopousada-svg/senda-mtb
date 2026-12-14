@@ -22,6 +22,7 @@ function adapter(overrides = {}) {
                 deviceName: 'Trainer',
                 controlAvailable: true,
                 simulationAvailable: true,
+                inclinationRange: { min: -15, max: 20, increment: 0.1 },
                 resistanceRange: { min: 1, max: 10, increment: 1 }
             };
         },
@@ -207,6 +208,7 @@ test('applies virtual grade only after the trainer grants FTMS control', async (
                 deviceName: 'Simulation trainer',
                 controlAvailable: false,
                 simulationAvailable: true,
+                inclinationRange: { min: -15, max: 20, increment: 0.1 },
                 controlReason: 'El rodillo admite simulación de pendiente FTMS.'
             };
         }
