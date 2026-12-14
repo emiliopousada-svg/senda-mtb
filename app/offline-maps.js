@@ -1162,9 +1162,9 @@ async function downloadVisibleDetailOffline() {
 }
 
 async function downloadTileSetOffline(tiles, regionName, detailName, downloadButton, poiRegion = null) {
-    let downloadOutcome = { started: false, cancelled: false, partial: false };
     if (!offlineMapsRequireAccount()) return;
     if (offlineDownloadRunning) return;
+    let downloadOutcome = { started: false, cancelled: false, partial: false };
     if (!tiles.length) { toast('No hay teselas en el área seleccionada.'); return; }
     if (tiles.length > MAX_TILES_PER_DOWNLOAD) {
         toast(`La selección supera el límite de ${MAX_TILES_PER_DOWNLOAD.toLocaleString('es-ES')} teselas por descarga. Elige menos detalle o una región más pequeña.`, 7000);
