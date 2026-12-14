@@ -343,6 +343,27 @@ test('finishing a burst-processed outdoor route saves reconstructed moving time'
     assert.equal(savedRoute.movingTimeSec, 179);
 });
 
+test('finishing an interrupted recording replays queued fixes only when recording was active', async () => {
+    for (const replayPendingFixes of [true, false]) {
+        const { context } = recordingFinishContext();
+        let flushOptions;
+        context.nativeGpsRecordingSessionAvailable = () => true;
+        context.recordingNativeGpsSessionId = 'ride-interrupted';
+        context.nativeGpsLifecyclePromise = Promise.resolve();
+        context.recordingGpsInterruption = { replayPendingFixes };
+        context.window = {
+            MtbNativeGps: {
+                async flush(options) { flushOptions = options; }
+            }
+        };
+        context.saveDraft = async () => true;
+
+        await context.finishRecording();
+
+        assert.equal(flushOptions.recordWhilePaused, replayPendingFixes);
+    }
+});
+
 test('finishing an older draft falls back to its saved time stats without GPS gap metadata', async () => {
     const { context, calls } = recordingFinishContext();
     context.recordingTimeTracker = createRecordingTimeTracker({
@@ -1334,6 +1355,7 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         draftSavedSensorSampleCount: 0,
         recordingPois: [],
         recordingSensorSamples: [],
+        recordingGpsInterruption: null,
         followedRoute: null,
         resetRecordingState() {},
         routePoiCoordinatesValid: () => true,
@@ -1370,6 +1392,11 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
         format: 3,
         activityType: 'mtb',
         autoPaused: true,
+        gpsInterruption: {
+            reason: 'heartbeat-timeout',
+            detectedAt: 1700000000000,
+            replayPendingFixes: true
+        },
         pois: [{ lat: 42, lng: -8 }],
         sensorSamples: [{ elapsedSec: 5 }],
         points: [
@@ -1386,6 +1413,11 @@ test('restoring a GPS draft splits the rendered track at null separators', () =>
     assert.equal(context.draftSavedPoiCount, 1);
     assert.equal(context.draftSavedSensorSampleCount, 1);
     assert.equal(context.autoPaused, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.recordingGpsInterruption)), {
+        reason: 'heartbeat-timeout',
+        detectedAt: 1700000000000,
+        replayPendingFixes: true
+    });
 });
 
 test('recovering an auto-paused draft drains queued fixes without adding them to the track', async () => {
@@ -1462,6 +1494,19 @@ test('draft autosaves preserve automatic pause state for GPS queue recovery', as
     await context.saveDraft();
 
     assert.equal(writes[0].draft.autoPaused, true);
+});
+
+test('draft snapshots preserve queued-fix replay eligibility after GPS interruption', async () => {
+    const { context, writes } = draftSaveContext([]);
+    context.recordingGpsInterruption = {
+        reason: 'heartbeat-timeout',
+        detectedAt: 1700000000000,
+        replayPendingFixes: true
+    };
+
+    await context.saveDraft();
+
+    assert.equal(writes[0].draft.gpsInterruption.replayPendingFixes, true);
 });
 
 test('a draft write completing after reset cannot advance the new session chunk pointer', async () => {
@@ -2218,6 +2263,44 @@ test('outdoor time reconstruction recovers movement from a burst of delayed fixe
     assert.equal(stats.unknownMs, 0);
 });
 
+test('outdoor time reconstruction preserves tracker-confirmed stationary time without track points', () => {
+    const startedAt = 100000;
+    const finishedAt = startedAt + 20000;
+    const tracker = createRecordingTimeTracker(null, startedAt);
+    for (let at = startedAt; at <= finishedAt; at += 1000) {
+        tracker.observe('gps', 0, at);
+    }
+
+    const stats = reconstructOutdoorRecordingTimeStats(
+        [],
+        startedAt,
+        finishedAt,
+        tracker.snapshot(finishedAt)
+    );
+
+    assert.equal(stats.movingMs, 0);
+    assert.equal(stats.stoppedMs, 20000);
+    assert.equal(stats.unknownMs, 0);
+});
+
+test('outdoor reconstruction does not double-count tracker stops overlapping movement fixes', () => {
+    const startedAt = 100000;
+    const points = Array.from({ length: 5 }, (_, index) => [
+        42, -8, 100, startedAt + (index + 1) * 1000, null, null, 12, null, null
+    ]);
+
+    const stats = reconstructOutdoorRecordingTimeStats(
+        points,
+        startedAt,
+        startedAt + 10000,
+        { timeReconstructionReady: true, stoppedMs: 5000, pausedMs: 0 }
+    );
+
+    assert.equal(stats.movingMs, 4000);
+    assert.equal(stats.stoppedMs, 1000);
+    assert.equal(stats.unknownMs, 5000);
+});
+
 test('outdoor time reconstruction leaves long GPS gaps unknown and preserves explicit pauses', () => {
     const startedAt = 100000;
     const tracker = createRecordingTimeTracker(null, startedAt);
@@ -2250,6 +2333,7 @@ test('a native GPS interruption pauses recording and keeps a manual-resume reaso
     const context = vm.createContext({
         isRecording: true,
         isPaused: false,
+        autoPaused: false,
         recordingIndoor: false,
         recordingGpsInterruption: null,
         recordingPendingGpsGap: null,
@@ -2281,10 +2365,39 @@ test('a native GPS interruption pauses recording and keeps a manual-resume reaso
 
     assert.equal(context.isPaused, true);
     assert.equal(context.recordingGpsInterruption.reason, 'user-stopped');
+    assert.equal(context.recordingGpsInterruption.replayPendingFixes, true);
     assert.equal(context.recordingPendingGpsGap.reason, 'user-stopped');
+    context.recordingHandleNativeGpsInterruption('user-stopped');
+    assert.equal(context.recordingGpsInterruption.replayPendingFixes, true);
+    assert.equal(context.recordingPendingGpsGap.notBeforeMs, context.recordingGpsInterruption.detectedAt);
     assert.ok(interruptions.includes('manual-resume-required'));
     assert.ok(interruptions.includes('paused'));
     assert.ok(interruptions.some(call => Array.isArray(call) && call[0] === 'saved' && call[1] === 0));
+});
+
+test('a GPS interruption while already paused does not replay following-only fixes', () => {
+    const context = vm.createContext({
+        isRecording: true,
+        isPaused: true,
+        autoPaused: false,
+        recordingIndoor: false,
+        recordingGpsInterruption: null,
+        recordingPendingGpsGap: null,
+        recordingGpsGapSummary: { count: 0, durationMs: 0, byReason: {} },
+        draftStateVersion: 0,
+        window: { MtbNativeGps: { isInterrupted: () => true } },
+        pauseRecording() { assert.fail('an already paused recording must not be paused again'); },
+        renderRecordingGpsInterruption() {},
+        scheduleDraftSave() {},
+        Date
+    });
+    const start = recordingSource.indexOf('function recordingHandleNativeGpsInterruption(reason) {');
+    const end = recordingSource.indexOf('\nfunction recordingResolveGpsGap', start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    context.recordingHandleNativeGpsInterruption('heartbeat-timeout');
+
+    assert.equal(context.recordingGpsInterruption.replayPendingFixes, false);
 });
 
 test('automatic pause triggers after the movement timeout only while GPS fixes are fresh', () => {

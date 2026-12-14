@@ -496,7 +496,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
     assert.notEqual(onPosEnd, -1);
     const onPosSource = source.slice(onPosStart, onPosEnd);
 
-    function recordHeartRate(lastReadingAt) {
+    function recordHeartRate(lastReadingAt, replayDuringPause = false) {
         const points = [];
         const visualStates = [];
         const now = Date.now();
@@ -507,7 +507,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             MIN_STEP_M: 4,
             GPS_MAX_TRACK_GAP_MS,
             isRecording: true,
-            isPaused: false,
+            isPaused: replayDuringPause,
             autoPaused: false,
             recordingIndoor: false,
             followedRoute: null,
@@ -521,15 +521,15 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             lastPosSave: now,
             lastReliableGpsTimestamp: null,
             pendingGpsTrackBreak: false,
-            currentBleSpeed: null,
-            currentBleSpeedAt: 0,
+            currentBleSpeed: replayDuringPause ? 36 : null,
+            currentBleSpeedAt: now,
             currentHr: 150,
-            currentCadence: null,
-            currentPower: null,
+            currentCadence: replayDuringPause ? 88 : null,
+            currentPower: replayDuringPause ? 220 : null,
             sensorStates: {
                 hr: { lastReadingAt },
-                cadence: { lastCadenceAt: 0 },
-                power: { lastReadingAt: 0 }
+                cadence: { lastCadenceAt: replayDuringPause ? now : 0 },
+                power: { lastReadingAt: replayDuringPause ? now : 0 }
             },
             resumeBreak: false,
             lastAccepted: { ll: [42, -8], t: 1000 },
@@ -541,7 +541,7 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
             localStorage: { setItem() {} },
             gpsSpeedFromFix: () => 0,
             resolveGpsSpeedKmh,
-            preferredSpeedKmh: () => 0,
+            preferredSpeedKmh: () => replayDuringPause ? 36 : 0,
             scheduleGpsVisualUpdate(state) { visualStates.push(state); },
             scheduleDraftSave() {},
             updateAutoPauseMovement() {},
@@ -554,15 +554,22 @@ test('recorded GPS points include heart rate only while the sensor reading is fr
         vm.runInContext(onPosSource, context);
         context.onPos({
             coords: { latitude: 42, longitude: -7.999, accuracy: 10, speed: 0 },
-            timestamp: 2000
+            timestamp: 2000,
+            nativeReplayDuringPause: replayDuringPause
         });
-        return { heartRate: points[0][4], visualUpdates: visualStates.length };
+        return { point: points[0], visualUpdates: visualStates.length };
     }
 
     const fresh = recordHeartRate(Date.now() - 1000);
-    assert.equal(fresh.heartRate, 150);
+    assert.equal(fresh.point[4], 150);
     assert.equal(fresh.visualUpdates, 1);
     const stale = recordHeartRate(Date.now() - 6000);
-    assert.equal(stale.heartRate, null);
+    assert.equal(stale.point[4], null);
     assert.equal(stale.visualUpdates, 1);
+
+    const replay = recordHeartRate(Date.now(), true);
+    assert.equal(replay.point[4], null);
+    assert.equal(replay.point[6], 0);
+    assert.equal(replay.point[7], null);
+    assert.equal(replay.point[8], null);
 });

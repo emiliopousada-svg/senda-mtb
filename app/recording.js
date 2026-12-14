@@ -735,7 +735,11 @@ function reconstructOutdoorRecordingTimeStats(points, startedAt, finishedAt, tra
     else if (validPointCount === 0) recordGap(elapsedMs);
 
     const pausedMs = Math.min(elapsedMs, validRecordingTimeMs(trackerStats.pausedMs));
-    const stoppedMs = Math.min(elapsedMs - Math.min(elapsedMs, movingMs), pausedMs + stoppedFromFixesMs);
+    const trackerStoppedMs = Math.min(elapsedMs, validRecordingTimeMs(trackerStats.stoppedMs));
+    const trackerStoppedAfterMovementMs = pausedMs
+        + Math.max(0, trackerStoppedMs - pausedMs - movingMs);
+    const stoppedMs = Math.min(elapsedMs - Math.min(elapsedMs, movingMs),
+        Math.max(pausedMs + stoppedFromFixesMs, trackerStoppedAfterMovementMs));
     movingMs = Math.min(movingMs, elapsedMs - stoppedMs);
     const unknownMs = Math.max(0, elapsedMs - movingMs - stoppedMs);
 
@@ -800,14 +804,19 @@ function recordingHandleNativeGpsInterruption(reason) {
         && !nativeGps.isInterrupted() && typeof nativeGps.requireManualResume === 'function') {
         nativeGps.requireManualResume();
     }
-    recordingGpsInterruption = {
-        reason: normalizedReason,
-        detectedAt: Date.now()
-    };
-    recordingPendingGpsGap = {
-        reason: normalizedReason,
-        notBeforeMs: recordingGpsInterruption.detectedAt
-    };
+    if (!recordingGpsInterruption) {
+        recordingGpsInterruption = {
+            reason: normalizedReason,
+            detectedAt: Date.now(),
+            replayPendingFixes: !isPaused && !autoPaused
+        };
+    }
+    if (!recordingPendingGpsGap) {
+        recordingPendingGpsGap = {
+            reason: recordingGpsInterruption.reason,
+            notBeforeMs: recordingGpsInterruption.detectedAt
+        };
+    }
     if (!isPaused) pauseRecording();
     renderRecordingGpsInterruption();
     draftStateVersion++;
@@ -1717,7 +1726,9 @@ async function finishRecording() {
         toast('Guardando y confirmando los últimos puntos GPS...', 5000);
         await nativeGpsLifecyclePromise;
         await window.MtbNativeGps.flush({
-            sessionId: recordingNativeGpsSessionId
+            sessionId: recordingNativeGpsSessionId,
+            recordWhilePaused: Boolean(recordingGpsInterruption
+                && recordingGpsInterruption.replayPendingFixes)
         });
         if (!await saveDraft()) throw new Error('No se pudo guardar la última posición GPS antes de finalizar.');
     }
@@ -2325,7 +2336,8 @@ function restoreDraft(d) {
     recordingGpsInterruption = d.gpsInterruption
         && typeof d.gpsInterruption.reason === 'string'
         ? { reason: d.gpsInterruption.reason, detectedAt: Number.isFinite(d.gpsInterruption.detectedAt)
-            ? d.gpsInterruption.detectedAt : Date.now() }
+            ? d.gpsInterruption.detectedAt : Date.now(),
+            replayPendingFixes: d.gpsInterruption.replayPendingFixes === true }
         : null;
     recordingPendingGpsGap = d.pendingGpsGap
         && typeof d.pendingGpsGap.reason === 'string'
