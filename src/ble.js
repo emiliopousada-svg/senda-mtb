@@ -184,10 +184,12 @@ window.MtbBle = {
       deviceName: device.name || 'Rodillo indoor',
       dataSubscription: null,
       controlSubscription: null,
+      statusSubscription: null,
       resistanceRange: null,
       features: null,
       controlAvailable: false,
       controlGranted: false,
+      controlPermissionLost: false,
       controlReason: 'El rodillo no ha anunciado control de resistencia.',
       pending: null,
       disconnected: false
@@ -255,6 +257,36 @@ window.MtbBle = {
         state.controlReason = 'El rodillo no publica un rango de resistencia verificable.';
       }
 
+      const statusCharacteristic = getCharacteristic(service, FTMS.FITNESS_MACHINE_STATUS);
+      const canReceiveStatus = Boolean(statusCharacteristic?.properties?.notify || statusCharacteristic?.properties?.indicate);
+      if (canReceiveStatus) {
+        try {
+          state.statusSubscription = await this.connectCharacteristic(
+            deviceId,
+            FTMS.FITNESS_MACHINE,
+            FTMS.FITNESS_MACHINE_STATUS,
+            value => {
+              try {
+                const status = IndoorProtocols.decodeFitnessMachineStatus(value);
+                if (status.controlPermissionLost) {
+                  state.controlGranted = false;
+                  state.controlPermissionLost = true;
+                  rejectPendingFitnessMachine(state, new Error('El rodillo ha retirado el permiso de control.'));
+                  if (typeof options.onControlPermissionLost === 'function') options.onControlPermissionLost(status);
+                }
+                if (typeof options.onStatus === 'function') options.onStatus(status);
+              } catch (error) {
+                if (typeof options.onProtocolError === 'function') options.onProtocolError(error);
+              }
+            },
+            () => {},
+            options
+          );
+        } catch (error) {
+          state.statusSubscription = null;
+        }
+      }
+
       const controlCharacteristic = getCharacteristic(service, FTMS.FITNESS_MACHINE_CONTROL_POINT);
       const canWriteControl = Boolean(controlCharacteristic?.properties?.write);
       const canIndicateControl = Boolean(controlCharacteristic?.properties?.indicate);
@@ -272,7 +304,7 @@ window.MtbBle = {
       const supportsResistanceTarget = Boolean(state.features?.resistanceTargetSettingSupported);
       state.controlAvailable = Boolean(
         supportsResistanceTarget && state.resistanceRange && canWriteControl
-        && canIndicateControl && state.controlSubscription
+        && canIndicateControl && state.controlSubscription && state.statusSubscription
       );
       if (state.controlAvailable) {
         state.controlReason = '';
@@ -282,6 +314,8 @@ window.MtbBle = {
         state.controlReason = 'El punto de control FTMS no permite escribir y confirmar comandos.';
       } else if (!state.resistanceRange) {
         state.controlReason = 'No hay un rango de resistencia válido para limitar los cambios.';
+      } else if (!state.statusSubscription) {
+        state.controlReason = 'El rodillo no permite recibir avisos de pérdida del control.';
       }
 
       return {
@@ -297,6 +331,13 @@ window.MtbBle = {
       };
     } catch (error) {
       rejectPendingFitnessMachine(state, error);
+      if (state.statusSubscription) {
+        try {
+          await this.disconnectCharacteristic(
+            deviceId, FTMS.FITNESS_MACHINE, FTMS.FITNESS_MACHINE_STATUS, state.statusSubscription
+          );
+        } catch (closeError) {}
+      }
       if (state.controlSubscription) {
         try {
           await this.disconnectCharacteristic(
@@ -321,11 +362,15 @@ window.MtbBle = {
     if (!state || state.disconnected) throw new Error('No hay un rodillo FTMS conectado.');
     if (!state.controlAvailable) throw new Error(state.controlReason || 'El control de resistencia no está disponible.');
     if (state.controlGranted) return { controlGranted: true };
+    state.controlPermissionLost = false;
     const response = await sendFitnessMachineCommand(
       state,
       IndoorProtocols.encodeFitnessMachineControlPoint(0x00),
       0x00
     );
+    if (state.controlPermissionLost || state.disconnected) {
+      throw new Error('El rodillo no ha mantenido el permiso de control.');
+    }
     state.controlGranted = true;
     return { controlGranted: true, response };
   },
@@ -336,6 +381,9 @@ window.MtbBle = {
     if (!state.controlAvailable) throw new Error(state.controlReason || 'El control de resistencia no está disponible.');
     if (!state.controlGranted) throw new Error('Primero debes solicitar el control del rodillo.');
     if (typeof level !== 'number' || !Number.isFinite(level)) throw new TypeError('Nivel de resistencia no válido.');
+    if (Math.abs(level * 10 - Math.round(level * 10)) > 1e-8) {
+      throw new RangeError('La resistencia debe expresarse en pasos de 0,1.');
+    }
 
     const range = state.resistanceRange;
     const raw = Math.round(level * 10);
@@ -361,6 +409,13 @@ window.MtbBle = {
     rejectPendingFitnessMachine(state, new Error('Sesión FTMS cerrada.'));
     fitnessMachineSessions.delete(deviceId);
     const failures = [];
+    if (state.statusSubscription) {
+      try {
+        await this.disconnectCharacteristic(
+          deviceId, FTMS.FITNESS_MACHINE, FTMS.FITNESS_MACHINE_STATUS, state.statusSubscription
+        );
+      } catch (error) { failures.push(error); }
+    }
     if (state.controlSubscription) {
       try {
         await this.disconnectCharacteristic(
