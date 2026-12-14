@@ -176,6 +176,7 @@ test('FTMS discovers resistance control and shares the existing device connectio
     assert.equal(changed.applied, true);
     assert.deepEqual(writes, [[0x00], [0x04, 40, 0]]);
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.5), /pasos/);
+    await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4.05), /pasos de 0,1/);
     statusListener(new DataView(Uint8Array.from([0xFF]).buffer));
     await assert.rejects(ble.setFitnessMachineResistance('trainer-1', 4), /solicitar el control/);
     await ble.requestFitnessMachineControl('trainer-1');
@@ -216,4 +217,30 @@ test('FTMS telemetry stays available but resistance control is denied without ta
     assert.equal(result.controlAvailable, false);
     await assert.rejects(ble.requestFitnessMachineControl('trainer-2'), /no declara compatibilidad/);
     await ble.disconnectFitnessMachine('trainer-2');
+});
+
+
+test('FTMS telemetry works but resistance control stays disabled without status revocation notifications', async () => {
+    const { ble, client } = bleContext();
+    const protocol = require('../prototypes/virtual-training-cockpit/sensor-protocols.js');
+    client.startNotifications = async () => {};
+    client.getServices = async () => [{
+        uuid: protocol.UUIDS.FITNESS_MACHINE,
+        characteristics: [
+            { uuid: protocol.UUIDS.INDOOR_BIKE_DATA, properties: { notify: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
+            { uuid: protocol.UUIDS.SUPPORTED_RESISTANCE_LEVEL_RANGE, properties: { read: true } },
+            { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
+        ]
+    }];
+    client.read = async (_id, _service, characteristic) => characteristic === protocol.UUIDS.FITNESS_MACHINE_FEATURE
+        ? new DataView(Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0]).buffer)
+        : new DataView(Uint8Array.from([1, 10, 1]).buffer);
+
+    const result = await ble.connectFitnessMachine({ deviceId: 'trainer-3' }, () => {}, () => {});
+    assert.equal(result.indoorBikeData, true);
+    assert.equal(result.controlAvailable, false);
+    assert.match(result.controlReason, /avisos de pérdida del control/);
+    await assert.rejects(ble.requestFitnessMachineControl('trainer-3'), /avisos de pérdida del control/);
+    await ble.disconnectFitnessMachine('trainer-3');
 });
