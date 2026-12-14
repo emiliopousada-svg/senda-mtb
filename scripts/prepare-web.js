@@ -42,6 +42,14 @@ fs.cpSync(path.join(root, 'app'), path.join(www, 'app'), {
   recursive: true,
   filter: source => path.resolve(source) !== appReadme
 });
+
+// La preparación indoor vive en una página separada y no modifica las pantallas GPS.
+const indoorSource = path.join(root, 'prototypes', 'virtual-training-cockpit');
+const indoorTarget = path.join(www, 'prototypes', 'virtual-training-cockpit');
+fs.mkdirSync(indoorTarget, { recursive: true });
+for (const file of ['device-setup.html', 'ftms-session.js']) {
+  fs.copyFileSync(path.join(indoorSource, file), path.join(indoorTarget, file));
+}
 const appConfig = path.join(www, 'app', 'config.js');
 const configText = fs.readFileSync(appConfig, 'utf8');
 if (!/const APP_VERSION = '[^']*';/.test(configText)) {
