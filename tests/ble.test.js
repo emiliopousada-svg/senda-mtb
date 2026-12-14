@@ -208,6 +208,7 @@ test('FTMS telemetry stays available but resistance control is denied without ta
             { uuid: protocol.UUIDS.FITNESS_MACHINE_FEATURE, properties: { read: true } },
             { uuid: protocol.UUIDS.SUPPORTED_RESISTANCE_LEVEL_RANGE, properties: { read: true } },
             { uuid: protocol.UUIDS.FITNESS_MACHINE_STATUS, properties: { notify: true } },
+            { uuid: protocol.UUIDS.SUPPORTED_INCLINATION_RANGE, properties: { read: true } },
             { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
         ]
     }];
@@ -353,9 +354,9 @@ test('FTMS indoor bike simulation can control grade without resistance range sup
             { uuid: protocol.UUIDS.FITNESS_MACHINE_CONTROL_POINT, properties: { write: true, indicate: true } }
         ]
     }];
-    client.read = async () => new DataView(
-        Uint8Array.from([0, 0, 0, 0, 0, 0x20, 0, 0]).buffer
-    );
+    client.read = async (_id, _service, characteristic) => characteristic === protocol.UUIDS.FITNESS_MACHINE_FEATURE
+        ? new DataView(Uint8Array.from([0, 0, 0, 0, 0, 0x20, 0, 0]).buffer)
+        : new DataView(Uint8Array.from([106, 255, 200, 0, 1, 0]).buffer);
     client.write = async (_id, _service, _characteristic, value) => {
         const payload = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
         writes.push(payload);
@@ -369,15 +370,22 @@ test('FTMS indoor bike simulation can control grade without resistance range sup
     );
     assert.equal(info.controlAvailable, false);
     assert.equal(info.simulationAvailable, true);
+    assert.deepEqual(info.inclinationRange, { min: -15, max: 20, increment: 0.1 });
     assert.equal(info.controlRequestAvailable, true);
     await ble.requestFitnessMachineControl('simulation-only-trainer');
     const result = await ble.setFitnessMachineSimulation('simulation-only-trainer', {
-        gradePercent: 5.25
+        gradePercent: 5.2
     });
     assert.equal(result.applied, true);
+    await assert.rejects(ble.setFitnessMachineSimulation('simulation-only-trainer', {
+        gradePercent: 22
+    }), /entre -15 % y 20 %/);
+    await assert.rejects(ble.setFitnessMachineSimulation('simulation-only-trainer', {
+        gradePercent: 5.25
+    }), /pasos de 0.1/);
     assert.deepEqual(writes, [
         [0x00],
-        [0x11, 0, 0, 13, 2, 40, 51]
+        [0x11, 0, 0, 8, 2, 40, 51]
     ]);
     await ble.disconnectFitnessMachine('simulation-only-trainer');
 });
