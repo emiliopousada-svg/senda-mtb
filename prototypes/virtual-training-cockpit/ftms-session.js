@@ -54,6 +54,7 @@
                 controlBusy: false,
                 resistanceRange: null,
                 inclinationRange: null,
+                inclinationRangeSource: null,
                 controlReason: 'Conecta un rodillo FTMS para consultar sus capacidades.',
                 error: null
             };
@@ -207,6 +208,7 @@
                     controlGranted: false,
                     resistanceRange: info.resistanceRange || null,
                     inclinationRange: info.inclinationRange || null,
+                    inclinationRangeSource: info.inclinationRangeSource || null,
                     controlReason: info.controlAvailable && info.simulationAvailable
                         ? 'El rodillo permite control de resistencia y simulación de pendiente.'
                         : info.controlAvailable
@@ -347,6 +349,7 @@
                 controlBusy: false,
                 resistanceRange: null,
                 inclinationRange: null,
+                inclinationRangeSource: null,
                 controlReason: 'Rodillo desconectado.',
                 error: null,
                 metrics: emptyMetrics(),
