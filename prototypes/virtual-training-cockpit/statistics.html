@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090d11">
+<title>SENDA MTB · Estadísticas Indoor</title>
+<style>
+:root{color-scheme:dark;--bg:#090d11;--panel:#111a20;--panel2:#17232a;--line:#ffffff16;--white:#f4f7f5;--muted:#91a0a5;--orange:#f28b35;--orange2:#ffb15e;--lime:#c0dc86;--cyan:#73c9d2;--red:#e77b70}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}body{background:radial-gradient(ellipse at 50% -18%,#20323a 0,transparent 46%),#090d11}button,a{font:inherit}button{cursor:pointer}a{color:inherit;text-decoration:none}.app{max-width:1450px;margin:auto;padding:17px clamp(12px,2.4vw,36px) 36px}
+.topbar{height:54px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);margin-bottom:26px;padding-bottom:13px}
+.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:37px;height:37px;border:1px solid #f28b3555;border-radius:11px;background:#f28b3510;display:grid;place-items:center;color:var(--orange2)}.brand-mark svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.brand-name{font-weight:900;font-size:15px;letter-spacing:.13em}.brand-name span{color:var(--orange)}.brand-sub{font-size:8px;letter-spacing:.2em;color:#819198}.top-actions{display:flex;align-items:center;gap:8px}.demo{border:1px solid #f28b3540;background:#f28b3510;color:#efb57e;padding:7px 10px;border-radius:999px;font-size:9px;letter-spacing:.1em;font-weight:800}.back{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:#ffffff08;color:#cbd5d3;font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}.back svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 2px 20px}.eyebrow{font-size:9px;letter-spacing:.23em;text-transform:uppercase;color:var(--orange2);font-weight:850}.hero h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.055em;line-height:1;margin:7px 0 8px;font-weight:800}.hero p{margin:0;color:#9eadae;font-size:12px;max-width:560px;line-height:1.6}.periods{display:flex;gap:4px;padding:4px;border:1px solid var(--line);background:#ffffff07;border-radius:12px;flex-shrink:0}.periods button{border:0;background:transparent;color:#9ca9aa;border-radius:8px;padding:9px 12px;font-size:9px;font-weight:850;letter-spacing:.08em}.periods button.active{background:#f28b3520;color:#ffc184;box-shadow:inset 0 0 0 1px #f28b3540}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}.kpi{padding:16px 17px;border-radius:15px;border:1px solid var(--line);background:linear-gradient(145deg,#17232adf,#10171d);position:relative;overflow:hidden;min-width:0}.kpi:after{content:"";position:absolute;width:90px;height:90px;border-radius:50%;right:-42px;top:-47px;background:#f28b350b}.kpi-top{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#99a8a9;font-size:9px;letter-spacing:.12em;text-transform:uppercase;font-weight:800}.kpi-icon{width:28px;height:28px;border-radius:9px;background:#f28b3516;color:var(--orange2);display:grid;place-items:center}.kpi-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.kpi-value{font-size:clamp(25px,3vw,34px);font-weight:850;letter-spacing:-.05em;margin-top:8px;white-space:nowrap}.kpi-unit{font-size:10px;color:#9cabad;font-weight:700;letter-spacing:0;margin-left:4px}.kpi-foot{font-size:9px;color:#8f9d9e;margin-top:3px}.positive{color:var(--lime)}
+.tabs{display:flex;gap:5px;border-bottom:1px solid var(--line);margin:4px 0 17px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tab{border:0;border-bottom:2px solid transparent;background:transparent;padding:12px 15px 11px;color:#89999d;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:850;white-space:nowrap}.tab.active{border-bottom-color:var(--orange);color:#fff}
+.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(290px,.85fr);gap:12px}.stack{display:grid;gap:12px;align-content:start}.panel{border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#141f25,#10171c);padding:17px;min-width:0}.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px}.panel-title{font-size:13px;font-weight:820;letter-spacing:-.02em}.panel-sub{font-size:9px;color:#87979a;margin-top:4px}.panel-tag{padding:5px 8px;border-radius:7px;background:#ffffff08;color:#a8b5b4;font-size:8px;letter-spacing:.08em;font-weight:800;white-space:nowrap}.chart-wrap{width:100%;overflow:hidden}.bar-chart{height:200px;display:flex;align-items:flex-end;gap:clamp(6px,1.2vw,15px);padding:6px 6px 0;border-bottom:1px solid #ffffff20;background:repeating-linear-gradient(to bottom,transparent 0,transparent 48px,#ffffff0b 49px,#ffffff0b 50px)}.bar-col{height:100%;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;min-width:0}.bar{width:min(100%,34px);height:var(--h);border-radius:7px 7px 2px 2px;background:linear-gradient(180deg,#ffb15e,#e7772e);box-shadow:0 0 20px #f28b3520;position:relative}.bar.dim{background:linear-gradient(180deg,#55717a,#30434b);box-shadow:none}.bar-label{font-size:8px;color:#859497}.bar-value{font-size:8px;color:#d0d9d5;font-weight:750}.chart-legend{display:flex;justify-content:space-between;gap:10px;margin-top:11px;font-size:9px;color:#8d9b9d}.legend-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--orange);margin-right:5px}
+.split-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.mini-stat{padding:12px;border:1px solid #ffffff12;background:#ffffff05;border-radius:12px}.mini-stat label{font-size:8px;letter-spacing:.1em;color:#899a9c;text-transform:uppercase;font-weight:800}.mini-stat strong{display:block;font-size:22px;margin-top:5px;letter-spacing:-.04em}.mini-stat small{font-size:9px;color:#9aa8a9;margin-left:3px}
+.zone-list{display:grid;gap:13px}.zone-row{display:grid;grid-template-columns:48px minmax(0,1fr) 42px;gap:9px;align-items:center}.zone-name{font-size:9px;color:#d4ddda;font-weight:800}.zone-track{height:8px;border-radius:99px;background:#25343b;overflow:hidden}.zone-track i{display:block;height:100%;width:var(--w);border-radius:99px;background:var(--c)}.zone-time{text-align:right;font-size:9px;color:#a9b5b2;font-weight:750}.zone-note{font-size:9px;line-height:1.55;color:#869598;margin-top:13px;padding-top:12px;border-top:1px solid var(--line)}
+.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric-card{padding:14px;border:1px solid var(--line);background:#ffffff05;border-radius:13px;min-width:0}.metric-card label{color:#8e9da0;font-size:8px;letter-spacing:.1em;text-transform:uppercase;font-weight:800}.metric-card strong{display:block;font-size:27px;letter-spacing:-.05em;margin:6px 0 2px}.metric-card small{font-size:9px;color:#92a0a2}.trend{font-size:8px;color:var(--lime);font-weight:800}.line-svg{width:100%;height:148px;display:block;margin-top:7px}.line-svg .gridline{stroke:#ffffff12;stroke-width:1}.line-svg .line{fill:none;stroke:var(--orange);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.line-svg .fill{fill:url(#lineFill)}.line-svg circle{fill:#fff;stroke:var(--orange);stroke-width:2}
+.history{display:grid;gap:7px}.session{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(65px,.65fr)) auto;gap:10px;align-items:center;padding:12px 13px;border:1px solid #ffffff12;background:#ffffff04;border-radius:12px;min-width:0}.session-main{min-width:0}.session-name{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.session-date{font-size:8px;color:#89999b;margin-top:4px}.session-stat label{display:block;font-size:7px;color:#7f9093;letter-spacing:.1em;text-transform:uppercase}.session-stat strong{font-size:11px;display:block;margin-top:4px;white-space:nowrap}.session button{border:1px solid #ffffff19;background:#ffffff08;color:#dbe2df;border-radius:8px;padding:7px 9px;font-size:8px;font-weight:800}
+.empty{padding:28px;border:1px dashed #ffffff20;border-radius:12px;color:#8e9da0;font-size:11px;text-align:center}.source-note{padding:12px 14px;border-radius:12px;border:1px solid #f28b3530;background:#f28b350b;color:#b8c2bd;font-size:9px;line-height:1.55}.source-note strong{color:#ffc184}
+.view{display:none}.view.active{display:block}.detail-row{display:none;padding:11px 13px;margin-top:-3px;border:1px solid #ffffff12;border-radius:0 0 12px 12px;background:#0c1318;color:#98a7a7;font-size:9px;line-height:1.55}.detail-row.open{display:block}.detail-row b{color:#e6eeea}
+.footer{margin-top:19px;border-top:1px solid var(--line);padding-top:13px;display:flex;justify-content:space-between;gap:12px;color:#6f8084;font-size:8px;letter-spacing:.04em}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.side-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){.app{padding:9px 9px 24px}.topbar{height:44px;margin-bottom:17px;padding-bottom:8px}.brand-mark{width:31px;height:31px}.brand-name{font-size:12px}.brand-sub{font-size:6px}.demo{font-size:7px;padding:6px 7px}.back{font-size:8px;padding:7px 8px;gap:5px}.back span{display:none}.hero{display:block;margin-bottom:15px}.hero h1{font-size:31px}.hero p{font-size:10px;max-width:100%}.periods{margin-top:13px;width:100%;display:grid;grid-template-columns:repeat(3,1fr)}.periods button{padding:9px 5px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:12px}.kpi{padding:12px;border-radius:13px}.kpi-top{font-size:7px}.kpi-icon{width:25px;height:25px}.kpi-value{font-size:28px;margin-top:6px}.kpi-foot{font-size:8px}.tabs{margin:3px 0 12px}.tab{font-size:8px;padding:11px 11px 9px}.panel{padding:13px;border-radius:13px}.panel-title{font-size:11px}.panel-sub{font-size:8px}.panel-tag{font-size:7px}.layout{gap:8px}.stack{gap:8px}.bar-chart{height:160px;gap:5px}.bar-label{font-size:7px}.bar-value{font-size:7px}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.metric-card{padding:11px}.metric-card strong{font-size:24px}.line-svg{height:125px}.session{grid-template-columns:minmax(0,1fr) repeat(2,minmax(55px,.55fr));gap:8px;padding:10px}.session .session-stat:nth-of-type(4){display:none}.session button{grid-column:1/-1;width:100%}.session-name{font-size:10px}.session-stat label{font-size:6px}.session-stat strong{font-size:10px}.footer{display:block;line-height:1.6}.footer span{display:block}.side-grid{grid-template-columns:1fr}.source-note{font-size:8px}}
+@media(max-width:360px){.kpi-value{font-size:25px}.hero h1{font-size:28px}.session{grid-template-columns:minmax(0,1fr) 65px 65px}.tab{padding-left:9px;padding-right:9px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="topbar">
+  <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M2 19 8.5 7l3.2 5 3.1-4 7.2 11H2Z"/><path d="m8.5 7 2-3 2 3"/></svg></div><div><div class="brand-name">SENDA <span>MTB</span></div><div class="brand-sub">VIRTUAL TRAINING STUDIO</div></div></div>
+  <div class="top-actions"><span class="demo">DATOS DE DEMOSTRACIÓN</span><a class="back" href="index.html" aria-label="Volver al cockpit"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h12"/></svg><span>Volver al cockpit</span></a></div>
+</header>
+
+<section class="hero">
+  <div><div class="eyebrow">Indoor performance · Historial independiente</div><h1>Tu progreso,<br>pedalada a pedalada.</h1><p>Un espacio reservado para tus sesiones indoor. Las rutas GPS exteriores mantienen su propio historial y sus estadísticas.</p></div>
+  <div class="periods" role="group" aria-label="Periodo de estadísticas">
+    <button data-period="7">7 DÍAS</button><button class="active" data-period="30">30 DÍAS</button><button data-period="90">90 DÍAS</button>
+  </div>
+</section>
+
+<section class="kpis" aria-label="Resumen del periodo">
+  <article class="kpi"><div class="kpi-top"><span>Sesiones indoor</span><span class="kpi-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span></div><div class="kpi-value" id="kpi-sessions">—</div><div class="kpi-foot">Entrenamientos completados</div></article>
+  <article class="kpi"><div class="kpi-top"><span>Tiempo total</span><span class="kpi-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div><div class="kpi-value" id="kpi-time">—</div><div class="kpi-foot">Tiempo acumulado pedaleando</div></article>
+  <article class="kpi"><div class="kpi-top"><span>Distancia virtual</span><span class="kpi-icon"><svg viewBox="0 0 24 24"><path d="m3 17 6-7 4 4 8-9"/><path d="M15 5h6v6"/></svg></span></div><div class="kpi-value" id="kpi-distance">—</div><div class="kpi-foot">Kilómetros de simulación</div></article>
+  <article class="kpi"><div class="kpi-top"><span>Desnivel virtual</span><span class="kpi-icon"><svg viewBox="0 0 24 24"><path d="m3 19 7-13 4 7 2-3 5 9H3Z"/></svg></span></div><div class="kpi-value" id="kpi-ascent">—</div><div class="kpi-foot">Metros positivos simulados</div></article>
+</section>
+
+<nav class="tabs" aria-label="Secciones de estadísticas">
+  <button class="tab active" data-view="summary">Resumen</button>
+  <button class="tab" data-view="performance">Rendimiento</button>
+  <button class="tab" data-view="zones">Zonas</button>
+  <button class="tab" data-view="history">Historial</button>
+</nav>
+
+<section class="view active" id="view-summary">
+  <div class="layout">
+    <div class="stack">
+      <article class="panel">
+        <div class="panel-head"><div><div class="panel-title">Tiempo de entrenamiento</div><div class="panel-sub">Distribución por semanas del periodo seleccionado</div></div><span class="panel-tag">MINUTOS</span></div>
+        <div class="bar-chart" id="weekly-chart" aria-label="Gráfico de minutos entrenados"></div>
+        <div class="chart-legend"><span><i class="legend-dot"></i>Tiempo indoor</span><span id="weekly-total">—</span></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><div><div class="panel-title">Indicadores de rendimiento</div><div class="panel-sub">Promedios de las sesiones incluidas</div></div><span class="panel-tag">MEDIA</span></div>
+        <div class="metric-grid">
+          <div class="metric-card"><label>Velocidad media</label><strong id="avg-speed">—</strong><small>km/h virtuales</small></div>
+          <div class="metric-card"><label>Cadencia media</label><strong id="avg-cadence">—</strong><small>rpm</small></div>
+          <div class="metric-card"><label>Pulso medio</label><strong id="avg-hr">—</strong><small>bpm · si hay banda</small></div>
+        </div>
+      </article>
+    </div>
+    <div class="stack">
+      <article class="panel">
+        <div class="panel-head"><div><div class="panel-title">Tiempo en zonas de pulso</div><div class="panel-sub">Ejemplo de distribución cardiovascular</div></div><span class="panel-tag">FC</span></div>
+        <div class="zone-list" id="summary-zones">
+          <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:18%;--c:#73c9d2"></i></div><span class="zone-time">18%</span></div>
+          <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:32%;--c:#9ccf9d"></i></div><span class="zone-time">32%</span></div>
+          <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:29%;--c:#e4ba68"></i></div><span class="zone-time">29%</span></div>
+          <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:15%;--c:#e58a4c"></i></div><span class="zone-time">15%</span></div>
+          <div class="zone-row"><span class="zone-name">Z5</span><div class="zone-track"><i style="--w:6%;--c:#dc6f67"></i></div><span class="zone-time">6%</span></div>
+        </div>
+        <div class="zone-note">Las zonas reales se calcularán con tu frecuencia cardíaca máxima configurada. Sin banda, no se inventarán datos de pulso.</div>
+      </article>
+      <div class="source-note"><strong>Historial separado.</strong> Estas estadísticas solo incluirán entrenamientos virtuales. No se suman a tus kilómetros, desniveles ni récords de GPS exterior.</div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-performance">
+  <div class="stack">
+    <div class="metric-grid">
+      <div class="metric-card"><label>Potencia media</label><strong id="power-avg">—</strong><small>W · dato demo</small></div>
+      <div class="metric-card"><label>Cadencia media</label><strong id="cadence-avg">—</strong><small>rpm</small></div>
+      <div class="metric-card"><label>FC media</label><strong id="hr-avg">—</strong><small>bpm</small></div>
+    </div>
+    <article class="panel"><div class="panel-head"><div><div class="panel-title">Evolución de potencia</div><div class="panel-sub">Potencia media por sesión del periodo</div></div><span class="panel-tag">VATIOS</span></div><svg class="line-svg" id="power-chart" viewBox="0 0 700 150" preserveAspectRatio="none" role="img" aria-label="Evolución de potencia"></svg></article>
+    <article class="panel"><div class="panel-head"><div><div class="panel-title">Evolución de cadencia</div><div class="panel-sub">Revoluciones por minuto por sesión</div></div><span class="panel-tag">RPM</span></div><svg class="line-svg" id="cadence-chart" viewBox="0 0 700 150" preserveAspectRatio="none" role="img" aria-label="Evolución de cadencia"></svg></article>
+    <div class="source-note"><strong>Calidad del dato.</strong> En la implementación real cada métrica indicará si procede de un sensor conectado, de un cálculo estimado o si no está disponible. Este prototipo usa valores de demostración.</div>
+  </div>
+</section>
+
+<section class="view" id="view-zones">
+  <div class="layout">
+    <article class="panel">
+      <div class="panel-head"><div><div class="panel-title">Zonas de frecuencia cardíaca</div><div class="panel-sub">Tiempo acumulado en cada zona</div></div><span class="panel-tag">BPM</span></div>
+      <div class="zone-list" id="heart-zones">
+        <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:20%;--c:#73c9d2"></i></div><span class="zone-time">20%</span></div>
+        <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:30%;--c:#9ccf9d"></i></div><span class="zone-time">30%</span></div>
+        <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:28%;--c:#e4ba68"></i></div><span class="zone-time">28%</span></div>
+        <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:16%;--c:#e58a4c"></i></div><span class="zone-time">16%</span></div>
+        <div class="zone-row"><span class="zone-name">Z5</span><div class="zone-track"><i style="--w:6%;--c:#dc6f67"></i></div><span class="zone-time">6%</span></div>
+      </div>
+      <div class="zone-note">Las zonas se personalizarán con tu FC máxima. Se mostrarán como “sin datos” cuando no haya muestras cardíacas válidas.</div>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><div><div class="panel-title">Zonas de potencia</div><div class="panel-sub">Distribución respecto a tu FTP configurado</div></div><span class="panel-tag">W / FTP</span></div>
+      <div class="zone-list">
+        <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:12%;--c:#73c9d2"></i></div><span class="zone-time">12%</span></div>
+        <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:27%;--c:#9ccf9d"></i></div><span class="zone-time">27%</span></div>
+        <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:31%;--c:#e4ba68"></i></div><span class="zone-time">31%</span></div>
+        <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:18%;--c:#e58a4c"></i></div><span class="zone-time">18%</span></div>
+        <div class="zone-row"><span class="zone-name">Z5+</span><div class="zone-track"><i style="--w:12%;--c:#dc6f67"></i></div><span class="zone-time">12%</span></div>
+      </div>
+      <div class="zone-note">La potencia estimada nunca se presentará como medida. La clasificación por zonas requiere FTP conocido y potencia válida.</div>
+    </article>
+  </div>
+</section>
+
+<section class="view" id="view-history">
+  <article class="panel">
+    <div class="panel-head"><div><div class="panel-title">Tus sesiones virtuales</div><div class="panel-sub">Historial independiente de rutas GPS</div></div><span class="panel-tag" id="history-count">—</span></div>
+    <div class="history" id="history-list"></div>
+  </article>
+</section>
+
+<footer class="footer"><span>PROTOTIPO FUNCIONAL · DATOS SIMULADOS · NO GUARDA ACTIVIDADES REALES</span><span>SENDA MTB · VIRTUAL TRAINING STUDIO</span></footer>
+</div>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ const sessions=[
+  {days:1,name:"Serra do Courel · Subida tempo",min:52,km:22.4,up:450,speed:25.8,cad:84,hr:145,power:186,kcal:520},
+  {days:3,name:"Rodaje libre · Bosque atlántico",min:38,km:17.2,up:225,speed:27.1,cad:86,hr:139,power:174,kcal:390},
+  {days:6,name:"Puerto de montaña · Series",min:70,km:28.5,up:520,speed:24.4,cad:80,hr:150,power:201,kcal:670},
+  {days:10,name:"Pista forestal · Resistencia",min:48,km:20.1,up:300,speed:25.1,cad:82,hr:143,power:182,kcal:470},
+  {days:16,name:"Serra do Xurés · Fondo",min:60,km:24.9,up:410,speed:24.9,cad:85,hr:148,power:196,kcal:590},
+  {days:24,name:"Rodaje regenerativo",min:36,km:14.2,up:160,speed:23.7,cad:78,hr:135,power:165,kcal:340},
+  {days:35,name:"Desafío de montaña · Largo",min:90,km:35.8,up:690,speed:23.9,cad:81,hr:151,power:205,kcal:840},
+  {days:48,name:"Bosque y senderos · Tempo",min:55,km:22.0,up:380,speed:24.0,cad:83,hr:146,power:190,kcal:530},
+  {days:63,name:"Subidas cortas · Intervalos",min:62,km:26.4,up:440,speed:25.5,cad:87,hr:152,power:208,kcal:620},
+  {days:80,name:"Rodaje suave · Galicia",min:42,km:18.3,up:210,speed:26.1,cad:89,hr:140,power:178,kcal:415}
+ ];
+ let period=30,activeView="summary";
+ const dateFor=s=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-s.days);return d};
+ const fmtDate=s=>dateFor(s).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});
+ const num=(v,d=0)=>Number(v||0).toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d});
+ const fmtHours=m=>m>=60?(m/60).toLocaleString("es-ES",{maximumFractionDigits:1})+" h":m+" min";
+ const selected=()=>sessions.filter(s=>s.days<period);
+ const avg=(arr,key)=>arr.length?arr.reduce((t,s)=>t+s[key],0)/arr.length:0;
+ function setText(id,value){$(id).textContent=value}
+ function renderKpis(list){
+  const mins=list.reduce((t,s)=>t+s.min,0),km=list.reduce((t,s)=>t+s.km,0),up=list.reduce((t,s)=>t+s.up,0);
+  setText("kpi-sessions",list.length);setText("kpi-time",fmtHours(mins));setText("kpi-distance",num(km,1)+" km");setText("kpi-ascent","+"+num(up)+" m");
+  setText("avg-speed",num(avg(list,"speed"),1));setText("avg-cadence",Math.round(avg(list,"cad")));setText("avg-hr",Math.round(avg(list,"hr")));
+  setText("power-avg",Math.round(avg(list,"power"))+" W");setText("cadence-avg",Math.round(avg(list,"cad"))+" rpm");setText("hr-avg",Math.round(avg(list,"hr"))+" bpm");
+  setText("weekly-total",fmtHours(mins)+" en el periodo");
+ }
+ function renderWeekly(list){
+  const buckets=period===7?["Esta semana"]:period===30?["1ª sem.","2ª sem.","3ª sem.","4ª sem."]:["Sem. 1","Sem. 2","Sem. 3","Sem. 4","Sem. 5","Sem. 6","Sem. 7","Sem. 8","Sem. 9","Sem. 10","Sem. 11","Sem. 12"];
+  const values=buckets.map((_,i)=>list.filter(s=>period===7?true:period===30?Math.floor(s.days/7)===i:Math.floor(s.days/7)===i).reduce((t,s)=>t+s.min,0));
+  const nonZero=values.some(Boolean),max=Math.max(1,...values);
+  $("weekly-chart").innerHTML=values.map((v,i)=>'<div class="bar-col"><span class="bar-value">'+(v?num(v):"")+'</span><div class="bar '+(v?"":"dim")+'" style="--h:'+Math.max(3,100*v/max)+'%"></div><span class="bar-label">'+buckets[i]+'</span></div>').join("");
+ }
+ function svgLine(id,list,key,min,max){
+  const svg=$(id);if(!list.length){svg.innerHTML='<text x="350" y="75" fill="#89999b" text-anchor="middle" font-size="12">Sin sesiones en este periodo</text>';return}
+  const values=list.slice().reverse().map(s=>s[key]),lo=min??Math.min(...values)-5,hi=max??Math.max(...values)+5,range=Math.max(1,hi-lo);
+  const pts=values.map((v,i)=>({x:24+i*(652/Math.max(1,values.length-1)),y:124-(v-lo)/range*98}));
+  const path=pts.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
+  const area=path+" L "+pts[pts.length-1].x+" 134 L "+pts[0].x+" 134 Z";
+  svg.innerHTML='<defs><linearGradient id="lineFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f28b35" stop-opacity=".26"/><stop offset="1" stop-color="#f28b35" stop-opacity="0"/></linearGradient></defs><path class="gridline" d="M20 30H680M20 75H680M20 120H680"/><path class="fill" d="'+area+'"/><path class="line" d="'+path+'"/>'+pts.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.5"/>').join("");
+ }
+ function renderHistory(list){
+  setText("history-count",list.length+" SESIONES");
+  $("history-list").innerHTML=list.length?list.map((s,i)=>'<div class="session-wrap"><div class="session"><div class="session-main"><div class="session-name">'+s.name+'</div><div class="session-date">'+fmtDate(s)+' · ENTRENAMIENTO VIRTUAL</div></div><div class="session-stat"><label>Duración</label><strong>'+s.min+' min</strong></div><div class="session-stat"><label>Distancia</label><strong>'+num(s.km,1)+' km</strong></div><div class="session-stat"><label>Desnivel +</label><strong>+'+num(s.up)+' m</strong></div><button type="button" data-detail="'+i+'">DETALLE</button></div><div class="detail-row" id="detail-'+i+'">Velocidad media: <b>'+num(s.speed,1)+' km/h</b> · Cadencia media: <b>'+s.cad+' rpm</b> · Pulso medio: <b>'+s.hr+' bpm</b> · Potencia de ejemplo: <b>'+s.power+' W</b> · '+s.kcal+' kcal orientativas.</div></div>').join(""):'<div class="empty">No hay sesiones en este periodo de demostración.</div>';
+  $("history-list").querySelectorAll("[data-detail]").forEach(btn=>btn.addEventListener("click",()=>{$("detail-"+btn.dataset.detail).classList.toggle("open");btn.textContent=btn.textContent==="DETALLE"?"CERRAR":"DETALLE"}));
+ }
+ function render(){
+  const list=selected();
+  renderKpis(list);renderWeekly(list);svgLine("power-chart",list,"power");svgLine("cadence-chart",list,"cad",65,100);renderHistory(list);
+ }
+ document.querySelectorAll("[data-period]").forEach(btn=>btn.addEventListener("click",()=>{
+  period=Number(btn.dataset.period);document.querySelectorAll("[data-period]").forEach(b=>b.classList.toggle("active",b===btn));render();
+ }));
+ document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{
+  activeView=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b===btn));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+activeView));
+ }));
+ render();
+})();
+</script>
+</body></html>
