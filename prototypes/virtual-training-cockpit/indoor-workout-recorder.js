@@ -71,7 +71,9 @@
             const now = this.clock();
             for (const key of METRICS) {
                 const value = values[key];
-                const fresh = timestamps[key] == null || now - timestamps[key] <= 5000;
+                const timestamp = timestamps[key];
+                const fresh = typeof timestamp === 'number' && Number.isFinite(timestamp)
+                    && now >= timestamp && now - timestamp <= 5000;
                 current[key] = fresh && typeof value === 'number' && Number.isFinite(value)
                     ? value : null;
                 current[key + 'Source'] = current[key] == null
