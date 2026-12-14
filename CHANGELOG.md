@@ -14,9 +14,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 - El outbox propaga fallos al persistir el resultado de una sincronización; el reintento conserva la cola sin volver a ejecutar el trabajo completado.
 - Los hooks de grupos distinguen errores internos (HTTP 500, registrados en servidor) de errores de entrada y autorización, en lugar de devolver fallos inesperados como HTTP 400.
 - Android deriva `versionCode` de SemVer y reserva un desplazamiento de migración, evitando que reconstruir una etiqueta antigua produzca un código mayor que una versión posterior.
+- Al restaurar una sesión al arrancar, también se reintenta la sincronización de puntos compartidos que antes podía ejecutarse antes de autenticar.
+- El panel de routing sin conexión vuelve a consultar la caché al iniciar y muestra los grafos compatibles instalados.
 
 ### Pruebas
-- `npm test`: 1.194 pruebas aprobadas.
+- `npm test`: 1.196 pruebas aprobadas.
 
 ## [0.2.132] - 2026-12-14
 

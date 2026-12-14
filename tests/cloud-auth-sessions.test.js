@@ -2584,6 +2584,33 @@ test('restoring a session on reconnect precedes authenticated syncs', async () =
     assert.deepEqual(events, ['restore', 'profile', 'account', 'group', 'preferences', 'routes', 'pois']);
 });
 
+test('cold-start session restoration queues every sync domain including shared POIs', () => {
+    const { context } = cloudContext();
+    const queued = [];
+    context.syncOutboxEnqueue = item => queued.push(item);
+    context.syncOutboxFlush = async () => {};
+    context.enqueueActiveAccountAvatarIfPending = () => {
+        queued.push({ type: 'account-avatar' });
+    };
+    context.syncPendingGaragePhoto = async () => {};
+    context.syncGarageMaintenance = async () => {};
+    vm.runInContext(
+        sourceBetween('function enqueueRestoredSessionSync(record)', '\nfunction initAccount()'),
+        context
+    );
+
+    assert.equal(context.enqueueRestoredSessionSync({ id: 'user-1' }), true);
+    assert.deepEqual(queued.map(item => item.type), [
+        'account-avatar',
+        'garage-photo',
+        'preferences',
+        'routes',
+        'garage-maintenance',
+        'group-restore',
+        'shared-pois'
+    ]);
+});
+
 test('reconnect does not restore a session while login is in progress', async () => {
     const { context } = cloudContext();
     let restoreCount = 0;

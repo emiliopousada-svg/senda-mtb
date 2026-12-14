@@ -1400,6 +1400,26 @@ async function syncWhenOnline() {
     syncSharedPois();
 }
 
+function enqueueRestoredSessionSync(record) {
+    if (!record || !record.id
+        || typeof syncOutboxFlush !== 'function'
+        || typeof syncOutboxEnqueue !== 'function') return false;
+    if (typeof enqueueActiveAccountAvatarIfPending === 'function') {
+        enqueueActiveAccountAvatarIfPending();
+    }
+    if (typeof syncPendingGaragePhoto === 'function') {
+        syncOutboxEnqueue({ type: 'garage-photo', key: JSON.stringify([Cloud.server, Cloud.uid]), priority: 15 });
+    }
+    syncOutboxEnqueue({ type: 'preferences', key: 'restore', priority: 20 });
+    syncOutboxEnqueue({ type: 'routes', key: 'restore', priority: 30 });
+    if (typeof syncGarageMaintenance === 'function') {
+        syncOutboxEnqueue({ type: 'garage-maintenance', key: 'restore', priority: 40 });
+    }
+    syncOutboxEnqueue({ type: 'group-restore', key: 'restore', priority: 50 });
+    syncOutboxEnqueue({ type: 'shared-pois', key: 'restore', priority: 60 });
+    return true;
+}
+
 function initAccount() {
     initAccountAvatar();
     const savedServer = localStorage.getItem('mtb_pro_server');
@@ -1469,19 +1489,7 @@ function initAccount() {
         renderAccountProfile(record);
         renderAccount();
         if (Cloud.sessionState === 'offline-cached') return;
-        if (typeof syncOutboxFlush === 'function' && typeof syncOutboxEnqueue === 'function') {
-            if (typeof enqueueActiveAccountAvatarIfPending === 'function') {
-                enqueueActiveAccountAvatarIfPending();
-            }
-            if (typeof syncPendingGaragePhoto === 'function') {
-                syncOutboxEnqueue({ type: 'garage-photo', key: JSON.stringify([Cloud.server, Cloud.uid]), priority: 15 });
-            }
-            syncOutboxEnqueue({ type: 'preferences', key: 'restore', priority: 20 });
-            syncOutboxEnqueue({ type: 'routes', key: 'restore', priority: 30 });
-            if (typeof syncGarageMaintenance === 'function') {
-                syncOutboxEnqueue({ type: 'garage-maintenance', key: 'restore', priority: 40 });
-            }
-            syncOutboxEnqueue({ type: 'group-restore', key: 'restore', priority: 50 });
+        if (enqueueRestoredSessionSync(record)) {
             void syncOutboxFlush({ manual: false, record }).catch(error => {
                 console.warn('No se pudo completar la sincronización tras restaurar sesión:', error);
             });
@@ -1498,6 +1506,7 @@ function initAccount() {
                 void syncGarageMaintenance().catch(error => console.warn('No se pudo sincronizar el garaje:', error));
             }
             restoreGroup();
+            void syncSharedPois().catch(error => console.warn('No se pudieron sincronizar los puntos compartidos:', error));
         }
     }).catch(error => {
         if (error.status !== 401) console.warn('No se pudo restaurar la sesión de PocketBase:', error);

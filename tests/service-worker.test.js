@@ -653,7 +653,7 @@ test('offline routing survives a service worker update that purges old app shell
 
     // 2. Download graph and routing engine through SW v1 while online
     const downloadElements = new Map([
-        ['offline-region', { value: 'galicia', selectedIndex: 0, options: [{ text: 'Galicia' }] }],
+        ['offline-region', { value: 'galicia', selectedIndex: 0, options: [{ text: 'Galicia' }], addEventListener() {} }],
         ['btn-download-routing-graph', { disabled: false, addEventListener() {} }],
         ['btn-cancel-routing-graph', { disabled: true, addEventListener() {} }],
         ['btn-clear-routing-graphs', { addEventListener() {} }],
