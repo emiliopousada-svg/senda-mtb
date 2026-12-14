@@ -16,7 +16,7 @@ test('Heart Rate supports 8-bit, 16-bit, energy and RR intervals', () => {
 test('CSC derives crank cadence from successive event counters', () => {
     const first = p.decodeCyclingSpeedCadence(bytes([2, 10, 0, 0, 0]), {});
     assert.equal(first.crankRevolutions, 10);
-    const next = p.decodeCyclingSpeedCadence(bytes([2, 11, 0, 0, 4]), first);
+    const next = p.decodeCyclingSpeedCadence(bytes([2, 11, 0, 0, 16]), first);
     assert.equal(next.cadenceRpm, 15);
 });
 
