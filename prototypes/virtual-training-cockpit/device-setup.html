@@ -114,7 +114,7 @@
         <h3 style="margin-top:16px">Pendiente virtual</h3>
         <p>Envía la inclinación de la ruta al rodillo. Solo aparece si el equipo anuncia Indoor Bike Simulation FTMS.</p>
         <div class="range-row">
-          <input type="range" id="simulation-grade" min="-20" max="20" step="0.25" value="0" disabled aria-label="Pendiente virtual en porcentaje">
+          <input type="range" id="simulation-grade" min="-20" max="20" step="0.1" value="0" disabled aria-label="Pendiente virtual en porcentaje">
           <output class="range-value" id="simulation-grade-value" for="simulation-grade">0,00 %</output>
         </div>
         <div class="range-meta"><span>−20 % · bajada</span><span>+20 % · subida</span></div>
@@ -315,9 +315,25 @@
     $('simulation-controls').hidden = !state.controlGranted || !state.simulationAvailable;
     elements.resistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
     elements.applyResistance.disabled = !state.controlGranted || !state.controlAvailable || state.controlBusy;
+    const inclineRange = state.inclinationRange;
+    if (inclineRange) {
+      elements.simulationGrade.min = String(inclineRange.min);
+      elements.simulationGrade.max = String(inclineRange.max);
+      elements.simulationGrade.step = String(inclineRange.increment);
+      if (elements.simulationGrade.dataset.rangeMin !== String(inclineRange.min)
+        || elements.simulationGrade.dataset.rangeMax !== String(inclineRange.max)
+        || elements.simulationGrade.dataset.rangeStep !== String(inclineRange.increment)) {
+        const neutral = Math.max(inclineRange.min, Math.min(inclineRange.max, 0));
+        const steps = Math.round((neutral - inclineRange.min) / inclineRange.increment);
+        elements.simulationGrade.value = String(Math.round((inclineRange.min + steps * inclineRange.increment) * 100) / 100);
+        elements.simulationGrade.dataset.rangeMin = String(inclineRange.min);
+        elements.simulationGrade.dataset.rangeMax = String(inclineRange.max);
+        elements.simulationGrade.dataset.rangeStep = String(inclineRange.increment);
+      }
+    }
     const routeControlsAutomatic = workoutActive && Boolean(selectedRoute);
-    elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy || routeControlsAutomatic;
-    elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || state.controlBusy || routeControlsAutomatic;
+    elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
+    elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
 
     const mode = connecting ? 'busy' : connected ? 'ready' : state.status === 'error' ? 'error' : 'idle';
     const title = connecting ? 'Buscando y conectando…'
@@ -342,7 +358,7 @@
             ? 'FTMS detectado. Rango de resistencia: ' + state.resistanceRange.min + ' a ' + state.resistanceRange.max
               + ' · pasos de ' + state.resistanceRange.increment + '.'
             : state.simulationAvailable
-              ? 'FTMS detectado: el rodillo admite pendientes virtuales, pero no declara ajuste manual de resistencia.'
+              ? 'FTMS detectado: pendiente virtual entre ' + state.inclinationRange.min + ' % y ' + state.inclinationRange.max + ' % (pasos de ' + state.inclinationRange.increment + ' %).'
               : state.controlReason || 'El rodillo transmite datos, pero no ofrece control verificable.')
       : 'Al conectar, aquí aparecerán los perfiles detectados y las funciones disponibles.';
 
@@ -393,10 +409,14 @@
     if (!selectedRoute || !session || !state || state.status !== 'running'
       || !Number.isFinite(state.routeGradePercent)) return;
     const machine = session.snapshot();
-    if (!machine.simulationAvailable || !machine.controlGranted || machine.controlBusy || routeGradePending) return;
-    const targetGrade = state.routeCompleted ? 0
-      : Math.max(-20, Math.min(20, state.routeGradePercent));
-    if (lastRouteGradeSent !== null && Math.abs(targetGrade - lastRouteGradeSent) < 0.25) return;
+    if (!machine.simulationAvailable || !machine.controlGranted || machine.controlBusy || routeGradePending
+      || !machine.inclinationRange) return;
+    const range = machine.inclinationRange;
+    const requestedGrade = state.routeCompleted ? 0 : state.routeGradePercent;
+    const clampedGrade = Math.max(range.min, Math.min(range.max, requestedGrade));
+    const steps = Math.round((clampedGrade - range.min) / range.increment);
+    const targetGrade = Math.round((range.min + steps * range.increment) * 100) / 100;
+    if (lastRouteGradeSent !== null && Math.abs(targetGrade - lastRouteGradeSent) < range.increment / 2) return;
     if (Date.now() - lastRouteGradeSentAt < 2500) return;
     routeGradePending = true;
     try {
