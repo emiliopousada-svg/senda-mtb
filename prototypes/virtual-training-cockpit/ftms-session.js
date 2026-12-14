@@ -119,6 +119,7 @@
                 throw new Error('Ya hay un rodillo conectado.');
             }
             if (!this.preparation) await this.prepare();
+            else await this.preparation;
             const generation = ++this.generation;
             this.deviceId = null;
             this.emit({
