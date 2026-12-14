@@ -16,6 +16,7 @@ const {
     ONLINE_TILE_OFFLINE_CACHE_ENABLED,
     formatOnlineTileCacheStatus,
     isTileProviderRateLimit,
+    shouldAutoDownloadRoutingGraph,
     ignTileUrl,
     tileKey,
     onlineTileKey,
@@ -802,4 +803,12 @@ test('map style transition keeps the selected layer when some tiles fail but oth
     assert.equal(context.activeMapStyle, 'osm');
     assert.equal(map.layers.has(osmLayer), true);
     assert.equal(map.layers.has(ignLayer), false);
+});
+
+
+test('regional routing graph download is allowed after partial map tile attempts but not after manual cancellation', () => {
+    assert.equal(shouldAutoDownloadRoutingGraph({ started: true, cancelled: false, partial: true }), true);
+    assert.equal(shouldAutoDownloadRoutingGraph({ started: true, cancelled: false, partial: false }), true);
+    assert.equal(shouldAutoDownloadRoutingGraph({ started: true, cancelled: true, partial: true }), false);
+    assert.equal(shouldAutoDownloadRoutingGraph({ started: false, cancelled: false }), false);
 });
