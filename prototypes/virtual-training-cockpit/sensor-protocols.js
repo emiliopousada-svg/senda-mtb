@@ -198,6 +198,16 @@
         return { min, max, increment };
     }
 
+    function decodeFitnessMachineStatus(input) {
+        const v = viewOf(input);
+        requireBytes(v, 0, 1, 'Fitness Machine Status');
+        return {
+            opcode: v.getUint8(0),
+            parameters: Array.from({ length: v.byteLength - 1 }, (_, index) => v.getUint8(index + 1)),
+            controlPermissionLost: v.getUint8(0) === 0xff
+        };
+    }
+
     function decodeFitnessMachineControlPointResponse(input) {
         const v = viewOf(input);
         requireBytes(v, 0, 3, 'Fitness Machine Control Point Response');
@@ -256,6 +266,7 @@
         decodeFitnessMachineFeature,
         decodeSupportedResistanceRange,
         decodeFitnessMachineControlPointResponse,
+        decodeFitnessMachineStatus,
         encodeFitnessMachineControlPoint,
         encodeSetTargetResistanceLevel,
         capabilitiesFromServices
