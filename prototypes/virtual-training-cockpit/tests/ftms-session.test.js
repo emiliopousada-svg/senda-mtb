@@ -124,3 +124,47 @@ test('allows telemetry from trainers that do not support resistance control', as
     assert.equal(state.controlAvailable, false);
     assert.match(state.controlReason, /Control Point/);
 });
+
+
+test('keeps estimated data provenance and rejects out-of-range sensor values', async () => {
+    const ble = adapter();
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    await session.connect();
+    ble.events.onData({
+        speedKmh: 130,
+        powerWatts: 180,
+        source: 'estimated'
+    });
+    const latest = session.snapshot();
+    assert.equal(latest.metrics.speedKmh, null);
+    assert.equal(latest.metrics.powerWatts, 180);
+    assert.equal(latest.metricSources.powerWatts, 'estimated');
+});
+
+test('does not restore connected state if the trainer disconnects during discovery', async () => {
+    const events = {};
+    let resolveConnection;
+    let disconnects = 0;
+    const ble = adapter({
+        async connectFitnessMachine(_device, _onData, onDisconnect) {
+            events.onDisconnect = onDisconnect;
+            return new Promise(resolve => { resolveConnection = resolve; });
+        },
+        async disconnectFitnessMachine() { disconnects++; }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    const pending = session.connect();
+    while (!resolveConnection) await new Promise(resolve => setImmediate(resolve));
+    events.onDisconnect();
+    resolveConnection({
+        deviceId: 'indoor-1',
+        deviceName: 'Trainer',
+        controlAvailable: false,
+        controlReason: 'Disconnected'
+    });
+    await pending;
+    assert.equal(session.snapshot().status, 'disconnected');
+    assert.equal(disconnects, 1);
+});
