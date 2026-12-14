@@ -1298,6 +1298,7 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
         }
         const [stored, automatic] = await Promise.all([getDownloadedIgnStats(), countAutomaticIgnTiles()]);
         if (stopOfflineDownload) {
+            downloadOutcome = { started: true, cancelled: true, partial: true };
             $('offline-progress-text').textContent += ' · Pausado';
             toast('Descarga pausada. Puedes reanudarla más tarde.');
         } else if (providerRateLimited) {
