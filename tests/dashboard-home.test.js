@@ -389,7 +389,7 @@ test('control center contains recording, sensor, map and miscellaneous settings 
     assert.match(mapsWorkspace, /teselas descargadas guardan la cartografía[\s\S]*instala o actualiza automáticamente el grafo de caminos/);
     assert.match(mapsWorkspace, /guía geométrica[\s\S]*avisos de desvío continúan/);
     assert.match(mapsWorkspace, /origen y el punto de reincorporación[\s\S]*misma región descargada/);
-    assert.match(mapsWorkspace, /descarga requiere cuenta y conexión[\s\S]*vuelve a abrir la app/);
+    assert.match(mapsWorkspace, /El grafo se descarga junto con el mapa de cada región[\s\S]*no se calcula un nuevo camino sin conexión/);
     assert.doesNotMatch(toolsPage, /data-tool="social"|social-workspace|Facebook|Instagram|TikTok/);
     assert.match(toolsPage, /data-tool="misc-settings"[\s\S]*Ajustes varios/);
     for (const id of ['recording-metric-config', 'settings-sensors', 'offline-panel', 'map-style-select', 'setting-route-sound', 'app-version']) {
