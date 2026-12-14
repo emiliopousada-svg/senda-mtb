@@ -30,7 +30,7 @@
 <div class="app">
 <header class="topbar">
   <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M2 19 8.5 7l3.2 5 3.1-4 7.2 11H2Z"/><path d="m8.5 7 2-3 2 3"/></svg></div><div><div class="brand-name">SENDA <span>MTB</span></div><div class="brand-sub">VIRTUAL TRAINING STUDIO</div></div></div>
-  <div class="top-actions"><span class="demo">DATOS DE DEMOSTRACIÓN</span><a class="back" href="index.html" aria-label="Volver al cockpit"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h12"/></svg><span>Volver al cockpit</span></a></div>
+  <div class="top-actions"><span class="demo">HISTORIAL LOCAL</span><a class="back" href="device-setup.html" aria-label="Volver al entrenamiento"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h12"/></svg><span>Volver al entrenamiento</span></a></div>
 </header>
 
 <section class="hero">
@@ -73,14 +73,8 @@
     </div>
     <div class="stack">
       <article class="panel">
-        <div class="panel-head"><div><div class="panel-title">Tiempo en zonas de pulso</div><div class="panel-sub">Ejemplo de distribución cardiovascular</div></div><span class="panel-tag">FC</span></div>
-        <div class="zone-list" id="summary-zones">
-          <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:18%;--c:#73c9d2"></i></div><span class="zone-time">18%</span></div>
-          <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:32%;--c:#9ccf9d"></i></div><span class="zone-time">32%</span></div>
-          <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:29%;--c:#e4ba68"></i></div><span class="zone-time">29%</span></div>
-          <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:15%;--c:#e58a4c"></i></div><span class="zone-time">15%</span></div>
-          <div class="zone-row"><span class="zone-name">Z5</span><div class="zone-track"><i style="--w:6%;--c:#dc6f67"></i></div><span class="zone-time">6%</span></div>
-        </div>
+        <div class="panel-head"><div><div class="panel-title">Tiempo en zonas de pulso</div><div class="panel-sub">Se activarán al configurar tu FC máxima</div></div><span class="panel-tag">FC</span></div>
+        <div class="zone-list" id="summary-zones"><div class="empty">Las zonas aparecerán cuando configures tu frecuencia cardíaca máxima.</div></div>
         <div class="zone-note">Las zonas reales se calcularán con tu frecuencia cardíaca máxima configurada. Sin banda, no se inventarán datos de pulso.</div>
       </article>
       <div class="source-note"><strong>Historial separado.</strong> Estas estadísticas solo incluirán entrenamientos virtuales. No se suman a tus kilómetros, desniveles ni récords de GPS exterior.</div>
@@ -91,13 +85,13 @@
 <section class="view" id="view-performance">
   <div class="stack">
     <div class="metric-grid">
-      <div class="metric-card"><label>Potencia media</label><strong id="power-avg">—</strong><small>W · dato demo</small></div>
+      <div class="metric-card"><label>Potencia media</label><strong id="power-avg">—</strong><small>W · sensor/rodillo</small></div>
       <div class="metric-card"><label>Cadencia media</label><strong id="cadence-avg">—</strong><small>rpm</small></div>
       <div class="metric-card"><label>FC media</label><strong id="hr-avg">—</strong><small>bpm</small></div>
     </div>
     <article class="panel"><div class="panel-head"><div><div class="panel-title">Evolución de potencia</div><div class="panel-sub">Potencia media por sesión del periodo</div></div><span class="panel-tag">VATIOS</span></div><svg class="line-svg" id="power-chart" viewBox="0 0 700 150" preserveAspectRatio="none" role="img" aria-label="Evolución de potencia"></svg></article>
     <article class="panel"><div class="panel-head"><div><div class="panel-title">Evolución de cadencia</div><div class="panel-sub">Revoluciones por minuto por sesión</div></div><span class="panel-tag">RPM</span></div><svg class="line-svg" id="cadence-chart" viewBox="0 0 700 150" preserveAspectRatio="none" role="img" aria-label="Evolución de cadencia"></svg></article>
-    <div class="source-note"><strong>Calidad del dato.</strong> En la implementación real cada métrica indicará si procede de un sensor conectado, de un cálculo estimado o si no está disponible. Este prototipo usa valores de demostración.</div>
+    <div class="source-note"><strong>Calidad del dato.</strong> Cada sesión conserva la procedencia de velocidad, cadencia, pulso y potencia: medida, estimada o no disponible. El historial procede del almacenamiento local indoor.</div>
   </div>
 </section>
 
@@ -105,24 +99,12 @@
   <div class="layout">
     <article class="panel">
       <div class="panel-head"><div><div class="panel-title">Zonas de frecuencia cardíaca</div><div class="panel-sub">Tiempo acumulado en cada zona</div></div><span class="panel-tag">BPM</span></div>
-      <div class="zone-list" id="heart-zones">
-        <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:20%;--c:#73c9d2"></i></div><span class="zone-time">20%</span></div>
-        <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:30%;--c:#9ccf9d"></i></div><span class="zone-time">30%</span></div>
-        <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:28%;--c:#e4ba68"></i></div><span class="zone-time">28%</span></div>
-        <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:16%;--c:#e58a4c"></i></div><span class="zone-time">16%</span></div>
-        <div class="zone-row"><span class="zone-name">Z5</span><div class="zone-track"><i style="--w:6%;--c:#dc6f67"></i></div><span class="zone-time">6%</span></div>
-      </div>
+      <div class="zone-list" id="heart-zones"><div class="empty">Sin zonas calculadas: configura tu frecuencia cardíaca máxima.</div></div>
       <div class="zone-note">Las zonas se personalizarán con tu FC máxima. Se mostrarán como “sin datos” cuando no haya muestras cardíacas válidas.</div>
     </article>
     <article class="panel">
-      <div class="panel-head"><div><div class="panel-title">Zonas de potencia</div><div class="panel-sub">Distribución respecto a tu FTP configurado</div></div><span class="panel-tag">W / FTP</span></div>
-      <div class="zone-list">
-        <div class="zone-row"><span class="zone-name">Z1</span><div class="zone-track"><i style="--w:12%;--c:#73c9d2"></i></div><span class="zone-time">12%</span></div>
-        <div class="zone-row"><span class="zone-name">Z2</span><div class="zone-track"><i style="--w:27%;--c:#9ccf9d"></i></div><span class="zone-time">27%</span></div>
-        <div class="zone-row"><span class="zone-name">Z3</span><div class="zone-track"><i style="--w:31%;--c:#e4ba68"></i></div><span class="zone-time">31%</span></div>
-        <div class="zone-row"><span class="zone-name">Z4</span><div class="zone-track"><i style="--w:18%;--c:#e58a4c"></i></div><span class="zone-time">18%</span></div>
-        <div class="zone-row"><span class="zone-name">Z5+</span><div class="zone-track"><i style="--w:12%;--c:#dc6f67"></i></div><span class="zone-time">12%</span></div>
-      </div>
+      <div class="panel-head"><div><div class="panel-title">Zonas de potencia</div><div class="panel-sub">Se activarán al configurar tu FTP</div></div><span class="panel-tag">W / FTP</span></div>
+      <div class="zone-list"><div class="empty">Sin zonas de potencia: configura tu FTP.</div></div>
       <div class="zone-note">La potencia estimada nunca se presentará como medida. La clasificación por zonas requiere FTP conocido y potencia válida.</div>
     </article>
   </div>
@@ -135,68 +117,142 @@
   </article>
 </section>
 
-<footer class="footer"><span>PROTOTIPO FUNCIONAL · DATOS SIMULADOS · NO GUARDA ACTIVIDADES REALES</span><span>SENDA MTB · VIRTUAL TRAINING STUDIO</span></footer>
+<footer class="footer"><span>HISTORIAL LOCAL · SOLO ENTRENAMIENTOS INDOOR</span><span>SENDA MTB · VIRTUAL TRAINING STUDIO</span></footer>
 </div>
+<script src="indoor-training-store.js"></script>
 <script>
 (()=>{
  const $=id=>document.getElementById(id);
- const sessions=[
-  {days:1,name:"Serra do Courel · Subida tempo",min:52,km:22.4,up:450,speed:25.8,cad:84,hr:145,power:186,kcal:520},
-  {days:3,name:"Rodaje libre · Bosque atlántico",min:38,km:17.2,up:225,speed:27.1,cad:86,hr:139,power:174,kcal:390},
-  {days:6,name:"Puerto de montaña · Series",min:70,km:28.5,up:520,speed:24.4,cad:80,hr:150,power:201,kcal:670},
-  {days:10,name:"Pista forestal · Resistencia",min:48,km:20.1,up:300,speed:25.1,cad:82,hr:143,power:182,kcal:470},
-  {days:16,name:"Serra do Xurés · Fondo",min:60,km:24.9,up:410,speed:24.9,cad:85,hr:148,power:196,kcal:590},
-  {days:24,name:"Rodaje regenerativo",min:36,km:14.2,up:160,speed:23.7,cad:78,hr:135,power:165,kcal:340},
-  {days:35,name:"Desafío de montaña · Largo",min:90,km:35.8,up:690,speed:23.9,cad:81,hr:151,power:205,kcal:840},
-  {days:48,name:"Bosque y senderos · Tempo",min:55,km:22.0,up:380,speed:24.0,cad:83,hr:146,power:190,kcal:530},
-  {days:63,name:"Subidas cortas · Intervalos",min:62,km:26.4,up:440,speed:25.5,cad:87,hr:152,power:208,kcal:620},
-  {days:80,name:"Rodaje suave · Galicia",min:42,km:18.3,up:210,speed:26.1,cad:89,hr:140,power:178,kcal:415}
- ];
- let period=30,activeView="summary";
- const dateFor=s=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-s.days);return d};
- const fmtDate=s=>dateFor(s).toLocaleDateString("es-ES",{day:"2-digit",month:"short"});
- const num=(v,d=0)=>Number(v||0).toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d});
- const fmtHours=m=>m>=60?(m/60).toLocaleString("es-ES",{maximumFractionDigits:1})+" h":m+" min";
+ let sessions=[];
+ let period=30;
+ let activeView="summary";
+ const now=()=>Date.now();
+ const num=(v,d=0)=>Number(v).toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d});
+ const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+ const metricValue=(session,key)=>session.metrics&&session.metrics[key]&&Number.isFinite(session.metrics[key].average)?session.metrics[key].average:null;
+ const metricSource=(session,key)=>session.metrics&&session.metrics[key]?session.metrics[key].source:"unavailable";
  const selected=()=>sessions.filter(s=>s.days<period);
- const avg=(arr,key)=>arr.length?arr.reduce((t,s)=>t+s[key],0)/arr.length:0;
+ const available=arr=>arr.filter(value=>Number.isFinite(value));
+ const avg=(arr,key)=>{
+  const values=available(arr.map(s=>s[key]));
+  return values.length?values.reduce((sum,value)=>sum+value,0)/values.length:null;
+ };
+ const fmtHours=minutes=>minutes>=60?num(minutes/60,1)+" h":Math.round(minutes)+" min";
+ const dateLabel=session=>{
+  const date=new Date(session.startedAt);
+  return Number.isFinite(date.getTime())?date.toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"}):"Fecha no disponible";
+ };
+ const fmtMetric=(value,digits=0,unit="")=>Number.isFinite(value)?num(value,digits)+(unit?" "+unit:""):"Sin dato";
+ const sourceLabel=source=>source==="measured"?"medida":source==="estimated"?"estimada":"no disponible";
  function setText(id,value){$(id).textContent=value}
  function renderKpis(list){
-  const mins=list.reduce((t,s)=>t+s.min,0),km=list.reduce((t,s)=>t+s.km,0),up=list.reduce((t,s)=>t+s.up,0);
-  setText("kpi-sessions",list.length);setText("kpi-time",fmtHours(mins));setText("kpi-distance",num(km,1)+" km");setText("kpi-ascent","+"+num(up)+" m");
-  setText("avg-speed",num(avg(list,"speed"),1));setText("avg-cadence",Math.round(avg(list,"cad")));setText("avg-hr",Math.round(avg(list,"hr")));
-  setText("power-avg",Math.round(avg(list,"power"))+" W");setText("cadence-avg",Math.round(avg(list,"cad"))+" rpm");setText("hr-avg",Math.round(avg(list,"hr"))+" bpm");
+  const mins=list.reduce((t,s)=>t+s.min,0);
+  const distances=available(list.filter(s=>s.distanceSource!=="unavailable").map(s=>s.km));
+  const ascents=available(list.filter(s=>s.elevationSource!=="unavailable").map(s=>s.up));
+  setText("kpi-sessions",list.length);
+  setText("kpi-time",fmtHours(mins));
+  setText("kpi-distance",distances.length?num(distances.reduce((a,b)=>a+b,0),1)+" km":"—");
+  setText("kpi-ascent",ascents.length?"+"+num(ascents.reduce((a,b)=>a+b,0))+" m":"—");
+  const values={
+   speed:avg(list,"speed"),
+   cadence:avg(list,"cad"),
+   hr:avg(list,"hr"),
+   power:avg(list,"power")
+  };
+  setText("avg-speed",values.speed===null?"—":num(values.speed,1));
+  setText("avg-cadence",values.cadence===null?"—":Math.round(values.cadence));
+  setText("avg-hr",values.hr===null?"—":Math.round(values.hr));
+  setText("power-avg",values.power===null?"—":Math.round(values.power)+" W");
+  setText("cadence-avg",values.cadence===null?"—":Math.round(values.cadence)+" rpm");
+  setText("hr-avg",values.hr===null?"—":Math.round(values.hr)+" bpm");
   setText("weekly-total",fmtHours(mins)+" en el periodo");
  }
  function renderWeekly(list){
-  const buckets=period===7?["Esta semana"]:period===30?["1ª sem.","2ª sem.","3ª sem.","4ª sem."]:["Sem. 1","Sem. 2","Sem. 3","Sem. 4","Sem. 5","Sem. 6","Sem. 7","Sem. 8","Sem. 9","Sem. 10","Sem. 11","Sem. 12"];
-  const values=buckets.map((_,i)=>list.filter(s=>period===7?true:period===30?Math.floor(s.days/7)===i:Math.floor(s.days/7)===i).reduce((t,s)=>t+s.min,0));
-  const nonZero=values.some(Boolean),max=Math.max(1,...values);
-  $("weekly-chart").innerHTML=values.map((v,i)=>'<div class="bar-col"><span class="bar-value">'+(v?num(v):"")+'</span><div class="bar '+(v?"":"dim")+'" style="--h:'+Math.max(3,100*v/max)+'%"></div><span class="bar-label">'+buckets[i]+'</span></div>').join("");
+  const count=period===7?1:period===30?5:13;
+  const buckets=period===7?["7 días"]:Array.from({length:count},(_,i)=>period===30?"Sem. "+(i+1):"Sem. "+(i+1));
+  const values=buckets.map((_,i)=>list.filter(s=>period===7?true:Math.floor(s.days/7)===i).reduce((t,s)=>t+s.min,0));
+  const max=Math.max(1,...values);
+  $("weekly-chart").innerHTML=values.map((value,i)=>'<div class="bar-col"><span class="bar-value">'+(value?num(value):"")+'</span><div class="bar '+(value?"":"dim")+'" style="--h:'+Math.max(3,100*value/max)+'%"></div><span class="bar-label">'+buckets[i]+'</span></div>').join("");
  }
  function svgLine(id,list,key,min,max){
-  const svg=$(id);if(!list.length){svg.innerHTML='<text x="350" y="75" fill="#89999b" text-anchor="middle" font-size="12">Sin sesiones en este periodo</text>';return}
-  const values=list.slice().reverse().map(s=>s[key]),lo=min??Math.min(...values)-5,hi=max??Math.max(...values)+5,range=Math.max(1,hi-lo);
-  const pts=values.map((v,i)=>({x:24+i*(652/Math.max(1,values.length-1)),y:124-(v-lo)/range*98}));
-  const path=pts.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
-  const area=path+" L "+pts[pts.length-1].x+" 134 L "+pts[0].x+" 134 Z";
-  svg.innerHTML='<defs><linearGradient id="lineFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f28b35" stop-opacity=".26"/><stop offset="1" stop-color="#f28b35" stop-opacity="0"/></linearGradient></defs><path class="gridline" d="M20 30H680M20 75H680M20 120H680"/><path class="fill" d="'+area+'"/><path class="line" d="'+path+'"/>'+pts.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.5"/>').join("");
+  const svg=$(id);
+  const values=list.map(s=>s[key]).filter(Number.isFinite).reverse();
+  if(!values.length){svg.innerHTML='<text x="350" y="75" fill="#89999b" text-anchor="middle" font-size="12">Sin datos de esta métrica</text>';return}
+  const lo=min??Math.min(...values)-5,hi=max??Math.max(...values)+5,range=Math.max(1,hi-lo);
+  const points=values.map((value,i)=>({x:24+i*(652/Math.max(1,values.length-1)),y:124-(value-lo)/range*98}));
+  const path=points.map((point,i)=>(i?"L":"M")+point.x.toFixed(1)+" "+point.y.toFixed(1)).join(" ");
+  const area=path+" L "+points[points.length-1].x+" 134 L "+points[0].x+" 134 Z";
+  svg.innerHTML='<defs><linearGradient id="lineFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f28b35" stop-opacity=".26"/><stop offset="1" stop-color="#f28b35" stop-opacity="0"/></linearGradient></defs><path class="gridline" d="M20 30H680M20 75H680M20 120H680"/><path class="fill" d="'+area+'"/><path class="line" d="'+path+'"/>'+points.map(point=>'<circle cx="'+point.x+'" cy="'+point.y+'" r="3.5"/>').join("");
  }
  function renderHistory(list){
   setText("history-count",list.length+" SESIONES");
-  $("history-list").innerHTML=list.length?list.map((s,i)=>'<div class="session-wrap"><div class="session"><div class="session-main"><div class="session-name">'+s.name+'</div><div class="session-date">'+fmtDate(s)+' · ENTRENAMIENTO VIRTUAL</div></div><div class="session-stat"><label>Duración</label><strong>'+s.min+' min</strong></div><div class="session-stat"><label>Distancia</label><strong>'+num(s.km,1)+' km</strong></div><div class="session-stat"><label>Desnivel +</label><strong>+'+num(s.up)+' m</strong></div><button type="button" data-detail="'+i+'">DETALLE</button></div><div class="detail-row" id="detail-'+i+'">Velocidad media: <b>'+num(s.speed,1)+' km/h</b> · Cadencia media: <b>'+s.cad+' rpm</b> · Pulso medio: <b>'+s.hr+' bpm</b> · Potencia de ejemplo: <b>'+s.power+' W</b> · '+s.kcal+' kcal orientativas.</div></div>').join(""):'<div class="empty">No hay sesiones en este periodo de demostración.</div>';
-  $("history-list").querySelectorAll("[data-detail]").forEach(btn=>btn.addEventListener("click",()=>{$("detail-"+btn.dataset.detail).classList.toggle("open");btn.textContent=btn.textContent==="DETALLE"?"CERRAR":"DETALLE"}));
+  $("history-list").innerHTML=list.length?list.map((session,index)=>{
+   const name=escapeHtml(session.routeName||"Rodaje libre");
+   const distance=session.distanceSource==="unavailable"?"—":num(session.km,2)+" km";
+   const ascent=session.elevationSource==="unavailable"?"—":"+"+num(session.up)+" m";
+   const detail=[
+    "Velocidad media: <b>"+escapeHtml(fmtMetric(session.speed,1,"km/h"))+"</b> ("+sourceLabel(metricSource(session.raw,"speedKmh"))+")",
+    "Cadencia media: <b>"+escapeHtml(fmtMetric(session.cad,0,"rpm"))+"</b> ("+sourceLabel(metricSource(session.raw,"cadenceRpm"))+")",
+    "Pulso medio: <b>"+escapeHtml(fmtMetric(session.hr,0,"bpm"))+"</b> ("+sourceLabel(metricSource(session.raw,"heartRateBpm"))+")",
+    "Potencia media: <b>"+escapeHtml(fmtMetric(session.power,0,"W"))+"</b> ("+sourceLabel(metricSource(session.raw,"powerWatts"))+")"
+   ].join(" · ");
+   return '<div class="session-wrap"><div class="session"><div class="session-main"><div class="session-name">'+name+'</div><div class="session-date">'+dateLabel(session.raw)+' · ENTRENAMIENTO INDOOR</div></div><div class="session-stat"><label>Duración</label><strong>'+Math.round(session.min)+' min</strong></div><div class="session-stat"><label>Distancia</label><strong>'+distance+'</strong></div><div class="session-stat"><label>Desnivel +</label><strong>'+ascent+'</strong></div><button type="button" data-detail="'+index+'">DETALLE</button></div><div class="detail-row" id="detail-'+index+'">'+detail+'</div></div>';
+  }).join(""):'<div class="empty">Todavía no hay entrenamientos indoor guardados en este periodo.</div>';
+  $("history-list").querySelectorAll("[data-detail]").forEach(button=>button.addEventListener("click",()=>{
+   $("detail-"+button.dataset.detail).classList.toggle("open");
+   button.textContent=button.textContent==="DETALLE"?"CERRAR":"DETALLE";
+  }));
  }
  function render(){
   const list=selected();
-  renderKpis(list);renderWeekly(list);svgLine("power-chart",list,"power");svgLine("cadence-chart",list,"cad",65,100);renderHistory(list);
+  renderKpis(list);
+  renderWeekly(list);
+  svgLine("power-chart",list,"power");
+  svgLine("cadence-chart",list,"cad",65,100);
+  renderHistory(list);
  }
- document.querySelectorAll("[data-period]").forEach(btn=>btn.addEventListener("click",()=>{
-  period=Number(btn.dataset.period);document.querySelectorAll("[data-period]").forEach(b=>b.classList.toggle("active",b===btn));render();
+ async function loadSessions(){
+  try{
+   if(!window.SendaIndoorStore)throw new Error("No se pudo cargar el almacenamiento indoor.");
+   const stored=await window.SendaIndoorStore.listSessions({limit:500});
+   const timestamp=now();
+   sessions=stored.map(raw=>{
+    const started=Date.parse(raw.startedAt);
+    const days=Number.isFinite(started)?Math.max(0,Math.floor((timestamp-started)/86400000)):Number.MAX_SAFE_INTEGER;
+    return {
+     raw,
+     days,
+     startedAt:raw.startedAt,
+     routeName:raw.routeName,
+     min:(raw.durationSec||0)/60,
+     km:raw.distanceKm,
+     up:raw.ascentM,
+     distanceSource:raw.distanceSource||"virtual",
+     elevationSource:raw.elevationSource||"virtual-route",
+     speed:metricValue(raw,"speedKmh"),
+     cad:metricValue(raw,"cadenceRpm"),
+     hr:metricValue(raw,"heartRateBpm"),
+     power:metricValue(raw,"powerWatts")
+    };
+   }).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt));
+   render();
+  }catch(error){
+   sessions=[];
+   render();
+   $("history-list").innerHTML='<div class="empty">No se pudo leer el historial indoor: '+escapeHtml(error.message||"error de almacenamiento")+'</div>';
+  }
+ }
+ document.querySelectorAll("[data-period]").forEach(button=>button.addEventListener("click",()=>{
+  period=Number(button.dataset.period);
+  document.querySelectorAll("[data-period]").forEach(item=>item.classList.toggle("active",item===button));
+  render();
  }));
- document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{
-  activeView=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b===btn));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+activeView));
+ document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",()=>{
+  activeView=button.dataset.view;
+  document.querySelectorAll("[data-view]").forEach(item=>item.classList.toggle("active",item===button));
+  document.querySelectorAll(".view").forEach(view=>view.classList.toggle("active",view.id==="view-"+activeView));
  }));
- render();
+ loadSessions();
 })();
 </script>
 </body></html>
