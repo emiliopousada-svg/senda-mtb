@@ -1329,7 +1329,8 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                 $('offline-progress-text').textContent += ' · Verificación pendiente';
                 $('offline-storage-note').textContent = 'Las escrituras confirmadas se conservaron, pero no se pudo verificar cuántas teselas quedan pendientes.';
                 toast('Descarga guardada, pero no se pudo verificar si quedan teselas pendientes', 7000);
-                return false;
+                downloadOutcome.partial = true;
+                return downloadOutcome;
             }
             if (remaining > 0) {
                 setOfflineProgress(done, tiles.length, errors, stored);
