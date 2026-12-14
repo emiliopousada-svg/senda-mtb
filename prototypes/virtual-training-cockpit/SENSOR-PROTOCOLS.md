@@ -16,7 +16,8 @@ Este módulo contiene decodificadores puros, independientes del fabricante y de 
 - El comando Set Target Resistance Level (0x04) usa un valor SINT16 en décimas; la lectura de resistencia de Indoor Bike Data es un campo separado de un byte. No se reutiliza el formato de lectura para escribir.
 
 ## API disponible en `window.MtbBle`
-- `pickFitnessMachine()`: abre el selector de dispositivo FTMS.
+- `init()`: inicializa el adaptador BLE antes de mostrar la acción de conexión.
+- `pickFitnessMachine()`: abre el selector de dispositivo FTMS (debe llamarse desde una acción explícita del usuario).
 - `connectFitnessMachine(device, onData, onDisconnect, options)`: descubre servicios/características, recibe telemetría y devuelve capacidades verificadas.
 - `requestFitnessMachineControl(deviceId)`: solicita permiso FTMS explícito.
 - `setFitnessMachineResistance(deviceId, level)`: valida rango/pasos y envía el objetivo solo con permiso concedido.
