@@ -178,3 +178,80 @@ test('does not claim virtual elevation for GPX routes without altitude samples',
     assert.equal(recorder.snapshot().routeGradePercent, null);
     recorder.dispose();
 });
+
+test('autosaves incremental samples and restores interrupted sessions in a paused state', async () => {
+    let now = 1000;
+    const store = {
+        draft: null,
+        draftSamples: [],
+        saved: null,
+        async saveDraft(session, samples, recorderState) {
+            this.draftSamples.push(...samples);
+            this.draft = { ...session, recorderState };
+            return { id: session.id, sampleCount: this.draftSamples.length };
+        },
+        async saveSession(session, samples) {
+            this.saved = { session, samples };
+            this.draft = null;
+            return { session, sampleCount: samples.length };
+        }
+    };
+    const recorder = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recorder.start(connectedSnapshot());
+    await recorder.draftSavePromise;
+    now += 1000;
+    recorder.tick(now);
+    now += 1000;
+    recorder.pause();
+    await recorder.draftSavePromise;
+
+    assert.equal(store.draftSamples.length, 2);
+    assert.equal(store.draft.durationSec, 2);
+
+    const recovered = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recovered.restore(store.draft, store.draftSamples);
+    assert.equal(recovered.snapshot().status, 'paused');
+    assert.equal(recovered.snapshot().elapsedSec, 2);
+    assert.equal(recovered.snapshot().canResume, false);
+
+    recovered.updateReadings(connectedSnapshot());
+    assert.equal(recovered.snapshot().canResume, true);
+    recovered.resume();
+    now += 1000;
+    recovered.tick(now);
+    await recovered.finish();
+    assert.equal(store.saved.samples.length, 3);
+    assert.equal(store.draft, null);
+    recorder.dispose();
+    recovered.dispose();
+});
+
+test('preserves a missing route reference and saved elevation when recovering a draft', async () => {
+    let now = 1000;
+    const store = fakeStore();
+    const route = routeEngine.buildRoute({
+        id: 'recovery-route',
+        name: 'Ruta recuperada',
+        points: [
+            { lat: 42, lon: -8, elevationM: 100 },
+            { lat: 42.0003, lon: -8, elevationM: 130 }
+        ]
+    });
+    const original = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    original.start(connectedSnapshot(), [], route);
+    now += 1000;
+    original.tick(now);
+    const draft = { ...original.sessionInput(null), recorderState: original.recorderState() };
+    const samples = original.samples.slice();
+
+    const recovered = new IndoorWorkoutRecorder(store, () => {}, () => now);
+    recovered.restore(draft, samples);
+    await recovered.finish();
+
+    assert.equal(store.saved.session.routeId, 'recovery-route');
+    assert.equal(store.saved.session.routeName, 'Ruta recuperada');
+    assert.equal(store.saved.session.elevationSource, 'virtual-route');
+    assert.equal(store.saved.session.ascentM, draft.ascentM);
+    original.dispose();
+    recovered.dispose();
+});

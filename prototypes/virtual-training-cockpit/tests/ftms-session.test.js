@@ -114,6 +114,79 @@ test('ignores telemetry callbacks from an old device generation', async () => {
     assert.equal(session.snapshot().metrics.powerWatts, null);
 });
 
+test('waits for an in-flight control command before disconnecting the trainer', async () => {
+    let finishCommand;
+    let disconnectCalled = false;
+    const ble = adapter({
+        setFitnessMachineResistance() {
+            return new Promise(resolve => { finishCommand = resolve; });
+        },
+        async disconnectFitnessMachine() {
+            disconnectCalled = true;
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    await session.connect();
+    await session.requestControl();
+
+    const command = session.setResistance(5);
+    const disconnect = session.disconnect();
+    await Promise.resolve();
+    assert.equal(disconnectCalled, false);
+
+    finishCommand({ applied: true, level: 5 });
+    await Promise.all([command, disconnect]);
+    assert.equal(disconnectCalled, true);
+    assert.equal(session.snapshot().status, 'idle');
+});
+
+test('cancels a pending connection before opening another trainer after Back', async () => {
+    let resolvePicker;
+    let connectCalls = 0;
+    const ble = adapter({
+        pickFitnessMachine() {
+            return new Promise(resolve => { resolvePicker = resolve; });
+        },
+        async connectFitnessMachine() {
+            connectCalls += 1;
+            return {};
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    const connecting = session.connect();
+    while (!resolvePicker) await new Promise(resolve => setImmediate(resolve));
+    const disconnecting = session.disconnect();
+    resolvePicker({ deviceId: 'indoor-1', name: 'Trainer' });
+    await Promise.all([connecting, disconnecting]);
+
+    assert.equal(connectCalls, 0);
+    assert.equal(session.snapshot().status, 'idle');
+});
+
+test('retains a failed disconnect for retry instead of losing the device handle', async () => {
+    let disconnectAttempts = 0;
+    const ble = adapter({
+        async disconnectFitnessMachine() {
+            disconnectAttempts += 1;
+            if (disconnectAttempts === 1) throw new Error('BLE temporalmente ocupado');
+        }
+    });
+    const session = new IndoorTrainerSession(ble);
+    await session.prepare();
+    await session.connect();
+
+    await assert.rejects(session.disconnect(), /temporalmente ocupado/);
+    assert.equal(session.snapshot().disconnectPending, true);
+    await assert.rejects(session.connect(), /desconexión.*pendiente/);
+    await session.disconnect();
+
+    assert.equal(disconnectAttempts, 2);
+    assert.equal(session.snapshot().disconnectPending, false);
+    assert.equal(session.snapshot().status, 'idle');
+});
+
 test('allows telemetry from trainers that do not support resistance control', async () => {
     const ble = adapter({
         async connectFitnessMachine() {

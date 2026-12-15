@@ -11,7 +11,7 @@
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     const DB_NAME = 'senda_indoor_training_db';
-    const DB_VERSION = 1;
+    const DB_VERSION = 2;
     const SOURCE_VALUES = new Set(['measured', 'estimated', 'unavailable']);
     const METRIC_LIMITS = {
         speedKmh: { min: 0, max: 120 },
@@ -208,6 +208,9 @@
                     });
                     samples.createIndex('sessionId', 'sessionId', { unique: false });
                 }
+                if (!db.objectStoreNames.contains('drafts')) {
+                    db.createObjectStore('drafts', { keyPath: 'id' });
+                }
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -234,16 +237,69 @@
         const samples = validateSamples(session.id, sampleInput);
         const db = await open();
         return new Promise((resolve, reject) => {
-            const transaction = db.transaction(['sessions', 'samples'], 'readwrite');
-            transaction.objectStore('sessions').add(session);
+            const transaction = db.transaction(['sessions', 'samples', 'drafts'], 'readwrite');
+            transaction.objectStore('sessions').put(session);
             const sampleStore = transaction.objectStore('samples');
-            samples.forEach(sample => sampleStore.add(sample));
+            samples.forEach(sample => sampleStore.put(sample));
+            transaction.objectStore('drafts').delete(session.id);
             transaction.oncomplete = () => resolve({
                 session,
                 sampleCount: samples.length
             });
             transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar la sesión indoor.'));
             transaction.onabort = () => reject(transaction.error || new Error('Guardado indoor cancelado.'));
+        });
+    }
+
+    async function saveDraft(input, sampleInput = [], recorderState = {}) {
+        const draft = validateSession(input);
+        if (draft.endedAt !== null) throw new TypeError('Un borrador indoor no puede estar finalizado.');
+        if (!recorderState || typeof recorderState !== 'object' || Array.isArray(recorderState)) {
+            throw new TypeError('El estado del borrador indoor no es válido.');
+        }
+        const samples = validateSamples(draft.id, sampleInput);
+        const db = await open();
+        return new Promise((resolve, reject) => {
+            const transaction = db.transaction(['drafts', 'samples'], 'readwrite');
+            transaction.objectStore('drafts').put({ ...draft, recorderState });
+            const sampleStore = transaction.objectStore('samples');
+            samples.forEach(sample => sampleStore.put(sample));
+            transaction.oncomplete = () => resolve({ id: draft.id, sampleCount: samples.length });
+            transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar el borrador indoor.'));
+            transaction.onabort = () => reject(transaction.error || new Error('Guardado del borrador indoor cancelado.'));
+        });
+    }
+
+    async function getDraft() {
+        const db = await open();
+        const drafts = await new Promise((resolve, reject) => {
+            const request = db.transaction('drafts', 'readonly').objectStore('drafts').getAll();
+            request.onsuccess = () => resolve(request.result || []);
+            request.onerror = () => reject(request.error || new Error('No se pudo leer el borrador indoor.'));
+        });
+        if (!drafts.length) return null;
+        drafts.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+        const session = drafts[0];
+        return { session, samples: await getSamples(session.id) };
+    }
+
+    async function deleteDraft(id) {
+        if (typeof id !== 'string' || !id) throw new TypeError('El identificador del borrador indoor no es válido.');
+        const db = await open();
+        return new Promise((resolve, reject) => {
+            const transaction = db.transaction(['drafts', 'samples'], 'readwrite');
+            transaction.objectStore('drafts').delete(id);
+            const sampleStore = transaction.objectStore('samples');
+            const cursorRequest = sampleStore.index('sessionId').openCursor(IDBKeyRange.only(id));
+            cursorRequest.onsuccess = () => {
+                const cursor = cursorRequest.result;
+                if (!cursor) return;
+                cursor.delete();
+                cursor.continue();
+            };
+            transaction.oncomplete = () => resolve(true);
+            transaction.onerror = () => reject(transaction.error || new Error('No se pudo descartar el borrador indoor.'));
+            transaction.onabort = () => reject(transaction.error || new Error('Descarte del borrador indoor cancelado.'));
         });
     }
 
@@ -308,9 +364,10 @@
     async function clearAll() {
         const db = await open();
         return new Promise((resolve, reject) => {
-            const transaction = db.transaction(['sessions', 'samples'], 'readwrite');
+            const transaction = db.transaction(['sessions', 'samples', 'drafts'], 'readwrite');
             transaction.objectStore('sessions').clear();
             transaction.objectStore('samples').clear();
+            transaction.objectStore('drafts').clear();
             transaction.oncomplete = () => resolve(true);
             transaction.onerror = () => reject(transaction.error || new Error('No se pudo vaciar el historial indoor.'));
             transaction.onabort = () => reject(transaction.error || new Error('Vaciado indoor cancelado.'));
@@ -319,11 +376,15 @@
 
     return Object.freeze({
         databaseName: DB_NAME,
+        createId,
         open,
         validateSession,
         validateSamples,
         normalizeSensorDevices,
         saveSession,
+        saveDraft,
+        getDraft,
+        deleteDraft,
         listSessions,
         getSession,
         getSamples,

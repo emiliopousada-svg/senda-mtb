@@ -7,6 +7,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.135] - 2026-12-15
+
+### Mejorado
+- Los entrenamientos indoor guardan borradores locales periódicamente y permiten recuperarlos en pausa, guardarlos como parciales o descartarlos.
+- La pantalla indoor intenta mantener el dispositivo activo durante la sesión y protege las salidas con guardado y cierre del equipo.
+
+### Corregido
+- El cierre indoor espera operaciones FTMS en curso, intenta neutralizar la pendiente y desconecta los sensores y el rodillo; los fallos de desconexión se pueden reintentar.
+- La conexión FTMS se cancela de forma segura al salir, y la recuperación conserva la referencia y el desnivel de una ruta GPX que ya no esté disponible.
+
+### Validación
+- `npm test`: 1.281 pruebas aprobadas; `npm run prepare-web` y `npm run test:browser` completados correctamente.
+
 ## [0.2.134] - 2026-12-14
 
 ### Añadido

@@ -8,6 +8,7 @@
 <style>
 :root{color-scheme:dark;--bg:#090d11;--panel:#111a20;--panel2:#17232a;--line:#ffffff18;--white:#f5f7f6;--muted:#91a0a5;--orange:#f28b35;--orange2:#ffb15e;--lime:#c0dc86;--red:#f07878}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}body{background:radial-gradient(ellipse at 50% -18%,#20323a 0,transparent 46%),#090d11}.page{max-width:980px;margin:auto;padding:calc(20px + env(safe-area-inset-top,0px)) clamp(14px,3vw,34px) 36px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:32px}.brand{display:flex;align-items:center;gap:11px}.symbol{width:39px;height:39px;display:grid;place-items:center;border:1px solid #f28b355b;border-radius:12px;color:var(--orange2);background:#f28b3510;font-size:23px}.brand strong{font-size:14px;letter-spacing:.13em}.brand small{display:block;color:#809096;font-size:8px;letter-spacing:.2em;margin-top:3px}.back{color:#c6d0d0;text-decoration:none;border:1px solid var(--line);border-radius:11px;padding:9px 13px;font-size:11px}.back:hover{border-color:#f28b3570;color:var(--orange2)}.eyebrow{font-size:9px;color:var(--orange2);font-weight:850;letter-spacing:.24em;text-transform:uppercase}.heading{margin-bottom:20px}.heading h1{font-size:clamp(28px,5vw,46px);line-height:1.04;letter-spacing:-.05em;margin:8px 0}.heading p{color:var(--muted);font-size:13px;line-height:1.6;max-width:660px;margin:0}.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:14px}.card{border:1px solid var(--line);border-radius:19px;background:linear-gradient(145deg,#17232a,#0d151a);padding:19px;box-shadow:0 20px 55px #0005}.card h2{font-size:15px;margin:0 0 6px;letter-spacing:-.02em}.sub{color:var(--muted);font-size:11px;line-height:1.5;margin:0 0 18px}.status{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff06;margin-bottom:14px}.dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#738288;box-shadow:0 0 0 4px #73828818}.dot.ready{background:var(--lime);box-shadow:0 0 0 4px #c0dc8620}.dot.busy{background:var(--orange2);box-shadow:0 0 0 4px #f28b3520}.dot.error{background:var(--red);box-shadow:0 0 0 4px #f0787820}.status strong{display:block;font-size:12px}.status small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.45}.actions{display:flex;flex-wrap:wrap;gap:8px}.btn{border:1px solid transparent;border-radius:10px;min-height:42px;padding:0 14px;font:inherit;font-size:11px;font-weight:800;cursor:pointer;background:var(--orange);color:#17120e}.btn.secondary{border-color:var(--line);background:#ffffff08;color:var(--white)}.btn:disabled{opacity:.42;cursor:not-allowed}.note{font-size:10px;color:#819096;line-height:1.6;margin:14px 0 0}.error{color:#ffaaa0;font-size:11px;line-height:1.5;margin-top:10px;min-height:16px}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}.metric{border:1px solid var(--line);border-radius:12px;background:#ffffff05;padding:12px}.metric span{display:block;color:#91a0a5;font-size:8px;text-transform:uppercase;letter-spacing:.13em}.metric strong{display:block;font-size:24px;line-height:1.2;margin-top:6px;letter-spacing:-.04em}.metric small{font-size:9px;color:#8e9da0;margin-left:3px;letter-spacing:0}.metric em{display:block;font-style:normal;color:#75858a;font-size:8px;margin-top:5px}.capabilities{margin-top:15px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff05}.capabilities strong{font-size:10px}.capabilities p{font-size:10px;color:var(--muted);line-height:1.5;margin:5px 0 0}.control{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.control[hidden]{display:none}.control h3{font-size:12px;margin:0 0 6px}.control p{font-size:10px;color:var(--muted);line-height:1.5;margin:0 0 13px}.range-row{display:flex;align-items:center;gap:12px}.range-row input{width:100%;accent-color:var(--orange)}.range-value{min-width:58px;text-align:right;font-size:17px;font-weight:800;color:var(--orange2)}.range-meta{display:flex;justify-content:space-between;color:#809096;font-size:9px;margin:6px 0 12px}.footer{margin-top:15px;color:#6f7e83;font-size:9px;line-height:1.65}.footer strong{color:#a5b0b0}
+.recovery-panel{margin-top:14px}.recovery-panel[hidden]{display:none}.recovery-panel p{color:var(--muted);font-size:11px;line-height:1.55}.recovery-actions{display:flex;flex-wrap:wrap;gap:8px}
 .workout-panel{margin-top:14px}.workout-panel[hidden]{display:none}.workout-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}.workout-header h2{font-size:20px;margin:5px 0}.workout-header p{margin:0;color:var(--muted);font-size:10px;line-height:1.5}.workout-state{border:1px solid var(--line);border-radius:100px;padding:7px 10px;color:#9eadae;font-size:8px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}.workout-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.workout-value{border:1px solid var(--line);border-radius:13px;background:#ffffff05;padding:13px}.workout-value span{display:block;color:#91a0a5;font-size:8px;letter-spacing:.12em;text-transform:uppercase}.workout-value strong{display:block;font-size:clamp(22px,3vw,30px);margin-top:7px;letter-spacing:-.05em}.workout-value small{font-size:10px;color:#93a1a4;margin-left:4px;letter-spacing:0}.workout-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.workout-actions .btn{min-width:132px}.workout-message{min-height:18px;margin:12px 0 0;color:#a6b5b6;font-size:10px;line-height:1.5}.workout-message a{color:var(--orange2);text-decoration:none;font-weight:800}.workout-message.error{color:#ffaaa0}.workout-source-note{font-size:9px;color:#7f8e93;line-height:1.6;margin:11px 0 0}
 .aux-sensors{margin-top:14px}.aux-sensors h3{margin:0 0 6px;font-size:12px}.aux-sensors>p{margin:0 0 12px;color:var(--muted);font-size:10px;line-height:1.5}.aux-list{display:grid;gap:8px}.aux-row{display:flex;align-items:center;justify-content:space-between;gap:9px;border:1px solid var(--line);border-radius:11px;background:#ffffff05;padding:9px}.aux-copy{min-width:0}.aux-copy strong{display:block;font-size:10px}.aux-copy small{display:block;color:#819096;font-size:9px;margin-top:3px}.aux-actions{display:flex;gap:5px;flex-shrink:0}.aux-actions .btn{min-height:34px;padding:0 9px;font-size:9px}.circumference-field{display:flex;align-items:center;gap:9px;margin:10px 0;color:#9aa8aa;font-size:9px}.circumference-field input{width:90px;min-height:32px;border:1px solid var(--line);border-radius:8px;background:#0b141a;color:var(--white);padding:0 8px;font:inherit}.aux-note{font-size:9px;color:#78888d;line-height:1.5;margin:10px 0 0}
 .route-picker{margin-top:14px}.route-picker h3{margin:0 0 6px;font-size:12px}.route-picker>p{margin:0 0 12px;color:var(--muted);font-size:10px;line-height:1.5}.route-file{display:none}.route-select-row{display:flex;gap:8px;align-items:center;margin-top:10px}.route-select-row select{flex:1;min-width:0;min-height:38px;border:1px solid var(--line);border-radius:9px;padding:0 9px;background:#0b141a;color:var(--white);font:inherit;font-size:10px}.route-select-row .btn{min-height:38px;padding:0 10px;font-size:9px}.route-info{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#ffffff05;color:#9daaad;font-size:9px;line-height:1.55}.route-info strong{color:var(--white)}.route-info .warn{color:var(--orange2)}.workout-route{display:grid;grid-template-columns:1.6fr repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}.workout-route[hidden]{display:none}.route-progress-item{border:1px solid #f28b3530;border-radius:12px;background:#f28b3508;padding:10px}.route-progress-item span{display:block;color:#a38b73;font-size:8px;letter-spacing:.1em;text-transform:uppercase}.route-progress-item strong{display:block;margin-top:6px;color:#ffe0c0;font-size:16px;letter-spacing:-.03em}.route-progress-item small{font-size:9px;color:#a38b73;margin-left:3px}.route-progress-item.name strong{font-size:12px;line-height:1.35}
@@ -22,7 +23,7 @@
 <div class="page">
 <header class="top">
   <div class="brand"><div class="symbol" aria-hidden="true">⌁</div><div><strong>SENDA MTB</strong><small>VIRTUAL TRAINING STUDIO</small></div></div>
-  <a class="back" href="../../index.html">← Volver a Inicio</a>
+  <a class="back" id="back-home" href="../../index.html">← Volver a Inicio</a>
 </header>
 <section class="heading">
   <div class="eyebrow">INDOOR · PREPARACIÓN</div>
@@ -140,6 +141,18 @@
   </aside>
 </div>
 
+<section class="card recovery-panel" id="workout-recovery" hidden aria-labelledby="recovery-title">
+  <h2 id="recovery-title">Entrenamiento interrumpido</h2>
+  <p id="recovery-summary">Hay un borrador local de una sesión anterior.</p>
+  <p>Se recuperará en pausa; el tiempo con la app cerrada no se contará. Reconecta el rodillo o los sensores antes de reanudar.</p>
+  <div class="recovery-actions">
+    <button class="btn" type="button" id="recovery-resume">Recuperar en pausa</button>
+    <button class="btn secondary" type="button" id="recovery-save">Guardar como parcial</button>
+    <button class="btn secondary" type="button" id="recovery-discard">Descartar borrador</button>
+  </div>
+  <p class="workout-message error" id="recovery-error" role="alert"></p>
+</section>
+
 <section class="card workout-panel" id="workout-panel" hidden aria-labelledby="workout-title">
   <div class="workout-header">
     <div>
@@ -168,7 +181,7 @@
     <button class="btn" type="button" id="workout-finish" disabled>Finalizar y guardar</button>
   </div>
   <p class="workout-message" id="workout-message" role="status" aria-live="polite"></p>
-  <p class="workout-source-note">Las métricas sin lectura reciente se omiten de las muestras. El almacenamiento es local e independiente del historial GPS exterior. No se asigna desnivel ni calorías si no hay una fuente válida.</p>
+  <p class="workout-source-note">Se guarda un borrador local cada 10 segundos; una sesión interrumpida puede recuperarse en pausa. Mantén SENDA abierta en primer plano: esta vista no ejecuta un servicio Android para registrar con la app en segundo plano. Los datos indoor nunca se mezclan con el historial GPS.</p>
 </section>
 </div>
 
@@ -182,6 +195,7 @@
   const $ = id => document.getElementById(id);
   const elements = {
     connect: $('connect'),
+    backHome: $('back-home'),
     enableBluetooth: $('enable-bluetooth'),
     disconnect: $('disconnect'),
     requestControl: $('request-control'),
@@ -203,18 +217,66 @@
       heartRate: $('aux-hr-disconnect'),
       speedCadence: $('aux-csc-disconnect'),
       power: $('aux-power-disconnect')
-    }
+    },
+    recoveryResume: $('recovery-resume'),
+    recoverySave: $('recovery-save'),
+    recoveryDiscard: $('recovery-discard')
   };
   let session = null;
   let workoutRecorder = null;
   const auxiliarySensors = {};
   const auxiliaryReadings = {};
+  const auxiliaryOperations = {};
   let routeLibrary = [];
   let selectedRoute = null;
   let routeGradePending = false;
   let lastRouteGradeSent = null;
   let lastRouteGradeSentAt = 0;
+  let routeGradeOperation = Promise.resolve();
+  let recoveredDraft = null;
+  let workoutCleanupPending = false;
+  let workoutFinalizationInProgress = false;
+  let indoorWakeLock = null;
+  let indoorScreenWarning = false;
   let initError = null;
+
+  async function setIndoorScreenAwake(enabled) {
+    const plugin = window.Capacitor && window.Capacitor.isNativePlatform
+      && window.Capacitor.isNativePlatform()
+      && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenControl;
+    if (plugin && typeof plugin.setKeepScreenOn === 'function') {
+      try {
+        await plugin.setKeepScreenOn({ enabled });
+        return true;
+      } catch (error) {
+        console.warn('No se pudo actualizar la pantalla activa del entrenamiento:', error);
+      }
+    }
+    if (!enabled) {
+      if (indoorWakeLock) {
+        const lock = indoorWakeLock;
+        indoorWakeLock = null;
+        try { await lock.release(); }
+        catch (error) { console.warn('No se pudo liberar el bloqueo de pantalla indoor:', error); }
+      }
+      return true;
+    }
+    if (!('wakeLock' in navigator) || document.visibilityState === 'hidden') return false;
+    try {
+      indoorWakeLock = await navigator.wakeLock.request('screen');
+      indoorWakeLock.addEventListener('release', () => { indoorWakeLock = null; }, { once: true });
+      return true;
+    } catch (error) {
+      console.warn('No se pudo mantener activa la pantalla durante el entrenamiento:', error);
+      return false;
+    }
+  }
+
+  async function updateIndoorScreenAwake(enabled) {
+    const active = await setIndoorScreenAwake(enabled);
+    indoorScreenWarning = enabled && !active;
+    if (workoutRecorder) renderWorkout(workoutRecorder.snapshot());
+  }
 
   function setStatus(title, detail, mode = 'idle') {
     $('status-title').textContent = title;
@@ -276,7 +338,7 @@
   }
 
   function renderAuxiliarySensors() {
-    const activeWorkout = workoutRecorder && ['running', 'paused', 'saving'].includes(workoutRecorder.status);
+    const activeWorkout = workoutRecorder && ['running', 'saving'].includes(workoutRecorder.status);
     const labels = {
       heartRate: 'Pulsómetro',
       speedCadence: 'Velocidad/cadencia',
@@ -286,16 +348,21 @@
       const device = auxiliarySensors[type];
       $('aux-' + (type === 'heartRate' ? 'hr' : type === 'speedCadence' ? 'csc' : 'power') + '-status').textContent =
         device ? 'Conectado: ' + device.deviceName : 'Desconectado';
-      elements.auxConnect[type].disabled = Boolean(device) || activeWorkout || !session || Boolean(initError)
+      const operationPending = Boolean(auxiliaryOperations[type]);
+      elements.auxConnect[type].disabled = Boolean(device) || activeWorkout || operationPending
+        || workoutFinalizationInProgress || !session || Boolean(initError)
         || session.snapshot().bluetoothEnabled === false || session.snapshot().bluetoothBusy;
       elements.auxDisconnect[type].hidden = !device;
-      elements.auxDisconnect[type].disabled = activeWorkout;
+      elements.auxDisconnect[type].disabled = activeWorkout || operationPending || workoutFinalizationInProgress;
     }
   }
 
   function render(state) {
     const combined = mergedSnapshot(state);
-    if (workoutRecorder) workoutRecorder.updateReadings(combined);
+    if (workoutRecorder) {
+      workoutRecorder.updateReadings(combined);
+      if (workoutRecorder.status === 'paused') renderWorkout(workoutRecorder.snapshot());
+    }
     const connected = state.status === 'connected';
     const bluetoothOff = state.bluetoothEnabled === false;
     const hasAuxiliarySensor = Object.keys(auxiliarySensors).length > 0;
@@ -303,16 +370,20 @@
     const connecting = state.status === 'connecting';
     const workoutStatus = workoutRecorder ? workoutRecorder.status : 'idle';
     const workoutActive = ['running', 'paused', 'saving'].includes(workoutStatus);
+    const workoutBusy = ['running', 'saving'].includes(workoutStatus);
     elements.enableBluetooth.hidden = !bluetoothOff;
     elements.enableBluetooth.disabled = Boolean(state.bluetoothBusy) || workoutActive;
     elements.enableBluetooth.textContent = state.bluetoothBusy ? 'Activando…' : 'Activar Bluetooth';
     elements.routeSelect.disabled = workoutActive;
     elements.importRoute.disabled = workoutActive;
     elements.deleteRoute.disabled = workoutActive || !selectedRoute;
-    elements.connect.disabled = connecting || connected || bluetoothOff || state.bluetoothBusy || Boolean(initError) || workoutActive;
+    elements.connect.disabled = connecting || connected || bluetoothOff || state.disconnectPending
+      || state.bluetoothBusy || Boolean(initError) || workoutBusy;
     elements.connect.textContent = connecting ? 'Conectando…' : 'Buscar rodillo FTMS';
-    elements.disconnect.disabled = !connected || workoutActive;
+    elements.disconnect.disabled = (!connected && !state.disconnectPending)
+      || state.disconnecting || workoutBusy;
     elements.startWorkout.hidden = !canStart || workoutActive;
+    elements.startWorkout.disabled = Boolean(recoveredDraft) || workoutBusy;
     elements.startWorkout.textContent = workoutStatus === 'saved' ? 'Iniciar otro entrenamiento' : 'Iniciar entrenamiento';
     renderAuxiliarySensors();
     const controlPossible = Boolean(state.controlAvailable || state.simulationAvailable);
@@ -347,10 +418,12 @@
     elements.simulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
     elements.applySimulationGrade.disabled = !state.controlGranted || !state.simulationAvailable || !inclineRange || state.controlBusy || routeControlsAutomatic;
 
-    const mode = connecting ? 'busy' : connected ? 'ready' : (bluetoothOff || state.status === 'error') ? 'error' : 'idle';
+    const mode = connecting ? 'busy' : connected ? 'ready'
+      : (bluetoothOff || state.status === 'error' || state.disconnectPending) ? 'error' : 'idle';
     const title = connecting ? 'Buscando y conectando…'
       : connected ? 'Rodillo conectado'
       : bluetoothOff ? 'Bluetooth apagado'
+      : state.disconnectPending ? 'Desconexión pendiente'
       : state.status === 'disconnected' ? 'Rodillo desconectado'
       : state.status === 'error' ? 'No se pudo conectar'
       : 'Bluetooth preparado';
@@ -358,6 +431,9 @@
       ? ((state.controlAvailable || state.simulationAvailable)
           ? (state.controlGranted ? 'Control del rodillo autorizado.' : 'Telemetría activa · control disponible bajo petición.')
           : 'Telemetría activa · el rodillo no anuncia control de resistencia ni simulación de pendiente.')
+      : state.disconnectPending ? (state.disconnecting
+          ? 'Esperando a que terminen las órdenes y se cierre BLE.'
+          : state.error || 'Reintenta la desconexión antes de conectar otro equipo.')
       : bluetoothOff ? 'Activa Bluetooth en el teléfono para buscar el rodillo o los sensores.'
       : connecting ? 'Esperando selección y negociación de servicios FTMS.'
       : initError ? initError
@@ -420,7 +496,7 @@
   }
 
   async function updateRouteSimulation(state) {
-    if (!selectedRoute || !session || !state || state.status !== 'running'
+    if (workoutFinalizationInProgress || !selectedRoute || !session || !state || state.status !== 'running'
       || !Number.isFinite(state.routeGradePercent)) return;
     const machine = session.snapshot();
     if (!machine.simulationAvailable || !machine.controlGranted || machine.controlBusy || routeGradePending
@@ -434,11 +510,13 @@
     if (Date.now() - lastRouteGradeSentAt < 2500) return;
     routeGradePending = true;
     try {
-      await session.setSimulationGrade(targetGrade, {
+      const operation = session.setSimulationGrade(targetGrade, {
         windSpeedMps: 0,
         rollingResistanceCoefficient: 0.004,
         windResistanceCoefficient: 0.51
       });
+      routeGradeOperation = operation.catch(() => {});
+      await operation;
       lastRouteGradeSent = targetGrade;
       lastRouteGradeSentAt = Date.now();
     } catch (error) {
@@ -483,24 +561,199 @@
     show('workout-power', metrics.powerWatts, 'W');
     show('workout-heart', metrics.heartRateBpm, 'lpm');
     const active = ['running', 'paused', 'saving'].includes(state.status);
-    $('workout-pause').disabled = !['running', 'paused'].includes(state.status);
+    $('workout-pause').disabled = state.status === 'running'
+      ? false : state.status !== 'paused' || !state.canResume;
     $('workout-pause').textContent = state.status === 'paused' ? 'Reanudar' : 'Pausar';
-    $('workout-finish').disabled = !['running', 'paused', 'save-error'].includes(state.status);
-    $('workout-finish').textContent = state.status === 'save-error' ? 'Reintentar guardado' : 'Finalizar y guardar';
+    $('workout-finish').disabled = !['running', 'paused', 'save-error'].includes(state.status)
+      && !(state.status === 'saved' && workoutCleanupPending);
+    $('workout-finish').textContent = state.status === 'save-error' ? 'Reintentar guardado'
+      : state.status === 'saved' && workoutCleanupPending ? 'Reintentar cierre seguro'
+      : 'Finalizar y guardar';
     if (state.status === 'saved' && state.saveResult) {
-      $('workout-message').className = 'workout-message';
-      $('workout-message').innerHTML = 'Entrenamiento guardado correctamente · ' + state.saveResult.sampleCount
-        + ' muestras · <a href="statistics.html">Ver estadísticas indoor</a>';
+      $('workout-message').className = workoutCleanupPending ? 'workout-message error' : 'workout-message';
+      $('workout-message').innerHTML = (workoutCleanupPending
+        ? 'Entrenamiento guardado, pero falta completar el cierre seguro. '
+        : 'Entrenamiento guardado correctamente · ' + state.saveResult.sampleCount + ' muestras · ')
+        + '<a href="statistics.html">Ver estadísticas indoor</a>';
     } else if (state.error) {
       $('workout-message').className = 'workout-message error';
       $('workout-message').textContent = state.error;
+    } else if (state.autosaveError) {
+      $('workout-message').className = 'workout-message error';
+      $('workout-message').textContent = 'No se pudo guardar la copia temporal: '
+        + state.autosaveError + '. Mantén la app abierta y finaliza para guardar.';
+    } else if (indoorScreenWarning && state.status === 'running') {
+      $('workout-message').className = 'workout-message error';
+      $('workout-message').textContent = 'No se pudo mantener la pantalla activa. Mantén SENDA en primer plano y revisa el progreso.';
+    } else if (state.status === 'paused' && !state.canResume) {
+      $('workout-message').className = 'workout-message';
+      $('workout-message').textContent = 'Sesión recuperada en pausa. Reconecta el rodillo o un sensor antes de reanudar.';
     } else {
       $('workout-message').className = 'workout-message';
       $('workout-message').textContent = active
-        ? 'Sesión indoor en curso. Los datos se guardarán al finalizar.'
+        ? 'Sesión indoor en curso. Borrador guardado localmente cada 10 segundos.'
         : 'Elige Iniciar entrenamiento cuando estés listo.';
     }
     elements.startWorkout.disabled = active;
+  }
+
+  async function waitForTrainerControl() {
+    await routeGradeOperation;
+    for (let attempt = 0; session && session.snapshot().controlBusy && attempt < 50; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (session && session.snapshot().controlBusy) {
+      throw new Error('El rodillo sigue procesando una orden. Espera y vuelve a intentar el cierre.');
+    }
+  }
+
+  async function resetTrainerGrade() {
+    if (lastRouteGradeSent === null || lastRouteGradeSent === 0 || !session) return;
+    await waitForTrainerControl();
+    const machine = session.snapshot();
+    if (machine.status !== 'connected' || !machine.simulationAvailable || !machine.controlGranted) {
+      throw new Error('No se pudo confirmar la pendiente neutra. Reconecta el rodillo y vuelve a intentarlo.');
+    }
+    await session.setSimulationGrade(0, {
+      windSpeedMps: 0,
+      rollingResistanceCoefficient: 0.004,
+      windResistanceCoefficient: 0.51
+    });
+    lastRouteGradeSent = 0;
+    lastRouteGradeSentAt = Date.now();
+  }
+
+  async function disconnectWorkoutDevices() {
+    const errors = [];
+    for (const [type, device] of Object.entries(auxiliarySensors)) {
+      try {
+        await session.adapter.disconnectIndoorSensor(device.deviceId, type);
+        delete auxiliarySensors[type];
+        for (const [key, record] of Object.entries(auxiliaryReadings)) {
+          if (record.sensorType === type) delete auxiliaryReadings[key];
+        }
+      } catch (error) {
+        errors.push(error && error.message ? error.message : 'No se pudo desconectar un sensor auxiliar.');
+      }
+    }
+    if (session) {
+      try {
+        await session.disconnect();
+        lastRouteGradeSent = null;
+        lastRouteGradeSentAt = 0;
+      } catch (error) {
+        errors.push(error && error.message ? error.message : 'No se pudo desconectar el rodillo.');
+      }
+    }
+    await setIndoorScreenAwake(false);
+    indoorScreenWarning = false;
+    if (errors.length) throw new Error(errors.join(' '));
+  }
+
+  async function completeWorkoutAndCleanup(navigateAway = false) {
+    if (workoutFinalizationInProgress) return;
+    const status = workoutRecorder ? workoutRecorder.status : 'idle';
+    if (status === 'saving') {
+      $('workout-message').textContent = 'La sesión se está guardando. Espera a que termine.';
+      return;
+    }
+    workoutFinalizationInProgress = true;
+    if (session) render(session.snapshot());
+    try {
+      await Promise.all(Object.values(auxiliaryOperations).map(operation => operation));
+      if (['running', 'paused', 'save-error'].includes(status)) {
+        await workoutRecorder.finish();
+      }
+
+      try {
+        await resetTrainerGrade();
+        await disconnectWorkoutDevices();
+        workoutCleanupPending = false;
+        if (workoutRecorder) {
+          workoutRecorder.dispose();
+          renderWorkout(workoutRecorder.snapshot());
+        }
+        if (navigateAway) window.location.href = '../../index.html';
+      } catch (error) {
+        workoutCleanupPending = true;
+        const message = (workoutRecorder && workoutRecorder.status === 'saved'
+          ? 'Sesión guardada. ' : '')
+          + 'No se completó el cierre seguro: '
+          + (error.message || 'error al restablecer o desconectar el equipo.');
+        if (workoutRecorder) {
+          $('workout-message').className = 'workout-message error';
+          $('workout-message').textContent = message;
+          renderWorkout(workoutRecorder.snapshot());
+        } else {
+          $('error').textContent = message;
+        }
+        if (navigateAway && window.confirm(
+          (workoutRecorder && workoutRecorder.status === 'saved' ? 'La sesión está guardada. ' : '')
+          + 'No se pudo confirmar la pendiente neutra o desconectar todos los dispositivos. '
+          + 'Revisa el equipo. ¿Quieres salir igualmente?'
+        )) {
+          try { await disconnectWorkoutDevices(); }
+          catch (disconnectError) {
+            console.warn('El usuario eligió salir aunque no se completó el cierre del equipo:', disconnectError);
+          }
+          workoutCleanupPending = false;
+          window.location.href = '../../index.html';
+        }
+      }
+    } catch (error) {
+      const message = error.message
+        || 'No se pudo guardar el entrenamiento. Permanece en esta pantalla e inténtalo de nuevo.';
+      if (workoutRecorder) {
+        $('workout-message').className = 'workout-message error';
+        $('workout-message').textContent = message;
+      } else {
+        $('error').textContent = message;
+      }
+    } finally {
+      workoutFinalizationInProgress = false;
+      if (session) render(session.snapshot());
+    }
+  }
+
+  async function restoreDraft(savePartial = false) {
+    if (!recoveredDraft || workoutRecorder) return;
+    const recoveredRouteId = recoveredDraft.session.routeId;
+    const buttons = [elements.recoveryResume, elements.recoverySave, elements.recoveryDiscard];
+    buttons.forEach(button => { button.disabled = true; });
+    $('recovery-error').textContent = '';
+    try {
+      let route = null;
+      if (recoveredRouteId && window.SendaVirtualRouteStore) {
+        try {
+          route = await window.SendaVirtualRouteStore.getRoute(recoveredRouteId);
+        } catch (error) {
+          console.warn('No se pudo recuperar el recorrido de la sesión indoor:', error);
+        }
+      }
+      selectedRoute = route;
+      elements.routeSelect.value = route ? route.id : '';
+      renderRouteInfo(route);
+      elements.deleteRoute.disabled = !route;
+      workoutRecorder = new window.SendaIndoorWorkout.IndoorWorkoutRecorder(
+        window.SendaIndoorStore,
+        renderWorkout
+      );
+      workoutRecorder.restore(recoveredDraft.session, recoveredDraft.samples, route);
+      recoveredDraft = null;
+      $('workout-recovery').hidden = true;
+      $('workout-panel').hidden = false;
+      renderWorkout(workoutRecorder.snapshot());
+      if (recoveredRouteId && !route) {
+        $('workout-message').textContent = 'El recorrido original ya no está en la biblioteca; se conservarán las métricas guardadas, pero no se actualizará el perfil.';
+      }
+      if (savePartial) await completeWorkoutAndCleanup(false);
+      else if (session) render(session.snapshot());
+    } catch (error) {
+      if (workoutRecorder && workoutRecorder.status === 'idle') workoutRecorder = null;
+      $('recovery-error').textContent = error.message || 'No se pudo recuperar el entrenamiento.';
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
   }
 
   async function loadBleAdapter() {
@@ -582,49 +835,71 @@
 
   async function connectAuxiliarySensor(type) {
     if (!session) throw new Error('Bluetooth todavía no está preparado.');
-    if (auxiliarySensors[type]) throw new Error('Ese tipo de sensor ya está conectado.');
-    const device = await session.adapter.pickIndoorSensor(type);
-    const circumference = Number($('csc-circumference').value);
-    const options = type === 'speedCadence' && Number.isFinite(circumference)
-      && circumference >= 500 && circumference <= 4000
-      ? { wheelCircumferenceMm: circumference } : {};
-    const info = await session.adapter.connectIndoorSensor(
-      device,
-      type,
-      reading => {
-        for (const key of ['speedKmh', 'cadenceRpm', 'heartRateBpm', 'powerWatts']) {
-          if (typeof reading[key] === 'number' && Number.isFinite(reading[key])) {
-            auxiliaryReadings[key] = {
-              value: reading[key],
-              updatedAt: Date.now(),
-              sensorType: type
+    if (workoutFinalizationInProgress || auxiliaryOperations[type]) {
+      throw new Error('Espera a que termine la operación Bluetooth actual.');
+    }
+    const operation = Promise.resolve().then(async () => {
+      if (auxiliarySensors[type]) throw new Error('Ese tipo de sensor ya está conectado.');
+      const device = await session.adapter.pickIndoorSensor(type);
+      const circumference = Number($('csc-circumference').value);
+      const options = type === 'speedCadence' && Number.isFinite(circumference)
+        && circumference >= 500 && circumference <= 4000
+        ? { wheelCircumferenceMm: circumference } : {};
+      const info = await session.adapter.connectIndoorSensor(
+        device,
+        type,
+        reading => {
+          for (const key of ['speedKmh', 'cadenceRpm', 'heartRateBpm', 'powerWatts']) {
+            if (typeof reading[key] === 'number' && Number.isFinite(reading[key])) {
+              auxiliaryReadings[key] = {
+                value: reading[key],
+                updatedAt: Date.now(),
+                sensorType: type
+              }
             };
           }
-        }
-        render(session.snapshot());
-      },
-      () => {
-        delete auxiliarySensors[type];
-        for (const [key, record] of Object.entries(auxiliaryReadings)) {
-          if (record.sensorType === type) delete auxiliaryReadings[key];
-        }
-        render(session.snapshot());
-      },
-      options
-    );
-    auxiliarySensors[type] = info;
+          render(session.snapshot());
+        },
+        () => {
+          delete auxiliarySensors[type];
+          for (const [key, record] of Object.entries(auxiliaryReadings)) {
+            if (record.sensorType === type) delete auxiliaryReadings[key];
+          }
+          render(session.snapshot());
+        },
+        options
+      );
+      auxiliarySensors[type] = info;
+    });
+    auxiliaryOperations[type] = operation;
     render(session.snapshot());
+    try { await operation; }
+    finally {
+      delete auxiliaryOperations[type];
+      render(session.snapshot());
+    }
   }
 
   async function disconnectAuxiliarySensor(type) {
     const device = auxiliarySensors[type];
     if (!device || !session) return;
-    await session.adapter.disconnectIndoorSensor(device.deviceId, type);
-    delete auxiliarySensors[type];
-    for (const [key, record] of Object.entries(auxiliaryReadings)) {
-      if (record.sensorType === type) delete auxiliaryReadings[key];
+    if (workoutFinalizationInProgress || auxiliaryOperations[type]) {
+      throw new Error('Espera a que termine la operación Bluetooth actual.');
     }
+    const operation = Promise.resolve().then(async () => {
+      await session.adapter.disconnectIndoorSensor(device.deviceId, type);
+      delete auxiliarySensors[type];
+      for (const [key, record] of Object.entries(auxiliaryReadings)) {
+        if (record.sensorType === type) delete auxiliaryReadings[key];
+      }
+    });
+    auxiliaryOperations[type] = operation;
     render(session.snapshot());
+    try { await operation; }
+    finally {
+      delete auxiliaryOperations[type];
+      render(session.snapshot());
+    }
   }
 
   elements.importRoute.addEventListener('click', () => elements.routeFile.click());
@@ -675,6 +950,7 @@
   elements.startWorkout.addEventListener('click', () => {
     try {
       if (!session) throw new Error('El adaptador Bluetooth no está preparado.');
+      if (recoveredDraft) throw new Error('Primero recupera o descarta el entrenamiento interrumpido.');
       if (workoutRecorder && workoutRecorder.status !== 'saved') {
         throw new Error('Finaliza o guarda primero la sesión anterior.');
       }
@@ -685,6 +961,7 @@
       lastRouteGradeSent = null;
       lastRouteGradeSentAt = 0;
       workoutRecorder.start(mergedSnapshot(session.snapshot()), auxiliarySensorMetadata(), selectedRoute);
+      void updateIndoorScreenAwake(true);
       $('workout-panel').hidden = false;
       $('workout-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
       render(session.snapshot());
@@ -693,43 +970,46 @@
     }
   });
 
-  $('workout-pause').addEventListener('click', () => {
+  $('workout-pause').addEventListener('click', async () => {
     if (!workoutRecorder) return;
     try {
-      if (workoutRecorder.status === 'running') workoutRecorder.pause();
-      else if (workoutRecorder.status === 'paused') workoutRecorder.resume();
+      if (workoutRecorder.status === 'running') {
+        workoutRecorder.pause();
+        await updateIndoorScreenAwake(false);
+      } else if (workoutRecorder.status === 'paused') {
+        workoutRecorder.resume();
+        await updateIndoorScreenAwake(true);
+      }
     } catch (error) {
       $('workout-message').textContent = error.message || 'No se pudo cambiar el estado de la sesión.';
     }
   });
 
   $('workout-finish').addEventListener('click', async () => {
-    if (!workoutRecorder) return;
-    try {
-      await workoutRecorder.finish();
-      if (session && lastRouteGradeSent !== 0) {
-        const machine = session.snapshot();
-        if (machine.simulationAvailable && machine.controlGranted && !machine.controlBusy) {
-          try {
-            await session.setSimulationGrade(0, {
-              windSpeedMps: 0,
-              rollingResistanceCoefficient: 0.004,
-              windResistanceCoefficient: 0.51
-            });
-            lastRouteGradeSent = 0;
-            lastRouteGradeSentAt = Date.now();
-          } catch (resetError) {
-            $('workout-message').className = 'workout-message error';
-            $('workout-message').textContent = 'Entrenamiento guardado. No se pudo restablecer la pendiente del rodillo: '
-              + (resetError.message || 'error FTMS');
-          }
-        }
-      }
-    } catch (error) {
-      $('workout-message').className = 'workout-message error';
-      $('workout-message').textContent = error.message || 'No se pudo guardar el entrenamiento.';
+    await completeWorkoutAndCleanup(false);
+  });
+
+  elements.recoveryResume.addEventListener('click', () => { void restoreDraft(false); });
+  elements.recoverySave.addEventListener('click', () => { void restoreDraft(true); });
+  elements.recoveryDiscard.addEventListener('click', async () => {
+    if (!recoveredDraft) return;
+    if (!window.confirm('Se eliminará el borrador local y sus muestras. ¿Quieres descartarlo?')) return;
+    for (const button of [elements.recoveryResume, elements.recoverySave, elements.recoveryDiscard]) {
+      button.disabled = true;
     }
-    if (session) render(session.snapshot());
+    $('recovery-error').textContent = '';
+    try {
+      await window.SendaIndoorStore.deleteDraft(recoveredDraft.session.id);
+      recoveredDraft = null;
+      $('workout-recovery').hidden = true;
+      if (session) render(session.snapshot());
+    } catch (error) {
+      $('recovery-error').textContent = error.message || 'No se pudo descartar el borrador.';
+    } finally {
+      for (const button of [elements.recoveryResume, elements.recoverySave, elements.recoveryDiscard]) {
+        button.disabled = false;
+      }
+    }
   });
 
   elements.enableBluetooth.addEventListener('click', async () => {
@@ -791,11 +1071,13 @@
   elements.applySimulationGrade.addEventListener('click', async () => {
     try {
       const grade = Number(elements.simulationGrade.value);
-      await session.setSimulationGrade(grade, {
+      const operation = session.setSimulationGrade(grade, {
         windSpeedMps: 0,
         rollingResistanceCoefficient: 0.004,
         windResistanceCoefficient: 0.51
       });
+      routeGradeOperation = operation.catch(() => {});
+      await operation;
       lastRouteGradeSent = grade;
       lastRouteGradeSentAt = Date.now();
     } catch (error) {
@@ -811,6 +1093,38 @@
     }
   });
 
+  elements.backHome.addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    requestLeaveTraining();
+  });
+
+  window.addEventListener('beforeunload', event => {
+    const status = workoutRecorder && workoutRecorder.status;
+    if (['running', 'paused', 'saving', 'save-error'].includes(status) || workoutCleanupPending) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && workoutRecorder
+      && workoutRecorder.status === 'running') {
+      void updateIndoorScreenAwake(true);
+    }
+  });
+
+  function requestLeaveTraining() {
+    const status = workoutRecorder && workoutRecorder.status;
+    if (status === 'saving' || workoutFinalizationInProgress) {
+      $('workout-message').textContent = 'La sesión se está guardando o cerrando. Espera antes de salir.';
+      return;
+    }
+    if (['running', 'paused', 'save-error'].includes(status)
+      && !window.confirm('Hay un entrenamiento sin finalizar. ¿Quieres guardarlo y volver a Inicio?')) return;
+    void completeWorkoutAndCleanup(true);
+  }
+
   try {
     try {
       await refreshRouteLibrary();
@@ -818,6 +1132,21 @@
       $('route-info').textContent = 'La biblioteca local de rutas no está disponible: ' + (routeError.message || 'error');
       elements.routeSelect.disabled = true;
       elements.importRoute.disabled = true;
+    }
+    try {
+      recoveredDraft = await window.SendaIndoorStore.getDraft();
+      if (recoveredDraft) {
+        const draft = recoveredDraft.session;
+        const date = new Date(draft.startedAt);
+        $('recovery-summary').textContent = 'Sesión del ' + date.toLocaleString('es-ES')
+          + ' · ' + formatWorkoutTime(draft.durationSec) + ' · '
+          + Number(draft.distanceKm || 0).toFixed(2) + ' km · '
+          + recoveredDraft.samples.length + ' muestras guardadas.';
+        $('workout-recovery').hidden = false;
+      }
+    } catch (error) {
+      $('error').textContent = 'No se pudo comprobar si había una sesión recuperable: '
+        + (error.message || 'error de almacenamiento indoor.');
     }
     const adapter = await loadBleAdapter();
     session = new window.SendaIndoorTrainer.IndoorTrainerSession(adapter, render);
@@ -833,30 +1162,9 @@
     $('error').textContent = initError;
     elements.connect.disabled = true;
   }
-  // Android: Atrás vuelve a Inicio durante la preparación. En una sesión activa,
-  // exige confirmación y guarda antes de abandonar la pantalla.
+  // El handler Android consume Atrás para finalizar y limpiar el equipo antes de salir.
   window.mtbHandleHardwareBack = function () {
-    const status = workoutRecorder && workoutRecorder.status;
-    if (status === 'saving') {
-      $('workout-message').textContent = 'La sesión se está guardando. Espera a que termine antes de salir.';
-      return true;
-    }
-    const active = ['running', 'paused', 'save-error'].includes(status);
-    if (!active) {
-      window.location.href = '../../index.html';
-      return true;
-    }
-    if (!window.confirm('Hay un entrenamiento sin finalizar. ¿Quieres guardarlo y volver a Inicio?')) return true;
-    (async () => {
-      try {
-        await workoutRecorder.finish();
-        if (workoutRecorder.status !== 'saved') return;
-        window.location.href = '../../index.html';
-      } catch (error) {
-        $('workout-message').className = 'workout-message error';
-        $('workout-message').textContent = error.message || 'No se pudo guardar el entrenamiento. Permanece en esta pantalla e inténtalo de nuevo.';
-      }
-    })();
+    requestLeaveTraining();
     return true;
   };
 

@@ -41,6 +41,8 @@
             this.prepared = false;
             this.generation = 0;
             this.deviceId = null;
+            this.connectionOperation = null;
+            this.controlOperation = Promise.resolve();
             this.state = {
                 status: 'idle',
                 bluetoothEnabled: null,
@@ -57,6 +59,8 @@
                 resistanceRange: null,
                 inclinationRange: null,
                 inclinationRangeSource: null,
+                disconnectPending: false,
+                disconnecting: false,
                 controlReason: 'Conecta un rodillo FTMS para consultar sus capacidades.',
                 error: null
             };
@@ -169,22 +173,22 @@
             if (this.state.status === 'connecting') {
                 throw new Error('Ya hay una conexión de rodillo en curso.');
             }
+            if (this.state.disconnectPending || this.deviceId) {
+                throw new Error('Hay una desconexión del rodillo pendiente. Reinténtala antes de conectar otro equipo.');
+            }
             if (this.state.status === 'connected') {
                 throw new Error('Ya hay un rodillo conectado.');
             }
-            if (!this.prepared) {
-                if (this.preparation) await this.preparation;
-                else await this.prepare();
+            const operation = this.performConnect();
+            this.connectionOperation = operation;
+            try {
+                return await operation;
+            } finally {
+                if (this.connectionOperation === operation) this.connectionOperation = null;
             }
-            if (typeof this.adapter.isEnabled === 'function') {
-                const enabled = await this.adapter.isEnabled();
-                this.emit({ bluetoothEnabled: enabled });
-                if (!enabled) {
-                    const message = 'Bluetooth está apagado. Actívalo para buscar un rodillo o sensores.';
-                    this.emit({ error: message });
-                    throw new Error(message);
-                }
-            }
+        }
+
+        async performConnect() {
             const generation = ++this.generation;
             this.deviceId = null;
             this.emit({
@@ -194,6 +198,7 @@
                 controlAvailable: false,
                 simulationAvailable: false,
                 controlGranted: false,
+                disconnectPending: false,
                 controlBusy: false,
                 resistanceRange: null,
                 inclinationRange: null,
@@ -205,6 +210,17 @@
             });
 
             try {
+                if (!this.prepared) {
+                    if (this.preparation) await this.preparation;
+                    else await this.prepare();
+                }
+                if (generation !== this.generation) return this.snapshot();
+                if (typeof this.adapter.isEnabled === 'function') {
+                    const enabled = await this.adapter.isEnabled();
+                    if (generation !== this.generation) return this.snapshot();
+                    this.emit({ bluetoothEnabled: enabled });
+                    if (!enabled) throw new Error('Bluetooth está apagado. Actívalo para buscar un rodillo o sensores.');
+                }
                 // Keep this call directly in the user-triggered connect flow.
                 const device = await this.adapter.pickFitnessMachine();
                 if (generation !== this.generation) return this.snapshot();
@@ -235,6 +251,7 @@
                 if (generation !== this.generation || this.deviceId !== deviceId
                     || this.state.status === 'disconnected') {
                     await this.adapter.disconnectFitnessMachine(deviceId);
+                    if (this.deviceId === deviceId) this.deviceId = null;
                     return this.snapshot();
                 }
                 return this.emit({
@@ -256,10 +273,21 @@
             } catch (error) {
                 if (generation !== this.generation) return this.snapshot();
                 this.deviceId = null;
+                if (error && error.message === 'Bluetooth está apagado. Actívalo para buscar un rodillo o sensores.') {
+                    this.emit({
+                        status: 'idle',
+                        controlAvailable: false,
+                        controlGranted: false,
+                        controlBusy: false,
+                        error: error.message
+                    });
+                    throw error;
+                }
                 return this.emit({
                     status: 'error',
                     controlAvailable: false,
                     controlGranted: false,
+                    controlBusy: false,
                     error: error && error.message ? error.message : 'No se pudo conectar el rodillo.'
                 });
             }
@@ -270,6 +298,7 @@
             this.deviceId = null;
             this.emit({
                 status: 'disconnected',
+                disconnectPending: false,
                 controlGranted: false,
                 controlBusy: false,
                 metrics: emptyMetrics(),
@@ -293,8 +322,12 @@
             const deviceId = this.deviceId;
             const generation = this.generation;
             this.emit({ controlBusy: true });
+            const operation = Promise.resolve().then(() =>
+                this.adapter.requestFitnessMachineControl(deviceId)
+            );
+            this.controlOperation = operation;
             try {
-                await this.adapter.requestFitnessMachineControl(deviceId);
+                await operation;
                 if (generation !== this.generation || deviceId !== this.deviceId) return this.snapshot();
                 return this.emit({
                     controlGranted: true,
@@ -310,6 +343,8 @@
                     });
                 }
                 throw error;
+            } finally {
+                if (this.controlOperation === operation) this.controlOperation = Promise.resolve();
             }
         }
 
@@ -327,11 +362,15 @@
             const deviceId = this.deviceId;
             const generation = this.generation;
             this.emit({ controlBusy: true });
-            try {
-                const result = await this.adapter.setFitnessMachineSimulation(deviceId, {
+            const operation = Promise.resolve().then(() =>
+                this.adapter.setFitnessMachineSimulation(deviceId, {
                     ...options,
                     gradePercent
-                });
+                })
+            );
+            this.controlOperation = operation;
+            try {
+                const result = await operation;
                 if (generation !== this.generation || deviceId !== this.deviceId) return result;
                 this.emit({ controlBusy: false });
                 return result;
@@ -343,6 +382,8 @@
                     });
                 }
                 throw error;
+            } finally {
+                if (this.controlOperation === operation) this.controlOperation = Promise.resolve();
             }
         }
 
@@ -357,8 +398,12 @@
             const deviceId = this.deviceId;
             const generation = this.generation;
             this.emit({ controlBusy: true });
+            const operation = Promise.resolve().then(() =>
+                this.adapter.setFitnessMachineResistance(deviceId, level)
+            );
+            this.controlOperation = operation;
             try {
-                const result = await this.adapter.setFitnessMachineResistance(deviceId, level);
+                const result = await operation;
                 if (generation !== this.generation || deviceId !== this.deviceId) return result;
                 this.emit({ controlBusy: false });
                 return result;
@@ -370,13 +415,19 @@
                     });
                 }
                 throw error;
+            } finally {
+                if (this.controlOperation === operation) this.controlOperation = Promise.resolve();
             }
         }
 
         async disconnect() {
+            if (this.state.disconnecting) {
+                throw new Error('Ya se está cerrando la conexión del rodillo.');
+            }
+            const wasConnecting = this.state.status === 'connecting';
+            const connectionOperation = wasConnecting ? this.connectionOperation : null;
             const deviceId = this.deviceId;
             ++this.generation;
-            this.deviceId = null;
             this.emit({
                 status: 'idle',
                 deviceName: null,
@@ -387,6 +438,8 @@
                 resistanceRange: null,
                 inclinationRange: null,
                 inclinationRangeSource: null,
+                disconnectPending: Boolean(deviceId),
+                disconnecting: true,
                 controlReason: 'Rodillo desconectado.',
                 error: null,
                 metrics: emptyMetrics(),
@@ -394,10 +447,24 @@
                 metricUpdatedAt: {},
                 lastReadingAt: null
             });
-            if (deviceId && typeof this.adapter.disconnectFitnessMachine === 'function') {
-                await this.adapter.disconnectFitnessMachine(deviceId);
+            try {
+                if (connectionOperation) await connectionOperation.catch(() => {});
+                else await this.controlOperation.catch(() => {});
+                const pendingDeviceId = wasConnecting ? this.deviceId : (this.deviceId || deviceId);
+                if (pendingDeviceId && typeof this.adapter.disconnectFitnessMachine === 'function') {
+                    await this.adapter.disconnectFitnessMachine(pendingDeviceId);
+                }
+                this.deviceId = null;
+                this.emit({ disconnectPending: false, disconnecting: false, error: null });
+                return true;
+            } catch (error) {
+                this.emit({
+                    disconnectPending: Boolean(this.deviceId || deviceId),
+                    disconnecting: false,
+                    error: error && error.message ? error.message : 'No se pudo desconectar el rodillo.'
+                });
+                throw error;
             }
-            return true;
         }
     }
 

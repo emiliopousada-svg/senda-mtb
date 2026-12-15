@@ -22,7 +22,7 @@
     }
 
     class IndoorWorkoutRecorder {
-        constructor(store, onChange = () => {}, clock = () => Date.now()) {
+        constructor(store, onChange = () => {}, clock = () => Date.now(), autosaveIntervalMs = 10000) {
             if (!store || typeof store.saveSession !== 'function') {
                 throw new TypeError('Se necesita el almacenamiento independiente de entrenamientos indoor.');
             }
@@ -30,7 +30,15 @@
             this.onChange = typeof onChange === 'function' ? onChange : () => {};
             this.clock = clock;
             this.interval = null;
+            this.autosaveIntervalMs = Number.isFinite(autosaveIntervalMs) && autosaveIntervalMs >= 1000
+                ? autosaveIntervalMs : 10000;
+            this.draftSavePromise = Promise.resolve();
+            this.draftSaveInFlight = false;
+            this.persistedSampleCount = 0;
+            this.lastAutosaveAt = 0;
+            this.autosaveError = null;
             this.snapshotValue = null;
+            this.sessionId = null;
             this.startedAt = null;
             this.lastTickAt = null;
             this.elapsedSec = 0;
@@ -43,6 +51,7 @@
             this.saveResult = null;
             this.error = null;
             this.route = null;
+            this.recoveredRoute = null;
             this.routeProgress = null;
             this.routeGradePercent = null;
             this.ascentM = 0;
@@ -52,6 +61,8 @@
         snapshot() {
             return {
                 status: this.status,
+                canResume: this.status === 'paused'
+                    && Boolean(this.snapshotValue && this.snapshotValue.status === 'connected'),
                 elapsedSec: this.elapsedSec,
                 distanceKm: this.distanceKm,
                 metrics: this.currentMetrics(),
@@ -65,6 +76,7 @@
                 ascentM: this.ascentM,
                 descentM: this.descentM,
                 error: this.error,
+                autosaveError: this.autosaveError,
                 saveResult: this.saveResult
             };
         }
@@ -118,11 +130,15 @@
             } else {
                 this.route = null;
             }
+            this.recoveredRoute = null;
             this.routeProgress = null;
             this.routeGradePercent = null;
             this.ascentM = 0;
             this.descentM = 0;
             this.startedAt = new Date(this.clock());
+            this.sessionId = typeof this.store.createId === 'function'
+                ? this.store.createId()
+                : 'indoor-' + this.clock().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
             this.lastTickAt = this.clock();
             this.elapsedSec = 0;
             this.distanceKm = 0;
@@ -142,6 +158,7 @@
             this.error = null;
             this.status = 'running';
             this.startTimer();
+            void this.persistDraft();
             return this.emit();
         }
 
@@ -192,6 +209,7 @@
                 METRICS.forEach(key => { sample[key] = metrics[key]; });
                 this.samples.push(sample);
             }
+            if (now - this.lastAutosaveAt >= this.autosaveIntervalMs) void this.persistDraft();
             return this.emit();
         }
 
@@ -202,11 +220,15 @@
             this.interval = null;
             this.status = 'paused';
             this.pausedAt = this.clock();
+            void this.persistDraft();
             return this.emit();
         }
 
         resume() {
             if (this.status !== 'paused') throw new Error('El entrenamiento no está en pausa.');
+            if (!this.snapshotValue || this.snapshotValue.status !== 'connected') {
+                throw new Error('Reconecta un rodillo o sensor antes de reanudar el entrenamiento.');
+            }
             this.status = 'running';
             this.pausedAt = null;
             this.startTimer();
@@ -224,6 +246,23 @@
             this.emit();
 
             const endedAt = new Date(this.clock());
+            await this.draftSavePromise.catch(() => {});
+            const input = this.sessionInput(endedAt);
+            try {
+                this.saveResult = await this.store.saveSession(input, this.samples);
+                this.status = 'saved';
+                this.error = null;
+                this.autosaveError = null;
+                return this.emit();
+            } catch (error) {
+                this.status = 'save-error';
+                this.error = error && error.message ? error.message : 'No se pudo guardar el entrenamiento indoor.';
+                this.emit();
+                throw error;
+            }
+        }
+
+        sessionInput(endedAt) {
             const metrics = {};
             const sensorSources = {};
             for (const key of METRICS) {
@@ -237,34 +276,125 @@
                 };
                 sensorSources[key] = source;
             }
-            const input = {
+            const hasRouteElevation = this.route && this.route.hasElevation;
+            const hasRecoveredElevation = !this.route && this.recoveredRoute
+                && this.recoveredRoute.elevationSource === 'virtual-route';
+            return {
+                id: this.sessionId,
                 type: 'indoor',
                 startedAt: this.startedAt.toISOString(),
-                endedAt: endedAt.toISOString(),
+                endedAt: endedAt ? endedAt.toISOString() : null,
                 durationSec: this.elapsedSec,
                 distanceKm: this.distanceKm,
                 distanceSource: this.distanceKm > 0 ? 'virtual' : 'unavailable',
-                ascentM: this.route && this.route.hasElevation ? this.ascentM : 0,
-                descentM: this.route && this.route.hasElevation ? this.descentM : 0,
-                elevationSource: this.route && this.route.hasElevation ? 'virtual-route' : 'unavailable',
+                ascentM: hasRouteElevation || hasRecoveredElevation ? this.ascentM : 0,
+                descentM: hasRouteElevation || hasRecoveredElevation ? this.descentM : 0,
+                elevationSource: hasRouteElevation || hasRecoveredElevation ? 'virtual-route' : 'unavailable',
                 caloriesKcal: null,
-                routeId: this.route ? this.route.id : null,
-                routeName: this.route ? this.route.name : 'Rodaje libre',
+                routeId: this.route ? this.route.id : (this.recoveredRoute && this.recoveredRoute.id) || null,
+                routeName: this.route ? this.route.name
+                    : (this.recoveredRoute && this.recoveredRoute.name) || 'Rodaje libre',
                 metrics,
                 sensorSources,
                 sensorDevices: this.sensorDevices
             };
-            try {
-                this.saveResult = await this.store.saveSession(input, this.samples);
-                this.status = 'saved';
-                this.error = null;
-                return this.emit();
-            } catch (error) {
-                this.status = 'save-error';
-                this.error = error && error.message ? error.message : 'No se pudo guardar el entrenamiento indoor.';
+        }
+
+        recorderState() {
+            return {
+                aggregates: Object.fromEntries(METRICS.map(key => {
+                    const aggregate = this.aggregates[key];
+                    return [key, {
+                        total: aggregate.total,
+                        count: aggregate.count,
+                        maximum: aggregate.maximum,
+                        sources: [...aggregate.sources]
+                    }];
+                }))
+            };
+        }
+
+        persistDraft() {
+            if (typeof this.store.saveDraft !== 'function'
+                || !['running', 'paused'].includes(this.status)) return Promise.resolve(null);
+            if (this.draftSaveInFlight) return this.draftSavePromise;
+            this.draftSaveInFlight = true;
+            const sampleCount = this.samples.length;
+            const input = this.sessionInput(null);
+            const state = this.recorderState();
+            const pending = this.draftSavePromise.catch(() => {}).then(() =>
+                this.store.saveDraft(input, this.samples.slice(this.persistedSampleCount, sampleCount), state)
+            );
+            this.draftSavePromise = pending.then(result => {
+                this.persistedSampleCount = Math.max(this.persistedSampleCount, sampleCount);
+                this.lastAutosaveAt = this.clock();
+                this.autosaveError = null;
+                this.draftSaveInFlight = false;
+                this.emit();
+                return result;
+            }, error => {
+                this.autosaveError = error && error.message
+                    ? error.message : 'No se pudo guardar el borrador indoor.';
+                this.draftSaveInFlight = false;
                 this.emit();
                 throw error;
+            });
+            this.draftSavePromise.catch(() => {});
+            return this.draftSavePromise;
+        }
+
+        restore(draft, samples = [], route = null) {
+            if (this.status !== 'idle') throw new Error('No se puede restaurar una sesión sobre otro entrenamiento.');
+            if (!draft || draft.type !== 'indoor' || draft.endedAt != null) {
+                throw new TypeError('El borrador de entrenamiento indoor no es válido.');
             }
+            const session = typeof this.store.validateSession === 'function'
+                ? this.store.validateSession(draft) : draft;
+            const restoredSamples = typeof this.store.validateSamples === 'function'
+                ? this.store.validateSamples(session.id, samples) : samples;
+            if (!Array.isArray(restoredSamples)) throw new TypeError('Las muestras del borrador no son válidas.');
+            this.sessionId = session.id;
+            this.startedAt = new Date(session.startedAt);
+            this.lastTickAt = this.clock();
+            this.elapsedSec = session.durationSec;
+            this.distanceKm = session.distanceKm;
+            this.samples = restoredSamples;
+            this.persistedSampleCount = restoredSamples.length;
+            this.sensorDevices = session.sensorDevices || [];
+            this.route = route && route.id === session.routeId ? route : null;
+            this.recoveredRoute = !this.route && session.routeId ? {
+                id: session.routeId,
+                name: session.routeName,
+                elevationSource: session.elevationSource
+            } : null;
+            this.routeProgress = this.route && rootRouteEngine()
+                ? rootRouteEngine().progressAtDistance(this.route, this.distanceKm * 1000) : null;
+            this.routeGradePercent = this.routeProgress ? this.routeProgress.gradePercent : null;
+            this.ascentM = this.routeProgress ? this.routeProgress.ascentM : session.ascentM;
+            this.descentM = this.routeProgress ? this.routeProgress.descentM : session.descentM;
+            this.saveResult = null;
+            this.error = null;
+            this.autosaveError = null;
+            this.lastAutosaveAt = this.clock();
+            const storedAggregates = draft.recorderState && draft.recorderState.aggregates;
+            this.aggregates = blankAggregate();
+            for (const key of METRICS) {
+                const stored = storedAggregates && storedAggregates[key];
+                if (!stored || !Number.isFinite(stored.total) || !Number.isFinite(stored.count)
+                    || stored.count < 0 || (stored.maximum !== null && !Number.isFinite(stored.maximum))) continue;
+                this.aggregates[key] = {
+                    total: stored.total,
+                    count: stored.count,
+                    maximum: stored.maximum,
+                    sources: new Set(Array.isArray(stored.sources)
+                        ? stored.sources.filter(source => ['measured', 'estimated'].includes(source))
+                        : [])
+                };
+            }
+            this.snapshotValue = { status: 'disconnected', metrics: {}, metricSources: {}, metricUpdatedAt: {} };
+            this.status = 'paused';
+            this.pausedAt = this.clock();
+            return this.emit();
         }
 
         dispose() {
