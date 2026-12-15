@@ -19,6 +19,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Validación
 - `npm test`: 1.281 pruebas aprobadas; `npm run prepare-web` y `npm run test:browser` completados correctamente.
+- Workflow firmado `Android signed APK and AAB`: compilación de APK/AAB release, auditoría npm y publicación de artefactos completados correctamente.
+- Workflow `senda-mtb checks`: compilación web, smoke test offline y APK debug completados. Las pruebas instrumentadas no se ejecutaron por un fallo del emulador de GitHub Actions al desactivar animaciones (`settings...Broken pipe`, `adb exit 224`); no se atribuyó a una prueba concreta de la app.
 
 ## [0.2.134] - 2026-12-14
 
