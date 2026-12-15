@@ -7,6 +7,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.135] - 2026-12-15
+
+### Añadido
+- Descarga de POI regionales sin conexión desde paquetes OSM publicados junto al grafo Valhalla.
+
+### Mejorado
+- El cliente valida versión, cobertura, fuente, tamaño y SHA-256 antes de guardar POI; si falla, conserva los datos locales anteriores.
+- Galicia ya publica 34.790 POI generados desde el mismo extracto OSM del grafo, sin consultar Overpass ni enviar la ubicación del usuario.
+
+### Validación
+- `npm test`: 1.281 pruebas aprobadas; preparación web y smoke test offline del navegador aprobados.
+- Paquete de Galicia validado con el cliente y descargado desde producción con HTTP 200 y SHA-256 coincidente.
+
 ## [0.2.134] - 2026-12-14
 
 ### Añadido

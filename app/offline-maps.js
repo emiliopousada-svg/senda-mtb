@@ -1345,8 +1345,8 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
             toast(errors ? `Mapa descargado con ${errors} teselas pendientes` : `Mapa de ${regionName} guardado para usar sin conexión`, 5000);
             if (!errors && poiRegion) {
                 try {
-                    $('offline-storage-note').textContent = `Mapa de ${regionName} guardado. Descargando puntos de OpenStreetMap...`;
-                    const count = await downloadOfflinePoiRegion(poiRegion.key, poiRegion.areas);
+                    $('offline-storage-note').textContent = `Mapa de ${regionName} guardado. Descargando el paquete de puntos de OpenStreetMap...`;
+                    const count = await downloadOfflinePoiRegion(poiRegion.key);
                     await refreshOfflinePois();
                     $('offline-storage-note').textContent = `Mapa de ${regionName} y ${count.toLocaleString('es-ES')} puntos de OpenStreetMap guardados sin conexión.`;
                     toast(`Mapa y ${count.toLocaleString('es-ES')} puntos guardados`, 5000);
@@ -1354,8 +1354,8 @@ async function downloadTileSetOffline(tiles, regionName, detailName, downloadBut
                     console.warn('No se pudieron descargar los puntos de OpenStreetMap:', error);
                     $('offline-storage-note').textContent = stopOfflineDownload
                         ? 'Mapa guardado; descarga de puntos cancelada. Los puntos anteriores se conservan.'
-                        : (typeof APP_POI_OVERPASS_URL === 'undefined' || !APP_POI_OVERPASS_URL)
-                            ? 'Mapa guardado, pero los puntos de OpenStreetMap no están disponibles: falta configurar su servidor.'
+                        : error.code === 'OFFLINE_POI_PACKAGE_MISSING'
+                            ? 'Mapa guardado, pero no hay un paquete de puntos publicado para esta región.'
                             : 'Mapa guardado, pero no se pudieron actualizar los puntos de OpenStreetMap. Repite la descarga para intentarlo de nuevo.';
                     toast(stopOfflineDownload ? 'Descarga de puntos cancelada; mapa conservado.' : 'Mapa guardado; no se pudieron descargar los puntos de interés.', 7000);
                 }

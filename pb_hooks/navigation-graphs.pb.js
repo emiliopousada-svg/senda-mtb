@@ -19,10 +19,11 @@ routerAdd("GET", "/api/mtb/navigation/graphs/{path...}", (e) => {
         const isConfig = datasetPath.length === 1
             && ["config.json", "valhalla.json"].includes(datasetPath[0].toLowerCase())
         const isArchive = datasetPath.length === 1 && datasetPath[0] === "graph.tar"
+        const isPoiPackage = datasetPath.length === 1 && datasetPath[0] === "pois.json"
         const isTile = datasetPath.length >= 4 && datasetPath[0] === "tiles"
             && datasetPath.slice(1, -1).every(part => /^\d+$/.test(part))
             && /^\d+\.gph$/i.test(datasetPath[datasetPath.length - 1])
-        if (!isManifest && !isConfig && !isArchive && !isTile) {
+        if (!isManifest && !isConfig && !isArchive && !isPoiPackage && !isTile) {
             return e.json(404, { message: "No se encontró el archivo del grafo." })
         }
     }

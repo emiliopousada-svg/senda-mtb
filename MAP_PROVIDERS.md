@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de revisión de fuentes:** 25 de noviembre de 2026  
-**Última revisión de implementación:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión de implementación:** 15 de diciembre de 2026 · soporte de POI offline por paquetes OSM
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---
@@ -63,24 +63,24 @@ Los POI de OpenStreetMap muestran su atribución al visualizarse en el mapa.
 
 ### POI regionales sin conexión
 
-Los POI regionales se consultan mediante Overpass al terminar la descarga de teselas y se guardan por separado en el dispositivo. No hay proveedor configurado por defecto: la instancia pública desaconseja su uso como backend de aplicaciones para usuarios generales. Sin un proveedor se conserva el mapa descargado, pero no se descargan POI nuevos.
+Los POI se generan fuera de la app desde el mismo extracto OSM usado para construir el grafo Valhalla de cada región. Se publican como `pois.json` junto al manifiesto de esa release, con SHA-256, número de puntos, cobertura y fecha del extracto. La app verifica el manifiesto, el tamaño y el hash antes de sustituir los POI locales; si algo falla, conserva los anteriores. La descarga de POI no consulta Overpass ni envía la ubicación del usuario.
 
-Para habilitarlos:
+Las releases ya publicadas que todavía no incluyen `pois` en su manifiesto no ofrecen el paquete automáticamente: el cliente actualizado lo comunica y conserva los POI guardados anteriormente. Generar el paquete y publicarlo en PocketBase son pasos operativos separados.
 
-1. Prepara una instancia Overpass propia con capacidad suficiente y expón su endpoint `/api/interpreter` mediante HTTPS. Configura CORS para los orígenes reales del cliente, incluido el origen de Capacitor en Android y, para pruebas, el de la vista web utilizada.
-2. Indica la URL completa del endpoint en `APP_POI_OVERPASS_URL` de `app/config.js`, sin credenciales, parámetros ni fragmento. El valor se incorpora al compilar la aplicación, por lo que cambiarlo requiere generar y distribuir un cliente actualizado.
-3. Descarga una zona desde los mapas offline y comprueba que, al finalizar las teselas, también se descargan los POI. Reinicia la aplicación sin conexión y confirma que se muestran las categorías esperadas y la atribución OSM.
-4. Verifica también una descarga fallida o cancelada: las teselas terminadas y los POI descargados anteriormente deben conservarse. Revisa los límites y la capacidad del servidor antes de ampliar el uso.
+Para generar un paquete en una máquina de preparación con `osmium-tool` instalado:
 
-Las regiones usan rectángulos aproximados y pueden incluir zonas vecinas. Las consultas grandes pueden fallar por límites del servidor o tiempo de espera; una descarga no equivale a límites administrativos exactos ni garantiza que los datos OSM estén completos o actualizados.
+```sh
+node scripts/build-offline-pois.js \
+  --input /ruta/al/extracto-usado-por-valhalla.osm.pbf \
+  --region galicia \
+  --release-dir /ruta/a/pb_public/routing-graphs/galicia/<release>
+```
 
-#### Pendiente: instancia de Galicia en NAS
+El script comprueba que el SHA-256 del extracto coincide con `source.sha256` del manifiesto, que la cobertura contiene toda la región y que el catálogo apunta a la misma release. Genera solo las categorías utilizadas por la app y actualiza `manifest.json` con la integridad del paquete. Publica el directorio de release ya generado; no ejecutes la extracción pesada en el PocketBase de producción ni sobrescribas una release que la app pueda estar descargando.
 
-El 3 de diciembre de 2026 se inició una prueba con el extracto de Galicia de Geofabrik y la imagen `wiktorn/overpass-api:v0.7.60.6` en un NAS con 4 GB de RAM. El contenedor tenía un límite de 2 GB y su puerto se vinculó solo a `127.0.0.1:12345`. El núcleo del NAS rechazó el límite de CPU de Docker, por lo que se retiró esa opción.
+El hook de grafos debe permitir únicamente el archivo regional exacto `pois.json`, además de los archivos de routing existentes. Tras publicar, comprueba los GET de manifiesto y POI, y valida una descarga y reinicio sin red en Android. Los rectángulos regionales son aproximados; la fuente OSM puede omitir o tener desactualizados puntos. La potabilidad del agua no se puede inferir de la cartografía y se muestra como no verificada cuando OSM no la confirma.
 
-La descarga y conversión comenzaron, pero la importación terminó dos veces con `Killed`, `Broken pipe` y `Failed to process planet file`. La falta de memoria es una posible causa, no está confirmada. El contenedor quedó detenido; conservar el volumen `overpass-galicia_overpass-galicia-db`, que puede contener datos de una importación incompleta, y no reiniciar repetidamente ni borrarlo sin revisar antes su contenido.
-
-Antes de reanudar, comprobar la memoria disponible en el NAS y, si es posible, el estado OOM del contenedor. Evaluar si hay capacidad para ajustar el límite sin afectar a PocketBase u otros servicios, o si conviene usar un servidor con más RAM. Después completar la importación y verificar consultas locales, actualizaciones regionales, HTTPS, CORS y límites de acceso antes de configurar la app. La instancia no está operativa ni configurada en la versión publicada.
+La integración anterior con Overpass se retiró. La prueba de importación de Galicia en el NAS falló durante la importación por motivos no confirmados; no es necesaria para generar estos paquetes estáticos.
 
 ## 5. Fuentes y revisión de condiciones
 

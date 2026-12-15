@@ -31,7 +31,7 @@ function request(pathValue) {
     };
 }
 
-test('graph hook serves only catalog and published graph file paths from its public data directory', () => {
+test('graph hook serves only catalog, graph, and POI package files from its public data directory', () => {
     const { route, roots } = loadHook();
     const root = '/pb/pb_hooks/../pb_public/routing-graphs';
 
@@ -52,12 +52,17 @@ test('graph hook serves only catalog and published graph file paths from its pub
         root,
         filename: 'galicia/2026-06/valhalla.json'
     });
+    assert.deepEqual(route.handler(request('galicia/2026-06/pois.json')), {
+        status: 200,
+        root,
+        filename: 'galicia/2026-06/pois.json'
+    });
     assert.deepEqual(route.handler(request('galicia/2026-06/tiles/0/003/107.gph')), {
         status: 200,
         root,
         filename: 'galicia/2026-06/tiles/0/003/107.gph'
     });
-    assert.deepEqual(roots, [root, root, root, root]);
+    assert.deepEqual(roots, [root, root, root, root, root]);
 });
 
 test('graph hook rejects traversal and unsupported files', () => {
@@ -67,6 +72,7 @@ test('graph hook rejects traversal and unsupported files', () => {
         '../secrets.json',
         'galicia/2026-06/../../secrets.json',
         'galicia/2026-06/private.json',
+        'galicia/2026-06/pois-extra.json',
         'galicia/2026-06/tiles/0/003/107.txt'
     ]) {
         assert.equal(route.handler(request(pathValue)).status, 404, pathValue);
