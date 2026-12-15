@@ -9,20 +9,43 @@ const vm = require('node:vm');
 function loadHook() {
     let route;
     const roots = [];
+    const readPaths = [];
     const context = vm.createContext({
         __hooks: '/pb/pb_hooks',
-        $os: { dirFS(value) { roots.push(value); return { root: value }; } },
+        $os: {
+            dirFS(value) { roots.push(value); return { root: value }; },
+            readFile(value) {
+                readPaths.push(value);
+                return JSON.stringify({
+                    archive: { etag: '"graph-etag"' },
+                    tiles: {
+                        tile: {
+                            path: '0/003/107.gph',
+                            sha256: 'a'.repeat(64),
+                            size: 128
+                        }
+                    }
+                });
+            }
+        },
         routerAdd(method, routePath, handler) {
             route = { method, path: routePath, handler };
         }
     });
     const file = path.join(__dirname, '..', 'pb_hooks', 'navigation-graphs.pb.js');
     vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
-    return { route, roots };
+    return { route, roots, readPaths };
 }
 
 function request(pathValue) {
+    const headers = {};
     return {
+        headers,
+        response: {
+            header() {
+                return { set(name, value) { headers[name] = value; } };
+            }
+        },
         request: { pathValue: () => pathValue },
         fileFS(root, filename) {
             return { status: 200, root: root.root, filename };
@@ -32,7 +55,7 @@ function request(pathValue) {
 }
 
 test('graph hook serves only catalog, graph, and POI package files from its public data directory', () => {
-    const { route, roots } = loadHook();
+    const { route, roots, readPaths } = loadHook();
     const root = '/pb/pb_hooks/../pb_public/routing-graphs';
 
     assert.equal(route.method, 'GET');
@@ -42,11 +65,10 @@ test('graph hook serves only catalog, graph, and POI package files from its publ
         root,
         filename: 'catalog.json'
     });
-    assert.deepEqual(route.handler(request('galicia/2026-06/manifest.json')), {
-        status: 200,
-        root,
-        filename: 'galicia/2026-06/manifest.json'
-    });
+    const manifestRequest = request('galicia/2026-06/manifest.json');
+    const manifestResponse = route.handler(manifestRequest);
+    assert.equal(manifestResponse.status, 200);
+    assert.equal(manifestResponse.body.tiles.tile.size, '128');
     assert.deepEqual(route.handler(request('galicia/2026-06/valhalla.json')), {
         status: 200,
         root,
@@ -57,12 +79,24 @@ test('graph hook serves only catalog, graph, and POI package files from its publ
         root,
         filename: 'galicia/2026-06/pois.json'
     });
-    assert.deepEqual(route.handler(request('galicia/2026-06/tiles/0/003/107.gph')), {
+    const tileRequest = request('galicia/2026-06/tiles/0/003/107.gph');
+    assert.deepEqual(route.handler(tileRequest), {
         status: 200,
         root,
         filename: 'galicia/2026-06/tiles/0/003/107.gph'
     });
-    assert.deepEqual(roots, [root, root, root, root, root]);
+    assert.equal(tileRequest.headers.ETag, `"${'a'.repeat(64)}"`);
+    assert.equal(tileRequest.headers['Access-Control-Expose-Headers'],
+        'ETag, Content-Length, Content-Range, Content-Encoding, Last-Modified');
+    const archiveRequest = request('galicia/2026-06/graph.tar');
+    assert.deepEqual(route.handler(archiveRequest), {
+        status: 200,
+        root,
+        filename: 'galicia/2026-06/graph.tar'
+    });
+    assert.equal(archiveRequest.headers.ETag, '"graph-etag"');
+    assert.equal(roots.length, 6);
+    assert.equal(readPaths.length, 3);
 });
 
 test('graph hook rejects traversal and unsupported files', () => {
