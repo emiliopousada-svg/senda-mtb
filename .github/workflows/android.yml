@@ -61,6 +61,7 @@ jobs:
       - name: Prepare Capacitor Android project
         env:
           MTB_GRAPH_SERVER: ${{ vars.MTB_GRAPH_SERVER }}
+          MTB_POI_OVERPASS_URL: ${{ vars.MTB_POI_OVERPASS_URL }}
         run: npm run build
       - name: Restore Android signing key
         env:

@@ -133,7 +133,7 @@ function statsAnalyzeRoute(route) {
             massKg: riderWeightKg + STATS_BIKE_AND_EQUIPMENT_MASS_KG
         } : null
     });
-    const analysis = elevationCorrection && route.indoor !== true
+    const analysis = elevationCorrection
         ? {
             ...rawAnalysis,
             ascentM: elevationCorrection.ascentM,

@@ -51,7 +51,6 @@ const SHELL_URLS = [
   'app/activity-icons/road.png',
   'app/activity-icons/horse.png',
   'app/activity-icons/running.png',
-  'app/activity-icons/indoor.png',
   'lib/native-app.js',
   'lib/native-gps-diagnostic.js',
   'app/core.bundle.js',

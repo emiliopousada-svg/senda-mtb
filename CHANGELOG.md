@@ -7,15 +7,28 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
-## [0.2.135] - 2026-12-15
+## [0.2.136] - 2026-12-15
+
+### Añadido
+- Descarga de puntos de interés de OpenStreetMap para mapas offline mediante un proxy Overpass con límites regionales.
 
 ### Mejorado
-- Los entrenamientos indoor guardan borradores locales periódicamente y permiten recuperarlos en pausa, guardarlos como parciales o descartarlos.
-- La pantalla indoor intenta mantener el dispositivo activo durante la sesión y protege las salidas con guardado y cierre del equipo.
+- Recuperación de grabaciones GPS interrumpidas y tratamiento coherente de tiempo y datos de sensores.
+- Compatibilidad con datos locales históricos sin trazado GPS.
+- Límites de consultas a servicios externos compartidos de forma atómica entre los runtimes de PocketBase.
 
 ### Corregido
-- El cierre indoor espera operaciones FTMS en curso, intenta neutralizar la pendiente y desconecta los sensores y el rodillo; los fallos de desconexión se pueden reintentar.
-- La conexión FTMS se cancela de forma segura al salir, y la recuperación conserva la referencia y el desnivel de una ruta GPX que ya no esté disponible.
+- Las muestras BLE y los puntos GPS ya no duplican el tiempo de zonas ni el trabajo de potencia.
+- Los máximos de potencia conservan las lecturas válidas aunque coincidan con cobertura GPS.
+- La duración de las muestras de sensores no supera su intervalo real cuando el tiempo almacenado está redondeado.
+- La ficha de ruta muestra la velocidad media calculada a partir de distancia y tiempo, no la media parcial del sensor.
+- Los borradores locales sin trazado GPS se conservan hasta que el usuario confirme su eliminación.
+- Las consultas Overpass con cuerpo malformado o sintaxis incompleta se rechazan antes de contactar al servicio.
+
+### Validación
+- `npm test`: 1.189 pruebas aprobadas; `npm run build`, `npm run test:browser` y `npm audit --audit-level=high` completados correctamente.
+
+## [0.2.135] - 2026-12-15
 
 ### Validación
 - `npm test`: 1.281 pruebas aprobadas; `npm run prepare-web` y `npm run test:browser` completados correctamente.
@@ -23,9 +36,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 - Workflow `senda-mtb checks`: compilación web, smoke test offline y APK debug completados. Las pruebas instrumentadas no se ejecutaron por un fallo del emulador de GitHub Actions al desactivar animaciones (`settings...Broken pipe`, `adb exit 224`); no se atribuyó a una prueba concreta de la app.
 
 ## [0.2.134] - 2026-12-14
-
-### Añadido
-- Integra Virtual Indoor con conexión de sensores BLE, entrenamientos en rutas GPX, grabación de sesiones y estadísticas propias.
 
 ### Mejorado
 - La descarga regional de mapas intenta instalar también el grafo de routing aunque la descarga de teselas sea parcial, salvo cancelación manual.
@@ -126,7 +136,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Mejorado
 - Planificador offline: en rutas punto a punto, el punto marcado en el mapa define el rumbo y la distancia objetivo se calcula desde la posición GPS de salida.
 - Rutas circulares: fija la salida y llegada en la misma ubicación y compara variantes para reducir tramos repetidos.
-- GPS en segundo plano: recupera fallos al iniciar o mantener el watcher y conserva el modo de navegación al seguir una ruta durante actividades indoor.
 - Perfil: espera a que se cargue el dominio del garaje antes de abrirlo.
 - Grabación: informa de los fallos al limpiar el borrador después de guardar una actividad.
 
@@ -305,7 +314,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.110] - 2026-12-05
 
 ### Corregido
-* **Estadísticas indoor:** utiliza las muestras de sensores con tiempos válidos para promedios, máximos y zonas.
 * **Zonas y calorías:** mantiene separadas las zonas medidas y estimadas y usa el trabajo mecánico fiable para calorías.
 * **Sensores BLE:** expira pulso y potencia después de cinco segundos sin lecturas nuevas.
 * **GPX/TCX:** preserva pulso, cadencia y potencia; rechaza coordenadas y altitudes fuera de rango.
@@ -332,7 +340,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Zonas de potencia:** muestra por separado las zonas medidas y estimadas, sin sumar ambas fuentes.
 
 ### Corregido
-* **Estadísticas indoor:** analiza las muestras de sensores para métricas, zonas y trabajo mecánico.
 * **Garaje:** amplía el límite de snapshots a 10 MB y migra las colecciones ya existentes.
 * **Identificadores:** usa aleatoriedad criptográfica en IDs de cliente y reservas de sincronización.
 
@@ -416,7 +423,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Garaje:** varias bicicletas y mantenimiento sincronizado por cuenta, con detección de conflictos y avisos locales en Android.
 
 ### Mejorado
-* **Grabación:** avisa al finalizar actividades por debajo de dos minutos en movimiento o de la distancia mínima de su modalidad (500 m para MTB y carretera, 200 m para caballo y 100 m para senderismo y carrera). Indoor solo requiere tiempo. Permite guardar igualmente, descartar o continuar la grabación.
 * **Privacidad y seguridad:** separa los kilómetros y rutas por cuenta y detecta cambios concurrentes en el garaje. Una actividad que deja de ser corta requiere confirmación adicional antes de descartarla.
 
 ### Despliegue
@@ -535,10 +541,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Mejorado
 * **Perfil y estadísticas:** tarjetas de métricas más compactas, medallero destacado e indicadores del mapa con iconos SVG.
 * **Panel del mapa:** pulsaciones y cadencia a ambos lados de la velocidad media; siguen visibles aunque el sensor no esté activo.
-* **Entrenos virtuales:** las tarjetas de resumen ya no muestran desnivel.
 
 ### Corregido
-* **Entrenos virtuales:** los filtros ocultos de actividad y usuario ya no pueden ocultar entrenos.
 * **GPX:** el archivo se comparte como adjunto nativo y se informa al usuario al iniciar la exportación.
 * **Dependencias:** actualiza `tar` transitivo de Capacitor CLI para resolver una vulnerabilidad alta detectada por `npm audit`.
 
@@ -547,12 +551,10 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ### Mejorado
 * **Perfil:** medallas conseguidas justo debajo de las métricas históricas.
 * **Estadísticas:** encabezado y controles más elevados para aprovechar mejor la imagen de fondo.
-* **Entrenos virtuales:** ficha limitada a distancia, tiempo, velocidad, pulsaciones, cadencia y potencia; gráfico de distancia y velocidad, sin filtros de tipo o usuario ni acción para seguir ruta.
 
 ## [0.2.89] - 2026-12-01
 
 ### Añadido
-* **Rutas:** pestaña independiente para entrenos virtuales de rodillo.
 * **Publicación comunitaria:** dificultad obligatoria y búsqueda mejorada de rutas.
 
 ### Mejorado
@@ -635,14 +637,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.78] - 2026-11-29
 
 ### Mejorado
-* **Selector de actividad:** usa las ilustraciones originales proporcionadas para MTB, senderismo, carretera, caballo, correr e indoor, también disponibles sin conexión.
 
 ---
 
 ## [0.2.77] - 2026-11-29
 
 ### Añadido
-* **Selector de actividad:** Indoor / rodillo como opción junto a las actividades; ilustraciones centradas y diferenciadas por color.
 
 ### Mejorado
 * **Panel del mapa:** los indicadores de pulsaciones y cadencia vuelven a mostrarse tras actualizar las preferencias y siguen siendo configurables.
@@ -653,11 +653,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 ## [0.2.76] - 2026-11-29
 
 ### Añadido
-* **Grabación indoor / rodillo:** registra distancia con el sensor de rueda y la circunferencia configurada, guarda actividades sin track GPS y permite recuperar borradores indoor.
 
 ### Mejorado
-* **Grabación indoor:** la pausa automática responde al movimiento de la rueda; la velocidad media usa la distancia registrada y el tiempo en movimiento.
-* **Rutas indoor:** se identifican como actividades sin mapa ni perfil de desnivel y se sincronizan sin incluirlas en rankings de grupo.
 
 ---
 
@@ -750,7 +747,6 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 * **Estadísticas:** se elimina la comparación de rutas de la sección Evolución.
 
 ### Eliminado
-* **Entreno virtual:** se retira esta actividad y la grabación basada únicamente en sensores Bluetooth.
 
 ## [0.2.57] - 2026-11-26
 

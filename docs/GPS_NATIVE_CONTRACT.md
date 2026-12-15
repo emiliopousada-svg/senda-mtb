@@ -1,13 +1,13 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado:** las mejoras de almacenamiento y ciclo de vida están en `fix/native-location-store-singleton`; pendientes de pruebas instrumentadas en un dispositivo Android online.
+**Estado:** integración operativa en la versión 0.2.135; pendientes pruebas físicas en un dispositivo Android online.
 
 ## 1. Objetivo y límites
 
 En Android, trasladar al servicio Kotlin la propiedad del proveedor de ubicación y la conservación temporal de sus eventos, manteniendo en JavaScript la lógica deportiva y de rutas que ejecuta `onPos()`.
 
-La integración nativa se utiliza para grabación y seguimiento outdoor en Android. La lógica de puntos, filtros y métricas continúa en JavaScript. Web/PWA e indoor mantienen sus flujos existentes; no se ha retirado el proveedor legado de esos escenarios.
+La integración nativa se utiliza para grabación y seguimiento outdoor en Android. La lógica de puntos, filtros y métricas continúa en JavaScript. Web/PWA mantiene su flujo existente y el proveedor legado sigue disponible para ese escenario.
 
 ## 2. Componentes
 
@@ -125,7 +125,7 @@ Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`
 
 Las transiciones JS que pausan, detienen o descartan la sesión liberan `pauseTransition` en `finally`, incluso si falla el drenaje o una llamada al plugin. Los llamadores del ciclo de vida también pueden cerrar explícitamente la transición si falla una operación anterior a `pause()`.
 
-La grabación outdoor Android usa el servicio nativo. `prepareAppExit()` y los escenarios web/PWA e indoor conservan sus flujos existentes.
+La grabación outdoor Android usa el servicio nativo. `prepareAppExit()` y el escenario web/PWA conservan sus flujos existentes.
 
 ## 6. Compatibilidad con el procesamiento actual
 
@@ -161,9 +161,10 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 
 ## 8. Estrategia de validación
 
-**Validación automatizada y CI de la versión `0.2.127`:**
-- La CI Android finalizó correctamente y publicó los artefactos APK y AAB firmados.
-- Las pruebas automatizadas JS y Android instrumentadas pasaron en CI.
+**Validación automatizada y CI de la versión `0.2.135`:**
+- La CI de release compiló el APK/AAB firmado y publicó los artefactos.
+- La suite JS pasó con 1.173 pruebas; el build web, el smoke offline y el APK debug también terminaron correctamente.
+- La prueba instrumentada de `main` no llegó a ejecutarse porque el emulador de GitHub Actions falló al desactivar animaciones (`Broken pipe`, `adb exit 224`).
 - El resultado no certifica continuidad bajo Doze, ahorro de batería ni las políticas específicas de cada fabricante.
 
 **Validación todavía pendiente en dispositivos físicos:**
@@ -184,13 +185,13 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 - Validación de APK debug y revisión de permisos release.
 - Aprobación explícita antes de retirar el proveedor legado de los escenarios que aún lo utilizan.
 
-**Resultado actual:** GPS nativo integrado para Android outdoor, con cola SQLite, puente secuencial y checkpoint en el borrador. La lógica deportiva permanece en JavaScript y el proveedor legado sigue presente para web/PWA e indoor.
+**Resultado actual:** GPS nativo integrado para Android outdoor, con cola SQLite, puente secuencial y checkpoint en el borrador. La lógica deportiva permanece en JavaScript y el proveedor legado sigue presente para web/PWA.
 
 ## 11. Integración de GPS nativo y robustez de grabación — 11 de diciembre de 2026
 
-La versión `0.2.127` en `main` incorpora la integración entre `SendaLocation` y la grabación habitual:
+La versión `0.2.135` en `main` incorpora la integración entre `SendaLocation` y la grabación habitual:
 
-- En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA, indoor y los estados Android que no pertenecen a la grabación outdoor.
+- En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA y los estados Android que no pertenecen a la grabación outdoor.
 - El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.
 - El borrador IndexedDB guarda `nativeGpsSessionId` y `nativeGpsLastSequence`. Los eventos se procesan secuencialmente; al completar cada lote, se persiste un checkpoint y solo después se confirman juntos en SQLite. Si la escritura del borrador falla, el lote permanece pendiente.
 - El formato 4 del borrador añade puntos en fragmentos append-only de hasta 500 puntos, sin reescribir el fragmento parcial en cada fix. Los formatos 2 y 3 siguen siendo recuperables.
@@ -208,7 +209,7 @@ La versión `0.2.127` en `main` incorpora la integración entre `SendaLocation` 
 
 - Validar en un teléfono físico los escenarios de pantalla apagada, Doze, pérdida de señal y recuperación durante periodos prolongados.
 - Comprobar la continuidad después de destrucción del proceso y las restricciones de batería específicas del fabricante.
-- No se ha eliminado el proveedor anterior; la integración de `main` conserva los escenarios web/PWA e indoor.
+- No se ha eliminado el proveedor anterior; la integración de `main` conserva el escenario web/PWA.
 
 ## 12. Interrupciones y contabilidad de tiempo en rutas largas
 

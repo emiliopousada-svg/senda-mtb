@@ -21,6 +21,8 @@ function loadHook({
             route = { method, path: routePath, handler };
         },
         __hooks: 'hooks',
+        $app: {},
+        $security: { randomString: () => '0123456789abcdef0123456789abcdef' },
         require() {
             return { isNavigationRequestAllowed: () => navigationAllowed };
         },

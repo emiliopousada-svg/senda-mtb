@@ -26,6 +26,8 @@ function loadElevationHook({ valhallaUrl = 'http://valhalla:8002', heights } = {
             };
         },
         __hooks: 'hooks',
+        $app: {},
+        $security: { randomString: () => '0123456789abcdef0123456789abcdef' },
         require(name) {
             assert.equal(name, 'hooks/navigation-rate-limit.js');
             return { isNavigationRequestAllowed: () => true };

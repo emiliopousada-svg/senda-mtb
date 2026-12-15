@@ -40,6 +40,13 @@ function loadRouteTabHelper(isLoggedIn) {
     return context.routeBelongsInRoutesTab;
 }
 
+test('legacy indoor rides remain visible in completed routes', () => {
+    const belongsInTab = loadRouteTabHelper(false);
+
+    assert.equal(belongsInTab({ kind: 'recorded', indoor: true }, 'done'), true);
+    assert.equal(belongsInTab({ kind: 'recorded', indoor: true }, 'pending'), false);
+});
+
 test('shared account gate allows signed-in users and redirects anonymous users', () => {
     const authenticated = loadRequireSignedIn(true);
     assert.equal(authenticated.requireSignedIn('restricted'), true);

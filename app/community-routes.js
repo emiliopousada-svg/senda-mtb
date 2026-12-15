@@ -584,12 +584,9 @@ function openCommunityDetail(record, lines, options = {}) {
 
     const mapContainer = $('community-detail-map');
     const mapEmpty = $('community-detail-map-empty');
-    const activityChart = $('community-detail-activity');
     const hasTrack = Array.isArray(lines) && lines.length > 0;
-    const indoor = record && record.indoor === true;
-    mapContainer.hidden = !hasTrack || indoor;
-    if (mapEmpty) mapEmpty.hidden = hasTrack || indoor;
-    activityChart.hidden = !indoor;
+    mapContainer.hidden = !hasTrack;
+    if (mapEmpty) mapEmpty.hidden = hasTrack;
     if (!hasTrack) {
         if (communityPreviewRouteLayer) {
             communityPreviewMap.removeLayer(communityPreviewRouteLayer);
@@ -616,17 +613,7 @@ function openCommunityDetail(record, lines, options = {}) {
         : movingTimeSec > 0 && Number(record.distanceKm) > 0
             ? Number(record.distanceKm) / movingTimeSec * 3600
             : null;
-    const measuredHeartRate = sensorAverage('heartRateBpm', 1, 250);
-    const measuredCadence = sensorAverage('cadenceRpm', 1, 250);
-    const measuredPower = sensorAverage('powerWatts', 0, 2500);
-    const values = [...(options.values || (indoor ? [
-        ['Distancia', Number(record.distanceKm) > 0 ? `${Number(record.distanceKm).toFixed(1)} km` : 'No disponible'],
-        ['Tiempo', movingTimeSec > 0 ? fmtDur(movingTimeSec) : 'No disponible'],
-        ['Velocidad media', Number.isFinite(averageSpeed) ? `${averageSpeed.toFixed(1)} km/h` : 'No disponible'],
-        ['Pulso medio', Number.isFinite(measuredHeartRate) ? `${Math.round(measuredHeartRate)} bpm` : 'No disponible'],
-        ['Cadencia media', Number.isFinite(measuredCadence) ? `${Math.round(measuredCadence)} rpm` : 'No disponible'],
-        ['Potencia media', Number.isFinite(measuredPower) ? `${Math.round(measuredPower)} W` : 'No disponible']
-    ] : [
+    const values = [...(options.values || [
         ['Autor', record.createdBy || 'Ciclista'],
         ['Distancia', `${(Number(record.distanceKm) || 0).toFixed(1)} km`],
         ['Desnivel', Number(record.elevationGain) > 0 ? `+${Math.round(Number(record.elevationGain))} m` : 'No disponible'],
@@ -636,9 +623,9 @@ function openCommunityDetail(record, lines, options = {}) {
         ['Comunidad autónoma', communityAutonomousCommunity(record.province) || 'No disponible'],
         ['Localidad', record.locality || 'No disponible'],
         ['Dificultad', COMMUNITY_DIFFICULTIES[record.difficulty] || 'Sin especificar']
-    ]))];
-    if (!indoor && record.description) values.push(['Descripción', record.description]);
-    if (!indoor && pois.length) values.push(['Fotos y POI', String(pois.length)]);
+    ])];
+    if (record.description) values.push(['Descripción', record.description]);
+    if (pois.length) values.push(['Fotos y POI', String(pois.length)]);
     const stats = $('community-detail-stats');
     stats.replaceChildren();
     values.forEach(([label, value]) => {
@@ -652,8 +639,7 @@ function openCommunityDetail(record, lines, options = {}) {
         stats.append(item);
     });
     renderCommunityElevationProfile(communityElevationLines(record, lines), record);
-    renderCommunityActivityChart(record && record.sensorSamples, indoor, record.distanceKm, movingTimeSec);
-    renderCommunityHeartRateZones(indoor ? null : options.heartRateZones || null);
+    renderCommunityHeartRateZones(options.heartRateZones || null);
     const showCommunityTools = Boolean(communityDetailRecord);
     $('community-social').hidden = !showCommunityTools;
     $('community-segments-section').hidden = !showCommunityTools;
@@ -781,15 +767,6 @@ function renderCommunityElevationProfile(lines, record = null) {
     const area = $('community-detail-elevation-area');
     const profileLine = $('community-detail-elevation-line');
     const summary = $('community-detail-elevation-summary');
-    if (record && record.indoor === true) {
-        section.hidden = true;
-        empty.hidden = true;
-        chart.setAttribute('hidden', '');
-        area.setAttribute('d', '');
-        profileLine.setAttribute('d', '');
-        summary.textContent = '';
-        return;
-    }
     const profile = CommunityRouteGeometry.elevationProfile(lines, { bridgeMissingElevation: true });
 
     section.hidden = false;
@@ -880,96 +857,6 @@ function renderCommunityHeartRateZones(data) {
         row.append(title, range, duration, progress);
         list.appendChild(row);
     });
-}
-
-function renderCommunityActivityChart(samples, indoor, distanceKm, movingTimeSec) {
-    const section = $('community-detail-activity');
-    const empty = $('community-detail-activity-empty');
-    const chart = $('community-detail-activity-chart');
-    const distanceLine = $('community-detail-distance-line');
-    const speedLine = $('community-detail-speed-line');
-    const summary = $('community-detail-activity-summary');
-    section.hidden = !indoor;
-    empty.hidden = true;
-    chart.setAttribute('hidden', '');
-    distanceLine.setAttribute('d', '');
-    speedLine.setAttribute('d', '');
-    summary.textContent = '';
-    if (!indoor) return;
-
-    let values = (Array.isArray(samples) ? samples : [])
-        .filter(sample => sample && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0
-            && Number.isFinite(sample.speedKmh) && sample.speedKmh >= 0 && sample.speedKmh <= 100)
-        .slice()
-        .sort((left, right) => left.elapsedSec - right.elapsedSec);
-    let distanceSamples = [];
-    let integratedDistance = 0;
-    if (values.length >= 2) {
-        distanceSamples = [{ elapsedSec: values[0].elapsedSec, distanceKm: 0 }];
-        for (let index = 1; index < values.length; index++) {
-            const previous = values[index - 1];
-            const current = values[index];
-            const elapsed = current.elapsedSec - previous.elapsedSec;
-            if (elapsed > 0 && elapsed <= 30) {
-                integratedDistance += ((previous.speedKmh + current.speedKmh) / 2) * elapsed / 3600;
-            }
-            distanceSamples.push({ elapsedSec: current.elapsedSec, distanceKm: integratedDistance });
-        }
-    }
-    let estimatedSpeed = false;
-    if (integratedDistance <= 0) {
-        const recordedDistance = Number(distanceKm);
-        const duration = Number(movingTimeSec);
-        if (!Number.isFinite(recordedDistance) || recordedDistance <= 0
-            || !Number.isFinite(duration) || duration <= 0) {
-            empty.textContent = 'No hay datos suficientes de distancia y tiempo para mostrar el gráfico.';
-            empty.hidden = false;
-            return;
-        }
-        const averageSpeed = recordedDistance / duration * 3600;
-        values = [
-            { elapsedSec: 0, speedKmh: averageSpeed },
-            { elapsedSec: duration, speedKmh: averageSpeed }
-        ];
-        distanceSamples = [
-            { elapsedSec: 0, distanceKm: 0 },
-            { elapsedSec: duration, distanceKm: recordedDistance }
-        ];
-        integratedDistance = recordedDistance;
-        estimatedSpeed = true;
-    }
-    const minTime = values[0].elapsedSec;
-    const maxTime = values[values.length - 1].elapsedSec;
-    const timeRange = Math.max(maxTime - minTime, 1);
-    const recordedDistance = Number(distanceKm);
-    const distanceScale = Number.isFinite(recordedDistance) && recordedDistance > 0
-        ? recordedDistance / integratedDistance
-        : 1;
-    const totalDistance = Number.isFinite(recordedDistance) && recordedDistance > 0
-        ? recordedDistance
-        : integratedDistance;
-    const maxSpeed = Math.max(...values.map(sample => sample.speedKmh), 1);
-    const format = (number, digits) => new Intl.NumberFormat('es-ES', {
-        minimumFractionDigits: digits,
-        maximumFractionDigits: digits
-    }).format(number);
-    const speedAverage = values.reduce((sum, sample) => sum + sample.speedKmh, 0) / values.length;
-    summary.textContent = estimatedSpeed
-        ? `${format(totalDistance, 1)} km · Velocidad media estimada ${format(speedAverage, 1)} km/h`
-        : `${format(totalDistance, 1)} km · Media ${format(speedAverage, 1)} km/h · Máx. ${format(maxSpeed, 1)} km/h`;
-    const xFor = elapsedSec => 8 + (elapsedSec - minTime) / timeRange * 344;
-    const linePath = (samples, valueFor, range) => samples.map((sample, index) => {
-        const x = xFor(sample.elapsedSec);
-        const y = 86 - valueFor(sample) / range * 70;
-        return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ');
-    distanceLine.setAttribute('d', linePath(
-        distanceSamples,
-        sample => sample.distanceKm * distanceScale,
-        totalDistance
-    ));
-    speedLine.setAttribute('d', linePath(values, sample => sample.speedKmh, maxSpeed));
-    chart.removeAttribute('hidden');
 }
 
 function communityElevationLines(record, lines) {

@@ -2,14 +2,14 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión funcional:** 15 de diciembre de 2026 · aplicación `0.2.135`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---
 
 ## 1. Visión y Pilares
 
-senda-mtb es una aplicación multiplataforma (Web/PWA y Android nativo vía Capacitor) orientada exclusivamente al ciclismo de montaña (MTB). Diseñada con enfoque *local-first*, garantiza máxima fiabilidad en la navegación y registro de datos en entornos sin cobertura móvil.
+senda-mtb es una aplicación Web/PWA con versión nativa Android vía Capacitor, orientada exclusivamente al ciclismo de montaña (MTB). Diseñada con enfoque *local-first*, garantiza máxima fiabilidad en la navegación y registro de datos en entornos sin cobertura móvil.
 
 El producto se estructura en tres pilares esenciales:
 1. **PEDALEAR:** Planificación, cartografía global, seguimiento de rutas, registro GPS resiliente y seguridad mediante Guardian Mode.

@@ -4,6 +4,7 @@
 //   MTB_APP_ENV       production (por defecto) | staging | development
 //   MTB_CLOUD_SERVER  servidor PocketBase alternativo (obligatorio en staging)
 //   MTB_GRAPH_SERVER  servidor de grafos alternativo (opcional; por defecto usa MTB_CLOUD_SERVER)
+//   MTB_POI_OVERPASS_URL  endpoint HTTPS de Overpass para POI offline (opcional)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -50,6 +51,10 @@ function resolveBuildEnvironment(env = process.env, configText) {
     const graphServerOverride = rawGraphServer
         ? validateServer(rawGraphServer, settings.allowLocalHttpServer, 'MTB_GRAPH_SERVER')
         : '';
+    const rawPoiOverpassUrl = String(env.MTB_POI_OVERPASS_URL || '').trim();
+    const poiOverpassUrl = rawPoiOverpassUrl
+        ? validateServer(rawPoiOverpassUrl, false, 'MTB_POI_OVERPASS_URL')
+        : 'https://mtbpro.ddns.net/api/mtb/overpass/interpreter';
     if (name === 'staging' && serverOverride) {
         const host = new URL(serverOverride).hostname.replace(/\.+$/, '');
         const productionHost = new URL(environments.production.cloudServer).hostname.replace(/\.+$/, '');
@@ -78,22 +83,26 @@ function resolveBuildEnvironment(env = process.env, configText) {
         cloudServer,
         graphServerOverride,
         graphServer: graphServerOverride || settings.graphServer || cloudServer,
+        poiOverpassUrl,
         label: settings.label
     };
 }
 
-function applyBuildEnvironment(configText, { name, serverOverride, graphServerOverride = '' }) {
+function applyBuildEnvironment(configText, { name, serverOverride, graphServerOverride = '', poiOverpassUrl = '' }) {
     const envLine = /const APP_ENV = '[^']*';/;
     const serverLine = /const APP_CLOUD_SERVER_OVERRIDE = '[^']*';/;
     const graphServerLine = /const APP_GRAPH_SERVER_OVERRIDE = '[^']*';/;
+    const poiOverpassLine = /const APP_POI_OVERPASS_URL = '[^']*';/;
     if (!envLine.test(configText)) throw new Error('No se pudo encontrar APP_ENV en app/config.js');
     if (!serverLine.test(configText)) throw new Error('No se pudo encontrar APP_CLOUD_SERVER_OVERRIDE en app/config.js');
     if (!graphServerLine.test(configText)) throw new Error('No se pudo encontrar APP_GRAPH_SERVER_OVERRIDE en app/config.js');
+    if (!poiOverpassLine.test(configText)) throw new Error('No se pudo encontrar APP_POI_OVERPASS_URL en app/config.js');
     // Funciones de reemplazo: así `$&`, `$$`… de la URL se copian literalmente.
     return configText
         .replace(envLine, () => `const APP_ENV = '${name}';`)
         .replace(serverLine, () => `const APP_CLOUD_SERVER_OVERRIDE = '${serverOverride}';`)
-        .replace(graphServerLine, () => `const APP_GRAPH_SERVER_OVERRIDE = '${graphServerOverride}';`);
+        .replace(graphServerLine, () => `const APP_GRAPH_SERVER_OVERRIDE = '${graphServerOverride}';`)
+        .replace(poiOverpassLine, () => `const APP_POI_OVERPASS_URL = '${poiOverpassUrl}';`);
 }
 
 function applyServiceWorkerServers(serviceWorkerText, { cloudServer, graphServer }) {

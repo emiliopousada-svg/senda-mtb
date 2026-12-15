@@ -38,6 +38,8 @@ function loadNavigationHook({
             route = { method, path: routePath, handler };
         },
         __hooks: 'hooks',
+        $app: {},
+        $security: { randomString: () => '0123456789abcdef0123456789abcdef' },
         require(name) {
             if (name === 'hooks/navigation-utils.js') return navigationUtils;
             if (name === 'hooks/geo_distance_utils.js') {

@@ -155,20 +155,89 @@
         const heartRateMax = finiteNumber(options.heartRateMax);
         const ftpWatts = finiteNumber(options.ftpWatts);
         const sourcePoints = Array.isArray(route.points) ? route.points : [];
-        const indoorSensorSamples = route.indoor === true && Array.isArray(route.sensorSamples)
+        const sensorSamples = Array.isArray(route.sensorSamples)
             ? route.sensorSamples
             : [];
         const sensorTimeStats = route.timeStats && ['movingMs', 'stoppedMs', 'unknownMs'].every(key =>
             Number.isFinite(route.timeStats[key]) && route.timeStats[key] >= 0) ? route.timeStats : null;
         const recordedSensorDurationSec = finiteNumber(route.movingTimeSec);
+        const routeStartTime = route.startedAt == null ? NaN : new Date(route.startedAt).getTime();
+        const routeEndTime = route.endedAt == null ? NaN : new Date(route.endedAt).getTime();
+        const endedSensorDurationSec = Number.isFinite(routeStartTime) && Number.isFinite(routeEndTime)
+            && routeEndTime >= routeStartTime
+            ? (routeEndTime - routeStartTime) / 1000 : null;
         const sensorDurationSec = sensorTimeStats
-            ? sensorTimeStats.movingMs / 1000
-            : recordedSensorDurationSec !== null && recordedSensorDurationSec >= 0
-                ? recordedSensorDurationSec
-                : null;
+            ? (sensorTimeStats.movingMs + sensorTimeStats.stoppedMs + sensorTimeStats.unknownMs) / 1000
+            : endedSensorDurationSec !== null
+                ? endedSensorDurationSec
+                : recordedSensorDurationSec !== null && recordedSensorDurationSec >= 0
+                    ? recordedSensorDurationSec
+                    : null;
         const hasValidSensorTime = sample => sample && typeof sample === 'object'
             && Number.isFinite(sample.elapsedSec) && sample.elapsedSec >= 0
+            && (sample.timestampMs === undefined
+                || (Number.isSafeInteger(sample.timestampMs) && sample.timestampMs >= 0))
             && (sensorDurationSec === null || sample.elapsedSec <= sensorDurationSec);
+        const mergeIntervals = intervals => {
+            const sorted = intervals.slice().sort((left, right) =>
+                left.start - right.start || left.end - right.end);
+            const merged = [];
+            sorted.forEach(interval => {
+                const previous = merged[merged.length - 1];
+                if (previous && interval.start <= previous.end) {
+                    previous.end = Math.max(previous.end, interval.end);
+                } else {
+                    merged.push({ start: interval.start, end: interval.end });
+                }
+            });
+            return merged;
+        };
+        const isTimestampCovered = (intervals, timestamp) => {
+            let low = 0;
+            let high = intervals.length;
+            while (low < high) {
+                const middle = Math.floor((low + high) / 2);
+                if (intervals[middle].end < timestamp) low = middle + 1;
+                else high = middle;
+            }
+            const interval = intervals[low];
+            return !!interval && interval.start <= timestamp && interval.end >= timestamp;
+        };
+        const uncoveredSensorSlices = (intervals, previousSample, sample, deltaSeconds) => {
+            const startMs = previousSample && previousSample.timestampMs;
+            const endMs = sample.timestampMs;
+            if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) {
+                return intervals.length ? [] : [{
+                    startFraction: 0,
+                    endFraction: 1,
+                    durationSeconds: deltaSeconds
+                }];
+            }
+
+            const gaps = [];
+            let cursor = startMs;
+            let low = 0;
+            let high = intervals.length;
+            while (low < high) {
+                const middle = Math.floor((low + high) / 2);
+                if (intervals[middle].end <= startMs) low = middle + 1;
+                else high = middle;
+            }
+            for (let index = low; index < intervals.length && intervals[index].start < endMs; index++) {
+                const interval = intervals[index];
+                if (interval.start > cursor) gaps.push({ start: cursor, end: interval.start });
+                cursor = Math.max(cursor, interval.end);
+            }
+            if (cursor < endMs) gaps.push({ start: cursor, end: endMs });
+
+            const rangeMs = endMs - startMs;
+            const durationMs = Math.min(deltaSeconds * 1000, rangeMs);
+            return gaps.map(gap => ({
+                startFraction: (gap.start - startMs) / rangeMs,
+                endFraction: (gap.end - startMs) / rangeMs,
+                durationSeconds: durationMs * (gap.end - gap.start) / rangeMs / 1000
+            }));
+        };
         const validSensorValue = (sample, key, min, max) => {
             const value = sample && typeof sample === 'object' ? finiteNumber(sample[key]) : null;
             return value !== null && value >= min && value <= max ? value : null;
@@ -179,20 +248,22 @@
         const hasMeasuredPowerSamples = sourcePoints.some(point => {
             const value = Array.isArray(point) ? finiteNumber(point[8]) : null;
             return value !== null && value >= 0 && value <= 3000;
-        }) || indoorSensorSamples.some(sample => hasValidSensorTime(sample)
+        }) || sensorSamples.some(sample => hasValidSensorTime(sample)
             && validSensorValue(sample, 'powerWatts', 0, 3000) !== null);
         const hasMeasuredHeartRateSamples = sourcePoints.some(point => {
             const value = Array.isArray(point) ? finiteNumber(point[4]) : null;
             return value !== null && value > 0 && value <= 250;
-        }) || indoorSensorSamples.some(sample => hasValidSensorTime(sample)
+        }) || sensorSamples.some(sample => hasValidSensorTime(sample)
             && validSensorValue(sample, 'heartRateBpm', 1, 250) !== null);
         const profile = [];
         const mapSegments = [];
-        const hrValues = [], cadenceValues = [], powerValues = [], speedValues = [];
+        const hrValues = [], cadenceValues = [], powerValues = [], powerMaxValues = [], speedValues = [];
         const zoneSeconds = Array(hrZones.length).fill(0);
         const estimatedHrZoneSeconds = Array(hrZones.length).fill(0);
         const powerZoneSeconds = Array(powerZones.length).fill(0);
         const estimatedPowerZoneSeconds = Array(powerZones.length).fill(0);
+        const pointHeartRateIntervals = [];
+        const pointPowerIntervals = [];
         const gradeDistributionKm = { steepDownhill: 0, downhill: 0, flat: 0, climb: 0, steepClimb: 0 };
         let distanceM = 0;
         let climbAscentM = 0, vamAscentM = 0, estimatedMovingTimeSec = 0;
@@ -316,7 +387,10 @@
             if (speed !== null && speed >= 0 && speed <= config.maxRecordedSpeedKmh) speedValues.push(speed);
             if (heartRate !== null && heartRate > 0 && heartRate <= 250) hrValues.push(heartRate);
             if (cadence !== null && cadence > 0 && cadence <= 250) cadenceValues.push(cadence);
-            if (power !== null && power >= 0 && power <= 3000) powerValues.push(power);
+            if (power !== null && power >= 0 && power <= 3000) {
+                powerValues.push(power);
+                powerMaxValues.push(power);
+            }
 
             if (startsSegment || !currentMapSegment) {
                 currentMapSegment = [];
@@ -374,6 +448,7 @@
                 if (previousHr !== null && heartRate !== null
                     && previousHr > 0 && previousHr <= 250
                     && heartRate > 0 && heartRate <= 250) {
+                    pointHeartRateIntervals.push({ start: previous.time, end: time });
                     const midpoint = (previousHr + heartRate) / 2;
                     zoneMeasuredSeconds += deltaSeconds;
                     if (heartRateMax !== null && heartRateMax > 0) {
@@ -387,6 +462,7 @@
                 const previousPower = finiteNumber(previous.point[8]);
                 if (previousPower !== null && previousPower >= 0 && previousPower <= 3000
                     && power !== null && power >= 0 && power <= 3000) {
+                    pointPowerIntervals.push({ start: previous.time, end: time });
                     powerZoneMeasuredSeconds += deltaSeconds;
                     if (rawSpeedMps !== null && rawSpeedMps >= 0.5) {
                         measuredPowerMovingSeconds += deltaSeconds;
@@ -465,9 +541,11 @@
         });
         finishClimb();
 
-        if (indoorSensorSamples.length) {
+        const mergedHeartRateIntervals = mergeIntervals(pointHeartRateIntervals);
+        const mergedPowerIntervals = mergeIntervals(pointPowerIntervals);
+        if (sensorSamples.length) {
             let previousSample = null;
-            indoorSensorSamples.forEach(sample => {
+            sensorSamples.forEach(sample => {
                 if (!hasValidSensorTime(sample)) {
                     previousSample = null;
                     return;
@@ -477,30 +555,46 @@
                 const cadence = validSensorValue(sample, 'cadenceRpm', 1, 250);
                 const speed = validSensorValue(sample, 'speedKmh', 0, config.maxRecordedSpeedKmh);
                 const power = validSensorValue(sample, 'powerWatts', 0, 3000);
-                if (heartRate !== null) hrValues.push(heartRate);
+                const heartRateCoveredAtSample = Number.isSafeInteger(sample.timestampMs)
+                    ? isTimestampCovered(mergedHeartRateIntervals, sample.timestampMs)
+                    : mergedHeartRateIntervals.length > 0;
+                const powerCoveredAtSample = Number.isSafeInteger(sample.timestampMs)
+                    ? isTimestampCovered(mergedPowerIntervals, sample.timestampMs)
+                    : mergedPowerIntervals.length > 0;
+                if (heartRate !== null && !heartRateCoveredAtSample) hrValues.push(heartRate);
                 if (cadence !== null) cadenceValues.push(cadence);
                 if (speed !== null) speedValues.push(speed);
-                if (power !== null) powerValues.push(power);
+                if (power !== null) powerMaxValues.push(power);
+                if (power !== null && !powerCoveredAtSample) powerValues.push(power);
 
                 if (previousSample) {
                     const deltaSeconds = sample.elapsedSec - previousSample.elapsedSec;
                     if (deltaSeconds > 0 && deltaSeconds <= config.maxTimeDeltaSec) {
                         const previousHr = validSensorValue(previousSample, 'heartRateBpm', 1, 250);
+                        const heartRateSlices = uncoveredSensorSlices(
+                            mergedHeartRateIntervals, previousSample, sample, deltaSeconds
+                        );
                         if (previousHr !== null && heartRate !== null) {
-                            const midpoint = (previousHr + heartRate) / 2;
-                            zoneMeasuredSeconds += deltaSeconds;
-                            if (heartRateMax !== null && heartRateMax > 0) {
-                                const zoneIndex = hrZones.findIndex(zone => {
-                                    const min = Number(zone.min), max = Number(zone.max);
-                                    return midpoint / heartRateMax >= min && midpoint / heartRateMax < max;
-                                });
-                                if (zoneIndex >= 0) zoneSeconds[zoneIndex] += deltaSeconds;
-                            }
+                            heartRateSlices.forEach(slice => {
+                                const startHr = previousHr + (heartRate - previousHr) * slice.startFraction;
+                                const endHr = previousHr + (heartRate - previousHr) * slice.endFraction;
+                                const midpoint = (startHr + endHr) / 2;
+                                zoneMeasuredSeconds += slice.durationSeconds;
+                                if (heartRateMax !== null && heartRateMax > 0) {
+                                    const zoneIndex = hrZones.findIndex(zone => {
+                                        const min = Number(zone.min), max = Number(zone.max);
+                                        return midpoint / heartRateMax >= min && midpoint / heartRateMax < max;
+                                    });
+                                    if (zoneIndex >= 0) zoneSeconds[zoneIndex] += slice.durationSeconds;
+                                }
+                            });
                         }
 
                         const previousPower = validSensorValue(previousSample, 'powerWatts', 0, 3000);
+                        const powerSlices = uncoveredSensorSlices(
+                            mergedPowerIntervals, previousSample, sample, deltaSeconds
+                        );
                         if (previousPower !== null && power !== null) {
-                            powerZoneMeasuredSeconds += deltaSeconds;
                             const previousSpeed = validSensorValue(previousSample, 'speedKmh', 0, config.maxRecordedSpeedKmh);
                             const previousCadence = validSensorValue(previousSample, 'cadenceRpm', 1, 250);
                             const currentCadence = validSensorValue(sample, 'cadenceRpm', 1, 250);
@@ -508,26 +602,31 @@
                                 && (previousSpeed + speed) / 2 >= 1.8)
                                 || (previousCadence !== null && currentCadence !== null)
                                 || (previousPower + power) / 2 > 0;
-                            if (isMoving) {
-                                measuredPowerMovingSeconds += deltaSeconds;
-                                measuredPowerWorkKj += ((previousPower + power) / 2) * deltaSeconds / 1000;
-                            }
-                            if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
-                                const fraction = estimateHeartRateFraction((previousPower + power) / 2, ftpWatts);
-                                const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
-                                    const min = Number(zone.min), max = Number(zone.max);
-                                    return fraction >= min && fraction < max;
-                                });
-                                if (zoneIndex >= 0) estimatedHrZoneSeconds[zoneIndex] += deltaSeconds;
-                            }
-                            if (ftpWatts !== null && ftpWatts > 0) {
-                                const midpoint = (previousPower + power) / 2;
-                                const zoneIndex = powerZones.findIndex(zone => {
-                                    const min = Number(zone.min), max = Number(zone.max);
-                                    return midpoint / ftpWatts >= min && midpoint / ftpWatts < max;
-                                });
-                                if (zoneIndex >= 0) powerZoneSeconds[zoneIndex] += deltaSeconds;
-                            }
+                            powerSlices.forEach(slice => {
+                                const startPower = previousPower + (power - previousPower) * slice.startFraction;
+                                const endPower = previousPower + (power - previousPower) * slice.endFraction;
+                                const midpoint = (startPower + endPower) / 2;
+                                powerZoneMeasuredSeconds += slice.durationSeconds;
+                                if (isMoving) {
+                                    measuredPowerMovingSeconds += slice.durationSeconds;
+                                    measuredPowerWorkKj += midpoint * slice.durationSeconds / 1000;
+                                }
+                                if (!hasMeasuredHeartRateSamples && ftpWatts !== null && ftpWatts > 0) {
+                                    const fraction = estimateHeartRateFraction(midpoint, ftpWatts);
+                                    const zoneIndex = fraction === null ? -1 : hrZones.findIndex(zone => {
+                                        const min = Number(zone.min), max = Number(zone.max);
+                                        return fraction >= min && fraction < max;
+                                    });
+                                    if (zoneIndex >= 0) estimatedHrZoneSeconds[zoneIndex] += slice.durationSeconds;
+                                }
+                                if (ftpWatts !== null && ftpWatts > 0) {
+                                    const zoneIndex = powerZones.findIndex(zone => {
+                                        const min = Number(zone.min), max = Number(zone.max);
+                                        return midpoint / ftpWatts >= min && midpoint / ftpWatts < max;
+                                    });
+                                    if (zoneIndex >= 0) powerZoneSeconds[zoneIndex] += slice.durationSeconds;
+                                }
+                            });
                         }
                     }
                 }
@@ -567,9 +666,7 @@
         let stoppedTimeSec = timeStats ? timeStats.stoppedMs / 1000 : 0;
         let unknownTimeSec = timeStats ? timeStats.unknownMs / 1000 : Math.max(0, elapsedTimeSec - movingTimeSec);
         const calculatedDistanceKm = distanceM / 1000;
-        const distanceKm = route.indoor === true
-            ? Math.max(0, storedDistanceKm || 0)
-            : route.kind === 'imported' && storedDistanceKm > 0
+        const distanceKm = route.kind === 'imported' && storedDistanceKm > 0
             ? storedDistanceKm
             : calculatedDistanceKm > 0
                 ? calculatedDistanceKm
@@ -604,7 +701,7 @@
             const value = Array.isArray(point) ? finiteNumber(point[4]) : null;
             return value !== null && value > 0 && value <= 250 ? Math.max(max, value) : max;
         }, -Infinity);
-        const hrMax = indoorSensorSamples.reduce((max, sample) => {
+        const hrMax = sensorSamples.reduce((max, sample) => {
             if (!hasValidSensorTime(sample)) return max;
             const value = validSensorValue(sample, 'heartRateBpm', 1, 250);
             return value !== null ? Math.max(max, value) : max;
@@ -658,7 +755,7 @@
             unknownTimeSec,
             ascentM,
             descentM: elevationTracker.loss,
-            ascentAvailable: route.indoor !== true && (validAltitudeCount >= 2 || recordedAscent !== null),
+            ascentAvailable: validAltitudeCount >= 2 || recordedAscent !== null,
             descentAvailable: validAltitudeCount >= 2,
             averageSpeed,
             maxSpeed: speedValues.length ? maximum(speedValues) : null,
@@ -669,7 +766,7 @@
             maxCadence: cadenceValues.length ? maximum(cadenceValues) : null,
             cadenceCount: cadenceValues.length,
             averagePower: powerValues.length ? powerValues.reduce((sum, value) => sum + value, 0) / powerValues.length : null,
-            maxPower: powerValues.length ? maximum(powerValues) : null,
+            maxPower: powerMaxValues.length ? maximum(powerMaxValues) : null,
             powerCount: powerValues.length,
             estimatedAveragePower: estimatedPowerSeconds
                 ? estimatedPowerWeightedSum / estimatedPowerSeconds

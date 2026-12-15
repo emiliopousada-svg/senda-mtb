@@ -83,7 +83,6 @@ test('modal offers an optional third action without affecting the next dialog', 
 test('pauseRecording ignores duplicate calls and negative elapsed deltas', () => {
     const recordingSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'recording.js'), 'utf8');
     const context = vm.createContext({
-        recordingIndoor: false,
         isRecording: true,
         isPaused: false,
         autoPaused: false,
@@ -264,14 +263,13 @@ test('BLE parseCsc and parsePower handle truncated DataViews without throwing Ra
     const context = vm.createContext({
         window: {},
         BleClient: {},
-        globalThis: { SendaIndoorProtocols: require('../prototypes/virtual-training-cockpit/sensor-protocols.js') },
         Map,
         Set,
         Number,
         Promise
     });
     vm.runInContext(`${bleSource}\nglobalThis._testBle = { parseCsc, parsePower };`, context);
-    const { parseCsc, parsePower } = context.globalThis._testBle;
+    const { parseCsc, parsePower } = context._testBle;
 
     const emptyView = new DataView(new ArrayBuffer(0));
     assert.equal(Object.keys(parseCsc(emptyView)).length, 0);

@@ -249,8 +249,7 @@ test('completed route cards center follow and editing actions and open details f
         ROUTE_TRASH_RETENTION_MS: 30 * 24 * 60 * 60 * 1000,
         ACTIVITY_TYPES: { mtb: { icon: '🚵', label: 'MTB' } },
         activityTypeForRoute: () => 'mtb',
-        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
-        routeNameWithoutActivity: route => route.name.replace(/^Virtual · /, ''),
+        routeActivityLabel: () => 'MTB',
         createRouteCardMap: () => null,
         observeRouteCardMap() {},
         routeCoverPhoto: () => null,
@@ -262,8 +261,7 @@ test('completed route cards center follow and editing actions and open details f
         routeMovingTimeLabel: (_route, label) => label,
         routeAverageSpeed: () => NaN,
         routeCanPublishCommunity: () => false,
-        routeCanBeFollowed: route => route.indoor !== true
-            && Array.isArray(route.points) && route.points.length >= 2,
+        routeCanBeFollowed: route => Array.isArray(route.points) && route.points.length >= 2,
         statsAnalyzeRoute: () => null,
         openSavedRouteDetail: (route, options) => openedRoutes.push({ route, options })
     });
@@ -293,28 +291,6 @@ test('completed route cards center follow and editing actions and open details f
         target: { closest: selector => selector === '.route-actions' ? actions : null }
     });
     assert.equal(openedRoutes.length, 1);
-
-    const indoorCard = context.createRouteCard({ ...route, id: 9, indoor: true });
-    const indoorActions = indoorCard.children[indoorCard.children.length - 1];
-    assert.equal(indoorActions.children.some(button => button.dataset.act === 'follow'), false);
-
-    context.routesTab = 'virtual';
-    const virtualCard = context.createRouteCard({
-        ...route,
-        id: 12,
-        name: 'Virtual · Cadencia',
-        indoor: true
-    });
-    const virtualOverlay = virtualCard.children[0].children.find(child => child.className === 'route-card-overlay');
-    assert.equal(virtualOverlay.children.length, 2);
-    assert.equal(virtualOverlay.children[0].children[0].hidden, true);
-    assert.equal(virtualOverlay.children[1].children[1].textContent, 'Cadencia');
-    const virtualMetrics = virtualCard.children[1].children.find(child => child.className === 'route-card-metrics');
-    assert.equal(virtualMetrics.children.length, 3);
-    assert.equal(virtualMetrics.classList.contains('route-card-metrics-three'), true);
-    assert.deepEqual(virtualMetrics.children.map(metric => metric.children[2].textContent), [
-        'Distancia (km)', 'Tiempo', 'km/h máx.'
-    ]);
 
     context.routesTab = 'pending';
     const savedCard = context.createRouteCard({ ...route, id: 10 });
@@ -620,7 +596,7 @@ test('saved route details retain altitude samples for the elevation profile', as
             }
         },
         activityTypeForRoute: () => 'mtb',
-        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeActivityLabel: () => 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 1,
@@ -659,7 +635,7 @@ test('saved route detail displays corrected positive and negative MDT05 elevatio
         routesTab: 'done',
         routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
-        CommunityRouteGeometry: { rawSegments: points => [points] },
+        CommunityRouteGeometry: { rawSegments: points => points.length ? [points] : [] },
         activityTypeForRoute: () => 'mtb',
         routeActivityLabel: () => 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
@@ -732,7 +708,7 @@ test('imported route detail calculates distance from position with shared geomet
         lastLat: 40,
         lastLon: -3,
         activityTypeForRoute: () => 'mtb',
-        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeActivityLabel: () => 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,
@@ -769,7 +745,7 @@ test('last ride map renders tracks with shared community geometry', () => {
     const messages = [];
     const pages = [];
     const context = vm.createContext({
-        CommunityRouteGeometry: { rawSegments: points => [points] },
+        CommunityRouteGeometry: { rawSegments: points => points.length ? [points] : [] },
         lastRidePreviewLayer: { setLatLngs(lines) { renderedLines.push(lines); } },
         map: {},
         following: true,
@@ -879,9 +855,9 @@ test('completed route details include measured heart-rate zone times', async () 
         routesTab: 'done',
         routesDisposePageResources() {},
         DB: { async loadRoutePhotos() {} },
-        CommunityRouteGeometry: { rawSegments: points => [points] },
+        CommunityRouteGeometry: { rawSegments: points => points.length ? [points] : [] },
         activityTypeForRoute: () => 'mtb',
-        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeActivityLabel: () => 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,
@@ -915,9 +891,12 @@ test('completed route details include measured heart-rate zone times', async () 
         name: 'Forest loop',
         kind: 'recorded',
         points: [[40, -3, 125, 1000, 130]],
+        sensorSamples: [{ elapsedSec: 5, speedKmh: 42 }],
         elevationGain: 125
     });
 
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Velocidad media' && value === '10.0 km/h'));
     assert.ok(detail[2].values.some(([label, value]) =>
         label === 'Potencia media estimada' && value === '≈176 W'));
     assert.deepEqual(JSON.parse(JSON.stringify(detail[2].heartRateZones)), {
@@ -928,6 +907,66 @@ test('completed route details include measured heart-rate zone times', async () 
         measuredSeconds: 1200,
         heartRateMax: 190
     });
+
+    assert.equal(await context.openSavedRouteDetail({
+        id: 4,
+        name: 'Legacy indoor training',
+        kind: 'recorded',
+        indoor: true,
+        points: [],
+        sensorSamples: [{ elapsedSec: 5, heartRateBpm: 140 }],
+        elevationGain: 0
+    }), true);
+    assert.deepEqual(JSON.parse(JSON.stringify(detail[1])), []);
+    assert.equal(detail[0].sensorSamples.length, 1);
+});
+
+test('completed route details prefer measured power over an unavailable estimate', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'routes.js'), 'utf8');
+    const start = source.indexOf('async function openSavedRouteDetail(route, options = {}) {');
+    const end = source.indexOf('\nroutesFillActivityFilter(', start);
+    let detail;
+    const context = vm.createContext({
+        routesTab: 'done',
+        routesDisposePageResources() {},
+        DB: { async loadRoutePhotos() {} },
+        CommunityRouteGeometry: { rawSegments: points => points.length ? [points] : [] },
+        activityTypeForRoute: () => 'mtb',
+        routeActivityLabel: () => 'MTB',
+        ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
+        routeCreatorName: () => 'Rider',
+        routeDistanceKm: () => 0,
+        routePerformedAt: () => null,
+        routeHasElevationData: () => false,
+        routeElevationCorrection: () => null,
+        routeMovingTimeLabel: (_route, label) => label,
+        routeMovingTime: () => 0,
+        routeAverageSpeed: () => NaN,
+        statsAnalyzeRoute: () => ({
+            estimatedAveragePower: null,
+            estimatedPowerConfidence: 'unavailable'
+        }),
+        fmtDur: () => '',
+        fmtDate: () => '',
+        openCommunityDetail(...args) { detail = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.openSavedRouteDetail({
+        id: 5,
+        name: 'Historic activity',
+        kind: 'recorded',
+        indoor: true,
+        points: [],
+        sensorSamples: [
+            { elapsedSec: 5, powerWatts: 200 },
+            { elapsedSec: 10, powerWatts: 220 }
+        ]
+    });
+
+    assert.ok(detail[2].values.some(([label, value]) =>
+        label === 'Potencia media' && value === '210 W'));
+    assert.equal(detail[2].values.some(([label]) => label === 'Potencia media estimada'), false);
 });
 
 test('completed route details hide watts when estimated-power data is unreliable', async () => {
@@ -941,7 +980,7 @@ test('completed route details hide watts when estimated-power data is unreliable
         DB: { async loadRoutePhotos() {} },
         CommunityRouteGeometry: { rawSegments: points => [points] },
         activityTypeForRoute: () => 'mtb',
-        routeActivityLabel: route => route.indoor ? 'Virtual' : 'MTB',
+        routeActivityLabel: () => 'MTB',
         ACTIVITY_TYPES: { mtb: { label: 'MTB' } },
         routeCreatorName: () => 'Rider',
         routeDistanceKm: () => 10,

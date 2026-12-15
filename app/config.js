@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.135'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.136'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -15,7 +15,7 @@ const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejec
 const APP_ENV = 'production'; // prepare-web.js la reemplaza por MTB_APP_ENV.
 const APP_CLOUD_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_CLOUD_SERVER.
 const APP_GRAPH_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_GRAPH_SERVER.
-const APP_POI_OVERPASS_URL = '';
+const APP_POI_OVERPASS_URL = 'https://mtbpro.ddns.net/api/mtb/overpass/interpreter'; // prepare-web.js la reemplaza por MTB_POI_OVERPASS_URL.
 const APP_ENVIRONMENTS = Object.freeze({
     production: Object.freeze({
         label: 'Producción',
@@ -103,14 +103,12 @@ function activityTypeForRoute(route) {
         : activityTypeFromName(route.name);
 }
 
-function routeActivityPrefix(type, indoor = false) {
-    if (indoor === true) return 'Virtual · ';
+function routeActivityPrefix(type) {
     const activity = ACTIVITY_TYPES[type];
     return activity ? `${activity.icon} ${activity.label} · ` : '';
 }
 
 function routeActivityLabel(route) {
-    if (route && route.indoor === true) return 'Virtual';
     const activity = ACTIVITY_TYPES[activityTypeForRoute(route)];
     return activity ? activity.label : null;
 }
@@ -119,12 +117,8 @@ function routeNameWithoutActivity(route) {
     if (!route || typeof route !== 'object') return '';
     const name = String(route.name ?? '');
     const type = activityTypeForRoute(route);
-    const prefix = routeActivityPrefix(type, route.indoor === true);
+    const prefix = routeActivityPrefix(type);
     if (prefix && name.startsWith(prefix)) return name.slice(prefix.length);
-    if (route.indoor === true && type) {
-        const legacyPrefix = routeActivityPrefix(type);
-        if (name.startsWith(legacyPrefix)) return name.slice(legacyPrefix.length);
-    }
     return name;
 }
 

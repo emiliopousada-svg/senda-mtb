@@ -62,7 +62,7 @@ test('service worker handles only app shell routes and safe navigations', () => 
 
 test('service worker handles versioned app assets without caching private query strings', () => {
     const policy = serviceWorkerPolicy();
-    const stylesUrl = new URL('https://example.test/mtb/app/styles.css?v=virtual-activity-chart');
+    const stylesUrl = new URL('https://example.test/mtb/app/styles.css?v=activity-chart');
 
     assert.equal(policy.isAppRequest(new Request(stylesUrl), stylesUrl), true);
     assert.equal(policy.isAppRequest(request(), new URL(`${stylesUrl.href}&token=private`)), false);
@@ -87,7 +87,7 @@ test('network-first serves the precached versioned app asset when offline', asyn
             }
         }
     });
-    const requestUrl = new URL(`${cacheKey}?v=virtual-activity-chart`);
+    const requestUrl = new URL(`${cacheKey}?v=activity-chart`);
 
     const response = await policy.networkFirstInCache(new Request(requestUrl), 'shell-test');
 
@@ -515,7 +515,7 @@ test('service worker precaches all supplied activity illustrations', () => {
     const root = path.join(__dirname, '..');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
     const shellUrls = new Set([...sw.matchAll(/^\s*'([^']+)',?$/gm)].map(match => match[1]));
-    const icons = ['mtb', 'hiking', 'road', 'horse', 'running', 'indoor']
+    const icons = ['mtb', 'hiking', 'road', 'horse', 'running']
         .map(type => `app/activity-icons/${type}.png`);
     const missing = icons.filter(icon => !shellUrls.has(icon) || !fs.existsSync(path.join(root, icon)));
 

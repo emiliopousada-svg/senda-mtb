@@ -26,7 +26,7 @@ routerAdd("POST", "/api/mtb/navigation/recalculate", (e) => {
         }
 
         const { isNavigationRequestAllowed } = require(`${__hooks}/navigation-rate-limit.js`)
-        if (!isNavigationRequestAllowed(e.realIP())) {
+        if (!isNavigationRequestAllowed($app, e.realIP(), 1, $security.randomString(32))) {
             return e.json(429, { message: "Demasiadas solicitudes de navegación. Inténtalo de nuevo más tarde." })
         }
 

@@ -48,24 +48,6 @@ test('explicit route activity types take precedence and unknown values fall back
     assert.equal(context.testActivityTypeForRoute({ name: 'Ruta antigua' }), null);
 });
 
-test('virtual rides display and retain the virtual label instead of their sport type', () => {
-    const context = activityTypesContext();
-    const virtualRoute = {
-        indoor: true,
-        activityType: 'mtb',
-        name: `${context.testRouteActivityPrefix('mtb', true)}2026-12-01`
-    };
-    const legacyVirtualRoute = {
-        indoor: true,
-        activityType: 'mtb',
-        name: `${context.testRouteActivityPrefix('mtb')}2026-12-01`
-    };
-
-    assert.equal(context.testRouteActivityLabel(virtualRoute), 'Virtual');
-    assert.equal(context.testRouteNameWithoutActivity(virtualRoute), '2026-12-01');
-    assert.equal(context.testRouteNameWithoutActivity(legacyVirtualRoute), '2026-12-01');
-});
-
 test('route activity filter includes every catalog type and preserves a valid selection', () => {
     const config = activityTypesContext();
     const start = routesSource.indexOf('function routesFillActivityFilter(');
@@ -119,6 +101,5 @@ test('recorded activities can be published as community routes', () => {
     );
 
     assert.equal(context.testRouteCanPublishCommunity({ kind: 'recorded', activityType: 'mtb' }), true);
-    assert.equal(context.testRouteCanPublishCommunity({ kind: 'recorded', activityType: 'mtb', indoor: true }), false);
     assert.equal(context.testRouteCanPublishCommunity({ kind: 'community', activityType: 'mtb' }), false);
 });

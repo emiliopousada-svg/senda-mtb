@@ -103,6 +103,70 @@ test('local route sync uploads an unmatched route and persists its remote identi
     assert.equal(calls.some(call => call[0] === 'putLocal' && call[1] === 21), true);
 });
 
+test('a route edited during an indoor-track download keeps its sync conflict baseline', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
+        Cloud: { groupCode: '' },
+        DB: {},
+        activityTypeFromName: () => null,
+        routeBelongsToGarageAccount: () => true,
+        routeForm: async route => ({ routeId: route.id }),
+        putLocal: async route => calls.push(['putLocal', route.remoteUpdated]),
+        console
+    });
+    vm.runInContext(
+        `${functionSource('async function syncLocalRoutes(', '\nlet syncing =')}\nglobalThis.testSyncLocalRoutes = syncLocalRoutes;`,
+        context
+    );
+    const route = {
+        id: 21,
+        name: 'Local route',
+        activityType: 'mtb',
+        remoteId: 'remote-21',
+        remoteServer: 'https://pb.example',
+        remoteOwnerId: 'user-a',
+        remoteUpdated: '2026-01-01T10:00:00Z'
+    };
+    const blockedIds = new Set();
+    const result = await context.testSyncLocalRoutes({
+        savedRoutes: [route],
+        skipRemoteIds: new Set(),
+        fullAudit: true,
+        pendingRemoteByClient: new Map(),
+        authorizedLocalDeleteIds: new Set(),
+        retryServer: 'https://pb.example',
+        retryUid: 'user-a',
+        nickname: 'Rider',
+        byClient: new Map(),
+        byRemoteId: new Map([['remote-21', {
+            id: 'remote-21',
+            updated: '2026-01-01T11:00:00Z',
+            track: true,
+            activityType: 'mtb'
+        }]]),
+        blockedIds,
+        rankingDeletionFor: () => false,
+        isCurrentSync: () => true,
+        syncCloudApi: async () => {},
+        syncRouteRanking: async () => {},
+        hasPendingGroupRanking: () => false,
+        downloadRouteData: async () => {
+            route.dirty = true;
+            return { skippedIndoor: true };
+        },
+        noteSyncFailure: message => calls.push(['failure', message]),
+        onGarageUsageChanged() {},
+        onRouteDeleted() {}
+    });
+
+    assert.equal(result.pushed, 0);
+    assert.equal(route.remoteUpdated, '2026-01-01T10:00:00Z');
+    assert.equal(route.syncConflict.remoteUpdated, '2026-01-01T11:00:00Z');
+    assert.equal(blockedIds.has(route.id), true);
+    assert.deepEqual(calls[0], ['putLocal', '2026-01-01T10:00:00Z']);
+});
+
 test('local route sync restores MDT05 correction metadata from a changed remote track', async () => {
     const calls = [];
     const context = vm.createContext({
@@ -166,7 +230,6 @@ test('local route sync restores MDT05 correction metadata from a changed remote 
             points: [[1, 2], [3, 4]],
             hasPrivateMetadata: true,
             activityType: 'mtb',
-            indoor: false,
             endedAt: null,
             timeStats: null,
             garageBikeId: null,
@@ -281,29 +344,6 @@ test('private route sync carries description, photo POIs, activity type, elevati
     assert.deepEqual(Array.from(track.points[0]), [1, 2, 100]);
 });
 
-test('private route sync carries indoor mode with an empty GPS track', async () => {
-    const context = routeFormContext();
-    vm.runInContext(
-        `${functionSource('async function routeForm(', '\nasync function flushPendingDeletes')}\nglobalThis.testRouteForm = routeForm;`,
-        context
-    );
-
-    const form = await context.testRouteForm({
-        id: 22,
-        name: 'Indoor session',
-        kind: 'recorded',
-        activityType: 'mtb',
-        indoor: true,
-        distanceKm: 12.5,
-        movingTimeSec: 3600,
-        points: []
-    });
-    const track = JSON.parse(await form.get('track').text());
-
-    assert.equal(track.indoor, true);
-    assert.deepEqual(track.points, []);
-});
-
 test('private route sync transmits every supported activity type', async () => {
     const context = routeFormContext();
     vm.runInContext(
@@ -335,31 +375,6 @@ test('remote track normalization preserves imported cumulative elevation values'
     ]);
 
     assert.equal(normalized[0][9], 235);
-});
-
-test('remote indoor track normalization accepts an empty GPS track', () => {
-    const context = vm.createContext({
-        ACTIVITY_TYPES: { mtb: {} },
-        routePoisFromSync: value => Array.isArray(value) ? value : []
-    });
-    vm.runInContext(
-        `${functionSource('function normalizeRemoteTrack(', '\nasync function putLocal')}\nglobalThis.testRouteDataFromSync = routeDataFromSync;`,
-        context
-    );
-
-    const result = context.testRouteDataFromSync({
-        format: 2,
-        activityType: 'mtb',
-        indoor: true,
-        garageBikeId: 'bike-2',
-        garageOwnerIdentity: '["https://pb.example","user-a"]',
-        points: []
-    });
-
-    assert.equal(result.indoor, true);
-    assert.equal(result.garageBikeId, 'bike-2');
-    assert.equal(result.garageOwnerIdentity, '["https://pb.example","user-a"]');
-    assert.deepEqual(Array.from(result.points), []);
 });
 
 test('remote track normalization preserves recorded segment breaks and accepts continuous tracks', () => {
@@ -428,6 +443,11 @@ test('private route metadata parser supports the new format and legacy point arr
     );
 
     const legacy = context.testRouteDataFromSync([[1, 2], [3, 4]]);
+    const legacyIndoor = context.testRouteDataFromSync({
+        indoor: true,
+        points: [],
+        sensorSamples: [{ elapsedSec: 5, heartRateBpm: 140 }]
+    });
     const current = context.testRouteDataFromSync({
         format: 2,
         points: [[5, 6], [7, 8]],
@@ -449,6 +469,7 @@ test('private route metadata parser supports the new format and legacy point arr
 
     assert.equal(legacy.hasPrivateMetadata, false);
     assert.equal(legacy.description, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(legacyIndoor)), { skippedIndoor: true });
     assert.equal(current.hasPrivateMetadata, true);
     assert.equal(current.endedAt, '2026-01-01T10:01:00Z');
     assert.deepEqual(current.timeStats, { movingMs: 20000, stoppedMs: 15000, unknownMs: 25000 });

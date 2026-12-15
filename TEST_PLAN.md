@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
-**Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 13 de diciembre de 2026 · aplicación `0.2.131`
+**Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
+**Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.135`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -20,6 +20,8 @@ Para asegurar la máxima robustez en una aplicación orientada a actividades al 
 ## 2. Cobertura de Pruebas Unitarias (`npm test`)
 
 Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`. La suite debe completarse con éxito (`npm test`) antes de cada commit o versión; el número de casos no es un criterio fijo.
+
+La revisión de esta versión dejó **1.173 pruebas aprobadas**. También se verificaron `npm run build`, `npm run test:browser`, el build de Capacitor y la ausencia de vulnerabilidades de dependencia con `npm audit --audit-level=high`.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
@@ -89,7 +91,7 @@ Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`.
 ### 2.8. Ubicación en directo por actividad (`tests/groups-live.test.js`, `tests/recording-lifecycle.test.js`)
 * La transmisión empieza desactivada en cada actividad y requiere una selección explícita.
 * Solo se transmite a un grupo; seleccionar otro también actualiza el grupo activo de la aplicación.
-* No se transmite en actividades indoor ni si cambió el grupo activo respecto al seleccionado al iniciar.
+* No se transmite si cambió el grupo activo respecto al seleccionado al iniciar.
 
 ## 3. Matriz de Pruebas por Fase del Roadmap
 

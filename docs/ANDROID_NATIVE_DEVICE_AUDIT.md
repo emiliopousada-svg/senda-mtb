@@ -2,8 +2,8 @@
 
 **Fecha:** 11 de diciembre de 2026  
 **Rama:** `feature/native-device-architecture`  
-**Base:** `main` en `a81d38568b9dca3f7c0f50c7ea3910e5d5a4f300` (versión 0.2.124)  
-**Estado:** auditoría estática y baseline local completados; no se ha modificado código funcional.
+**Base:** `main`, versión 0.2.135, revisada después de retirar la modalidad virtual.
+**Estado:** auditoría estática y baseline local completados.
 
 ## 1. Alcance y garantías
 
@@ -34,7 +34,7 @@ La rama se creó desde `main`. Posteriormente se añadieron únicamente cambios 
 - `src/ble.js` usa el transporte Android BLE del plugin Capacitor; implementa en JavaScript sesiones por dispositivo, canales por característica, suscripciones, notificaciones y limpieza de conexiones.
 - `app/sensors.js` mantiene el registro de dispositivos en `localStorage`, estados, generaciones para invalidar conexiones antiguas, reconexión exponencial (5/10/20/30 s), caducidad de lecturas y estado de interfaz.
 - Sensores contemplados: pulsómetro (Heart Rate), velocidad/cadencia (Cycling Speed and Cadence) y potencia (Cycling Power).
-- La interpretación de muestras y la lógica deportiva siguen en JavaScript: BPM y contacto, rollover de revoluciones y event time CSC, cálculo de cadencia/velocidad, circunferencia de rueda, muestras para el historial indoor y prioridad de velocidad BLE fresca frente a GPS.
+- La interpretación de muestras y la lógica deportiva siguen en JavaScript: BPM y contacto, rollover de revoluciones y event time CSC, cálculo de cadencia/velocidad y prioridad de velocidad BLE fresca frente a GPS.
 - En web existe una vía Web Bluetooth para pulsómetro; los demás sensores se reservan a la app Android.
 - Al finalizar una salida, `sensorsDisconnectForIdle()` desconecta los sensores sin borrar la preferencia del usuario.
 
@@ -108,7 +108,7 @@ No mover de entrada a Kotlin las reglas de negocio de mapas, navegación, filtro
 - Eliminar el adaptador antiguo solo después de comprobar que no queda ninguna conexión duplicada.
 
 ### Fase 4 — Validación integral
-- Rutas largas, pausas, reanudaciones, indoor, varios sensores, pérdida de señal, Bluetooth apagado, GPS denegado, permisos revocados, batería baja y cierre.
+- Rutas largas, pausas, reanudaciones, varios sensores, pérdida de señal, Bluetooth apagado, GPS denegado, permisos revocados, batería baja y cierre.
 - APK debug de prueba; no publicar ni integrar en main hasta aprobación explícita.
 
 ## 6. Cobertura de pruebas localizada
@@ -133,49 +133,46 @@ La cobertura existente es especialmente útil para preservar el comportamiento d
 - Plugin Bluetooth LE y guía Android: https://github.com/capacitor-community/bluetooth-le
 - Discusión del plugin BLE sobre continuidad mediante foreground service: https://github.com/capacitor-community/bluetooth-le/issues/643
 
-## 8. Resultado de auditoría y baseline
+## 8. Resultado de auditoría y estado actual
 
-La base híbrida es aprovechable y no requiere reescritura completa. El cambio importante no consiste en sustituir un plugin por otro, sino en sacar la propiedad de las sesiones GPS/BLE y la cola de eventos del ciclo de vida del WebView.
+La base híbrida es aprovechable y no requiere reescritura completa. La integración GPS nativa ya forma parte de `main`; la propiedad de la sesión, la cola SQLite y el checkpoint permanecen fuera del ciclo de vida del WebView.
 
-**No se ha cambiado ningún archivo funcional, dependencia, permiso, configuración, migración, backend ni dato.** Los cambios de esta fase son documentales.
+La aplicación conserva el proveedor legado para web/PWA y los estados Android que no usan la grabación outdoor nativa. El servicio Kotlin, el puente JavaScript y la persistencia SQLite están integrados con el flujo de grabación.
 
-### Validaciones locales comunicadas desde el worktree `C:\senda-mtb-native`
+### Validaciones de la revisión actual
 
 | Validación | Resultado |
 |---|---|
-| `npm ci` | Correcto; 143 paquetes auditados, 0 vulnerabilidades. Se mostró aviso de scripts de instalación de esbuild no aprobados; no se autorizó su ejecución. |
-| `npm test` | Usuario confirma que terminó correctamente. |
-| `npm run build` | Correcto; preparó `www` 0.2.124 y `npx cap sync` sincronizó los 7 plugins Android. |
-| `:app:processDebugMainManifest` | `BUILD SUCCESSFUL`. |
-| Inspección del manifiesto fusionado | Correcta; permisos y servicio foreground de ubicación revisados en la salida local. |
-| `assembleDebug` | `BUILD SUCCESSFUL` en 40 s; 306 tareas (276 ejecutadas, 30 actualizadas). |
+| `npm test` | Correcto; 1.173 pruebas aprobadas. |
+| `npm run build` | Correcto; preparó `www` 0.2.135 y `npx cap sync` sincronizó los 7 plugins Android. |
+| `npm run test:browser` | Correcto; el smoke test offline terminó sin errores de navegador. |
+| `npm audit --audit-level=high` | Correcto; 0 vulnerabilidades. |
+| `assembleDebug` | La compilación local y la CI han generado el APK debug correctamente. |
 
-Advertencias observadas durante Gradle: uso de `flatDir`, APIs Java/Kotlin obsoletas en plugins y compatibilidad futura con Gradle 9. No bloquearon la compilación. No se han corregido porque quedan fuera del alcance de esta fase y no impiden generar la APK debug.
-
-Este baseline demuestra que el estado de la rama compila. No demuestra todavía el comportamiento físico del GPS/BLE con pantalla bloqueada, proceso destruido, WebView recreado o restricciones de batería; esas pruebas requieren dispositivo Android real.
+Este resultado demuestra compilación y cobertura automatizada. No demuestra por sí solo continuidad física con pantalla bloqueada, proceso destruido, WebView recreado o restricciones de batería; esas pruebas requieren dispositivo Android real.
 
 ## 9. Revisión complementaria de versiones y ciclo de vida
 
 - `package-lock.json` fija `@capacitor-community/background-geolocation` en **1.3.1** y `@capacitor-community/bluetooth-le` en **8.3.0**. Las declaraciones con caret de `package.json` no cambian lo que instala una ejecución reproducible de `npm ci`: manda la versión resuelta en el lockfile.
 - La publicación 1.3.1 del plugin GPS declara compatibilidad con Capacitor 8 y mantiene la configuración `android.useLegacyBridge: true` y la notificación persistente para el uso Android en segundo plano. La inspección del servicio Android muestra que `onUnbind()` elimina los callbacks de ubicación y llama a `stopSelf()`; el diagnóstico de dependencia de la actividad sigue siendo aplicable a esa implementación.
 - La versión BLE fijada, 8.3.0, tiene un riesgo documentado de estado GATT obsoleto cuando el Bluetooth se apaga o el subsistema Bluetooth pierde el proceso: pueden faltar eventos de desconexión y el plugin conservar un dispositivo como conectado. La versión 8.4.0, publicada posteriormente, incorpora en su changelog una corrección para descartar conexiones cuando Bluetooth se apaga y emitir la desconexión una sola vez. **No se ha actualizado la dependencia**; antes de escribir un gestor BLE propio, conviene probar en una rama aislada la actualización 8.4.0 y sus efectos en Wahoo, reconexión, varios sensores y pruebas existentes. Es una alternativa de menor alcance que puede corregir parte del problema sin reescribir todo el transporte.
-- `MainActivity.onDestroy()` limpia recursos de interfaz/listeners y llama a `super.onDestroy()`; no existe actualmente un coordinador nativo propio que persista y recupere las sesiones GPS/BLE. `ScreenControlPlugin` mantiene la pantalla encendida, no sustituye un mecanismo de mantener CPU despierta para un servicio.
+- `MainActivity.onDestroy()` limpia recursos de interfaz/listeners y llama a `super.onDestroy()`. `SendaLocationStore` conserva la sesión y la cola GPS fuera del WebView, mientras `ScreenControlPlugin` mantiene la pantalla encendida pero no sustituye el mecanismo de servicio para conservar CPU.
 - La auditoría del manifiesto fusionado de debug confirma el servicio de ubicación y los permisos indicados en §2.4. El resultado corresponde a la variante debug generada localmente; conviene repetir la inspección sobre release si se cambia la configuración o se prepara una publicación.
 
-**Siguiente orden técnico:** (1) definir el contrato de eventos y persistencia GPS; (2) implementar el servicio GPS nativo de forma aislada y con activación de desarrollo, sin retirar aún el proveedor actual; (3) comparar en dispositivo real y ejecutar pruebas de cierre/recuperación; (4) evaluar por separado la actualización BLE 8.4.0 antes de decidir si hace falta un gestor BLE propio. Todo permanece en esta rama y sin tocar `main`.
+**Siguiente orden técnico:** (1) completar pruebas físicas de continuidad, batería y recuperación; (2) validar el manifiesto release; (3) evaluar por separado la actualización BLE 8.4.0 antes de decidir si hace falta un gestor BLE propio.
 
 
-## 10. Primera implementación aislada del GPS nativo
+## 10. Integración del GPS nativo
 
-Se ha añadido en esta rama una primera base Kotlin, todavía **sin conexión con el flujo de grabación JavaScript**:
+La integración Kotlin está conectada al flujo de grabación JavaScript:
 
 - `SendaLocationPlugin.kt`: API Capacitor `SendaLocation` con `start`, `setMode`, `stop`, `getStatus`, `getPendingEvents` y `acknowledgeEvents`.
 - `SendaLocationService.kt`: servicio foreground Android de tipo `location`, con Fused Location Provider y notificación persistente.
 - `SendaLocationStore.kt`: SQLite local para sesión y cola de posiciones con secuencia creciente, timestamp original y confirmación explícita.
 - Registro del plugin en `MainActivity`, declaración del servicio en el manifiesto y configuración Kotlin del módulo Android.
 
-**Seguridad de esta primera entrega:** el código nuevo no se invoca desde `app/recording.js` ni desde `app/gps.js`; por tanto, el proveedor GPS actual sigue siendo el único activo en SENDA. El servicio nuevo solo se inicia si se llama expresamente a la API nativa. No se ha eliminado ni cambiado el plugin antiguo, no se ha alterado el flujo de permisos existente y no se ha añadido permiso Android nuevo.
+**Alcance actual:** `app/native-gps.js` consume la cola SQLite y entrega los fixes al flujo existente de `onPos()`. El proveedor antiguo permanece disponible para web/PWA y escenarios Android que no usan la sesión nativa. No se ha eliminado ni cambiado el plugin antiguo ni se han añadido permisos Android nuevos.
 
-**Validación pendiente:** esta implementación aún no se ha compilado ni probado en el worktree local. Antes de integrarla con la grabación hay que ejecutar `npm run build` y `.gradlew.bat assembleDebug`, corregir cualquier error de compilación y probar el ciclo del plugin. La cola, el reinicio del servicio y la entrega/ACK necesitan pruebas específicas; no se consideran validados por el baseline anterior.
+**Validación:** la integración compila y dispone de pruebas automatizadas de cola, ciclo de vida y bridge. Permanecen pendientes las pruebas físicas de pantalla apagada, Doze, pérdida de señal y restricciones de batería específicas de fabricante.
 
-El siguiente paso es compilar esta base en el worktree del usuario. Solo después se prepararán pruebas nativas de cola y ciclo de vida; la integración con `onPos()` queda aplazada hasta que estas pruebas pasen.
+El siguiente paso es ejecutar esas pruebas físicas antes de retirar el proveedor legado.

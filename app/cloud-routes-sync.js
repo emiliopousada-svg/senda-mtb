@@ -63,10 +63,6 @@ function normalizeRemoteTrack(raw) {
         try { value = JSON.parse(value); }
         catch (_) { return null; }
     }
-    if (value && typeof value === 'object' && !Array.isArray(value)
-        && value.format === 2 && value.indoor === true
-        && Array.isArray(value.points) && value.points.length === 0) return [];
-
     let geoJson = false;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
         if (value.type === 'Feature') value = value.geometry;
@@ -150,6 +146,9 @@ function getRouteNickname() {
     return String(Cloud.nickname || '').trim().slice(0, ROUTE_NICKNAME_LIMIT);
 }
 function routeDataFromSync(trackData) {
+    if (trackData && typeof trackData === 'object' && trackData.indoor === true) {
+        return { skippedIndoor: true };
+    }
     const points = normalizeRemoteTrack(trackData);
     if (!points) return null;
     const hasPrivateMetadata = Boolean(trackData && !Array.isArray(trackData)
@@ -161,7 +160,6 @@ function routeDataFromSync(trackData) {
             && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, trackData.activityType)
             ? trackData.activityType
             : null,
-        indoor: hasPrivateMetadata && trackData.indoor === true,
         endedAt: hasPrivateMetadata && typeof trackData.endedAt === 'string'
             && Number.isFinite(Date.parse(trackData.endedAt)) ? trackData.endedAt : null,
         timeStats: hasPrivateMetadata && trackData.timeStats && ['movingMs', 'stoppedMs', 'unknownMs'].every(key =>
@@ -198,7 +196,6 @@ async function routeForm(r) {
     const trackBlob = new Blob([JSON.stringify({
         format: 2,
         activityType,
-        indoor: route.indoor === true,
         endedAt: route.endedAt || null,
         timeStats: route.timeStats || null,
         garageBikeId: String(route.garageBikeId || 'default').slice(0, 80),
@@ -328,6 +325,7 @@ async function syncLocalRoutes(context) {
 
     for (const r of [...savedRoutes]) {
         if (!isCurrentSync()) return;
+        if (r.indoor === true) continue;
         if (blockedIds.has(r.id)) continue;
         if (!routeBelongsToGarageAccount(r, retryServer, retryUid)) continue;
         const previousCreator = r.createdBy || '';
@@ -398,7 +396,6 @@ async function syncLocalRoutes(context) {
             let remoteActivity = (Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
                 ? matched.activityType
                 : null) || activityTypeFromName(remoteName) || localActivity || 'mtb';
-            let remoteIndoor = r.indoor === true;
             const remoteCreator = nickname;
             let remoteTrackChanged = false;
             let replacePhotos = false;
@@ -422,37 +419,40 @@ async function syncLocalRoutes(context) {
                         noteSyncFailure(`«${r.name || 'ruta'}» cambió localmente durante la sincronización; conservé sus cambios y no apliqué la versión remota.`);
                         blockedIds.add(r.id);
                         continue;
-                    }
-                    r.points = routeData.points;
-                    if (!Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
-                        && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, routeData.activityType)) {
-                        remoteActivity = routeData.activityType;
-                    }
-                    if (routeData.elevationCorrection) {
-                        r.elevationCorrection = routeData.elevationCorrection;
+                    } else if (routeData.skippedIndoor) {
+                        r.remoteUpdated = remoteUpdated;
+                        remoteTrackChanged = true;
                     } else {
-                        delete r.elevationCorrection;
-                    }
-                    if (routeData.hasPrivateMetadata) {
-                        remoteIndoor = routeData.indoor === true;
-                        r.endedAt = routeData.endedAt;
-                        r.timeStats = routeData.timeStats;
-                        if ((routeData.garageBikeId !== null && routeData.garageBikeId !== undefined && (r.garageBikeId || 'default') !== routeData.garageBikeId)
-                            || (routeData.garageOwnerIdentity !== null && routeData.garageOwnerIdentity !== undefined && (r.garageOwnerIdentity || '') !== routeData.garageOwnerIdentity)) {
-                            if (routeData.garageBikeId != null) r.garageBikeId = routeData.garageBikeId;
-                            if (routeData.garageOwnerIdentity != null) r.garageOwnerIdentity = routeData.garageOwnerIdentity;
-                            onGarageUsageChanged();
+                        r.points = routeData.points;
+                        if (!Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, matched.activityType)
+                            && Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, routeData.activityType)) {
+                            remoteActivity = routeData.activityType;
                         }
-                        r.description = routeData.description;
-                        r.pois = routeData.pois;
-                        replacePhotos = true;
-                    } else if (r.description || (Array.isArray(r.pois) && r.pois.length > 0)) {
-                        uploadLocalMetadata = true;
-                        r.dirty = true;
+                        if (routeData.elevationCorrection) {
+                            r.elevationCorrection = routeData.elevationCorrection;
+                        } else {
+                            delete r.elevationCorrection;
+                        }
+                        if (routeData.hasPrivateMetadata) {
+                            r.endedAt = routeData.endedAt;
+                            r.timeStats = routeData.timeStats;
+                            if ((routeData.garageBikeId !== null && routeData.garageBikeId !== undefined && (r.garageBikeId || 'default') !== routeData.garageBikeId)
+                                || (routeData.garageOwnerIdentity !== null && routeData.garageOwnerIdentity !== undefined && (r.garageOwnerIdentity || '') !== routeData.garageOwnerIdentity)) {
+                                if (routeData.garageBikeId != null) r.garageBikeId = routeData.garageBikeId;
+                                if (routeData.garageOwnerIdentity != null) r.garageOwnerIdentity = routeData.garageOwnerIdentity;
+                                onGarageUsageChanged();
+                            }
+                            r.description = routeData.description;
+                            r.pois = routeData.pois;
+                            replacePhotos = true;
+                        } else if (r.description || (Array.isArray(r.pois) && r.pois.length > 0)) {
+                            uploadLocalMetadata = true;
+                            r.dirty = true;
+                        }
+                        r.remoteUpdated = remoteUpdated;
+                        delete r.syncConflict;
+                        remoteTrackChanged = true;
                     }
-                    r.remoteUpdated = remoteUpdated;
-                    delete r.syncConflict;
-                    remoteTrackChanged = true;
                 } catch (e) {
                     if (!isCurrentSync()) return;
                     blockedIds.add(r.id);
@@ -476,11 +476,8 @@ async function syncLocalRoutes(context) {
                 || previousRemoteOwnerId !== retryUid
                 || r.name !== remoteName || r.activityType !== remoteActivity
                 || previousCreator !== remoteCreator || remoteTrackChanged || pendingDeletionCleared
-                || (r.indoor === true) !== remoteIndoor;
             r.name = remoteName;
             r.activityType = remoteActivity;
-            if (remoteIndoor) r.indoor = true;
-            else delete r.indoor;
             if (remoteCreator) r.createdBy = remoteCreator;
             r.dirty = r.dirty === true || uploadLocalMetadata;
             if (changed) {
@@ -715,7 +712,7 @@ async function syncRoutes(manual = false) {
             }
         }
     };
-    const hasPendingGroupRanking = route => route.kind === 'recorded' && route.indoor !== true && (
+    const hasPendingGroupRanking = route => route.kind === 'recorded' && (
         route.groupRankingPending
         || (route.groupRankingOwnerId === retryUid
             && route.groupRankingServer === retryServer
@@ -1099,7 +1096,7 @@ async function syncRoutes(manual = false) {
                 try {
                     const routeData = await downloadRouteData(rec);
                     if (!isCurrentSync()) return;
-                    if (!routeData) return;
+                    if (!routeData || routeData.skippedIndoor) continue;
                     const id = Number(rec.clientId);
                     if (!Number.isSafeInteger(id) || id < 0) throw new Error('El identificador de ruta no es válido');
                     const r = {
@@ -1112,7 +1109,6 @@ async function syncRoutes(manual = false) {
                         activityType: Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, rec.activityType)
                             ? rec.activityType
                             : routeData.activityType || activityTypeFromName(rec.name) || 'mtb',
-                        indoor: routeData.indoor === true,
                         endedAt: routeData.endedAt,
                         timeStats: routeData.timeStats,
                         garageBikeId: routeData.garageBikeId || 'default',

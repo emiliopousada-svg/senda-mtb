@@ -44,6 +44,7 @@ jobs:
         env:
           MTB_APP_ENV: staging
           MTB_CLOUD_SERVER: ${{ vars.MTB_STAGING_SERVER }}
+          MTB_POI_OVERPASS_URL: ${{ vars.MTB_POI_OVERPASS_URL }}
         run: npm run build
       - name: Run offline browser smoke
         run: npm run test:browser

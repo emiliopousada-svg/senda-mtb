@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de revisión de fuentes:** 25 de noviembre de 2026  
-**Última revisión de implementación:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión de implementación:** 15 de diciembre de 2026 · aplicación `0.2.135`
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---

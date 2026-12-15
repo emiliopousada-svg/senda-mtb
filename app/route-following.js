@@ -985,7 +985,7 @@ function unfollowRoute() {
         followedRoute.recalculationController.abort();
     }
     followedRoute = null;
-    const recordingStillNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
+    const recordingStillNeedsGps = isRecording && (!isPaused || autoPaused);
     const stoppingGps = !recordingStillNeedsGps && typeof stopBgWatcher === 'function'
         ? stopBgWatcher({ resumeForegroundGps: false })
         : null;

@@ -25,7 +25,6 @@ const GPS_ROUTE_RENDER_BATCH_SIZE = 1000;
 function gpsNativeShouldOwnLocation() {
     const nativeGps = typeof window !== 'undefined' && window.MtbNativeGps;
     const recordingNeedsGps = typeof isRecording !== 'undefined' && isRecording
-        && !(typeof recordingIndoor !== 'undefined' && recordingIndoor)
         && (!isPaused || autoPaused);
     const navigationNeedsGps = Boolean(typeof followedRoute !== 'undefined' && followedRoute);
     const sessionId = typeof recordingNativeGpsSessionId !== 'undefined' && recordingNativeGpsSessionId
@@ -579,7 +578,7 @@ function refreshGpsMode() {
         clearGpsWatch();
         return;
     }
-    const recordingNeedsGps = isRecording && !recordingIndoor && (!isPaused || autoPaused);
+    const recordingNeedsGps = isRecording && (!isPaused || autoPaused);
     const navigationNeedsGps = Boolean(followedRoute);
     if (typeof startBgWatcher === 'function'
         && (recordingNeedsGps || navigationNeedsGps)) {
@@ -603,7 +602,7 @@ async function resumeGpsAfterForeground() {
         if (nativeGps && nativeGps.isAvailable() && !gpsNativeStartPending
             && typeof nativeGps.getStatus === 'function') {
             const status = await nativeGps.getStatus();
-            const isRecordingSession = Boolean(isRecording && !recordingIndoor
+            const isRecordingSession = Boolean(isRecording
                 && status && status.sessionId === recordingNativeGpsSessionId);
             const isNavigationSession = Boolean(followedRoute && status
                 && status.sessionId === navigationNativeGpsSessionId);
@@ -864,16 +863,15 @@ function onPos(pos) {
     if (nativeReplayDuringPause) kmh = Number.isFinite(gpsSpeed) ? gpsSpeed : 0;
     if ((isPaused && !nativeReplayDuringPause) || kmh < 0.5) kmh = 0;
 
-    const indoorRecording = typeof recordingIndoor !== 'undefined' && recordingIndoor;
-    if (isRecording && !isPaused && !indoorRecording && typeof recordingObserveSpeed === 'function'
+    if (isRecording && !isPaused && typeof recordingObserveSpeed === 'function'
         && hasPreciseFix && Number.isFinite(t) && t <= now && now - t <= 5000) {
         const validNativeSpeed = nativeSpeedIsValid;
         const validDerivedSpeed = Number.isFinite(calculatedGpsSpeed) && calculatedGpsSpeed >= 0.5;
         recordingObserveSpeed('gps', validNativeSpeed || validDerivedSpeed ? gpsSpeed : null, now);
     }
     const hasReliableFixGap = reliableFixGapMs > GPS_MAX_TRACK_GAP_MS;
-    if (hasReliableFixGap && isRecording && !indoorRecording) pendingGpsTrackBreak = true;
-    if (isRecording && !indoorRecording && hasPreciseFix) {
+    if (hasReliableFixGap && isRecording) pendingGpsTrackBreak = true;
+    if (isRecording && hasPreciseFix) {
         if (isPaused && autoPaused && autoPauseAnchor) {
             updateAutoPauseResume(ll, accuracy, t);
         } else if (!isPaused) {
@@ -884,7 +882,7 @@ function onPos(pos) {
     const visualState = { ll, speedKmh: lastGpsSpeedKmh, heading: visualHeading, followedMatch, accuracy };
     scheduleGpsVisualUpdate(visualState);
 
-    if (!isRecording || (isPaused && !nativeReplayDuringPause) || indoorRecording) return;
+    if (!isRecording || (isPaused && !nativeReplayDuringPause)) return;
 
     if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > GPS_MAX_ACC_M) return; // precisión ausente, inválida o señal pobre: no se graba
     if (typeof recordingResolveGpsGap === 'function') {
@@ -984,7 +982,7 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
             return recordingCommitNativeGpsCheckpoint(sessionId, sequence);
         },
         isRecording() {
-            return Boolean(isRecording && !recordingIndoor);
+            return Boolean(isRecording);
         },
         onInterrupted(interruption) {
             if (typeof recordingHandleNativeGpsInterruption === 'function') {
@@ -993,7 +991,7 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
         },
         isVisible() {
             return typeof document === 'undefined' || document.visibilityState === 'visible'
-                || Boolean(isRecording && !recordingIndoor)
+                || Boolean(isRecording)
                 || Boolean(followedRoute);
         },
         isAppVisible() {

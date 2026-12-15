@@ -102,7 +102,6 @@ test('paused recording states expand the map controls', () => {
         ['btn-route-photo', { hidden: true }]
     ]);
     const context = vm.createContext({
-        recordingIndoor: false,
         btnStart: { classList: { toggle() {} } },
         lblStart: { textContent: '' },
         icoStart: { textContent: '' },

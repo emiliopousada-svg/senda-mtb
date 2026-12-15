@@ -370,7 +370,7 @@ test('profile renders account identity without external social placeholders', ()
     assert.ok(metricsPosition < medalsPosition && medalsPosition < bikePosition);
     assert.doesNotMatch(profilePage, /profile-social-title|Facebook|Instagram|TikTok/);
     assert.doesNotMatch(profilePage, /Strava|Herramientas → Social/);
-    assert.doesNotMatch(profilePage, /SERVICIOS EXTERNOS|Garmin Connect|Komoot|Apple Salud|Próximamente/);
+    assert.doesNotMatch(profilePage, /SERVICIOS EXTERNOS|Garmin Connect|Komoot|Próximamente/);
     assert.match(profilePage, /Se guarda en tu cuenta si has iniciado sesión/);
     assert.match(profilePage, /<label for="profile-location-input">Localidad habitual<\/label>/);
     assert.doesNotMatch(profilePage, /id="profile-edit-button"|id="acc-home-location"/);

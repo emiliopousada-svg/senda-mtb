@@ -153,99 +153,6 @@ test('uses stored metrics when legacy activity tracks lack usable GPS or altitud
     assert.equal(result.descentM, 0);
 });
 
-test('indoor activities use stored wheel distance for average speed and have no elevation profile', () => {
-    const result = engine.analyzeRoute({
-        kind: 'recorded',
-        indoor: true,
-        distanceKm: 12.5,
-        elevationGain: 0,
-        movingTimeSec: 3600,
-        points: []
-    });
-
-    assert.equal(result.distanceKm, 12.5);
-    assert.equal(result.averageSpeed, 12.5);
-    assert.equal(result.ascentAvailable, false);
-    assert.equal(result.descentAvailable, false);
-});
-
-test('indoor activities analyze valid sensor metrics and timed heart-rate and power zones', () => {
-    const result = engine.analyzeRoute({
-        kind: 'recorded',
-        indoor: true,
-        startedAt: new Date(timestamp).toISOString(),
-        endedAt: new Date(timestamp + 50000).toISOString(),
-        distanceKm: 0.1736,
-        movingTimeSec: 50,
-        points: [],
-        sensorSamples: [
-            { elapsedSec: 0, heartRateBpm: 100, cadenceRpm: 80, speedKmh: 10, powerWatts: 100 },
-            { elapsedSec: 5, heartRateBpm: 120, cadenceRpm: 90, speedKmh: 20, powerWatts: 200 },
-            { elapsedSec: 10, heartRateBpm: 140, cadenceRpm: 100, speedKmh: 30, powerWatts: 300 },
-            { elapsedSec: 45, heartRateBpm: 160, cadenceRpm: 110, speedKmh: 40, powerWatts: 400 },
-            { elapsedSec: 50, heartRateBpm: 180, cadenceRpm: 120, speedKmh: 50, powerWatts: 500 }
-        ]
-    }, {
-        heartRateMax: 200,
-        ftpWatts: 200,
-        hrZones: [{ min: 0.4, max: 0.7 }, { min: 0.7, max: 1 }],
-        powerZones: [{ min: 0, max: 0.5 }, { min: 0.5, max: 1.5 }]
-    });
-
-    assert.equal(result.averageHr, 140);
-    assert.equal(result.maxHr, 180);
-    assert.equal(result.hrCount, 5);
-    assert.equal(result.averageCadence, 100);
-    assert.equal(result.maxCadence, 120);
-    assert.equal(result.cadenceCount, 5);
-    assert.equal(result.averagePower, 300);
-    assert.equal(result.maxPower, 500);
-    assert.equal(result.powerCount, 5);
-    assert.equal(result.maxSpeed, 50);
-    assert.ok(Math.abs(result.averageSpeed - 12.5) < 0.01);
-    assert.equal(result.zoneMeasuredSeconds, 15);
-    assert.deepEqual(result.zoneSeconds, [10, 5]);
-    assert.equal(result.powerZoneMeasuredSeconds, 15);
-    assert.equal(result.measuredPowerWorkKj, 4.25);
-    assert.deepEqual(result.powerZoneSeconds, [0, 10]);
-
-    const summary = engine.aggregate([result]);
-    assert.equal(summary.averagePower, 300);
-    assert.equal(summary.maxCadence, 120);
-    assert.equal(summary.powerZoneMeasuredSeconds, 15);
-    assert.equal(summary.measuredPowerWorkKj, 4.25);
-    assert.deepEqual(summary.zoneSeconds, [10, 5]);
-});
-
-test('indoor sensor analysis rejects invalid values and does not bridge invalid or long time gaps', () => {
-    const result = engine.analyzeRoute({
-        indoor: true,
-        movingTimeSec: 55,
-        points: [],
-        sensorSamples: [
-            { elapsedSec: 0, heartRateBpm: 100, cadenceRpm: 80, speedKmh: 10, powerWatts: 100 },
-            { elapsedSec: 5, heartRateBpm: 300, cadenceRpm: 260, speedKmh: 91, powerWatts: 3001 },
-            { elapsedSec: 10, heartRateBpm: 140, cadenceRpm: 100, speedKmh: 20, powerWatts: 200 },
-            { elapsedSec: NaN, heartRateBpm: 150, cadenceRpm: 110, speedKmh: 30, powerWatts: 300 },
-            { elapsedSec: 15, heartRateBpm: 160, cadenceRpm: 120, speedKmh: 40, powerWatts: 400 },
-            { elapsedSec: 50, heartRateBpm: 180, cadenceRpm: 130, speedKmh: 50, powerWatts: 500 },
-            { elapsedSec: 55, heartRateBpm: 200, cadenceRpm: 140, speedKmh: 60, powerWatts: 600 },
-            { elapsedSec: 60, heartRateBpm: 240, cadenceRpm: 240, speedKmh: 70, powerWatts: 800 }
-        ]
-    }, { heartRateMax: 200, ftpWatts: 200 });
-
-    assert.equal(result.averageHr, 156);
-    assert.equal(result.maxHr, 200);
-    assert.equal(result.hrCount, 5);
-    assert.equal(result.averageCadence, 114);
-    assert.equal(result.cadenceCount, 5);
-    assert.equal(result.averagePower, 360);
-    assert.equal(result.powerCount, 5);
-    assert.equal(result.maxSpeed, 60);
-    assert.equal(result.zoneMeasuredSeconds, 5);
-    assert.equal(result.powerZoneMeasuredSeconds, 5);
-});
-
 test('heart-rate samples above 250 bpm do not contribute to GPS route zones', () => {
     const route = {
         startedAt: new Date(timestamp).toISOString(),
@@ -437,22 +344,6 @@ test('calorie power coverage and mechanical work exclude stationary GPS interval
     assert.equal(summary.measuredPowerMovingSeconds, 10);
 });
 
-test('indoor power work remains usable without wheel-speed or cadence samples', () => {
-    const result = engine.analyzeRoute({
-        indoor: true,
-        movingTimeSec: 20,
-        points: [],
-        sensorSamples: [
-            { elapsedSec: 0, powerWatts: 100 },
-            { elapsedSec: 10, powerWatts: 200 },
-            { elapsedSec: 20, powerWatts: 0 }
-        ]
-    });
-
-    assert.equal(result.measuredPowerMovingSeconds, 20);
-    assert.equal(result.measuredPowerWorkKj, 2.5);
-});
-
 test('marks short power estimates as unreliable instead of presenting them as ride power', () => {
     const power = engine.estimatePowerW({
         speedMs: 5,
@@ -559,6 +450,105 @@ test('real power and heart-rate samples suppress their corresponding estimates',
     assert.equal(analysis.estimatedPowerSeconds, 0);
     assert.equal(analysis.estimatedPowerZoneSeconds.reduce((total, seconds) => total + seconds, 0), 0);
     assert.equal(analysis.estimatedHrZoneMeasuredSeconds, 0);
+});
+
+test('sensor sample intervals do not double count GPS-measured effort', () => {
+    const route = {
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 5000).toISOString(),
+        movingTimeSec: 5,
+        timeStats: { movingMs: 5000, stoppedMs: 0, unknownMs: 0 },
+        points: [
+            trackPoint(0, 0, 100, 0, [150, null, 10, 80, 200]),
+            trackPoint(0, 0.00005, 100, 5, [150, null, 10, 80, 200])
+        ],
+        sensorSamples: [
+            { elapsedSec: 0, timestampMs: timestamp, heartRateBpm: 150, powerWatts: 200 },
+            { elapsedSec: 5, timestampMs: timestamp + 5000, heartRateBpm: 150, powerWatts: 200 }
+        ]
+    };
+    const analysis = engine.analyzeRoute(route, { heartRateMax: 200, ftpWatts: 200 });
+
+    assert.equal(analysis.zoneMeasuredSeconds, 5);
+    assert.equal(analysis.powerZoneMeasuredSeconds, 5);
+    assert.equal(analysis.measuredPowerWorkKj, 1);
+});
+
+test('sensor samples contribute only the portion outside partial GPS coverage', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 5000).toISOString(),
+        movingTimeSec: 5,
+        timeStats: { movingMs: 5000, stoppedMs: 0, unknownMs: 0 },
+        points: [
+            trackPoint(0, 0, 100, 0, [150, null, 10, 80, 200]),
+            trackPoint(0, 0.00002, 100, 2, [150, null, 10, 80, 200])
+        ],
+        sensorSamples: [
+            { elapsedSec: 0, timestampMs: timestamp, heartRateBpm: 150, powerWatts: 200 },
+            { elapsedSec: 5, timestampMs: timestamp + 5000, heartRateBpm: 150, powerWatts: 200 }
+        ]
+    }, { heartRateMax: 200, ftpWatts: 200 });
+
+    assert.equal(analysis.zoneMeasuredSeconds, 5);
+    assert.equal(analysis.powerZoneMeasuredSeconds, 5);
+    assert.equal(analysis.measuredPowerWorkKj, 1);
+});
+
+test('sensor duration cannot exceed its timestamp interval when elapsed time is rounded', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 5000).toISOString(),
+        movingTimeSec: 5,
+        points: [
+            trackPoint(0, 0, 100, 0, [150, null, 10, 80, 200]),
+            trackPoint(0, 0.00004, 100, 4, [150, null, 10, 80, 200])
+        ],
+        sensorSamples: [
+            { elapsedSec: 0, timestampMs: timestamp + 4000, heartRateBpm: 150, powerWatts: 200 },
+            { elapsedSec: 5, timestampMs: timestamp + 5000, heartRateBpm: 150, powerWatts: 200 }
+        ]
+    }, { heartRateMax: 200, ftpWatts: 200 });
+
+    assert.equal(analysis.zoneMeasuredSeconds, 5);
+    assert.equal(analysis.powerZoneMeasuredSeconds, 5);
+    assert.equal(analysis.measuredPowerWorkKj, 1);
+});
+
+test('power maxima include sensor spikes even during GPS coverage', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 10000).toISOString(),
+        movingTimeSec: 10,
+        points: [
+            trackPoint(0, 0, 100, 0, [150, null, 10, 80, 100]),
+            trackPoint(0, 0.0001, 100, 10, [150, null, 10, 80, 100])
+        ],
+        sensorSamples: [
+            { elapsedSec: 5, timestampMs: timestamp + 5000, powerWatts: 500 }
+        ]
+    });
+
+    assert.equal(analysis.averagePower, 100);
+    assert.equal(analysis.maxPower, 500);
+});
+
+test('sensor samples remain valid through stopped and GPS-gap time', () => {
+    const analysis = engine.analyzeRoute({
+        startedAt: new Date(timestamp).toISOString(),
+        endedAt: new Date(timestamp + 120000).toISOString(),
+        movingTimeSec: 60,
+        timeStats: { movingMs: 60000, stoppedMs: 30000, unknownMs: 30000 },
+        points: [],
+        sensorSamples: [
+            { elapsedSec: 65, timestampMs: timestamp + 65000, heartRateBpm: 150, powerWatts: 200 },
+            { elapsedSec: 70, timestampMs: timestamp + 70000, heartRateBpm: 150, powerWatts: 200 }
+        ]
+    }, { heartRateMax: 200, ftpWatts: 200 });
+
+    assert.equal(analysis.zoneMeasuredSeconds, 5);
+    assert.equal(analysis.powerZoneMeasuredSeconds, 5);
+    assert.equal(analysis.measuredPowerWorkKj, 1);
 });
 
 test('rejects invalid activity input explicitly', () => {

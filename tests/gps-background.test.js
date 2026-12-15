@@ -15,7 +15,6 @@ function backgroundGpsFixture(options = {}) {
         recording: false,
         paused: false,
         autoPaused: false,
-        indoor: false,
         followingRoute: false,
         hidden: true,
         notifications: null,
@@ -45,7 +44,6 @@ function backgroundGpsFixture(options = {}) {
         isRecording: () => state.recording,
         isPaused: () => state.paused,
         isAutoPaused: () => state.autoPaused,
-        isIndoor: () => state.indoor,
         isFollowingRoute: () => state.followingRoute,
         isVisible: () => !state.hidden,
         isHidden: () => state.hidden,
@@ -237,21 +235,6 @@ test('manual pause does not schedule GPS recovery without route following', asyn
     fixture.callbacks.get('watcher-1')(null, new Error('location provider stopped'));
 
     assert.deepEqual(fixture.timerDelays, []);
-});
-
-test('indoor recording that follows a route uses navigation watcher settings', async () => {
-    const fixture = backgroundGpsFixture();
-    fixture.state.recording = true;
-    fixture.state.indoor = true;
-    fixture.state.followingRoute = true;
-
-    assert.equal(await fixture.service.start(), true);
-    const settings = fixture.calls
-        .filter(([name]) => name === 'addWatcher')
-        .map(([, value]) => value);
-    assert.equal(settings.length, 1);
-    assert.equal(settings[0].distanceFilter, 6);
-    assert.match(settings[0].backgroundMessage, /Siguiendo/);
 });
 
 test('failed route-only watcher startup schedules bounded recovery', async () => {

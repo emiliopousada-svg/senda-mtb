@@ -8,16 +8,13 @@
     <!-- Enlace al manifiesto PWA -->
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-    <link rel="apple-touch-icon" href="icon-192.png">
     <meta name="theme-color" content="#111318">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <link rel="stylesheet" href="lib/leaflet/leaflet.css">
     <link rel="stylesheet" href="lib/leaflet/MarkerCluster.css">
     <link rel="stylesheet" href="lib/leaflet/MarkerCluster.Default.css">
-    <link rel="stylesheet" href="app/styles.css?v=virtual-activity-chart-20261201">
+    <link rel="stylesheet" href="app/styles.css?v=activity-chart-20261201">
     <link rel="stylesheet" href="app/dashboard.css?v=recording-metric-icons-20261201">
 </head>
 <body>
@@ -615,9 +612,6 @@
                     <button class="seg-tab route-summary-card" type="button" id="routes-tab-pending" data-routes-tab="pending" aria-pressed="false">
                         <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z"></path></svg></span><span class="route-summary-label">Guardadas</span><strong id="routes-count-pending">0</strong>
                     </button>
-                    <button class="seg-tab route-summary-card" type="button" id="routes-tab-virtual" data-routes-tab="virtual" aria-pressed="false" title="Entrenos virtuales grabados">
-                        <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"></circle><circle cx="17" cy="17" r="3"></circle><path d="m7 17 4-8h3l3 8m-6-8 3 4h4M9 8h2"></path></svg></span><span class="route-summary-label">Entreno virtual</span><strong id="routes-count-virtual">0</strong>
-                    </button>
                     <button class="seg-tab route-summary-card" type="button" id="routes-tab-trash" data-routes-tab="trash" aria-pressed="false">
                         <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7"></path></svg></span><span class="route-summary-label">Papelera</span><strong id="routes-count-trash">0</strong>
                     </button>
@@ -1007,7 +1001,6 @@
                             <div class="hero-action-buttons">
                                 <button class="hero-tools-action" type="button" data-page="7">Centro de control</button>
                                 <button class="hero-cockpit-action" type="button" data-page="6">Cockpit</button>
-                                <a class="hero-cockpit-action" href="prototypes/virtual-training-cockpit/device-setup.html">VIRTUAL INDOOR</a>
                             </div>
                         </div>
                     </div>
@@ -1548,22 +1541,7 @@
             <p id="community-modal-status" class="community-status" role="status" aria-live="polite"></p>
             <section id="community-detail" hidden>
                 <div id="community-detail-map" class="community-detail-map" role="region" aria-label="Mapa con el trazado de la ruta"></div>
-                <div id="community-detail-map-empty" class="community-detail-map community-detail-map-empty" role="status" hidden>Este entreno no incluye trazado GPS; muestra únicamente datos de sensores.</div>
-                <section id="community-detail-activity" class="community-detail-elevation" hidden aria-labelledby="community-detail-activity-title">
-                    <div class="community-detail-elevation-head">
-                        <h3 id="community-detail-activity-title">Actividad</h3>
-                        <span id="community-detail-activity-summary"></span>
-                    </div>
-                    <p id="community-detail-activity-empty" role="status" hidden></p>
-                    <div class="community-detail-activity-legend" aria-hidden="true">
-                        <span><i class="distance"></i>Distancia (km)</span>
-                        <span><i class="speed"></i>Velocidad (km/h)</span>
-                    </div>
-                    <svg id="community-detail-activity-chart" viewBox="0 0 360 100" role="img" aria-label="Gráfico de distancia acumulada y velocidad durante el entreno virtual" hidden>
-                        <path id="community-detail-distance-line" class="community-detail-distance-line"></path>
-                        <path id="community-detail-speed-line" class="community-detail-speed-line"></path>
-                    </svg>
-                </section>
+                <div id="community-detail-map-empty" class="community-detail-map community-detail-map-empty" role="status" hidden>Este recorrido no incluye trazado GPS.</div>
                 <section id="community-detail-elevation" class="community-detail-elevation" hidden aria-labelledby="community-detail-elevation-title">
                     <div class="community-detail-elevation-head">
                         <h3 id="community-detail-elevation-title">Perfil de desnivel</h3>

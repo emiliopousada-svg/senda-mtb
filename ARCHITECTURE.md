@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 9 de diciembre de 2026 · aplicación `0.2.119`  
+**Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.135`
 **Referencia:** Arquitectura del sistema senda-mtb
 
 ---
@@ -85,14 +85,14 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
 * **`src/ble.js`:** Adaptador de Bluetooth LE que usa APIs nativas y expone la interfaz mediante `window.MtbBle`; no es un módulo puro.
 
 ### 2.3. Capa de Persistencia Local
-* **IndexedDB (`mtb_camboya_pro_db`, v2):** Las operaciones se encapsulan principalmente en `app/storage.js` y se exponen mediante `DB`.
+* **IndexedDB (`mtb_camboya_pro_db`, v3):** Las operaciones se encapsulan principalmente en `app/storage.js` y se exponen mediante `DB`.
   * `routes`: Rutas guardadas, incluidas las grabaciones locales.
   * `kv`: Valores auxiliares de la app.
   * `routePhotos`: Fotografías asociadas a rutas, almacenadas como blobs.
   * `activities`, `map_pois` y `sync_queue` no son object stores de esta base IndexedDB.
 * **LocalStorage:** Usa el prefijo `mtb_pro_*` para preferencias y datos auxiliares de sincronización. No todo el acceso pasa por un repositorio: varios módulos lo leen o escriben directamente.
 * **Sesión web:** El token bearer, la identidad, los metadatos de perfil/grupo y el servidor asociado se guardan en `sessionStorage` por pestaña y se eliminan al cerrar la sesión de la pestaña; al actualizar desde versiones anteriores, migran desde `localStorage`. Las solicitudes autenticadas se rechazan si intentan usar el token con otro servidor.
-* **Credenciales nativas:** En plataformas nativas, el token pasa por el almacenamiento seguro de Capacitor; la implementación también conserva compatibilidad con el token heredado en `localStorage`.
+* **Credenciales nativas:** En Android, el token pasa por el almacenamiento seguro de Capacitor; la implementación también conserva compatibilidad con el token heredado en `localStorage`.
 
 ### 2.4. Capa de Servicios Nativos (Capacitor 8)
 * `@capacitor-community/background-geolocation`: Adquisición continua de coordenadas en segundo plano mediante servicios Foreground de Android con notificación persistente.

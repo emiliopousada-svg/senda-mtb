@@ -23,7 +23,6 @@ Método: contraste estático, pruebas automatizadas y validación de build. Los 
 | UX-005 | **Corregido** | Se añadió una política global CSS para reducir duración de animaciones/transiciones con `prefers-reduced-motion`. |
 | SEC-001 | **Hallazgo verazmente matizado** | El token web ya no se guarda en `localStorage`: usa `sessionStorage` y migra/elimina el legado. Sigue accesible a JavaScript del mismo origen. |
 | A-002 / A-003 | **Corregidos documentalmente** | `ARCHITECTURE.md` describe `MTBAppState`, `route-engine`, `app-state` y `sync-outbox`. |
-| Actividades indoor con sensores | **Corregido** | `analyzeRoute()` procesa `sensorSamples` de indoor con intervalos válidos, máximos, promedios y zonas medidas. |
 
 ## Hallazgos de veracidad suficiente
 
@@ -90,6 +89,6 @@ Los INFO de PocketBase, mapas externos, recálculo comunitario, Android y GPX se
 
 ## Validación
 
-Se ejecutaron pruebas focalizadas de estadísticas, sensores, navegación, GPX/TCX, actividades indoor, grabación y mapas offline. La suite completa finalizó con **1046 pruebas aprobadas, 0 fallos y 0 canceladas**. `npm run build` completó la preparación web y la sincronización de Capacitor.
+Se ejecutaron pruebas focalizadas de estadísticas, sensores, navegación, GPX/TCX, grabación y mapas offline. La suite completa finalizó con **1046 pruebas aprobadas, 0 fallos y 0 canceladas**. `npm run build` completó la preparación web y la sincronización de Capacitor.
 
 Los cambios quedaron preparados en el PR **#61**, rama `release/0.2.110`, commits `9a45996` y `257aac1`. La integración sigue esperando sus checks finales en GitHub antes de fusionarse en `main`.

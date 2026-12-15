@@ -50,7 +50,7 @@ class XmlElement {
 test('GPX import preserves heart-rate, cadence and power extension values', () => {
     const root = new XmlElement('gpx');
     const track = root.append(new XmlElement('trk'));
-    track.append(new XmlElement('name', 'Indoor'));
+    track.append(new XmlElement('name', 'Trail'));
     const segment = track.append(new XmlElement('trkseg'));
     const point = segment.append(new XmlElement('trkpt', '', { lat: '40', lon: '-3' }));
     point.append(new XmlElement('ele', '100'));

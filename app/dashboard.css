@@ -347,7 +347,6 @@ body::before {
 .activity-type-option[data-activity-type="road"] { --activity-accent:#38b7ff; --activity-tint:rgba(56,183,255,.16); border-color:rgba(56,183,255,.2); }
 .activity-type-option[data-activity-type="horse"] { --activity-accent:#a56bf2; --activity-tint:rgba(165,107,242,.16); border-color:rgba(165,107,242,.2); }
 .activity-type-option[data-activity-type="running"] { --activity-accent:#ff715f; --activity-tint:rgba(255,113,95,.16); border-color:rgba(255,113,95,.2); }
-.activity-type-option[data-recording-mode="indoor"] { --activity-accent:#ffb52e; --activity-tint:rgba(255,181,46,.16); border-color:rgba(255,181,46,.2); }
 .activity-type-option:hover { transform:translateY(-1px); border-color:var(--activity-accent); }
 .activity-type-option:focus-visible,.activity-type-dialog-close:focus-visible,.activity-type-cancel:focus-visible,.activity-type-start:focus-visible { outline:2px solid #ff9a54; outline-offset:2px; }
 .activity-type-option[aria-pressed="true"] { border-color:var(--activity-accent); background:linear-gradient(145deg,var(--activity-tint),rgba(25,27,32,.96)); box-shadow:inset 0 0 0 1px var(--activity-accent),0 8px 24px var(--activity-tint); }

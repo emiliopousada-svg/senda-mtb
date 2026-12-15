@@ -125,7 +125,6 @@ test('live sharing is active only with a recent confirmed send and current GPS',
     context.recordingLiveLocationAllowed = () => true;
     context.isRecording = true;
     context.isPaused = false;
-    context.recordingIndoor = false;
     context.lastPositionAt = Date.now();
     assert.equal(context.groupLiveSharingState(), 'pending');
     vm.runInContext('liveLocationConfirmedAt = Date.now(); liveLocationConfirmedKey = liveLocationIdentityKey()', context);

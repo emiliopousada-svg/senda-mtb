@@ -690,12 +690,6 @@ function applyCscReading(type, reading) {
                     currentBleSpeedAt = now;
                     if (typeof recordingObserveSpeed === 'function') recordingObserveSpeed('wheel', speedKmh, now);
                     scheduleSensorUiUpdate('speed');
-                    if (recordingIndoor && isRecording && revolutions > 0
-                        && typeof recordingRegisterIndoorWheelMovement === 'function'
-                        && recordingRegisterIndoorWheelMovement(now)
-                        && typeof recordingAddWheelRevolutions === 'function') {
-                        recordingAddWheelRevolutions(revolutions, circumference);
-                    }
                 }
             }
         }

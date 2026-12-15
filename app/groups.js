@@ -38,7 +38,7 @@ function groupLiveSharingState() {
     if (!groupLocationSharingEnabled() || !groupJoined || !Cloud.loggedIn()
         || typeof isRecording === 'undefined' || !isRecording
         || typeof isPaused === 'undefined' || isPaused
-        || (typeof recordingIndoor !== 'undefined' && recordingIndoor)) return 'off';
+        ) return 'off';
     if (!navigator.onLine || !liveLocationConfirmedAt
         || liveLocationConfirmedKey !== liveLocationIdentityKey()
         || Date.now() - liveLocationConfirmedAt >= FRIEND_STALE_MS

@@ -1,62 +1,76 @@
 const NAVIGATION_RATE_LIMIT_WINDOW_MS = 60 * 1000
 const NAVIGATION_RATE_LIMIT_MAX_REQUESTS = 20
 const NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK = 120
-const NAVIGATION_RATE_LIMIT_MAX_CLIENTS = 10000
-const navigationRequestBuckets = new Map()
-const navigationGlobalWork = []
-let nextCapacitySweepAt = 0
+const NAVIGATION_RATE_LIMIT_TABLE = "mtb_navigation_rate_limit_events"
+const NAVIGATION_RATE_LIMIT_LOCK_TABLE = "mtb_navigation_rate_limit_lock"
 
-function isNavigationRequestAllowed(ip, nowMs = Date.now(), workUnits = 1) {
+function isNavigationRequestAllowed(app, ip, workUnits, requestId, getNowMs = () => Date.now()) {
     const clientIp = String(ip || "").trim()
-    if (!clientIp || clientIp.length > 64 || !Number.isFinite(nowMs)
-        || !Number.isInteger(workUnits) || workUnits < 1
-        || workUnits > NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK) return false
+    if (!clientIp || clientIp.length > 64
+        || !Number.isInteger(workUnits) || workUnits < 0
+        || workUnits > NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK
+        || typeof requestId !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(requestId)
+        || typeof getNowMs !== "function") return false
 
-    const cutoff = nowMs - NAVIGATION_RATE_LIMIT_WINDOW_MS
-    let timestamps = navigationRequestBuckets.get(clientIp) || []
-    timestamps = timestamps.filter(timestamp => timestamp > cutoff && timestamp <= nowMs)
-    if (timestamps.length >= NAVIGATION_RATE_LIMIT_MAX_REQUESTS) {
-        navigationRequestBuckets.set(clientIp, timestamps)
-        return false
-    }
+    let allowed = false
+    app.runInTransaction(txApp => {
+        txApp.db()
+            .newQuery(`
+                UPDATE ${NAVIGATION_RATE_LIMIT_LOCK_TABLE}
+                SET revision = revision + 1
+                WHERE id = 1
+            `)
+            .execute()
 
-    let activeGlobalWork = 0
-    for (let index = navigationGlobalWork.length - 1; index >= 0; index--) {
-        const request = navigationGlobalWork[index]
-        if (request.timestamp <= cutoff || request.timestamp > nowMs) {
-            navigationGlobalWork.splice(index, 1)
-            continue
-        }
-        activeGlobalWork += request.workUnits
-    }
-    if (activeGlobalWork + workUnits > NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK) return false
+        const nowMs = getNowMs()
+        if (!Number.isFinite(nowMs)) throw new TypeError("El reloj del limitador no devolvió una hora válida.")
+        const cutoff = nowMs - NAVIGATION_RATE_LIMIT_WINDOW_MS
 
-    if (!navigationRequestBuckets.has(clientIp) && navigationRequestBuckets.size >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
-        if (nowMs < nextCapacitySweepAt) return false
+        txApp.db()
+            .newQuery(`
+                DELETE FROM ${NAVIGATION_RATE_LIMIT_TABLE}
+                WHERE timestamp_ms <= {:cutoff} OR timestamp_ms > {:now}
+            `)
+            .bind({ cutoff, now: nowMs })
+            .execute()
 
-        let earliestActiveTimestamp = Infinity
-        for (const [knownIp, knownTimestamps] of navigationRequestBuckets) {
-            const activeTimestamps = knownTimestamps.filter(timestamp => timestamp > cutoff && timestamp <= nowMs)
-            if (!activeTimestamps.length) {
-                navigationRequestBuckets.delete(knownIp)
-                continue
-            }
-            for (const timestamp of activeTimestamps) {
-                earliestActiveTimestamp = Math.min(earliestActiveTimestamp, timestamp)
-            }
-            navigationRequestBuckets.set(knownIp, activeTimestamps)
-        }
-        if (navigationRequestBuckets.size >= NAVIGATION_RATE_LIMIT_MAX_CLIENTS) {
-            nextCapacitySweepAt = earliestActiveTimestamp + NAVIGATION_RATE_LIMIT_WINDOW_MS + 1
-            return false
-        }
-        nextCapacitySweepAt = 0
-    }
+        txApp.db()
+            .newQuery(`
+                INSERT INTO ${NAVIGATION_RATE_LIMIT_TABLE} (id, client_ip, timestamp_ms, work_units)
+                SELECT {:requestId}, {:clientIp}, {:now}, {:workUnits}
+                WHERE (
+                    SELECT COUNT(*)
+                    FROM ${NAVIGATION_RATE_LIMIT_TABLE}
+                    WHERE client_ip = {:clientIp}
+                        AND timestamp_ms > {:cutoff}
+                        AND timestamp_ms <= {:now}
+                ) < {:maxClientRequests}
+                AND (
+                    SELECT COALESCE(SUM(work_units), 0)
+                    FROM ${NAVIGATION_RATE_LIMIT_TABLE}
+                    WHERE timestamp_ms > {:cutoff}
+                        AND timestamp_ms <= {:now}
+                ) + {:workUnits} <= {:maxGlobalWork}
+            `)
+            .bind({
+                requestId,
+                clientIp,
+                now: nowMs,
+                cutoff,
+                workUnits,
+                maxClientRequests: NAVIGATION_RATE_LIMIT_MAX_REQUESTS,
+                maxGlobalWork: NAVIGATION_RATE_LIMIT_MAX_GLOBAL_WORK
+            })
+            .execute()
 
-    timestamps.push(nowMs)
-    navigationRequestBuckets.set(clientIp, timestamps)
-    navigationGlobalWork.push({ timestamp: nowMs, workUnits })
-    return true
+        const result = new DynamicModel({ accepted: 0 })
+        txApp.db()
+            .newQuery(`SELECT COUNT(*) AS accepted FROM ${NAVIGATION_RATE_LIMIT_TABLE} WHERE id = {:requestId}`)
+            .bind({ requestId })
+            .one(result)
+        allowed = Number(result.accepted) === 1
+    })
+    return allowed
 }
 
 module.exports = { isNavigationRequestAllowed }

@@ -69,7 +69,6 @@ function recordingFinishContext({
             ? [{ id: liveLocationScope, name: 'Grupo activo', active: true }]
             : [],
         selectLiveSharingGroup: async groupId => groupId === liveLocationScope,
-        recordingIndoor: false,
         recordingActivityType: activityType,
         recordingGarageBikeId: 'default',
         recordingGarageOwnerIdentity: '',
@@ -80,7 +79,7 @@ function recordingFinishContext({
         getRouteNickname: () => 'Rider',
         followedRoute: null,
         recordingPois: [],
-        routeActivityPrefix: (type, indoor = false) => indoor ? 'Virtual · ' : ({
+        routeActivityPrefix: type => ({
             mtb: '🚵 MTB · ',
             hiking: '🥾 Senderismo · ',
             road: '🚴 Carretera · ',
@@ -424,143 +423,6 @@ test('preparing app exit pauses and saves a recording before stopping both GPS w
     assert.equal(context.appExitInProgress, true);
 });
 
-test('indoor recordings capture fresh sensor values in five-second samples', () => {
-    let draftStateVersion = 0;
-    const context = vm.createContext({
-        Date: { now: () => 1000 },
-        recordingIndoor: true,
-        isRecording: true,
-        isPaused: false,
-        elapsedSec: () => 4,
-        recordingSensorSamples: [],
-        sensorStates: {
-            hr: { lastReadingAt: 1000 },
-            cadence: { lastCadenceAt: 1000 },
-            speed: {},
-            power: { lastReadingAt: 1000 }
-        },
-        currentHr: 140,
-        currentCadence: 88,
-        currentBleSpeed: 22,
-        currentBleSpeedAt: 1000,
-        currentPower: 210,
-        draftStateVersion
-    });
-    const start = recordingSource.indexOf('function recordingCaptureSensorSample(');
-    const end = recordingSource.indexOf('\nfunction totalSec()', start);
-    assert.notEqual(start, -1);
-    assert.notEqual(end, -1);
-    vm.runInContext(recordingSource.slice(start, end), context);
-
-    context.recordingCaptureSensorSample(1000);
-    assert.equal(context.recordingSensorSamples.length, 1);
-    assert.deepEqual(JSON.parse(JSON.stringify(context.recordingSensorSamples[0])), {
-        elapsedSec: 0,
-        heartRateBpm: 140,
-        cadenceRpm: 88,
-        speedKmh: 22,
-        powerWatts: 210
-    });
-
-    context.elapsedSec = () => 6;
-    context.currentPower = 225;
-    context.recordingCaptureSensorSample(1000);
-    assert.equal(context.recordingSensorSamples.length, 2);
-    assert.equal(context.recordingSensorSamples[1].elapsedSec, 5);
-
-    context.isPaused = true;
-    context.recordingCaptureSensorSample(1000);
-    assert.equal(context.recordingSensorSamples.length, 2);
-});
-
-test('indoor wheel revolutions update distance, average speed, and the recoverable draft', () => {
-    const elements = new Map([
-        ['m-moving', { textContent: '' }],
-        ['m-time', { textContent: '' }],
-        ['m-avg-speed', { textContent: '' }],
-        ['m-dist', { textContent: '' }]
-    ]);
-    let draftSaves = 0;
-    const context = vm.createContext({
-        recordingIndoor: true,
-        isRecording: true,
-        isPaused: false,
-        totalDistance: 0,
-        movingMs: 1800000,
-        segStart: null,
-        startedAt: '2026-11-24T10:00:00Z',
-        fmtClock: value => String(value),
-        $: id => elements.get(id),
-        scheduleDraftSave() { draftSaves++; }
-    });
-    const start = recordingSource.indexOf('function elapsedSec() {');
-    const end = recordingSource.indexOf('\nfunction startTimers()', start);
-    vm.runInContext(recordingSource.slice(start, end), context);
-
-    context.recordingAddWheelRevolutions(300, 2100);
-
-    assert.equal(context.totalDistance, 0.63);
-    assert.equal(elements.get('m-dist').textContent, '0.63');
-    assert.equal(elements.get('m-avg-speed').textContent, '1.3');
-    assert.equal(draftSaves, 1);
-});
-
-test('indoor wheel movement resumes auto-pause but respects a manual pause', () => {
-    let resumes = 0;
-    const state = {
-        recordingIndoor: true,
-        isRecording: true,
-        isPaused: true,
-        autoPaused: true,
-        autoPauseLastMovementAt: null,
-        resumeRecording(automatic) {
-            assert.equal(automatic, true);
-            resumes++;
-            state.isPaused = false;
-        }
-    };
-    const context = vm.createContext(state);
-    const start = recordingSource.indexOf('function recordingRegisterIndoorWheelMovement(');
-    const end = recordingSource.indexOf('\nfunction startTimers()', start);
-    assert.notEqual(start, -1);
-    assert.notEqual(end, -1);
-    vm.runInContext(recordingSource.slice(start, end), context);
-
-    assert.equal(context.recordingRegisterIndoorWheelMovement(1234), true);
-    assert.equal(context.autoPauseLastMovementAt, 1234);
-    assert.equal(resumes, 1);
-
-    context.isPaused = true;
-    context.autoPaused = false;
-    assert.equal(context.recordingRegisterIndoorWheelMovement(2345), false);
-    assert.equal(resumes, 1);
-});
-
-test('finishing an indoor activity saves distance and time without GPS points', async () => {
-    const { context, calls, savedRoutes } = recordingFinishContext();
-    context.recordingIndoor = true;
-    context.points = [];
-    context.totalDistance = 12.5;
-    context.recordingSensorSamples = [{
-        elapsedSec: 5,
-        heartRateBpm: 142,
-        cadenceRpm: 88,
-        speedKmh: 22.4,
-        powerWatts: 210
-    }];
-
-    await context.finishRecording();
-
-    const saved = calls.find(([name]) => name === 'put')[1];
-    assert.equal(saved.indoor, true);
-    assert.equal(saved.distanceKm, 12.5);
-    assert.equal(saved.name, 'Virtual · Test route');
-    assert.equal(saved.hrAvg, 142);
-    assert.deepEqual(JSON.parse(JSON.stringify(saved.sensorSamples)), context.recordingSensorSamples);
-    assert.deepEqual(Array.from(saved.points), []);
-    assert.equal(savedRoutes.length, 1);
-});
-
 test('app exit does not stop GPS or close with an unsaved recording draft', async () => {
     const { context, calls } = appExitPreparationContext({ saveResult: false });
 
@@ -637,7 +499,7 @@ test('recording cannot start or resume while app exit is in progress', async () 
     });
     const beginStart = recordingSource.indexOf('async function beginTracking(showToast, useGps = true) {');
     const beginEnd = recordingSource.indexOf('\nfunction elapsedSec()', beginStart);
-    const startStart = recordingSource.indexOf('function startRecording(activityType, indoor = false, shareLiveLocation = false) {');
+    const startStart = recordingSource.indexOf('function startRecording(activityType, shareLiveLocation = false) {');
     const startEnd = recordingSource.indexOf('\nfunction pauseRecording(', startStart);
     const resumeStart = recordingSource.indexOf('function resumeRecording(', startEnd);
     const resumeEnd = recordingSource.indexOf('\nconst MAP_RECORDING_HOLD_MS', resumeStart);
@@ -741,6 +603,7 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
     const context = vm.createContext({
         nativeGpsRecordingSessionAvailable: () => false,
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
+        recordingLegacyIndoorDraftPreserved: false,
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         recordingAccountOwnerIdentity: '',
@@ -761,7 +624,7 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
             return modalResult;
         }
     });
-    const start = recordingSource.indexOf('function isDraftRecoverable(d) {');
+    const start = recordingSource.indexOf('function isLegacyIndoorDraft(d) {');
     const end = recordingSource.indexOf('\nif (typeof document', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
@@ -802,7 +665,6 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         recordingGarageOwnerIdentity: '',
         recordingAccountOwnerIdentity: '',
         recordingLocalDataScope: '',
-        recordingIndoor: false,
         recordingPois: [],
         recordingSensorSamples: sensorSamples,
         draftSaveTimer: null,
@@ -960,13 +822,11 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true, live
         setAttribute(name, value) { this.attributes[name] = String(value); }
         querySelectorAll(selector) {
             if (selector === 'button[data-activity-type]') return this.children.filter(child => child.dataset.activityType);
-            if (selector === 'button[data-recording-mode="indoor"]') return this.children.filter(child => child.dataset.recordingMode === 'indoor');
             return [];
         }
         contains(element) { return this.children.includes(element); }
         closest(selector) {
             if (selector === 'button[data-activity-type]' && this.dataset.activityType) return this;
-            if (selector === 'button[data-recording-mode="indoor"]' && this.dataset.recordingMode) return this;
             return null;
         }
         showModal() { this.open = true; }
@@ -1003,8 +863,8 @@ function activitySelectionContext(lastActivityType = null, gpsReady = true, live
             calls.push(['gpsPrepareForRecording']);
             return gpsReady;
         },
-        startRecording: (activityType, indoor, shareLiveLocation) =>
-            calls.push(['startRecording', activityType, indoor, ...(shareLiveLocation ? [true] : [])]),
+        startRecording: (activityType, shareLiveLocation) =>
+            calls.push(['startRecording', activityType, ...(shareLiveLocation ? [true] : [])]),
         pauseRecording: () => calls.push(['pauseRecording']),
         resumeRecording: () => calls.push(['resumeRecording']),
         isRecording: false,
@@ -1077,20 +937,6 @@ test('short activity decisions preserve, discard or save the recording', async (
         assert.equal(savedRoutes.length, choice === true ? 1 : 0);
         assert.equal(context.recordingPois[0].photo, 'existing');
         if (choice === true) assert.equal(savedRoutes[0].pois[0].photo, 'existing');
-    }
-});
-
-test('indoor minimum uses moving time without requiring distance or GPS', async () => {
-    for (const [movingMs, short] of [[119999, true], [120000, false]]) {
-        const { context, calls, savedRoutes } = recordingFinishContext();
-        context.recordingIndoor = true;
-        context.points = [];
-        context.totalDistance = 0;
-        context.movingMs = movingMs;
-        await context.finishRecording();
-        assert.equal(calls.find(([name]) => name === 'modal')[1].variant === 'short-recording', short);
-        assert.equal(savedRoutes[0].indoor, true);
-        assert.equal(savedRoutes[0].distanceKm, 0);
     }
 });
 
@@ -1271,18 +1117,6 @@ test('isDraftRecoverable validates raw draft objects before user recovery prompt
     assert.equal(isDraftRecoverable(undefined), false);
     assert.equal(isDraftRecoverable({}), false);
     assert.equal(isDraftRecoverable({ points: [] }), false);
-    assert.equal(isDraftRecoverable({ points: [], indoor: true }), true);
-    assert.equal(isDraftRecoverable({
-        points: [],
-        indoor: true,
-        sensorSamples: [{ elapsedSec: 5, powerWatts: 210 }]
-    }), true);
-    assert.equal(isDraftRecoverable({
-        points: [],
-        indoor: true,
-        sensorSamples: [{ elapsedSec: -1, powerWatts: 210 }]
-    }), false);
-    assert.equal(isDraftRecoverable({ points: [], indoor: true, totalDistance: -1 }), false);
     assert.equal(isDraftRecoverable({ points: 'not an array' }), false);
     assert.equal(isDraftRecoverable({ points: [[NaN, -8.6]] }), false);
     assert.equal(isDraftRecoverable({ points: [[42.1, null]] }), false);
@@ -1340,6 +1174,51 @@ test('a draft from an unsupported activity is preserved unless deletion is confi
     await context.maybeRestoreDraft();
 
     assert.deepEqual(calls, [['get', 'draft'], ['modal']]);
+});
+
+test('legacy indoor drafts are retained unless deletion is confirmed, even without sensor samples', async () => {
+    for (const sensorSamples of [
+        [{ elapsedSec: 5, heartRateBpm: 140 }],
+        [],
+        undefined
+    ]) {
+        const draft = { indoor: true, activityType: 'mtb', points: [], sensorSamples };
+        const retained = draftRestoreContext(draft, [], false);
+        await retained.context.maybeRestoreDraft();
+        assert.deepEqual(retained.calls, [['get', 'draft'], ['modal']]);
+        assert.equal(retained.context.recordingLegacyIndoorDraftPreserved, true);
+
+        const discarded = draftRestoreContext(draft, [], true);
+        await discarded.context.maybeRestoreDraft();
+        assert.deepEqual(discarded.calls, [['get', 'draft'], ['modal'], ['delete', 'draft']]);
+        assert.equal(discarded.context.recordingLegacyIndoorDraftPreserved, false);
+    }
+});
+
+test('a new recording asks before replacing a retained indoor draft', async () => {
+    const calls = [];
+    const start = recordingSource.indexOf('function confirmDiscardLegacyIndoorDraftBeforeRecording(');
+    const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const context = vm.createContext({
+        recordingLegacyIndoorDraftPreserved: true,
+        appExitInProgress: true,
+        async modal(options) {
+            calls.push(['modal', options.ok, options.cancel]);
+            return false;
+        },
+        async clearDraft(options) { calls.push(['clearDraft', options]); return true; },
+        console: { warn() {} },
+        toast() {}
+    });
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    assert.equal(context.startRecording('mtb'), false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [['modal', 'Eliminar y empezar', 'Conservar']]);
+    assert.equal(context.recordingLegacyIndoorDraftPreserved, true);
 });
 
 test('restoring a GPS draft splits the rendered track at null separators', () => {
@@ -1540,7 +1419,7 @@ test('a draft write completing after reset cannot advance the new session chunk 
     assert.equal(context.draftSavedRevision, 1);
 });
 
-test('draft snapshots preserve and isolate virtual sensor samples', async () => {
+test('draft snapshots preserve and isolate sensor samples', async () => {
     const samples = [{ elapsedSec: 5, heartRateBpm: 140, powerWatts: 210 }];
     const { context, writes } = draftSaveContext([], samples);
 
@@ -1631,7 +1510,6 @@ test('format-three drafts hydrate POIs and sensor sample chunks and reject missi
         poiCount: 1,
         sensorSampleCount: 1,
         sensorSampleChunkCount: 1,
-        indoor: false
     };
     const { context } = draftRestoreContext(
         draft,
@@ -1756,11 +1634,8 @@ test('activity choice shows the supported types and starts only the confirmed se
 
     assert.equal(dialog.open, true);
     assert.equal(elements['activity-live-sharing'].disabled, true);
-    assert.deepEqual(options.children.slice(0, -1).map(option => option.dataset.activityType), ['mtb', 'hiking', 'road', 'horse', 'running']);
+    assert.deepEqual(options.children.map(option => option.dataset.activityType), ['mtb', 'hiking', 'road', 'horse', 'running']);
     assert.ok(options.children.every(option => option.children[0].children[0].src.startsWith('app/activity-icons/')));
-    const indoorOption = options.children[options.children.length - 1];
-    assert.equal(indoorOption.dataset.recordingMode, 'indoor');
-    assert.equal(indoorOption.attributes['aria-pressed'], 'false');
     const mountainBike = options.children[0];
     assert.equal(mountainBike.attributes['aria-pressed'], 'true');
     assert.deepEqual(calls, []);
@@ -1769,7 +1644,6 @@ test('activity choice shows the supported types and starts only the confirmed se
     await options.trigger('click', { target: road });
     assert.equal(road.attributes['aria-pressed'], 'true');
     assert.equal(mountainBike.attributes['aria-pressed'], 'false');
-    assert.equal(indoorOption.attributes['aria-pressed'], 'false');
     assert.deepEqual(calls, []);
 
     await elements['activity-type-start'].trigger('click');
@@ -1777,7 +1651,7 @@ test('activity choice shows the supported types and starts only the confirmed se
     assert.equal(dialog.open, false);
     assert.deepEqual(calls, [
         ['gpsPrepareForRecording'],
-        ['startRecording', 'road', false]
+        ['startRecording', 'road']
     ]);
 });
 
@@ -1805,29 +1679,13 @@ test('live sharing is opt-in per activity and switches to only the selected memb
 
     assert.deepEqual(calls, [
         ['gpsPrepareForRecording'],
-        ['startRecording', 'mtb', false, true]
+        ['startRecording', 'mtb', true]
     ]);
     assert.equal(context.safetyCurrentGroupTrackingScope(), 'group-two');
 
     await elements['btn-start'].trigger('click');
     assert.equal(button.attributes['aria-pressed'], 'false');
     assert.equal(groupSelect.value, 'group-two');
-});
-
-test('live sharing is cleared and disabled when indoor activity is selected', async () => {
-    const { elements, calls } = activitySelectionContext(null, true, 'group-one');
-    const button = elements['activity-live-sharing'];
-    await elements['btn-start'].trigger('click');
-    await button.trigger('click');
-    assert.equal(button.attributes['aria-pressed'], 'true');
-
-    const indoor = elements['activity-type-options'].children.find(option => option.dataset.recordingMode === 'indoor');
-    await elements['activity-type-options'].trigger('click', { target: indoor });
-
-    assert.equal(button.disabled, true);
-    assert.equal(button.attributes['aria-pressed'], 'false');
-    await elements['activity-type-start'].trigger('click');
-    assert.deepEqual(calls, [['startRecording', 'mtb', true]]);
 });
 
 test('live sharing requires the opted-in session, group scope, and an active outdoor recording', () => {
@@ -1837,7 +1695,6 @@ test('live sharing requires the opted-in session, group scope, and an active out
         recordingLiveLocationScope: 'server|user|group-one',
         isRecording: true,
         isPaused: false,
-        recordingIndoor: false,
         safetyCurrentGroupTrackingScope: () => activeScope
     });
     const start = recordingSource.indexOf('function recordingLiveLocationAllowed() {');
@@ -1853,59 +1710,6 @@ test('live sharing requires the opted-in session, group scope, and an active out
     context.isPaused = true;
     assert.equal(context.recordingLiveLocationAllowed(), false);
     context.isPaused = false;
-    context.recordingIndoor = true;
-    assert.equal(context.recordingLiveLocationAllowed(), false);
-});
-
-test('indoor mode is independent and deselects the previous activity', async () => {
-    const { elements, calls } = activitySelectionContext();
-    await elements['btn-start'].trigger('click');
-    const options = elements['activity-type-options'];
-    const road = options.children.find(option => option.dataset.activityType === 'road');
-    const indoorOption = options.children.find(option => option.dataset.recordingMode === 'indoor');
-    await options.trigger('click', { target: road });
-    await options.trigger('click', { target: indoorOption });
-
-    assert.equal(road.attributes['aria-pressed'], 'false');
-    assert.equal(indoorOption.attributes['aria-pressed'], 'true');
-
-    await elements['activity-type-start'].trigger('click');
-
-    assert.deepEqual(calls, [
-        ['startRecording', 'mtb', true]
-    ]);
-});
-
-test('selecting an activity deselects indoor', async () => {
-    const { elements, calls } = activitySelectionContext();
-    await elements['btn-start'].trigger('click');
-    const options = elements['activity-type-options'];
-    const road = options.children.find(option => option.dataset.activityType === 'road');
-    const indoorOption = options.children.find(option => option.dataset.recordingMode === 'indoor');
-    await options.trigger('click', { target: indoorOption });
-    await options.trigger('click', { target: road });
-
-    assert.equal(indoorOption.attributes['aria-pressed'], 'false');
-    assert.equal(road.attributes['aria-pressed'], 'true');
-
-    await elements['activity-type-start'].trigger('click');
-
-    assert.deepEqual(calls, [
-        ['gpsPrepareForRecording'],
-        ['startRecording', 'road', false]
-    ]);
-});
-
-test('indoor activity skips GPS preparation and starts in no-track mode', async () => {
-    const { elements, calls } = activitySelectionContext();
-    await elements['btn-start'].trigger('click');
-    const indoorOption = elements['activity-type-options'].children.find(option => option.dataset.recordingMode === 'indoor');
-    await elements['activity-type-options'].trigger('click', { target: indoorOption });
-    await elements['activity-type-start'].trigger('click');
-
-    assert.deepEqual(calls, [
-        ['startRecording', 'mtb', true]
-    ]);
 });
 
 test('canceling activity choice does not start or authenticate', async () => {
@@ -1929,7 +1733,7 @@ test('activity choice starts locally without an account when GPS is available', 
     assert.equal(dialog.open, false);
     assert.deepEqual(calls, [
         ['gpsPrepareForRecording'],
-        ['startRecording', 'mtb', false]
+        ['startRecording', 'mtb']
     ]);
 });
 
@@ -1994,7 +1798,7 @@ test('starting a route remembers its normalized activity type', () => {
         publishMyLocation() {},
         startTrackingSafely() { calls.push(['tracking']); }
     });
-    const start = recordingSource.indexOf('function startRecording(activityType, indoor = false, shareLiveLocation = false) {');
+    const start = recordingSource.indexOf('function startRecording(activityType, shareLiveLocation = false) {');
     const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
@@ -2334,7 +2138,6 @@ test('a native GPS interruption pauses recording and keeps a manual-resume reaso
         isRecording: true,
         isPaused: false,
         autoPaused: false,
-        recordingIndoor: false,
         recordingGpsInterruption: null,
         recordingPendingGpsGap: null,
         recordingGpsGapSummary: { count: 0, durationMs: 0, byReason: {} },
@@ -2380,7 +2183,6 @@ test('a GPS interruption while already paused does not replay following-only fix
         isRecording: true,
         isPaused: true,
         autoPaused: false,
-        recordingIndoor: false,
         recordingGpsInterruption: null,
         recordingPendingGpsGap: null,
         recordingGpsGapSummary: { count: 0, durationMs: 0, byReason: {} },
@@ -2412,7 +2214,6 @@ test('automatic pause triggers after the movement timeout only while GPS fixes a
         AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
         isRecording: true,
         isPaused: false,
-        recordingIndoor: false,
         Date: { now: () => now },
         clearInterval() {},
         setInterval(callback) { intervals.push(callback); return intervals.length; }
@@ -2492,7 +2293,6 @@ test('native GPS shares one service between route navigation and recording modes
             isRecording: recording,
             isPaused: paused,
             autoPaused,
-            recordingIndoor: false,
             followedRoute: followed ? { id: 'route-1' } : null,
             recordingNativeGpsSessionId: recordingSessionId,
             recordingNativeGpsLastSequence: 0,
@@ -2574,7 +2374,6 @@ test('automatic and manual pauses release the wake lock', () => {
         autoPauseLastPosition: null,
         autoPauseAnchor: null,
         autoPauseResumeCandidate: null,
-        recordingIndoor: false,
         followedRoute: null,
         segStart: null,
         movingMs: 0,
@@ -2610,39 +2409,6 @@ test('automatic and manual pauses release the wake lock', () => {
     assert.deepEqual(calls, ['releaseWake']);
 });
 
-test('indoor auto-pause requires a connected wheel sensor', () => {
-    let now = 21000;
-    const calls = [];
-    let tick;
-    const context = vm.createContext({
-        AUTO_PAUSE_AFTER_MS: 20000,
-        AUTO_PAUSE_SIGNAL_STALE_MS: 15000,
-        Date: { now: () => now },
-        isRecording: true,
-        isPaused: false,
-        recordingIndoor: true,
-        autoPauseInterval: null,
-        autoPauseLastSignalAt: 1000,
-        autoPauseLastMovementAt: 1000,
-        clearInterval() {},
-        setInterval(callback) { tick = callback; return 1; },
-        pauseRecording(automatic) {
-            calls.push(['pauseRecording', automatic]);
-            this.isPaused = true;
-        }
-    });
-    const start = recordingSource.indexOf('function startAutoPauseMonitor() {');
-    const end = recordingSource.indexOf('\nfunction stopAutoPauseMonitor()', start);
-    vm.runInContext(recordingSource.slice(start, end), context);
-    context.startAutoPauseMonitor();
-
-    tick();
-    assert.deepEqual(calls, []);
-
-    context.sensorStates = { speed: { connected: true } };
-    tick();
-    assert.deepEqual(calls, [['pauseRecording', true]]);
-});
 
 test('clearDraft keeps its tolerant default but can surface deletion failures', async () => {
     const error = new Error('storage unavailable');
@@ -2840,7 +2606,6 @@ test('GPS recording splits long fix gaps without counting the unobserved distanc
             isPaused: false,
             autoPaused: false,
             autoPauseAnchor: null,
-            recordingIndoor: false,
             followedRoute: null,
             gpsLocationServiceDisabled: false,
             gpsLocationUnavailable: false,

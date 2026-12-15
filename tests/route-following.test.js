@@ -53,7 +53,6 @@ function routeContext({ maxMathArguments = Infinity, online = false, cloudApi: c
         isRecording: false,
         isPaused: false,
         autoPaused: false,
-        recordingIndoor: false,
         lastLat: null,
         lastLon: null,
         recordingPois: [],
