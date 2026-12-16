@@ -1433,7 +1433,15 @@ async function clearDeletedAccountGarageData(server, uid) {
     garageLocalStorageKeys(GARAGE_CONFLICT_BACKUP_PREFIX).forEach(key => {
         if (key.endsWith('_' + encoded)) localStorage.removeItem(key);
     });
-    if (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) === identity) {
+    try {
+        const legacyOrder = JSON.parse(localStorage.getItem(GARAGE_ACCOUNT_CACHE_INDEX_KEY) || '[]');
+        if (Array.isArray(legacyOrder)) {
+            const nextOrder = legacyOrder.filter(owner => owner !== identity);
+            if (nextOrder.length) localStorage.setItem(GARAGE_ACCOUNT_CACHE_INDEX_KEY, JSON.stringify(nextOrder));
+            else localStorage.removeItem(GARAGE_ACCOUNT_CACHE_INDEX_KEY);
+        }
+    } catch (_) { localStorage.removeItem(GARAGE_ACCOUNT_CACHE_INDEX_KEY); }
+    if (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) === identity || garageFleetOwner === identity) {
         localStorage.removeItem(GARAGE_ACCOUNT_OWNER_KEY);
         localStorage.removeItem(GARAGE_FLEET_STORAGE_KEY);
         localStorage.removeItem(GARAGE_STORAGE_KEY);
