@@ -792,6 +792,9 @@ function setRoutesTab(tab) {
     if (tab === 'community' && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
     const changedTab = routesTab !== tab;
     routesTab = tab;
+    $('route-planner').hidden = true;
+    $('route-planner-open').hidden = tab !== 'done';
+    $('route-planner-open').setAttribute('aria-expanded', 'false');
     if (tab === 'trash') {
         DB.purgeExpiredTrashedRoutes()
             .then(refreshRouteTrash)
@@ -825,6 +828,19 @@ document.querySelectorAll('[data-routes-tab]').forEach(b => b.addEventListener('
     setRoutesTab(b.dataset.routesTab);
     $('page-routes').scrollTop = 0;
 }));
+$('route-planner-open').addEventListener('click', () => {
+    const planner = $('route-planner');
+    const openButton = $('route-planner-open');
+    planner.hidden = false;
+    openButton.hidden = true;
+    openButton.setAttribute('aria-expanded', 'true');
+});
+$('route-planner-back').addEventListener('click', () => {
+    $('route-planner').hidden = true;
+    $('route-planner-open').hidden = routesTab !== 'done';
+    $('route-planner-open').setAttribute('aria-expanded', 'false');
+    if (!$('route-planner-open').hidden) $('route-planner-open').focus();
+});
 
 function routeCreatorName(route) {
     return String(Cloud.nickname || route.createdBy || 'Usuario local').trim();

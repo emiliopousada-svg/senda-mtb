@@ -482,6 +482,10 @@ if (typeof document !== 'undefined') {
     routePlannerElement('route-planner-kind')?.addEventListener('change', event => {
         const circular = event.target.value === 'circular';
         const pointFields = routePlannerElement('route-planner-point-fields');
+        const pointHelp = routePlannerElement('route-planner-point-help');
+        const circularHelp = routePlannerElement('route-planner-circular-help');
         if (pointFields) pointFields.hidden = circular;
+        if (pointHelp) pointHelp.hidden = circular;
+        if (circularHelp) circularHelp.hidden = !circular;
     });
 }

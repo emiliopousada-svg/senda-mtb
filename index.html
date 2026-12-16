@@ -656,35 +656,43 @@
                         <button id="community-favorites-show" class="btn secondary" type="button">Ver mis favoritas</button>
                     </section>
                 </section>
-            <section class="card route-planner-card" id="route-planner" aria-labelledby="route-planner-title">
-                <header class="routes-section-header">
-                    <div><span class="eyebrow">NUEVA FUNCIÓN · OFFLINE</span><h2 id="route-planner-title">Crear una ruta</h2></div>
-                </header>
-                <p class="hint">Calcula recorridos en el dispositivo usando el grafo regional descargado. Necesitas GPS para fijar el inicio.</p>
-                <p class="hint">Prioridad: pistas forestales, caminos y senderos; se penalizan las carreteras. Depende de cómo estén cartografiados en OpenStreetMap.</p>
-                <div class="routes-filters">
-                    <div><label for="route-planner-activity">Actividad</label>
-                        <select id="route-planner-activity"><option value="mtb">MTB</option><option value="hiking">Senderismo</option></select>
+                <button class="btn route-planner-open" id="route-planner-open" type="button" aria-label="Crear ruta offline" aria-controls="route-planner" aria-expanded="false">
+                    <span class="route-planner-open-icon" aria-hidden="true">+</span>
+                    <span class="route-planner-open-label">Crear ruta offline</span>
+                    <span class="route-planner-open-arrow" aria-hidden="true">→</span>
+                </button>
+                <section class="card route-planner-card" id="route-planner" aria-labelledby="route-planner-title" hidden>
+                    <header class="routes-section-header">
+                        <h2 id="route-planner-title">Crear ruta offline</h2>
+                        <button class="btn secondary route-planner-back" id="route-planner-back" type="button" aria-label="Volver a rutas realizadas">Volver</button>
+                    </header>
+                    <div class="routes-filters route-planner-fields">
+                        <div><label for="route-planner-activity">Actividad</label>
+                            <select id="route-planner-activity"><option value="mtb">MTB</option><option value="hiking">Senderismo</option></select>
+                        </div>
+                        <div><label for="route-planner-kind">Recorrido</label>
+                            <select id="route-planner-kind"><option value="point">Punto a punto</option><option value="circular">Circular por kilómetros</option></select>
+                        </div>
+                        <div><label for="route-planner-distance">Distancia objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
+                        <div id="route-planner-point-fields">
+                            <span class="route-planner-field-label">Dirección de referencia</span>
+                            <div class="route-planner-destination-control">
+                                <strong id="route-planner-destination">Sin seleccionar</strong>
+                                <button class="btn secondary" id="route-planner-pick-destination" type="button" aria-label="Elegir dirección de referencia en el mapa">Elegir en el mapa</button>
+                            </div>
+                        </div>
                     </div>
-                    <div><label for="route-planner-kind">Recorrido</label>
-                        <select id="route-planner-kind"><option value="point">Punto a punto</option><option value="circular">Circular por kilómetros</option></select>
-                    </div>
-                </div>
-                <p class="hint">En modo circular, salida y llegada coinciden con el GPS de inicio; se intenta minimizar los tramos repetidos según los caminos disponibles.</p>
-                <div class="routes-filters">
-                    <div><label for="route-planner-distance">Distancia objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
-                </div>
-                <div id="route-planner-point-fields">
-                    <p class="hint">Dirección de referencia: <strong id="route-planner-destination">Sin seleccionar</strong>. El final se ajustará para aproximarse a la distancia objetivo.</p>
-                    <button class="btn secondary" id="route-planner-pick-destination" type="button">Elegir dirección en el mapa</button>
-                </div>
-                <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
-                <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
-                <p id="route-planner-result" class="hint" hidden></p>
-                <p id="route-planner-difficulty" class="hint" role="status" aria-live="polite"></p>
-                <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. No mide la dificultad técnica del terreno.</p>
-                <button class="btn secondary" id="route-planner-follow" type="button" hidden>Seguir esta ruta</button>
-            </section>
+                    <p class="hint">Calcula recorridos en el dispositivo usando el grafo regional descargado. Necesitas GPS para fijar el inicio.</p>
+                    <p class="hint">Prioriza pistas forestales, caminos y senderos; penaliza las carreteras. La calidad depende de cómo esté cartografiada la zona en OpenStreetMap.</p>
+                    <p id="route-planner-point-help" class="hint">En modo punto a punto, sales desde tu posición GPS. Elige una dirección en el mapa; el planificador situará la llegada en esa dirección para aproximarse a la distancia objetivo.</p>
+                    <p id="route-planner-circular-help" class="hint" hidden>En modo circular, la ruta empieza y termina en tu ubicación GPS. Indica la distancia total: el planificador busca un circuito cercano a ella e intenta evitar caminos repetidos.</p>
+                    <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. No mide la dificultad técnica del terreno.</p>
+                    <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
+                    <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
+                    <p id="route-planner-result" class="hint" hidden></p>
+                    <p id="route-planner-difficulty" class="hint" role="status" aria-live="polite"></p>
+                    <button class="btn secondary" id="route-planner-follow" type="button" hidden>Seguir esta ruta</button>
+                </section>
                 <div class="routes-divider"></div>
                 <section class="routes-latest-section" id="routes-latest-section" aria-labelledby="routes-latest-title">
                     <header class="routes-section-header">
