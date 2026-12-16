@@ -802,6 +802,7 @@ function onPos(pos) {
     }
     if (typeof document !== 'undefined' && document.getElementById('safety-workspace')?.hidden === false
         && typeof safetyRenderLocation === 'function') safetyRenderLocation();
+    if (typeof safetyUpdateQuickButton === 'function') safetyUpdateQuickButton();
     const followedMatch = followedRoute && hasPreciseFix ? findFollowedRouteMatch(lat, lon) : null;
     if (followedMatch) checkUpcomingRouteTurn(followedMatch);
     if (followedMatch && !isPaused && (isRecording || followedRoute
