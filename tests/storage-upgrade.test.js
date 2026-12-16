@@ -128,6 +128,7 @@ test('account deletion removes only account-owned routes and matching pending lo
         { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) },
         { type: 'preferences', key: 'https://server.example_user-1' },
         { type: 'preferences', key: 'https://server.example_user-2' },
+        { type: 'garage-maintenance', key: identity },
         { type: 'garage-maintenance', key: JSON.stringify(['https://server.example', 'user-2']) }
     ]);
     kvSeed.set('garage:fleet:account:' + encoded, 'account-garage');
