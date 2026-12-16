@@ -545,6 +545,38 @@ function communityStartedAt(value) {
     return Number.isFinite(Date.parse(localDate)) ? localDate : null;
 }
 
+function communityLoadDetailModules(record) {
+    const loadModules = () => {
+        if (communityDetailRecord !== record) return;
+        if (typeof communityLoadSocial === 'function') {
+            Promise.resolve(communityLoadSocial(record)).catch(error => {
+                console.error('No se pudieron cargar las interacciones sociales de la ruta:', error);
+            });
+        }
+        if (typeof communityLoadSegments === 'function') {
+            Promise.resolve(communityLoadSegments(record)).catch(error => {
+                console.error('No se pudieron cargar los segmentos de la ruta:', error);
+            });
+        }
+    };
+
+    if (typeof communityLoadSocial === 'function' && typeof communityLoadSegments === 'function') {
+        loadModules();
+        return;
+    }
+    if (typeof loadAppDomain !== 'function') return;
+
+    Promise.resolve()
+        .then(() => loadAppDomain('community'))
+        .then(loadModules)
+        .catch(error => {
+            console.error('No se pudieron cargar los módulos de la ruta comunitaria:', error);
+            if (communityDetailRecord === record) {
+                communitySetStatus('No se pudieron cargar las valoraciones, comentarios y segmentos de esta ruta.', true);
+            }
+        });
+}
+
 function openCommunityDetail(record, lines, options = {}) {
     if (record && typeof record.id === 'string'
         && !requireSignedIn('Inicia sesión o crea una cuenta para ver rutas comunitarias.')) return;
@@ -583,10 +615,8 @@ function openCommunityDetail(record, lines, options = {}) {
     communitySetStatus('');
 
     const mapContainer = $('community-detail-map');
-    const mapEmpty = $('community-detail-map-empty');
     const hasTrack = Array.isArray(lines) && lines.length > 0;
     mapContainer.hidden = !hasTrack;
-    if (mapEmpty) mapEmpty.hidden = hasTrack;
     if (!hasTrack) {
         if (communityPreviewRouteLayer) {
             communityPreviewMap.removeLayer(communityPreviewRouteLayer);
@@ -645,10 +675,6 @@ function openCommunityDetail(record, lines, options = {}) {
     $('community-segments-section').hidden = !showCommunityTools;
     $('community-create-segment').hidden = !showCommunityTools || !Cloud.loggedIn() || !navigator.onLine;
     $('community-segment-list').replaceChildren();
-    if (showCommunityTools) {
-        communityLoadSocial(communityDetailRecord);
-        communityLoadSegments(communityDetailRecord);
-    }
 
     $('community-dialog').hidden = false;
     communityPreviewMapTimer = setTimeout(() => {
@@ -683,6 +709,7 @@ function openCommunityDetail(record, lines, options = {}) {
             $('community-detail-map').textContent = 'No se pudo cargar el mapa de esta ruta.';
         }
     }, 0);
+    if (showCommunityTools) communityLoadDetailModules(communityDetailRecord);
 }
 
 function openCommunitySegmentMap(segment) {

@@ -228,6 +228,40 @@ test('community route map defers the segment picker until its lazy bundle loads'
     assert.equal(received, event);
 });
 
+test('community route detail opens before its lazy social and segment modules finish loading', async () => {
+    let finishModuleLoad;
+    const calls = [];
+    const { context, getElement } = communityContext({
+        Cloud: { loggedIn: () => true, server: 'https://server.example' },
+        requireSignedIn: () => true,
+        setTimeout: () => 1,
+        clearTimeout() {}
+    });
+    context.loadAppDomain = domain => {
+        calls.push(`load:${domain}`);
+        return new Promise(resolve => {
+            finishModuleLoad = () => {
+                context.communityLoadSocial = record => calls.push(`social:${record.id}`);
+                context.communityLoadSegments = record => calls.push(`segments:${record.id}`);
+                resolve();
+            };
+        });
+    };
+    const record = { id: 'route-1', title: 'Forest loop', distanceKm: 2 };
+
+    context.openCommunityDetail(record, [[[40, -3], [40.01, -3.01]]]);
+
+    assert.equal(getElement('community-dialog').hidden, false);
+    assert.equal(getElement('community-detail').hidden, false);
+    assert.equal(getElement('community-detail-map').hidden, false);
+    await Promise.resolve();
+    assert.deepEqual(calls, ['load:community']);
+
+    finishModuleLoad();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['load:community', 'social:route-1', 'segments:route-1']);
+});
+
 test('community routes render all supplied results and keep the global published total', () => {
     const { context, getElement } = communityContext();
     vm.runInContext('communityPublishedTotal = 63', context);

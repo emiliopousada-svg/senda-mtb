@@ -66,7 +66,7 @@ let safetySettings = {
     groupLiveTrackingIntervalMs: SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS
 };
 let safetyContactFormOpen = false;
-let safetyEditingContactIndex = -1;
+let safetyEditingContactPhone = '';
 
 function safetyElement(id) {
     return document.getElementById(id);
@@ -165,10 +165,22 @@ function safetyReadContactList(key) {
 
 // Sin sesión solo se apuntan los contactos añadidos en ese momento; al iniciar sesión se suman a la
 // cuenta. Los que ya estaban (de una cuenta anterior) nunca pasan a otra cuenta.
-function safetyTrackSignedOutContacts(previous) {
-    const before = new Set(previous.map(contact => contact.phone));
-    const marked = new Set(safetyReadContactList(SAFETY_CONTACTS_UNSYNCED_KEY).map(contact => contact.phone));
-    const added = safetyContacts.filter(contact => marked.has(contact.phone) || !before.has(contact.phone));
+function safetyTrackSignedOutContacts(change = {}) {
+    const currentByPhone = new Map(safetyContacts.map(contact => [contact.phone, contact]));
+    const added = safetyReadContactList(SAFETY_CONTACTS_UNSYNCED_KEY)
+        .filter(contact => currentByPhone.has(contact.phone))
+        .map(contact => currentByPhone.get(contact.phone));
+    if (change.replacedPhone) {
+        const markedIndex = added.findIndex(contact => contact.phone === change.replacedPhone);
+        const replacement = currentByPhone.get(change.contactPhone);
+        if (markedIndex >= 0) {
+            if (replacement) added[markedIndex] = replacement;
+            else added.splice(markedIndex, 1);
+        }
+    } else if (change.contactPhone) {
+        const addedContact = currentByPhone.get(change.contactPhone);
+        if (addedContact && !added.some(contact => contact.phone === addedContact.phone)) added.push(addedContact);
+    }
     if (added.length) safetySaveJson(SAFETY_CONTACTS_UNSYNCED_KEY, added);
     else localStorage.removeItem(SAFETY_CONTACTS_UNSYNCED_KEY);
 }
@@ -183,12 +195,36 @@ function safetyForgetDeletedSignedOutContacts() {
     else localStorage.removeItem(SAFETY_CONTACTS_UNSYNCED_KEY);
 }
 
-function safetyPersistContacts() {
-    const previous = safetyReadContactList(SAFETY_CONTACTS_KEY);
-    safetySaveJson(SAFETY_CONTACTS_KEY, safetyContacts);
-    if (!safetyAccountReady()) safetyTrackSignedOutContacts(previous);
-    else safetyForgetDeletedSignedOutContacts();
-    if (typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
+function safetyPersistContactState(previousContacts, previousSettings, change = {}) {
+    const keys = [SAFETY_CONTACTS_KEY, SAFETY_SETTINGS_KEY, SAFETY_CONTACTS_UNSYNCED_KEY];
+    const previousValues = new Map();
+    try {
+        keys.forEach(key => previousValues.set(key, localStorage.getItem(key)));
+        safetySaveJson(SAFETY_CONTACTS_KEY, safetyContacts);
+        safetySaveJson(SAFETY_SETTINGS_KEY, safetySettings);
+        if (!safetyAccountReady()) safetyTrackSignedOutContacts(change);
+        else safetyForgetDeletedSignedOutContacts();
+    } catch (error) {
+        safetyContacts = previousContacts;
+        safetySettings = previousSettings;
+        for (const [key, value] of previousValues) {
+            try {
+                if (value === null) localStorage.removeItem(key);
+                else localStorage.setItem(key, value);
+            } catch (restoreError) {
+                console.error(`No se pudo restaurar ${key} tras un fallo al guardar contactos:`, restoreError);
+            }
+        }
+        safetyRenderContacts();
+        throw error;
+    }
+    if (safetyAccountReady() && typeof queueCloudPreferencesSync === 'function') {
+        try { queueCloudPreferencesSync(); }
+        catch (error) {
+            console.error('No se pudo preparar la sincronización de contactos:', error);
+            safetyShowStatus('Los contactos se guardaron en este dispositivo, pero no se pudo preparar la sincronización.', 'error');
+        }
+    }
 }
 
 function safetyContactsSavedMessage(action) {
@@ -347,7 +383,7 @@ function safetyHandleBackButton() {
     const form = safetyElement('safety-contact-form');
     if (!safetyContactFormOpen || !safetyContacts.length || !form || form.hidden) return false;
     safetyContactFormOpen = false;
-    safetyEditingContactIndex = -1;
+    safetyEditingContactPhone = '';
     if (safetyElement('safety-contact-name')) safetyElement('safety-contact-name').value = '';
     if (safetyElement('safety-contact-phone')) safetyElement('safety-contact-phone').value = '';
     if (safetyElement('safety-contact-submit')) safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
@@ -489,8 +525,13 @@ function safetyBindUI() {
         groupInterval.addEventListener('change', () => safetySetGroupTrackingInterval(groupInterval.value));
     }
 
+    safetyElement('safety-sos-contact')?.addEventListener('change', event => {
+        const contact = safetyContacts[Number(event.target.value)];
+        event.target.dataset.selectedPhone = contact ? contact.phone : '';
+    });
+
     safetyElement('safety-add-contact')?.addEventListener('click', () => {
-        safetyEditingContactIndex = -1;
+        safetyEditingContactPhone = '';
         safetyElement('safety-contact-name').value = '';
         safetyElement('safety-contact-phone').value = '';
         safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
@@ -509,12 +550,20 @@ function safetyBindUI() {
             safetyShowStatus('Escribe un nombre y un teléfono internacional válido (por ejemplo, +34600123456).', 'error');
             return;
         }
-        if (safetyEditingContactIndex < 0 && safetyContacts.length >= SAFETY_MAX_CONTACTS) {
+        const editingPhone = safetyEditingContactPhone;
+        const editingIndex = editingPhone
+            ? safetyContacts.findIndex(contact => contact.phone === editingPhone)
+            : -1;
+        if (editingPhone && editingIndex < 0) {
+            safetyShowStatus('Este contacto cambió mientras lo editabas. Vuelve a abrirlo antes de guardar.', 'error');
+            return;
+        }
+        if (!editingPhone && safetyContacts.length >= SAFETY_MAX_CONTACTS) {
             safetyShowStatus(`Puedes guardar hasta ${SAFETY_MAX_CONTACTS} contactos.`, 'error');
             return;
         }
         const previousContacts = safetyContacts.slice();
-        const editingIndex = safetyEditingContactIndex;
+        const previousSettings = { ...safetySettings };
         if (safetyContacts.some((contact, index) => index !== editingIndex && contact.phone === phone)) {
             safetyShowStatus('Ese teléfono ya está guardado.', 'error');
             return;
@@ -522,18 +571,18 @@ function safetyBindUI() {
         if (editingIndex >= 0 && editingIndex < safetyContacts.length) safetyContacts[editingIndex] = { name, phone };
         else safetyContacts.push({ name, phone });
         try {
-            if (!safetySettings.primaryContactPhone || safetySettings.primaryContactPhone === previousContacts[editingIndex]?.phone) safetySettings.primaryContactPhone = phone;
-            safetyPersistContacts();
-            safetyPersistSettings();
+            if (!safetySettings.primaryContactPhone || safetySettings.primaryContactPhone === editingPhone) safetySettings.primaryContactPhone = phone;
+            safetyPersistContactState(previousContacts, previousSettings, editingPhone
+                ? { replacedPhone: editingPhone, contactPhone: phone }
+                : { contactPhone: phone });
             nameInput.value = '';
             phoneInput.value = '';
             safetyContactFormOpen = false;
-            safetyEditingContactIndex = -1;
+            safetyEditingContactPhone = '';
             safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
             safetyRenderContacts();
             safetyShowStatus(safetyContactsSavedMessage(editingIndex >= 0 ? 'Contacto actualizado' : 'Contacto guardado'), 'success');
         } catch (error) {
-            safetyContacts = previousContacts;
             console.error('No se pudo guardar el contacto:', error);
             safetyShowStatus('No se pudo guardar el contacto en este dispositivo.', 'error');
         }
@@ -541,9 +590,18 @@ function safetyBindUI() {
 
     safetyElement('safety-primary-contact')?.addEventListener('change', event => {
         const phone = safetyNormalizePhone(event.target.value);
+        const previousSettings = { ...safetySettings };
         safetySettings.primaryContactPhone = phone || '';
-        try { safetyPersistSettings(); safetyRenderContacts(); safetyShowStatus('Contacto principal actualizado.', 'success'); }
-        catch (error) { safetyShowStatus('No se pudo guardar el contacto principal.', 'error'); }
+        try {
+            safetyPersistSettings();
+            safetyRenderContacts();
+            safetyShowStatus('Contacto principal actualizado.', 'success');
+        } catch (error) {
+            safetySettings = previousSettings;
+            console.error('No se pudo guardar el contacto principal:', error);
+            safetyRenderContacts();
+            safetyShowStatus('No se pudo guardar el contacto principal.', 'error');
+        }
     });
 
     safetyElement('safety-contact-list')?.addEventListener('click', event => {
@@ -551,7 +609,7 @@ function safetyBindUI() {
         if (editButton) {
             const index = Number(editButton.dataset.editContactIndex);
             if (!Number.isInteger(index) || !safetyContacts[index]) return;
-            safetyEditingContactIndex = index;
+            safetyEditingContactPhone = safetyContacts[index].phone;
             safetyContactFormOpen = true;
             safetyElement('safety-contact-name').value = safetyContacts[index].name;
             safetyElement('safety-contact-phone').value = safetyContacts[index].phone;
@@ -563,26 +621,33 @@ function safetyBindUI() {
         if (primaryButton) {
             const index = Number(primaryButton.dataset.primaryContactIndex);
             if (!Number.isInteger(index) || !safetyContacts[index]) return;
+            const previousSettings = { ...safetySettings };
             safetySettings.primaryContactPhone = safetyContacts[index].phone;
-            try { safetyPersistSettings(); safetyRenderContacts(); safetyShowStatus('Contacto principal actualizado.', 'success'); }
-            catch (error) { safetyShowStatus('No se pudo guardar el contacto principal.', 'error'); }
+            try {
+                safetyPersistSettings();
+                safetyRenderContacts();
+                safetyShowStatus('Contacto principal actualizado.', 'success');
+            } catch (error) {
+                safetySettings = previousSettings;
+                console.error('No se pudo guardar el contacto principal:', error);
+                safetyRenderContacts();
+                safetyShowStatus('No se pudo guardar el contacto principal.', 'error');
+            }
             return;
         }
         const button = event.target.closest('[data-contact-index]');
         if (!button) return;
         const index = Number(button.dataset.contactIndex);
         if (!Number.isInteger(index) || index < 0 || index >= safetyContacts.length) return;
+        const previousContacts = safetyContacts.slice();
+        const previousSettings = { ...safetySettings };
         const removed = safetyContacts.splice(index, 1)[0];
-        const previousPrimary = safetySettings.primaryContactPhone;
         if (removed.phone === safetySettings.primaryContactPhone) safetySettings.primaryContactPhone = safetyContacts[0]?.phone || '';
         try {
-            safetyPersistContacts();
-            safetyPersistSettings();
+            safetyPersistContactState(previousContacts, previousSettings, {});
             safetyRenderContacts();
             safetyShowStatus(safetyContactsSavedMessage(`Contacto ${removed.name} eliminado`), 'success');
         } catch (error) {
-            safetyContacts.splice(index, 0, removed);
-            safetySettings.primaryContactPhone = previousPrimary;
             console.error('No se pudo eliminar el contacto:', error);
             safetyShowStatus('No se pudo actualizar la lista de contactos.', 'error');
         }

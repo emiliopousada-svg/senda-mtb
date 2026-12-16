@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { safetyNormalizePhone, safetyNormalizeContacts, safetyBuildWhatsAppUrl, safetyBuildSOSMessage } = require('../app/safety.js');
 
-function loadSafetyUi(initialContacts = []) {
+function loadSafetyUi(initialContacts = [], { initialStorage = {}, failSetItemOnce = '' } = {}) {
     class FakeElement {
         constructor() {
             this.children = [];
@@ -22,6 +22,14 @@ function loadSafetyUi(initialContacts = []) {
         replaceChildren(...children) { this.children = children; }
         setAttribute(name, value) { this.attributes[name] = value; }
         removeAttribute(name) { delete this.attributes[name]; }
+        closest(selector) {
+            const key = {
+                '[data-edit-contact-index]': 'editContactIndex',
+                '[data-primary-contact-index]': 'primaryContactIndex',
+                '[data-contact-index]': 'contactIndex'
+            }[selector];
+            return key && Object.prototype.hasOwnProperty.call(this.dataset, key) ? this : null;
+        }
         focus() {}
     }
 
@@ -30,14 +38,14 @@ function loadSafetyUi(initialContacts = []) {
         if (!elements.has(id)) elements.set(id, new FakeElement());
         return elements.get(id);
     };
-    const storage = new Map();
+    const storage = new Map(Object.entries(initialStorage));
     if (initialContacts.length) {
         storage.set('mtb_pro_safety_contacts', JSON.stringify(initialContacts));
     }
     const openedUrls = [];
     const documentListeners = [];
     const context = {
-        console,
+        console: { error() {}, warn() {} },
         document: {
             getElementById: getElement,
             createElement: () => new FakeElement(),
@@ -48,7 +56,13 @@ function loadSafetyUi(initialContacts = []) {
         },
         localStorage: {
             getItem: key => storage.has(key) ? storage.get(key) : null,
-            setItem: (key, value) => storage.set(key, value),
+            setItem: (key, value) => {
+                if (key === failSetItemOnce) {
+                    failSetItemOnce = '';
+                    throw new Error('storage-write-failed');
+                }
+                storage.set(key, value);
+            },
             removeItem: key => storage.delete(key)
         },
         module: { exports: {} },
@@ -237,6 +251,90 @@ test('primary emergency contact is selectable and stored locally', () => {
     assert.equal(primary.value, '+34600123456');
     primary.listeners.change({ target: { value: '+34611222333' } });
     assert.equal(JSON.parse(storage.get('mtb_pro_safety_settings')).primaryContactPhone, '+34611222333');
+});
+
+test('contact editing follows the contact when the list order changes', () => {
+    const { getElement, context, storage } = loadSafetyUi([
+        { name: 'Ana', phone: '+34600123456' },
+        { name: 'Luis', phone: '+34611222333' }
+    ]);
+    const list = getElement('safety-contact-list');
+    const editAna = list.children[0].children[2];
+    list.listeners.click({ target: editAna });
+
+    context.safetySetContacts([
+        { name: 'Luis', phone: '+34611222333' },
+        { name: 'Ana', phone: '+34600123456' }
+    ]);
+    getElement('safety-contact-name').value = 'Ana actualizada';
+    getElement('safety-contact-phone').value = '+34600999888';
+    getElement('safety-contact-form').listeners.submit({ preventDefault() {} });
+
+    assert.deepEqual(JSON.parse(storage.get('mtb_pro_safety_contacts')), [
+        { name: 'Luis', phone: '+34611222333' },
+        { name: 'Ana actualizada', phone: '+34600999888' }
+    ]);
+});
+
+test('editing a previous account contact while signed out does not mark it for another account', () => {
+    const { getElement, storage } = loadSafetyUi([
+        { name: 'Ana', phone: '+34600123456' }
+    ], {
+        initialStorage: { mtb_pro_preferences_owner: 'https://old.example\nuser-1' }
+    });
+    const list = getElement('safety-contact-list');
+    list.listeners.click({ target: list.children[0].children[2] });
+    getElement('safety-contact-name').value = 'Ana nueva';
+    getElement('safety-contact-phone').value = '+34600999888';
+    getElement('safety-contact-form').listeners.submit({ preventDefault() {} });
+
+    assert.equal(storage.has('mtb_pro_safety_contacts_unsynced'), false);
+});
+
+test('contact and settings persistence rolls back together when one write fails', () => {
+    const settings = { groupLiveTrackingIntervalMs: 30000, primaryContactPhone: '' };
+    const { getElement, storage } = loadSafetyUi([], {
+        initialStorage: { mtb_pro_safety_settings: JSON.stringify(settings) },
+        failSetItemOnce: 'mtb_pro_safety_settings'
+    });
+    getElement('safety-contact-name').value = 'Ana';
+    getElement('safety-contact-phone').value = '+34600123456';
+    getElement('safety-contact-form').listeners.submit({ preventDefault() {} });
+
+    assert.equal(getElement('safety-contact-list').children.length, 0);
+    assert.equal(storage.has('mtb_pro_safety_contacts'), false);
+    assert.equal(storage.get('mtb_pro_safety_settings'), JSON.stringify(settings));
+});
+
+test('failed primary-contact persistence restores the prior selection', () => {
+    const contacts = [
+        { name: 'Ana', phone: '+34600123456' },
+        { name: 'Luis', phone: '+34611222333' }
+    ];
+    const settings = { groupLiveTrackingIntervalMs: 30000, primaryContactPhone: '+34600123456' };
+    const { getElement, storage } = loadSafetyUi(contacts, {
+        initialStorage: { mtb_pro_safety_settings: JSON.stringify(settings) },
+        failSetItemOnce: 'mtb_pro_safety_settings'
+    });
+    const primary = getElement('safety-primary-contact');
+    primary.value = '+34611222333';
+    primary.listeners.change({ target: primary });
+
+    assert.equal(primary.value, '+34600123456');
+    assert.equal(storage.get('mtb_pro_safety_settings'), JSON.stringify(settings));
+});
+
+test('SOS recipient selection survives contact list rerenders', () => {
+    const { getElement, context } = loadSafetyUi([
+        { name: 'Ana', phone: '+34600123456' },
+        { name: 'Luis', phone: '+34611222333' }
+    ]);
+    const select = getElement('safety-sos-contact');
+    select.value = '1';
+    select.listeners.change({ target: select });
+    context.safetyRenderContacts();
+
+    assert.equal(select.value, '1');
 });
 
 test('emergency screen exposes direct 112 and SMS actions', () => {

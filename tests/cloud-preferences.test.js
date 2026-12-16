@@ -53,6 +53,43 @@ function preferencesSyncContext({ api, initialStorage = {}, online = true, uid =
     return { context, values, calls, status, warnings, timers };
 }
 
+function preferencesCleanupContext({ initialStorage = {}, failStatsCleanup = false } = {}) {
+    const values = new Map(Object.entries(initialStorage));
+    const contactsApplied = [];
+    let syncCancelled = false;
+    const context = vm.createContext({
+        localStorage: {
+            get length() { return values.size; },
+            key(index) { return Array.from(values.keys())[index] || null; },
+            getItem(key) { return values.has(key) ? values.get(key) : null; },
+            setItem(key, value) { values.set(key, String(value)); },
+            removeItem(key) { values.delete(key); }
+        },
+        document: {
+            documentElement: { classList: { toggle() {} } },
+            getElementById() { return null; },
+            querySelectorAll() { return []; }
+        },
+        $: () => null,
+        safetySetContacts(contacts) {
+            contactsApplied.push(JSON.parse(JSON.stringify(contacts)));
+            values.set('mtb_pro_safety_contacts', JSON.stringify(contacts));
+        },
+        statsClearDeletedAccountProfile: async () => {
+            if (failStatsCleanup) throw new Error('secure-storage-cleanup-failed');
+        },
+        console: { warn() {}, error() {} },
+        cancelCloudSyncRetry() {},
+        toast() {}
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'cloud-preferences.js'), 'utf8'),
+        context
+    );
+    context.cancelCloudPreferencesSync = () => { syncCancelled = true; };
+    return { context, values, contactsApplied, wasSyncCancelled: () => syncCancelled };
+}
+
 test('cloud preferences reject invalid values and fill safe defaults', () => {
     const preferences = normalizePreferences({
         routeSound: 'false',
@@ -461,4 +498,50 @@ test('a contact added while a new account has no record yet is kept for the foll
     assert.equal(await holder.ctx.context.syncCloudPreferences(), true);
     assert.deepEqual(JSON.parse(holder.ctx.values.get('mtb_pro_safety_contacts')), added);
     assert.equal(holder.ctx.timers.length, 1);
+});
+
+test('account deletion preserves signed-out contacts instead of replacing them with defaults', async () => {
+    const server = 'https://pb.example';
+    const uid = 'user-1';
+    const unsynced = [{ name: 'Ana', phone: '+34600123456' }];
+    const pendingKey = `mtb_pro_preferences_pending_${encodeURIComponent(server)}_${uid}`;
+    const { context, values, contactsApplied, wasSyncCancelled } = preferencesCleanupContext({
+        initialStorage: {
+            mtb_pro_preferences_owner: `${server}\n${uid}`,
+            mtb_pro_safety_contacts: JSON.stringify([{ name: 'Old', phone: '+34600999888' }]),
+            mtb_pro_safety_contacts_unsynced: JSON.stringify(unsynced),
+            [pendingKey]: JSON.stringify({ routeSound: false })
+        }
+    });
+
+    assert.equal(await context.clearDeletedAccountPreferences(server, uid), true);
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), unsynced);
+    assert.deepEqual(contactsApplied.at(-1), unsynced);
+    assert.equal(values.has('mtb_pro_preferences_owner'), false);
+    assert.equal(values.has(pendingKey), false);
+    assert.equal(wasSyncCancelled(), true);
+});
+
+test('stats cleanup failure does not interrupt independent account preference cleanup', async () => {
+    const server = 'https://pb.example';
+    const uid = 'user-1';
+    const unsynced = [{ name: 'Ana', phone: '+34600123456' }];
+    const { context, values, contactsApplied, wasSyncCancelled } = preferencesCleanupContext({
+        initialStorage: {
+            mtb_pro_preferences_owner: `${server}\n${uid}`,
+            mtb_pro_safety_contacts_unsynced: JSON.stringify(unsynced),
+            mtb_pro_stats_weight: '70'
+        },
+        failStatsCleanup: true
+    });
+
+    await assert.rejects(
+        context.clearDeletedAccountPreferences(server, uid),
+        /No se pudieron limpiar todos los ajustes personales: secure-storage-cleanup-failed/
+    );
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), unsynced);
+    assert.deepEqual(contactsApplied.at(-1), unsynced);
+    assert.equal(values.has('mtb_pro_preferences_owner'), false);
+    assert.equal(values.has('mtb_pro_stats_weight'), false);
+    assert.equal(wasSyncCancelled(), true);
 });

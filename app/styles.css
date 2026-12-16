@@ -1393,9 +1393,8 @@ nav {
 .community-dialog-actions { display: flex; gap: 8px; }
 .community-dialog-actions .btn { flex: 1; }
 .community-detail-map { width: 100%; height: min(42vh, 320px); min-height: 220px; overflow: hidden; border-radius: 12px; background: #252525; }
-.community-detail-map-empty { display: grid; place-items: center; padding: 24px; color: var(--muted); text-align: center; }
-.community-detail-map[hidden], .community-detail-map-empty[hidden],
-#community-detail-elevation-chart[hidden], #community-detail-elevation-empty[hidden],
+.community-detail-map[hidden], #community-detail-elevation-chart[hidden],
+#community-detail-elevation-empty[hidden] { display: none; }
 .community-detail-elevation { margin: 12px 0; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: #1c1c1c; }
 .community-detail-elevation-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .community-detail-elevation-head h3 { margin: 0; font-size: .9rem; }
@@ -1934,7 +1933,7 @@ body {
     line-height: 1;
     text-align: right;
 }
-.route-planner-open[hidden] { display: none; }
+#page-routes .route-planner-open[hidden] { display: none; }
 .route-planner-card .routes-section-header h2 {
     margin: 0;
     font-size: clamp(1.05rem, 3vw, 1.3rem);

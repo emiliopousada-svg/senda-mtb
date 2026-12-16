@@ -62,6 +62,15 @@ async function run() {
             const accountPanel = document.getElementById('acc-logged');
             return accountForm?.style.display === 'none' && accountPanel?.style.display === 'block';
         }, null, { timeout: 10000 });
+        await page.locator('button[data-page="3"]:visible').first().click();
+        const routePlannerButton = page.locator('#route-planner-open');
+        for (const tab of ['done', 'pending', 'trash', 'community']) {
+            await page.locator(`[data-routes-tab="${tab}"]`).click();
+            const isVisible = await routePlannerButton.isVisible();
+            if (isVisible !== (tab === 'done')) {
+                throw new Error(`El botón de crear ruta offline tiene visibilidad incorrecta en la pestaña "${tab}".`);
+            }
+        }
         const isolatedCloudResult = await page.evaluate(async () => {
             Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
             Cloud.setSession({
