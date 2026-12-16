@@ -7,6 +7,10 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Documentación
+- Actualizados los documentos de producto, arquitectura, persistencia, mapas, GPS nativo y pruebas para reflejar la versión 0.2.136.
+- Corregida la descripción del proxy Overpass y documentado el estado no operativo del dispatcher de Galicia en el NAS.
+
 ## [0.2.136] - 2026-12-15
 
 ### Añadido
