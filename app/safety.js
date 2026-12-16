@@ -441,10 +441,14 @@ function safetyGetFreshLocation(timeoutMs = 7000) {
 async function safetyPrepareSOS(channel = 'whatsapp') {
     const contact = safetySelectedContact();
     if (!contact) {
+        if (typeof safetyOpenWorkspace === 'function') safetyOpenWorkspace();
         safetyShowStatus('Añade y selecciona un contacto de emergencia antes de preparar el SOS.', 'error');
         return;
     }
     safetyShowStatus('Actualizando ubicación…', '');
+    // Abrir una ventana dentro del gesto del usuario evita que el navegador bloquee la acción tras esperar al GPS.
+    let popup = null;
+    try { popup = window.open('about:blank', '_blank'); } catch (_) {}
     const freshLocation = await safetyGetFreshLocation();
     const location = freshLocation || safetyGetLocation();
     const message = safetyBuildSOSMessage(location);
@@ -452,11 +456,13 @@ async function safetyPrepareSOS(channel = 'whatsapp') {
         ? `sms:${contact.phone}?body=${encodeURIComponent(message)}`
         : safetyBuildWhatsAppUrl(contact, message);
     try {
-        const opened = window.open(url, '_blank');
-        if (opened) opened.opener = null;
-        safetyShowStatus(opened
-            ? `${channel === 'sms' ? 'Mensajes' : 'WhatsApp'} se ha abierto. Revisa el texto y pulsa Enviar. ${freshLocation ? 'Ubicación actualizada.' : 'No se pudo actualizar el GPS; se incluye la última ubicación conocida, si existe.'}`
-            : `No se pudo confirmar la apertura de ${channel === 'sms' ? 'Mensajes' : 'WhatsApp'}. Comprueba que tienes una aplicación compatible.`, opened ? 'success' : 'error');
+        if (popup) {
+            popup.location.href = url;
+            popup.opener = null;
+        } else {
+            window.location.href = url;
+        }
+        safetyShowStatus(`${channel === 'sms' ? 'Mensajes' : 'WhatsApp'} se ha abierto. Revisa el texto y pulsa Enviar. ${freshLocation ? 'Ubicación actualizada.' : 'No se pudo actualizar el GPS; se incluye la última ubicación conocida, si existe.'}`, 'success');
     } catch (error) {
         console.error('No se pudo preparar el mensaje SOS:', error);
         safetyShowStatus(`No se pudo preparar el mensaje SOS: ${error.message}`, 'error');
@@ -489,11 +495,7 @@ function safetyBindUI() {
             safetyShowStatus('Escribe un nombre y un teléfono internacional válido (por ejemplo, +34600123456).', 'error');
             return;
         }
-        if (safetyContacts.some(contact => contact.phone === phone)) {
-            safetyShowStatus('Ese teléfono ya está guardado.', 'error');
-            return;
-        }
-        if (safetyContacts.length >= SAFETY_MAX_CONTACTS) {
+        if (safetyEditingContactIndex < 0 && safetyContacts.length >= SAFETY_MAX_CONTACTS) {
             safetyShowStatus(`Puedes guardar hasta ${SAFETY_MAX_CONTACTS} contactos.`, 'error');
             return;
         }
