@@ -97,16 +97,16 @@ async function clearDeletedAccountPreferences(server, uid) {
     if (!server || !uid) throw new Error('account-delete-identity-required');
     const scope = cloudPreferencesOwnerScope(uid, server);
     localStorage.removeItem(cloudPreferencesPendingKey(uid, server));
+    [
+        'mtb_pro_stats_weight',
+        'mtb_pro_stats_age',
+        'mtb_pro_stats_height_cm',
+        'mtb_pro_stats_hr_max',
+        'mtb_pro_stats_hr_max_custom',
+        'mtb_pro_stats_ftp'
+    ].forEach(key => localStorage.removeItem(key));
+    if (typeof statsClearDeletedAccountProfile === 'function') await statsClearDeletedAccountProfile();
     if (localStorage.getItem(CLOUD_PREFERENCES_OWNER_KEY) === scope) {
-        [
-            'mtb_pro_stats_weight',
-            'mtb_pro_stats_age',
-            'mtb_pro_stats_height_cm',
-            'mtb_pro_stats_hr_max',
-            'mtb_pro_stats_hr_max_custom',
-            'mtb_pro_stats_ftp'
-        ].forEach(key => localStorage.removeItem(key));
-        if (typeof statsClearDeletedAccountProfile === 'function') await statsClearDeletedAccountProfile();
         localStorage.removeItem(CLOUD_PREFERENCES_OWNER_KEY);
         let unsynced = [];
         try {
