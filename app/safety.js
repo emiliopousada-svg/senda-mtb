@@ -66,6 +66,7 @@ let safetySettings = {
     groupLiveTrackingIntervalMs: SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS
 };
 let safetyContactFormOpen = false;
+let safetyEditingContactIndex = -1;
 
 function safetyElement(id) {
     return document.getElementById(id);
@@ -109,7 +110,8 @@ function safetyLoadState() {
             safetySettings = {
                 groupLiveTrackingIntervalMs: safetyNormalizeGroupTrackingInterval(
                     parsedSettings.groupLiveTrackingIntervalMs
-                )
+                ),
+                primaryContactPhone: safetyNormalizePhone(parsedSettings.primaryContactPhone) || ''
             };
         }
     } catch (error) {
@@ -265,10 +267,18 @@ function safetyRenderContacts() {
     }
     list.replaceChildren();
     select.replaceChildren();
+    const primarySelect = safetyElement('safety-primary-contact');
+    if (primarySelect) primarySelect.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = safetyContacts.length ? 'Selecciona un contacto' : 'Añade un contacto primero';
     select.append(placeholder);
+    if (primarySelect) {
+        const primaryPlaceholder = document.createElement('option');
+        primaryPlaceholder.value = '';
+        primaryPlaceholder.textContent = 'Selecciona el contacto principal';
+        primarySelect.append(primaryPlaceholder);
+    }
     safetyContacts.forEach((contact, index) => {
         const item = document.createElement('li');
         item.className = 'safety-contact-item';
@@ -279,22 +289,41 @@ function safetyRenderContacts() {
         remove.dataset.contactIndex = String(index);
         remove.textContent = 'Eliminar';
         remove.setAttribute('aria-label', `Eliminar contacto ${contact.name}`);
-        item.append(label, remove);
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.dataset.editContactIndex = String(index);
+        edit.textContent = 'Editar';
+        edit.setAttribute('aria-label', `Editar contacto ${contact.name}`);
+        const makePrimary = document.createElement('button');
+        makePrimary.type = 'button';
+        makePrimary.dataset.primaryContactIndex = String(index);
+        makePrimary.textContent = contact.phone === safetySettings.primaryContactPhone || (!safetySettings.primaryContactPhone && index === 0) ? 'Principal' : 'Hacer principal';
+        makePrimary.disabled = makePrimary.textContent === 'Principal';
+        item.append(label, makePrimary, edit, remove);
         list.append(item);
 
         const option = document.createElement('option');
         option.value = String(index);
         option.textContent = contact.name;
         select.append(option);
+        if (primarySelect) {
+            const primaryOption = document.createElement('option');
+            primaryOption.value = contact.phone;
+            primaryOption.textContent = contact.name;
+            primarySelect.append(primaryOption);
+        }
     });
-    select.value = safetyContacts.length ? '0' : '';
+    const primaryContact = safetyContacts.find(contact => contact.phone === safetySettings.primaryContactPhone) || safetyContacts[0] || null;
+    if (primarySelect) primarySelect.value = primaryContact ? primaryContact.phone : '';
+    const selectedContact = safetyContacts.find(contact => contact.phone === (select.dataset.selectedPhone || '')) || primaryContact;
+    select.value = selectedContact ? String(safetyContacts.indexOf(selectedContact)) : '';
     const callLink = safetyElement('safety-call-contact');
-    const defaultContact = safetyContacts[0];
+    const defaultContact = primaryContact;
     if (callLink) {
         callLink.hidden = !defaultContact;
         if (defaultContact) {
             callLink.href = `tel:${defaultContact.phone}`;
-            callLink.textContent = `Llamar al contacto predeterminado: ${defaultContact.name}`;
+            callLink.textContent = `Llamar a ${defaultContact.name}`;
             callLink.setAttribute('aria-label', `Llamar al contacto predeterminado ${defaultContact.name}, ${defaultContact.phone}`);
         } else {
             callLink.removeAttribute('href');
@@ -303,7 +332,9 @@ function safetyRenderContacts() {
         }
     }
     const sendButton = safetyElement('safety-send-sos');
+    const smsButton = safetyElement('safety-send-sms');
     if (sendButton) sendButton.disabled = safetyContacts.length === 0;
+    if (smsButton) smsButton.disabled = safetyContacts.length === 0;
 }
 
 function safetyHandleBackButton() {
@@ -349,11 +380,20 @@ function safetyRenderLocation() {
     }
 }
 
+function safetyUpdateQuickButton() {
+    const button = safetyElement('safety-quick-sos');
+    if (!button) return;
+    const active = (typeof isRecording !== 'undefined' && Boolean(isRecording))
+        || (typeof followedRoute !== 'undefined' && Boolean(followedRoute));
+    button.hidden = !active;
+}
+
 function safetyRender() {
     if (typeof document === 'undefined') return;
     safetyRenderStorageNote();
     safetyUpdateGroupStatus();
     safetyRenderLocation();
+    safetyUpdateQuickButton();
 }
 
 // La grabación avisa al empezar y terminar; solo se refresca el estado visible.
@@ -375,29 +415,56 @@ function safetyCloseWorkspace() {
     document.querySelector('.tools-hub')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function safetySendSOS() {
+function safetySelectedContact() {
     const select = safetyElement('safety-sos-contact');
     const selectedIndex = select && select.value !== '' ? Number(select.value) : -1;
-    const contact = Number.isInteger(selectedIndex) ? safetyContacts[selectedIndex] : null;
+    return Number.isInteger(selectedIndex) ? safetyContacts[selectedIndex] || null : null;
+}
+
+function safetyGetFreshLocation(timeoutMs = 7000) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation
+        || typeof navigator.geolocation.getCurrentPosition !== 'function') return Promise.resolve(null);
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = value => { if (settled) return; settled = true; clearTimeout(timer); resolve(value); };
+        const timer = setTimeout(() => finish(null), timeoutMs);
+        try {
+            navigator.geolocation.getCurrentPosition(position => {
+                const coords = position && position.coords;
+                if (!coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return finish(null);
+                finish({ lat: coords.latitude, lon: coords.longitude, updatedAt: Number(position.timestamp) || Date.now(), accuracy: Number(coords.accuracy) || null });
+            }, () => finish(null), { enableHighAccuracy: true, maximumAge: 10000, timeout: timeoutMs });
+        } catch (_) { finish(null); }
+    });
+}
+
+async function safetyPrepareSOS(channel = 'whatsapp') {
+    const contact = safetySelectedContact();
     if (!contact) {
         safetyShowStatus('Añade y selecciona un contacto de emergencia antes de preparar el SOS.', 'error');
         return;
     }
+    safetyShowStatus('Actualizando ubicación…', '');
+    const freshLocation = await safetyGetFreshLocation();
+    const location = freshLocation || safetyGetLocation();
+    const message = safetyBuildSOSMessage(location);
+    const url = channel === 'sms'
+        ? `sms:${contact.phone}?body=${encodeURIComponent(message)}`
+        : safetyBuildWhatsAppUrl(contact, message);
     try {
-        const message = safetyBuildSOSMessage(safetyGetLocation());
-        const opened = window.open(safetyBuildWhatsAppUrl(contact, message), '_blank');
+        const opened = window.open(url, '_blank');
         if (opened) opened.opener = null;
-        safetyShowStatus(
-            opened
-                ? 'WhatsApp se ha abierto. Revisa la ubicación y pulsa Enviar; la aplicación no envía el mensaje automáticamente.'
-                : 'Se solicitó abrir WhatsApp, pero el navegador no confirmó la apertura. Si no se abrió, comprueba las ventanas emergentes o si WhatsApp está instalado.',
-            opened ? 'success' : 'error'
-        );
+        safetyShowStatus(opened
+            ? `${channel === 'sms' ? 'Mensajes' : 'WhatsApp'} se ha abierto. Revisa el texto y pulsa Enviar. ${freshLocation ? 'Ubicación actualizada.' : 'No se pudo actualizar el GPS; se incluye la última ubicación conocida, si existe.'}`
+            : `No se pudo confirmar la apertura de ${channel === 'sms' ? 'Mensajes' : 'WhatsApp'}. Comprueba que tienes una aplicación compatible.`, opened ? 'success' : 'error');
     } catch (error) {
         console.error('No se pudo preparar el mensaje SOS:', error);
-        safetyShowStatus(`No se pudo abrir el mensaje SOS: ${error.message}`, 'error');
+        safetyShowStatus(`No se pudo preparar el mensaje SOS: ${error.message}`, 'error');
     }
 }
+
+function safetySendSOS() { return safetyPrepareSOS('whatsapp'); }
+function safetySendSMS() { return safetyPrepareSOS('sms'); }
 
 function safetyBindUI() {
     const groupInterval = safetyElement('safety-group-sharing-interval');
@@ -430,33 +497,76 @@ function safetyBindUI() {
             safetyShowStatus(`Puedes guardar hasta ${SAFETY_MAX_CONTACTS} contactos.`, 'error');
             return;
         }
-        safetyContacts.push({ name, phone });
+        const previousContacts = safetyContacts.slice();
+        const editingIndex = safetyEditingContactIndex;
+        if (safetyContacts.some((contact, index) => index !== editingIndex && contact.phone === phone)) {
+            safetyShowStatus('Ese teléfono ya está guardado.', 'error');
+            return;
+        }
+        if (editingIndex >= 0 && editingIndex < safetyContacts.length) safetyContacts[editingIndex] = { name, phone };
+        else safetyContacts.push({ name, phone });
         try {
+            if (!safetySettings.primaryContactPhone || safetySettings.primaryContactPhone === previousContacts[editingIndex]?.phone) safetySettings.primaryContactPhone = phone;
             safetyPersistContacts();
+            safetyPersistSettings();
             nameInput.value = '';
             phoneInput.value = '';
             safetyContactFormOpen = false;
+            safetyEditingContactIndex = -1;
+            safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
             safetyRenderContacts();
-            safetyShowStatus(safetyContactsSavedMessage('Contacto guardado'), 'success');
+            safetyShowStatus(safetyContactsSavedMessage(editingIndex >= 0 ? 'Contacto actualizado' : 'Contacto guardado'), 'success');
         } catch (error) {
-            safetyContacts.pop();
+            safetyContacts = previousContacts;
             console.error('No se pudo guardar el contacto:', error);
             safetyShowStatus('No se pudo guardar el contacto en este dispositivo.', 'error');
         }
     });
 
+    safetyElement('safety-primary-contact')?.addEventListener('change', event => {
+        const phone = safetyNormalizePhone(event.target.value);
+        safetySettings.primaryContactPhone = phone || '';
+        try { safetyPersistSettings(); safetyRenderContacts(); safetyShowStatus('Contacto principal actualizado.', 'success'); }
+        catch (error) { safetyShowStatus('No se pudo guardar el contacto principal.', 'error'); }
+    });
+
     safetyElement('safety-contact-list')?.addEventListener('click', event => {
+        const editButton = event.target.closest('[data-edit-contact-index]');
+        if (editButton) {
+            const index = Number(editButton.dataset.editContactIndex);
+            if (!Number.isInteger(index) || !safetyContacts[index]) return;
+            safetyEditingContactIndex = index;
+            safetyContactFormOpen = true;
+            safetyElement('safety-contact-name').value = safetyContacts[index].name;
+            safetyElement('safety-contact-phone').value = safetyContacts[index].phone;
+            safetyElement('safety-contact-submit').textContent = 'Guardar cambios';
+            safetyRenderContacts();
+            return;
+        }
+        const primaryButton = event.target.closest('[data-primary-contact-index]');
+        if (primaryButton) {
+            const index = Number(primaryButton.dataset.primaryContactIndex);
+            if (!Number.isInteger(index) || !safetyContacts[index]) return;
+            safetySettings.primaryContactPhone = safetyContacts[index].phone;
+            try { safetyPersistSettings(); safetyRenderContacts(); safetyShowStatus('Contacto principal actualizado.', 'success'); }
+            catch (error) { safetyShowStatus('No se pudo guardar el contacto principal.', 'error'); }
+            return;
+        }
         const button = event.target.closest('[data-contact-index]');
         if (!button) return;
         const index = Number(button.dataset.contactIndex);
         if (!Number.isInteger(index) || index < 0 || index >= safetyContacts.length) return;
         const removed = safetyContacts.splice(index, 1)[0];
+        const previousPrimary = safetySettings.primaryContactPhone;
+        if (removed.phone === safetySettings.primaryContactPhone) safetySettings.primaryContactPhone = safetyContacts[0]?.phone || '';
         try {
             safetyPersistContacts();
+            safetyPersistSettings();
             safetyRenderContacts();
             safetyShowStatus(safetyContactsSavedMessage(`Contacto ${removed.name} eliminado`), 'success');
         } catch (error) {
             safetyContacts.splice(index, 0, removed);
+            safetySettings.primaryContactPhone = previousPrimary;
             console.error('No se pudo eliminar el contacto:', error);
             safetyShowStatus('No se pudo actualizar la lista de contactos.', 'error');
         }
@@ -464,6 +574,8 @@ function safetyBindUI() {
 
     safetyElement('safety-back')?.addEventListener('click', safetyCloseWorkspace);
     safetyElement('safety-send-sos')?.addEventListener('click', safetySendSOS);
+    safetyElement('safety-send-sms')?.addEventListener('click', safetySendSMS);
+    safetyElement('safety-quick-sos')?.addEventListener('click', safetySendSOS);
 
     safetyRenderContacts();
     safetyRender();
