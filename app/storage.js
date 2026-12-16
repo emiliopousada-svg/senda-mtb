@@ -143,7 +143,6 @@ const DB = {
                 const kv = tx.objectStore('kv');
                 const routeRequest = routes.openCursor();
                 let deletedRoutes = 0;
-                let deletedPhotos = 0;
                 routeRequest.onsuccess = () => {
                     const cursor = routeRequest.result;
                     if (!cursor) return;
@@ -155,7 +154,6 @@ const DB = {
                         photos.delete(route.id);
                         cursor.delete();
                         deletedRoutes++;
-                        deletedPhotos++;
                     }
                     cursor.continue();
                 };
@@ -167,7 +165,8 @@ const DB = {
                     'pendingGroupRankingDeletes',
                     'syncOutbox',
                     'garage:fleet:account:' + encodedIdentity,
-                    'garage:fleet:sync:' + encodedIdentity
+                    'garage:fleet:sync:' + encodedIdentity,
+                    'garage:fleet:conflict-backup'
                 ];
                 pendingKeys.forEach(key => {
                     const request = kv.get(key);
@@ -184,11 +183,15 @@ const DB = {
                         } else if (key === 'syncOutbox') {
                             if (!Array.isArray(value)) return;
                             const filtered = value.filter(item => !item
-                                || item.key !== identity);
+                                || (item.key !== identity
+                                    && item.type !== 'preferences'
+                                    && item.type !== 'garage-maintenance'));
                             if (filtered.length !== value.length) {
                                 if (filtered.length) kv.put(filtered, key);
                                 else kv.delete(key);
                             }
+                        } else if (key === 'garage:fleet:conflict-backup') {
+                            if (value && value.identity === identity) kv.delete(key);
                         } else if (value !== undefined) {
                             kv.delete(key);
                         }
@@ -217,7 +220,7 @@ const DB = {
                 };
                 primaryRequest.onerror = () => { try { tx.abort(); } catch (_) {} };
 
-                tx.oncomplete = () => resolve({ deletedRoutes, deletedRoutePhotos: deletedPhotos });
+                tx.oncomplete = () => resolve({ deletedRoutes });
                 tx.onerror = () => reject(tx.error || new Error('account-local-data-delete-failed'));
                 tx.onabort = () => reject(tx.error || new Error('account-local-data-delete-aborted'));
             } catch (error) { reject(error); }
