@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de revisión de fuentes:** 25 de noviembre de 2026  
-**Última revisión de implementación:** 15 de diciembre de 2026 · aplicación `0.2.135`
+**Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.136`
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---
@@ -63,25 +63,20 @@ Los POI de OpenStreetMap muestran su atribución al visualizarse en el mapa.
 
 ### POI regionales sin conexión
 
-Los POI regionales se consultan mediante Overpass al terminar la descarga de teselas y se guardan por separado en el dispositivo. No hay proveedor configurado por defecto: la instancia pública desaconseja su uso como backend de aplicaciones para usuarios generales. Sin un proveedor se conserva el mapa descargado, pero no se descargan POI nuevos.
+Los POI regionales se descargan desde Overpass y se guardan por separado en el dispositivo para consultarlos sin conexión. La aplicación ya incluye un proveedor por defecto: el proxy propio de PocketBase `https://mtbpro.ddns.net/api/mtb/overpass/interpreter`. El cliente no llama directamente a la instancia pública compartida de Overpass. El hook `pb_hooks/overpass-poi.pb.js` valida las consultas regionales y las reenvía al servicio privado indicado por `OVERPASS_URL` en el entorno de PocketBase.
 
-Para habilitarlos:
+Para el despliegue actual:
 
-1. Prepara una instancia Overpass propia con capacidad suficiente y expón su endpoint `/api/interpreter` mediante HTTPS. Configura CORS para los orígenes reales del cliente, incluido el origen de Capacitor en Android y, para pruebas, el de la vista web utilizada.
-2. Indica la URL completa del endpoint en `APP_POI_OVERPASS_URL` de `app/config.js`, sin credenciales, parámetros ni fragmento. El valor se incorpora al compilar la aplicación, por lo que cambiarlo requiere generar y distribuir un cliente actualizado.
-3. Descarga una zona desde los mapas offline y comprueba que, al finalizar las teselas, también se descargan los POI. Reinicia la aplicación sin conexión y confirma que se muestran las categorías esperadas y la atribución OSM.
-4. Verifica también una descarga fallida o cancelada: las teselas terminadas y los POI descargados anteriormente deben conservarse. Revisa los límites y la capacidad del servidor antes de ampliar el uso.
+1. Mantén el endpoint público de la app bajo HTTPS en el dominio de PocketBase. No expongas directamente el puerto interno de Overpass a Internet.
+2. Configura `OVERPASS_URL` en el contenedor PocketBase para que apunte al servicio Overpass de la red privada del NAS (por ejemplo, `http://192.168.1.222:12345`). El contenedor Overpass debe exponer su puerto HTTP 80 en el puerto interno elegido y ser accesible desde PocketBase.
+3. Verifica que la migración/tabla de límites y el hook `overpass-poi.pb.js` estén desplegados. El proxy aplica límites compartidos por IP; la infraestructura también debe imponer límites de tiempo, memoria y tamaño de respuesta.
+4. En una instalación de prueba, descarga una región y confirma que se guardan los POI. Reinicia sin conexión y verifica las categorías y la atribución OSM. Comprueba también cancelaciones y errores para asegurar que se conservan los datos ya descargados.
 
-Las regiones usan rectángulos aproximados y pueden incluir zonas vecinas. Las consultas grandes pueden fallar por límites del servidor o tiempo de espera; una descarga no equivale a límites administrativos exactos ni garantiza que los datos OSM estén completos o actualizados.
+Si se configura `MTB_POI_OVERPASS_URL` al compilar, el cliente usa esa URL alternativa en lugar del proxy predeterminado; debe ser HTTPS y aceptar las solicitudes del origen de la app. Cambiarla requiere generar un nuevo cliente. Las regiones son rectángulos aproximados, pueden incluir zonas vecinas y no garantizan que los datos OSM estén completos o actualizados.
 
-#### Pendiente: instancia de Galicia en NAS
+#### Estado de Overpass Galicia en el NAS — 16 de diciembre de 2026
 
-El 3 de diciembre de 2026 se inició una prueba con el extracto de Galicia de Geofabrik y la imagen `wiktorn/overpass-api:v0.7.60.6` en un NAS con 4 GB de RAM. El contenedor tenía un límite de 2 GB y su puerto se vinculó solo a `127.0.0.1:12345`. El núcleo del NAS rechazó el límite de CPU de Docker, por lo que se retiró esa opción.
-
-La descarga y conversión comenzaron, pero la importación terminó dos veces con `Killed`, `Broken pipe` y `Failed to process planet file`. La falta de memoria es una posible causa, no está confirmada. El contenedor quedó detenido; conservar el volumen `overpass-galicia_overpass-galicia-db`, que puede contener datos de una importación incompleta, y no reiniciar repetidamente ni borrarlo sin revisar antes su contenido.
-
-Antes de reanudar, comprobar la memoria disponible en el NAS y, si es posible, el estado OOM del contenedor. Evaluar si hay capacidad para ajustar el límite sin afectar a PocketBase u otros servicios, o si conviene usar un servidor con más RAM. Después completar la importación y verificar consultas locales, actualizaciones regionales, HTTPS, CORS y límites de acceso antes de configurar la app. La instancia no está operativa ni configurada en la versión publicada.
-
+La integración del cliente y el proxy está implementada, pero **la instancia Overpass del NAS no debe considerarse operativa todavía**. En las últimas pruebas el contenedor `overpass-galicia` permanecía en estado de arranque, el dispatcher no quedaba disponible y el proxy respondía con timeout/504. Los logs identificaron que `OVERPASS_ALLOW_DUPLICATE_QUERIES=no` se convertía en el argumento `--allow-duplicate-queries=no`, que esa versión del dispatcher no reconoce. La variable debe retirarse o corregirse en el compose antes de recrear el servicio. No marcar POI regionales como operativos en producción hasta que el contenedor esté healthy y una consulta real a `/api/interpreter` responda correctamente desde PocketBase.
 ## 5. Fuentes y revisión de condiciones
 
 Fuentes oficiales consultadas el **25 de noviembre de 2026**; las condiciones pueden cambiar y deben revisarse antes de ampliar las descargas offline:
