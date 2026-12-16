@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 15 de diciembre de 2026 · aplicación `0.2.135`
+**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.136`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---
@@ -94,6 +94,8 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
 ## 4. Especificación Funcional Detallada
 
 ### 4.1. Grabación GPS y Navegación
+* **Proveedor Android:** En grabación outdoor, Android usa `SendaLocation`: un servicio foreground Kotlin obtiene posiciones con Fused Location Provider y las conserva en una cola SQLite. El puente JavaScript procesa los eventos en orden, persiste el borrador/checkpoint en IndexedDB y solo después confirma los eventos en SQLite. Web/PWA mantiene el proveedor compatible correspondiente.
+* **Continuidad y recuperación:** La notificación persistente y el servicio foreground permiten mantener la adquisición con la pantalla apagada, pero Doze, los límites del fabricante, un force-stop, la revocación de permisos o el apagado del dispositivo pueden interrumpirla. Si el servicio se detiene o pierde heartbeat, la sesión conserva el borrador y exige reanudación explícita cuando corresponda; no se promete continuidad absoluta.
 * **Filtrado de señal:** Descarte automático de fixes con precisión peor a 30 metros (`MAX_ACC_M = 30`).
 * **Filtro de rebote:** Distancia mínima entre puntos de 4 metros (`MIN_STEP_M = 4`) para evitar dispersión en paradas.
 * **Continuidad del track:** la grabación no aplica un límite fijo de velocidad máxima a los puntos GPS. Exige precisión de hasta 30 m (`MAX_ACC_M = 30`) y filtra desplazamientos pequeños con un umbral adaptado a la precisión (mínimo 4 m). Si transcurren más de 120 segundos y el siguiente punto está a más de 100 m, inicia un tramo nuevo y no suma la distancia desconocida. El motor estadístico sí limita a 90 km/h las velocidades usadas para métricas derivadas; ese límite no elimina puntos del track.
@@ -120,7 +122,7 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
 
 ## 5. Reglas de Negocio y Criterios de Calidad
 
-1. **Prioridad Local-First:** Una salida grabada en el móvil nunca se pierde por falta de cobertura, caída del backend o fallo de batería. Se persiste punto a punto en IndexedDB.
+1. **Prioridad Local-First:** La grabación no depende de la conexión al backend. Los puntos se conservan mediante el borrador IndexedDB y, en Android outdoor, una cola SQLite nativa con confirmación posterior al checkpoint. Este diseño reduce la pérdida ante cierres o recreaciones, pero no garantiza recuperar posiciones que el sistema no llegó a entregar ni sobrevivir a cualquier apagado, force-stop o fallo físico.
 2. **Aislamiento Absoluto:** Ningún dato, credencial, caché o llamada se comparte con la infraestructura del proyecto legado `senda-mtb`.
 3. **Competición Transparente:** Las clasificaciones excluyen trayectos con velocidades anómalas o inconsistencias temporales en ficheros FIT/GPX.
 
