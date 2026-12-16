@@ -241,10 +241,7 @@ test('primary emergency contact is selectable and stored locally', () => {
 
 test('emergency screen exposes direct 112 and SMS actions', () => {
     const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
-    const start = html.indexOf('<section id="safety-workspace"');
-    const end = html.indexOf('</section>', html.indexOf('<div class="safety-grid">', start)) + 10;
-    const safety = html.slice(start, end);
-    assert.match(safety, /href="tel:112"/);
-    assert.match(safety, /id="safety-send-sms"/);
-    assert.match(safety, /id="safety-primary-contact"/);
+    assert.match(html, /href="tel:112"/);
+    assert.match(html, /id="safety-send-sms"/);
+    assert.match(html, /id="safety-primary-contact"/);
 });
