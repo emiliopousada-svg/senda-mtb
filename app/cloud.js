@@ -1236,7 +1236,7 @@ async function deleteCloudAccount(event) {
     }
     const confirmed = await modal({
         title: 'Eliminar cuenta',
-        message: '¿Eliminar permanentemente la cuenta y los datos vinculados a ella, también los guardados localmente? Se conservarán las rutas exclusivas del dispositivo y las que no tengan una vinculación de cuenta identificable.',
+        message: '¿Eliminar permanentemente la cuenta y los datos vinculados a ella, también los guardados localmente? Se conservarán las rutas exclusivas del dispositivo y las que no tengan propietario identificable. Las rutas públicas que hayas publicado y sus interacciones asociadas también pueden eliminarse.',
         ok: 'Eliminar cuenta',
         cancel: 'Cancelar'
     });
