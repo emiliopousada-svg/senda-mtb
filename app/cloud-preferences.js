@@ -105,7 +105,7 @@ async function clearDeletedAccountPreferences(server, uid) {
         'mtb_pro_stats_hr_max_custom',
         'mtb_pro_stats_ftp'
     ].forEach(key => localStorage.removeItem(key));
-    if (typeof statsLoadPreferences === 'function') statsLoadPreferences();
+    if (typeof statsClearDeletedAccountProfile === 'function') await statsClearDeletedAccountProfile();
     if (localStorage.getItem(CLOUD_PREFERENCES_OWNER_KEY) === scope) {
         localStorage.removeItem(CLOUD_PREFERENCES_OWNER_KEY);
         let unsynced = [];
