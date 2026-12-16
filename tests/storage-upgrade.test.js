@@ -111,26 +111,26 @@ test('account deletion removes only account-owned routes and matching pending lo
             { routeId: 3, photos: ['device-photo'] },
             { routeId: 4, photos: ['other-photo'] }
         ],
-        kv: [
-            { id: 'pendingLiveLocation', value: { ownerId: 'user-1', groupCode: 'G1' } },
-            { id: 'pendingDeletes', value: [
-                { remoteId: 'a', server: 'https://server.example', ownerId: 'user-1' },
-                { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
-            ] },
-            { id: 'pendingGroupRankingDeletes', value: [
-                { server: 'https://server.example', ownerId: 'user-1', clientId: 1 },
-                { server: 'https://server.example', ownerId: 'user-2', clientId: 2 }
-            ] },
-            { id: 'syncOutbox', value: [
-                { type: 'garage-photo', key: identity },
-                { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) }
-            ] },
-            { id: 'garage:fleet:account:' + encoded, value: 'account-garage' },
-            { id: 'garage:fleet:sync:' + encoded, value: 'sync-meta' },
-            { id: 'garage:fleet:account-cache-index', value: [identity, JSON.stringify(['https://server.example', 'user-2'])] },
-            { id: 'garage:fleet:primary', value: JSON.stringify({ ownerIdentity: identity }) }
-        ]
+        kv: []
     });
+    const kvSeed = db.records.get('kv');
+    kvSeed.set('pendingLiveLocation', { ownerId: 'user-1', groupCode: 'G1' });
+    kvSeed.set('pendingDeletes', [
+        { remoteId: 'a', server: 'https://server.example', ownerId: 'user-1' },
+        { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
+    ]);
+    kvSeed.set('pendingGroupRankingDeletes', [
+        { server: 'https://server.example', ownerId: 'user-1', clientId: 1 },
+        { server: 'https://server.example', ownerId: 'user-2', clientId: 2 }
+    ]);
+    kvSeed.set('syncOutbox', [
+        { type: 'garage-photo', key: identity },
+        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) }
+    ]);
+    kvSeed.set('garage:fleet:account:' + encoded, 'account-garage');
+    kvSeed.set('garage:fleet:sync:' + encoded, 'sync-meta');
+    kvSeed.set('garage:fleet:account-cache-index', [identity, JSON.stringify(['https://server.example', 'user-2'])]);
+    kvSeed.set('garage:fleet:primary', JSON.stringify({ ownerIdentity: identity }));
     context.testDB.db = db;
 
     const result = await context.testDB.deleteAccountData('https://server.example', 'user-1');
