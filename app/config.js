@@ -15,7 +15,6 @@ const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejec
 const APP_ENV = 'production'; // prepare-web.js la reemplaza por MTB_APP_ENV.
 const APP_CLOUD_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_CLOUD_SERVER.
 const APP_GRAPH_SERVER_OVERRIDE = ''; // prepare-web.js la reemplaza por MTB_GRAPH_SERVER.
-const APP_POI_OVERPASS_URL = 'https://mtbpro.ddns.net/api/mtb/overpass/interpreter'; // prepare-web.js la reemplaza por MTB_POI_OVERPASS_URL.
 const APP_ENVIRONMENTS = Object.freeze({
     production: Object.freeze({
         label: 'Producción',

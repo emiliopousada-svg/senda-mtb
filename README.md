@@ -105,13 +105,10 @@ La configuración que cambia según el entorno está en `APP_ENVIRONMENTS`, dent
 
 Opcionalmente, `MTB_GRAPH_SERVER` configura la base URL que usa el Service Worker para descargar catálogos y paquetes de grafos offline; debe usar HTTPS, puede incluir un prefijo de ruta (por ejemplo, `https://mtbpro.ddns.net/graphs`) y, si se omite, usa el servidor PocketBase del entorno. La descarga regional de mapas intenta instalar también el grafo de routing aunque la descarga de teselas sea parcial, salvo cancelación manual. La disponibilidad del grafo depende de que el catálogo, el manifiesto y los archivos de esa región estén publicados y verificados.
 
-Opcionalmente, `MTB_POI_OVERPASS_URL` configura el endpoint HTTPS usado para descargar POI regionales offline. Por defecto usa el proxy interno de PocketBase `https://mtbpro.ddns.net/api/mtb/overpass/interpreter`; puede apuntar a otra instancia Overpass propia, sin credenciales ni parámetros.
-
 ```sh
 # Linux / macOS
 MTB_APP_ENV=staging MTB_CLOUD_SERVER=https://pruebas.example.com npm run build
 MTB_GRAPH_SERVER=https://mtbpro.ddns.net/graphs npm run build
-MTB_POI_OVERPASS_URL=https://overpass.example.com/api/interpreter npm run build
 npm run dev
 ```
 
@@ -121,8 +118,6 @@ $env:MTB_APP_ENV = 'staging'; $env:MTB_CLOUD_SERVER = 'https://pruebas.example.c
 Remove-Item Env:MTB_APP_ENV, Env:MTB_CLOUD_SERVER -ErrorAction SilentlyContinue
 $env:MTB_GRAPH_SERVER = 'https://mtbpro.ddns.net/graphs'; npm run build
 Remove-Item Env:MTB_GRAPH_SERVER -ErrorAction SilentlyContinue
-$env:MTB_POI_OVERPASS_URL = 'https://overpass.example.com/api/interpreter'; npm run build
-Remove-Item Env:MTB_POI_OVERPASS_URL -ErrorAction SilentlyContinue
 Remove-Item Env:MTB_CLOUD_SERVER -ErrorAction SilentlyContinue
 npm run dev
 ```

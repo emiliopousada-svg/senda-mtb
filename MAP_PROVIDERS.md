@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de revisión de fuentes:** 25 de noviembre de 2026  
-**Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.136`
+**Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.137`
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---
@@ -63,20 +63,28 @@ Los POI de OpenStreetMap muestran su atribución al visualizarse en el mapa.
 
 ### POI regionales sin conexión
 
-Los POI regionales se descargan desde Overpass y se guardan por separado en el dispositivo para consultarlos sin conexión. La aplicación ya incluye un proveedor por defecto: el proxy propio de PocketBase `https://mtbpro.ddns.net/api/mtb/overpass/interpreter`. El cliente no llama directamente a la instancia pública compartida de Overpass. El hook `pb_hooks/overpass-poi.pb.js` valida las consultas regionales y las reenvía al servicio privado indicado por `OVERPASS_URL` en el entorno de PocketBase.
+Los POI se generan fuera de la app desde el mismo extracto OSM usado para construir el grafo Valhalla de cada región. Se publican como `pois.json` junto al manifiesto de esa release, con SHA-256, número de puntos, cobertura y fecha del extracto. La app verifica el manifiesto, el tamaño y el hash antes de sustituir los POI locales; si algo falla, conserva los anteriores. La descarga de POI no consulta Overpass ni envía la ubicación del usuario.
 
-Para el despliegue actual:
+Las releases ya publicadas que todavía no incluyen `pois` en su manifiesto no ofrecen el paquete automáticamente: el cliente actualizado lo comunica y conserva los POI guardados anteriormente. Generar el paquete y publicarlo en PocketBase son pasos operativos separados.
 
-1. Mantén el endpoint público de la app bajo HTTPS en el dominio de PocketBase. No expongas directamente el puerto interno de Overpass a Internet.
-2. Configura `OVERPASS_URL` en el contenedor PocketBase para que apunte al servicio Overpass de la red privada del NAS (por ejemplo, `http://192.168.1.222:12345`). El contenedor Overpass debe exponer su puerto HTTP 80 en el puerto interno elegido y ser accesible desde PocketBase.
-3. Verifica que la migración/tabla de límites y el hook `overpass-poi.pb.js` estén desplegados. El proxy aplica límites compartidos por IP; la infraestructura también debe imponer límites de tiempo, memoria y tamaño de respuesta.
-4. En una instalación de prueba, descarga una región y confirma que se guardan los POI. Reinicia sin conexión y verifica las categorías y la atribución OSM. Comprueba también cancelaciones y errores para asegurar que se conservan los datos ya descargados.
+Para generar un paquete en una máquina de preparación con `osmium-tool` instalado:
 
-Si se configura `MTB_POI_OVERPASS_URL` al compilar, el cliente usa esa URL alternativa en lugar del proxy predeterminado; debe ser HTTPS y aceptar las solicitudes del origen de la app. Cambiarla requiere generar un nuevo cliente. Las regiones son rectángulos aproximados, pueden incluir zonas vecinas y no garantizan que los datos OSM estén completos o actualizados.
+```sh
+node scripts/build-offline-pois.js \
+  --input /ruta/al/extracto-usado-por-valhalla.osm.pbf \
+  --region galicia \
+  --release-dir /ruta/a/pb_public/routing-graphs/galicia/<release>
+```
 
-#### Estado de Overpass Galicia en el NAS — 16 de diciembre de 2026
+El script comprueba que el SHA-256 del extracto coincide con `source.sha256` del manifiesto, que la cobertura contiene toda la región y que el catálogo apunta a la misma release. Genera solo las categorías utilizadas por la app y actualiza `manifest.json` con la integridad del paquete. Publica el directorio de release ya generado; no ejecutes la extracción pesada en el PocketBase de producción ni sobrescribas una release que la app pueda estar descargando.
 
-La integración del cliente y el proxy está implementada, pero **la instancia Overpass del NAS no debe considerarse operativa todavía**. En las últimas pruebas el contenedor `overpass-galicia` permanecía en estado de arranque, el dispatcher no quedaba disponible y el proxy respondía con timeout/504. Los logs identificaron que `OVERPASS_ALLOW_DUPLICATE_QUERIES=no` se convertía en el argumento `--allow-duplicate-queries=no`, que esa versión del dispatcher no reconoce. La variable debe retirarse o corregirse en el compose antes de recrear el servicio. No marcar POI regionales como operativos en producción hasta que el contenedor esté healthy y una consulta real a `/api/interpreter` responda correctamente desde PocketBase.
+El generador busca `catalog.json` dos directorios por encima de `--release-dir`. Para preparar una release sin modificar el catálogo publicado, crea una copia aislada de `routing-graphs/` que conserve el mismo árbol (`catalog.json` y `<region>/<release>/manifest.json`), actualiza en esa copia la entrada de la región y ejecuta el generador apuntando a la ruta de release de preparación.
+
+El hook de grafos debe permitir únicamente el archivo regional exacto `pois.json`, además de los archivos de routing existentes. En instalaciones existentes, sustituye `pb_hooks/navigation-graphs.pb.js` por la versión actual antes de publicar la app que solicita el paquete: el hook anterior puede responder HTTP 404 para `pois.json`. Tras desplegar el hook y el paquete, comprueba por GET el manifiesto y `pois.json`, y valida en Android la descarga y el reinicio sin red.
+
+El cliente actual usa paquetes estáticos para descargar POI sin conexión; el proxy Overpass queda como integración heredada y no es necesario para ese flujo. La instancia Overpass del NAS no debe considerarse operativa mientras siga presentando los timeouts descritos abajo. Los rectángulos regionales son aproximados; OSM puede omitir o tener desactualizados puntos. La potabilidad del agua se muestra como no verificada cuando OSM no la confirma.
+
+La instancia Overpass del NAS no debe considerarse operativa todavía. En las últimas pruebas el contenedor `overpass-galicia` permanecía en estado de arranque, el dispatcher no quedaba disponible y el proxy respondía con timeout/504. Los logs identificaron que `OVERPASS_ALLOW_DUPLICATE_QUERIES=no` se convertía en el argumento `--allow-duplicate-queries=no`, que esa versión del dispatcher no reconoce. Esa incidencia afecta a la integración heredada; el cliente actual usa paquetes estáticos para sus POI sin conexión.
 ## 5. Fuentes y revisión de condiciones
 
 Fuentes oficiales consultadas el **25 de noviembre de 2026**; las condiciones pueden cambiar y deben revisarse antes de ampliar las descargas offline:

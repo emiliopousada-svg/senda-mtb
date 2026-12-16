@@ -62,6 +62,21 @@ test('graph catalog reports a deployment-specific message when the endpoint is m
     });
 });
 
+test('graph catalog forwards the abort signal to its request', async () => {
+    const controller = new AbortController();
+    let requestSignal;
+    const app = graphContext({
+        fetch: async (_url, options) => {
+            requestSignal = options.signal;
+            return new Response(JSON.stringify({ schema: 1, regions: {} }));
+        }
+    });
+
+    await app.loadRoutingGraphCatalog(controller.signal);
+
+    assert.equal(requestSignal, controller.signal);
+});
+
 test('graph catalog accepts only versioned manifests under the approved PocketBase API', () => {
     const { validateRoutingGraphCatalog } = graphContext();
     const catalog = validateRoutingGraphCatalog({

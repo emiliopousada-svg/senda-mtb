@@ -60,7 +60,6 @@ test('la compilación por defecto (releases) deja producción sin cambios', () =
         cloudServer: 'https://mtbpro.ddns.net',
         graphServerOverride: '',
         graphServer: 'https://mtbpro.ddns.net',
-        poiOverpassUrl: 'https://mtbpro.ddns.net/api/mtb/overpass/interpreter',
         label: 'Producción'
     });
     assert.equal(applyBuildEnvironment(configSource, env), configSource);
@@ -121,18 +120,6 @@ test('el servidor de grafos separado conserva su prefijo y solo cambia el proxy 
     }, configSource);
     assert.equal(staging.cloudServer, 'https://staging.example.com');
     assert.equal(staging.graphServer, 'https://graphs.staging.example.com/graphs');
-});
-
-test('el endpoint Overpass offline se configura por build y exige HTTPS', () => {
-    const env = resolveBuildEnvironment({
-        MTB_POI_OVERPASS_URL: 'https://overpass.example.com/api/interpreter/'
-    }, configSource);
-    assert.equal(env.poiOverpassUrl, 'https://overpass.example.com/api/interpreter');
-    const built = applyBuildEnvironment(configSource, env);
-    assert.match(built, /const APP_POI_OVERPASS_URL = 'https:\/\/overpass\.example\.com\/api\/interpreter';/);
-    assert.throws(() => resolveBuildEnvironment({
-        MTB_POI_OVERPASS_URL: 'http://127.0.0.1:12345/api/interpreter'
-    }, configSource), /MTB_POI_OVERPASS_URL debe usar HTTPS/);
 });
 
 test('rechaza entornos desconocidos, releases fuera de producción y URLs peligrosas', () => {
@@ -240,7 +227,7 @@ test('el APK debug CI se prepara contra el entorno protegido de staging', () => 
     const buildStep = getIndentedBlock(job, buildStepIndex).join('\n');
     assert.match(
         buildStep,
-        /^        env:\r?\n          MTB_APP_ENV:\s*staging\r?\n          MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}\r?\n          MTB_POI_OVERPASS_URL:\s*\$\{\{\s*vars\.MTB_POI_OVERPASS_URL\s*\}\}\r?\n        run:\s*npm run build\s*$/m
+        /^        env:\r?\n          MTB_APP_ENV:\s*staging\r?\n          MTB_CLOUD_SERVER:\s*\$\{\{\s*vars\.MTB_STAGING_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
     );
 });
 
@@ -253,7 +240,7 @@ test('el workflow de APK firmado inyecta la variable opcional del servidor de gr
     const buildStep = getIndentedBlock(lines, buildStepIndex).join('\n');
     assert.match(
         buildStep,
-        /^        env:\r?\n          MTB_GRAPH_SERVER:\s*\$\{\{\s*vars\.MTB_GRAPH_SERVER\s*\}\}\r?\n          MTB_POI_OVERPASS_URL:\s*\$\{\{\s*vars\.MTB_POI_OVERPASS_URL\s*\}\}\r?\n        run:\s*npm run build\s*$/m
+        /^        env:\r?\n          MTB_GRAPH_SERVER:\s*\$\{\{\s*vars\.MTB_GRAPH_SERVER\s*\}\}\r?\n        run:\s*npm run build\s*$/m
     );
 });
 

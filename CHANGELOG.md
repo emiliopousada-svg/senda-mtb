@@ -7,6 +7,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Añadido
+- Descarga de POI regionales desde paquetes OSM publicados junto a los grafos Valhalla, con validación de manifiesto e integridad antes de sustituir datos locales.
+
 ### Corregido
 - La inicialización de sensores BLE en Android 12+ ya no solicita ubicación para escanear dispositivos.
 

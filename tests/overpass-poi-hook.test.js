@@ -5,10 +5,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { offlinePoiQuery } = require('../app/offline-pois.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'pb_hooks', 'overpass-poi.pb.js'), 'utf8');
 const { overpassPoiQueryIsValid } = require('../pb_hooks/overpass-poi-utils.js');
+
+function queryForAreas(areas) {
+    const queries = areas.flatMap(area => {
+        const bounds = [area.south, area.west, area.north, area.east].join(',');
+        return [
+            `nwr["amenity"~"^(drinking_water|fountain|bar|cafe|restaurant|fast_food|hospital|clinic|pharmacy|place_of_worship|shelter)$"](${bounds});`,
+            `nwr["tourism"~"^(viewpoint|alpine_hut|hostel|guest_house)$"](${bounds});`,
+            `nwr["shop"="bicycle"](${bounds});`
+        ];
+    });
+    return `[out:json][timeout:100];(${queries.join('')});out center tags;`;
+}
 
 function hookContext({
     query = '',
@@ -58,7 +69,7 @@ function hookContext({
     return { handler, event, requests };
 }
 
-const validQuery = offlinePoiQuery([{ south: 41.8, west: -9.3, north: 43.85, east: -6.7 }]);
+const validQuery = queryForAreas([{ south: 41.8, west: -9.3, north: 43.85, east: -6.7 }]);
 
 test('Overpass hook forwards only supported regional queries', () => {
     const { handler, event, requests } = hookContext({ query: validQuery });
@@ -75,7 +86,7 @@ test('Overpass hook rejects invalid queries and upstream errors', () => {
     assert.equal(invalid.handler(invalid.event).status, 400);
     assert.equal(invalid.requests.length, 0);
 
-    const oversized = offlinePoiQuery([{
+    const oversized = queryForAreas([{
         south: 27.6,
         west: -18.2,
         north: 43.85,
@@ -85,7 +96,7 @@ test('Overpass hook rejects invalid queries and upstream errors', () => {
     assert.equal(oversizedRequest.handler(oversizedRequest.event).status, 400);
     assert.equal(oversizedRequest.requests.length, 0);
 
-    const largestSupportedRegion = offlinePoiQuery([{
+    const largestSupportedRegion = queryForAreas([{
         south: 40,
         west: -7.1,
         north: 43.3,

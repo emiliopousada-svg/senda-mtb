@@ -1,61 +1,244 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { offlinePoiQuery, offlinePoiNormalize } = require('../app/offline-pois.js');
+const { offlinePoiNormalizePackage } = require('../app/offline-pois.js');
+const { REGION_BOUNDS } = require('../app/offline-maps.js');
 
-test('POI queries are constrained to valid downloaded area bounds', () => {
-    const query = offlinePoiQuery([{ south: 41.8, west: -9.3, north: 43.85, east: -6.7 }]);
-    assert.match(query, /41\.8,-9\.3,43\.85,-6\.7/);
-    assert.match(query, /pharmacy/);
-    assert.match(query, /viewpoint/);
-    assert.throws(() => offlinePoiQuery([{ south: 1, west: 0, north: 0, east: 1 }]));
-});
+const coverage = [-9.3, 41.8, -6.7, 43.85];
+const sourceSha256 = 'a'.repeat(64);
+const poiPoints = [{
+    id: 'osm:n123',
+    category: 'fountain',
+    name: 'Fuente',
+    lat: 42.8,
+    lng: -8.5,
+    waterNote: ''
+}];
 
-test('OSM points preserve IDs, categories, attribution and deduplicate elements', () => {
-    const points = offlinePoiNormalize({ elements: [
-        { type: 'node', id: 1, lat: 42, lon: -8, tags: { amenity: 'pharmacy', name: 'Farmacia' } },
-        { type: 'node', id: 1, lat: 42, lon: -8, tags: { amenity: 'pharmacy', name: 'Farmacia' } },
-        { type: 'way', id: 2, center: { lat: 43, lon: -7 }, tags: { tourism: 'viewpoint' } },
-        { type: 'node', id: 4, lat: 42, lon: -8, tags: { amenity: 'fountain' } },
-        { type: 'node', id: 3, lat: 1000, lon: -8, tags: { amenity: 'hospital' } }
-    ] });
+function packageData(overrides = {}) {
+    return {
+        schema: 1,
+        region: 'galicia',
+        release: 'galicia-r1',
+        coverage,
+        count: poiPoints.length,
+        source: {
+            kind: 'openstreetmap',
+            license: 'ODbL 1.0',
+            attribution: '© OpenStreetMap contributors, ODbL 1.0.',
+            sha256: sourceSha256,
+            sourceDateEpoch: 1789603200
+        },
+        points: poiPoints,
+        ...overrides
+    };
+}
+
+function createDownloadContext({ packageOverrides = {}, hashOverride = null, loadCatalog } = {}) {
+    const saved = new Map([['osm-pois:galicia', { points: [{ id: 'previous' }] }]]);
+    const data = packageData(packageOverrides);
+    const bytes = Buffer.from(JSON.stringify(data));
+    const hash = hashOverride || crypto.createHash('sha256').update(bytes).digest('hex');
+    const manifest = {
+        schema: 1,
+        release: 'galicia-r1',
+        source: { sha256: sourceSha256 },
+        build: { sourceDateEpoch: 1789603200 },
+        coverage,
+        pois: {
+            schema: 1,
+            file: 'pois.json',
+            sha256: hash,
+            size: bytes.length,
+            count: data.count,
+            sourceSha256,
+            sourceDateEpoch: 1789603200
+        }
+    };
+    const database = {
+        transaction() {
+            const tx = {
+                objectStore() {
+                    return {
+                        put(value, key) {
+                            saved.set(key, value);
+                            queueMicrotask(() => tx.oncomplete());
+                        }
+                    };
+                }
+            };
+            return tx;
+        }
+    };
+    const context = vm.createContext({
+        AbortController,
+        Buffer,
+        REGION_BOUNDS,
+        Response,
+        TextDecoder,
+        URL,
+        clearTimeout,
+        crypto: crypto.webcrypto,
+        document: { baseURI: 'https://example.test/' },
+        fetch: async url => String(url).endsWith('/manifest.json')
+            ? new Response(JSON.stringify(manifest))
+            : new Response(bytes),
+        loadRoutingGraphCatalog: loadCatalog || (async () => ({
+            regions: {
+                galicia: {
+                    release: 'galicia-r1',
+                    manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/galicia-r1/manifest.json'
+                }
+            }
+        })),
+        openOfflineDb: async () => database,
+        OFFLINE_META_STORE: 'metadata',
+        setTimeout,
+        console
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-pois.js'), 'utf8'), context);
+    return { context, saved };
+}
+
+test('verified regional POI package normalizes points and preserves water caveats', () => {
+    const packageJson = packageData({
+        points: [
+            ...poiPoints,
+            { id: 'osm:a77', category: 'viewpoint', name: 'Mirador', lat: 42.9, lng: -8.4 },
+            { id: 'osm:w77', category: 'fountain', name: '', lat: 42.9, lng: -8.4, waterNote: 'Potabilidad no verificada.' }
+        ],
+        count: 3
+    });
+    const points = offlinePoiNormalizePackage(packageJson, {
+        region: 'galicia',
+        release: 'galicia-r1',
+        coverage,
+        sourceSha256,
+        sourceDateEpoch: 1789603200,
+        areas: REGION_BOUNDS.galicia
+    });
+
     assert.equal(points.length, 3);
-    assert.deepEqual(points.map(point => point.category), ['pharmacy', 'viewpoint', 'fountain']);
-    assert.equal(points[0].id, 'osm:node:1');
     assert.equal(points[0].source, 'osm');
     assert.equal(points[2].waterNote, 'Potabilidad no verificada.');
-    assert.throws(() => offlinePoiNormalize({ elements: [], remark: 'runtime error' }));
 });
 
-test('a failed OSM refresh keeps the previously downloaded region', async () => {
-    const saved = new Map([['osm-pois:galicia', { points: [{ id: 'existing' }] }]]);
+test('regional POI package rejects mismatched release, source, duplicates and out-of-region points', () => {
+    const expected = {
+        region: 'galicia',
+        release: 'galicia-r1',
+        coverage,
+        sourceSha256,
+        sourceDateEpoch: 1789603200,
+        areas: REGION_BOUNDS.galicia
+    };
+    assert.throws(() => offlinePoiNormalizePackage(packageData({ release: 'old-release' }), expected), /no coincide/);
+    assert.throws(() => offlinePoiNormalizePackage(packageData({
+        source: { ...packageData().source, sha256: 'b'.repeat(64) }
+    }), expected), /no coincide/);
+    assert.throws(() => offlinePoiNormalizePackage(packageData({
+        source: { ...packageData().source, sourceDateEpoch: 1789603201 }
+    }), expected), /no coincide/);
+    assert.throws(() => offlinePoiNormalizePackage(packageData({
+        points: [...poiPoints, ...poiPoints],
+        count: 2
+    }), expected), /no válido/);
+    assert.throws(() => offlinePoiNormalizePackage(packageData({
+        points: [{ ...poiPoints[0], lng: -6.6 }]
+    }), expected), /fuera de su región/);
+});
+
+test('regional POI package merges area and source-object identities', () => {
+    const points = offlinePoiNormalizePackage(packageData({
+        points: [
+            { ...poiPoints[0], id: 'osm:w123' },
+            { ...poiPoints[0], id: 'osm:a246', category: 'viewpoint' },
+            { ...poiPoints[0], id: 'osm:r789' },
+            { ...poiPoints[0], id: 'osm:a1579', category: 'church' }
+        ],
+        count: 4
+    }), {
+        region: 'galicia',
+        release: 'galicia-r1',
+        coverage,
+        sourceSha256,
+        sourceDateEpoch: 1789603200,
+        areas: REGION_BOUNDS.galicia
+    });
+
+    assert.deepEqual(points.map(point => point.id), ['osm:w123', 'osm:r789']);
+});
+
+test('regional POI downloader verifies the published SHA-256 before replacing local points', async () => {
+    const { context, saved } = createDownloadContext();
+
+    const count = await context.downloadOfflinePoiRegion('galicia');
+
+    assert.equal(count, 1);
+    assert.equal(saved.get('osm-pois:galicia').points[0].id, 'osm:n123');
+    assert.equal(saved.get('osm-pois:galicia').release, 'galicia-r1');
+});
+
+test('POI package loader forwards its abort signal to the graph catalog request', async () => {
+    let requestSignal;
+    const { context } = createDownloadContext({
+        loadCatalog: async signal => {
+            requestSignal = signal;
+            return {
+                regions: {
+                    galicia: {
+                        release: 'galicia-r1',
+                        manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/galicia-r1/manifest.json'
+                    }
+                }
+            };
+        }
+    });
+    const controller = new AbortController();
+
+    await context.loadOfflinePoiPackage('galicia', controller.signal);
+
+    assert.equal(requestSignal, controller.signal);
+});
+
+test('failed POI package integrity check keeps the previous offline region intact', async () => {
+    const { context, saved } = createDownloadContext({ hashOverride: '0'.repeat(64) });
+
+    await assert.rejects(context.downloadOfflinePoiRegion('galicia'), /integridad/);
+
+    assert.equal(saved.get('osm-pois:galicia').points[0].id, 'previous');
+});
+
+test('POI package download reports when the graph release has no POI artifact', async () => {
     const context = vm.createContext({
-        AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
-        APP_POI_OVERPASS_URL: 'https://overpass.example.com/api/interpreter',
-        fetch: async () => ({ ok: true, json: async () => ({ elements: [], remark: 'timeout' }) }),
-        OFFLINE_META_STORE: 'metadata',
-        openOfflineDb: async () => ({
-            transaction() {
-                const tx = { objectStore: () => ({ put(value, key) { saved.set(key, value); } }) };
-                queueMicrotask(() => tx.oncomplete());
-                return tx;
+        URL,
+        document: { baseURI: 'https://example.test/' },
+        fetch: async () => new Response(JSON.stringify({
+            schema: 1,
+            release: 'galicia-r1',
+            source: { sha256: sourceSha256 },
+            build: { sourceDateEpoch: 1789603200 },
+            coverage,
+            tiles: {}
+        })),
+        loadRoutingGraphCatalog: async () => ({
+            regions: {
+                galicia: {
+                    release: 'galicia-r1',
+                    manifestUrl: 'https://example.test/api/mtb/navigation/graphs/galicia/galicia-r1/manifest.json'
+                }
             }
         })
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-pois.js'), 'utf8'), context);
-    const area = [{ south: 41.8, west: -9.3, north: 43.85, east: -6.7 }];
-    await assert.rejects(context.downloadOfflinePoiRegion('galicia', area), /incompleta/);
-    assert.equal(saved.get('osm-pois:galicia').points[0].id, 'existing');
-});
 
-test('regional POI downloads require a configured HTTPS Overpass instance', async () => {
-    const context = vm.createContext({ URL, APP_POI_OVERPASS_URL: '' });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-pois.js'), 'utf8'), context);
-    await assert.rejects(context.downloadOfflinePoiRegion('galicia', []), /instancia Overpass configurada/);
-    context.APP_POI_OVERPASS_URL = 'http://example.com/api/interpreter';
-    await assert.rejects(context.downloadOfflinePoiRegion('galicia', []), /HTTPS/);
+    await assert.rejects(
+        context.loadOfflinePoiPackage('galicia', new AbortController().signal),
+        error => error.code === 'OFFLINE_POI_PACKAGE_MISSING'
+    );
 });
