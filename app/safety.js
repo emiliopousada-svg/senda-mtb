@@ -114,6 +114,9 @@ function safetyLoadState() {
                 primaryContactPhone: safetyNormalizePhone(parsedSettings.primaryContactPhone) || ''
             };
         }
+        if (!safetyContacts.some(contact => contact.phone === safetySettings.primaryContactPhone)) {
+            safetySettings.primaryContactPhone = safetyContacts[0]?.phone || '';
+        }
     } catch (error) {
         console.error('No se pudo cargar la configuración de seguridad:', error);
         safetyShowStatus('No se pudieron leer todos los datos guardados. Revisa el almacenamiento local de esta aplicación.', 'error');
@@ -146,6 +149,9 @@ function safetyClearLegacySession() {
 // Los contactos viajan con las preferencias privadas de la cuenta (cloud-preferences.js).
 function safetySetContacts(contacts) {
     safetyContacts = safetyNormalizeContacts(contacts);
+    if (!safetyContacts.some(contact => contact.phone === safetySettings.primaryContactPhone)) {
+        safetySettings.primaryContactPhone = safetyContacts[0]?.phone || '';
+    }
     safetySaveJson(SAFETY_CONTACTS_KEY, safetyContacts);
     safetyRenderContacts();
 }
