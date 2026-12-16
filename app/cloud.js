@@ -1256,7 +1256,6 @@ async function deleteCloudAccount(event) {
 
     try {
         await cloudApi('/api/mtb/account/delete', 'POST', { password }, { server });
-        if (!isCurrent()) return;
 
         const cleanupErrors = [];
         const cleanupTasks = [
