@@ -182,10 +182,10 @@ const DB = {
                             else kv.delete(key);
                         } else if (key === 'syncOutbox') {
                             if (!Array.isArray(value)) return;
+                            const legacyPreferencesKey = `${server}_${uid}`;
                             const filtered = value.filter(item => !item
                                 || (item.key !== identity
-                                    && item.type !== 'preferences'
-                                    && item.type !== 'garage-maintenance'));
+                                    && !(item.type === 'preferences' && item.key === legacyPreferencesKey)));
                             if (filtered.length !== value.length) {
                                 if (filtered.length) kv.put(filtered, key);
                                 else kv.delete(key);
