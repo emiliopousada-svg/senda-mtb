@@ -615,8 +615,17 @@ function startTrackingSafely(showToast, useGps, operation) {
         if (!useGps || !isRecording || isPaused || appExitInProgress
             || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
         if (nativeGpsRecordingSessionAvailable()) {
-            toast(`No se pudo iniciar el GPS nativo: ${error.message || 'error del servicio'}.`, 7000);
-            recordingHandleNativeGpsInterruption('service-start-failed');
+            const detail = String(error && error.message || '');
+            const reason = /permiso.*ubicaci[oó]n/i.test(detail)
+                ? 'permission-revoked'
+                : /ubicaci[oó]n.*desactivad/i.test(detail)
+                    ? 'location-disabled' : 'service-start-failed';
+            toast(reason === 'permission-revoked'
+                ? 'Android no permite el GPS: restablece el permiso de ubicación y pulsa REANUDAR.'
+                : reason === 'location-disabled'
+                    ? 'Activa la ubicación del teléfono y pulsa REANUDAR.'
+                    : `No se pudo iniciar el GPS nativo: ${detail || 'error del servicio'}.`, 7000);
+            recordingHandleNativeGpsInterruption(reason);
             return;
         }
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
@@ -788,6 +797,8 @@ function renderRecordingGpsInterruption() {
     const messages = {
         'user-stopped': 'El GPS se detuvo desde la notificación.',
         'heartbeat-timeout': 'El GPS se pausó porque SENDA dejó de confirmar la sesión.',
+        'permission-revoked': 'Android revocó el permiso de ubicación precisa.',
+        'location-disabled': 'Los servicios de ubicación del teléfono están desactivados.',
         'service-error': 'El servicio GPS se detuvo por un error.',
         'service-stopped': 'El servicio GPS dejó de estar activo.',
         'service-unavailable': 'Android no permite reanudar el GPS en este momento.',
@@ -2448,12 +2459,67 @@ async function maybeRestoreDraft() {
             const nativeStatus = typeof window !== 'undefined' && window.MtbNativeGps
                 && window.MtbNativeGps.isAvailable()
                 ? await window.MtbNativeGps.getStatus() : null;
-            if (nativeStatus && nativeStatus.sessionId) {
-                // Remove stale inactive queues too: without an IndexedDB draft they
-                // have no owner and must not remain indefinitely on the device.
+            if (nativeStatus && nativeStatus.sessionId && nativeStatus.pendingCount > 0) {
+                const recover = await modal({
+                    title: 'Posiciones GPS recuperables',
+                    message: `Hay ${nativeStatus.pendingCount} posiciones GPS guardadas en Android, pero falta el borrador de la actividad. Puedes recuperarlas como un nuevo borrador; no se podrán restaurar sus sensores ni datos anteriores.`,
+                    ok: 'Recuperar posiciones',
+                    cancel: 'Conservar para después',
+                    extra: 'Descartar posiciones'
+                });
+                if (recover === 'extra') {
+                    await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
+                    clearNavigationNativeGpsSession();
+                    return;
+                }
+                if (!recover) {
+                    toast('La cola GPS se conserva en Android. Puedes recuperarla cuando vuelvas a abrir la app.', 7000);
+                    return;
+                }
+                const sessionId = nativeStatus.sessionId;
+                await window.MtbNativeGps.pauseSession(sessionId);
+                const recoveryDraft = {
+                    format: 4,
+                    pointCount: 0,
+                    pointChunkCount: 0,
+                    points: [],
+                    poiCount: 0,
+                    pois: [],
+                    sensorSampleCount: 0,
+                    sensorSampleChunkCount: 0,
+                    sensorSamples: [],
+                    startedAt: new Date().toISOString(),
+                    activityType: 'mtb',
+                    autoPaused: false,
+                    movingMs: 0,
+                    totalDistance: 0,
+                    savedAt: Date.now(),
+                    nativeGpsSessionId: sessionId,
+                    nativeGpsLastSequence: 0
+                };
+                restoreDraft(recoveryDraft);
+                if (!await saveDraft()) {
+                    toast('No se pudo guardar el borrador de recuperación. Las posiciones siguen guardadas en Android.', 7000);
+                    return;
+                }
+                try {
+                    await window.MtbNativeGps.flush({ sessionId, recordWhilePaused: true });
+                    const firstTimestamp = points.reduce((earliest, point) =>
+                        Array.isArray(point) && Number.isFinite(point[3])
+                            ? Math.min(earliest, point[3]) : earliest, Infinity);
+                    if (Number.isFinite(firstTimestamp)) startedAt = new Date(firstTimestamp).toISOString();
+                    if (!await saveDraft()) throw new Error('No se pudo guardar el borrador recuperado.');
+                    toast('Posiciones GPS recuperadas en un borrador nuevo y en pausa.', 7000);
+                } catch (error) {
+                    console.warn('La cola GPS se conserva para continuar la recuperación:', error);
+                    toast('Borrador de recuperación creado. Algunas posiciones siguen pendientes en Android.', 7000);
+                }
+                return;
+            }
+            if (nativeStatus && nativeStatus.sessionId && nativeStatus.pendingCount === 0) {
                 await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
             }
-            clearNavigationNativeGpsSession();
+            if (!nativeStatus || nativeStatus.pendingCount === 0) clearNavigationNativeGpsSession();
             return;
         }
         recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'

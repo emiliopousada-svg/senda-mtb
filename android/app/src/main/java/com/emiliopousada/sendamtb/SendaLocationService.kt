@@ -13,6 +13,7 @@ import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteTableLockedException
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Handler
@@ -34,6 +35,26 @@ internal fun buildSendaLocationRequest(): LocationRequest {
         .setMinUpdateIntervalMillis(1000L)
         .setMinUpdateDistanceMeters(0f)
         .build()
+}
+
+internal fun <T> retryTransientGpsSqliteWrite(
+    maxAttempts: Int = 5,
+    sleep: (Long) -> Unit = SystemClock::sleep,
+    operation: () -> T
+): T {
+    require(maxAttempts > 0) { "Se necesita al menos un intento de escritura GPS." }
+    var attempt = 0
+    while (true) {
+        try {
+            return operation()
+        } catch (error: SQLiteException) {
+            val transient = error is SQLiteDatabaseLockedException
+                || error is SQLiteTableLockedException
+            if (!transient || attempt + 1 >= maxAttempts) throw error
+            sleep(50L shl attempt.coerceAtMost(5))
+            attempt++
+        }
+    }
 }
 
 class SendaLocationService : Service() {
@@ -347,7 +368,7 @@ class SendaLocationService : Service() {
         return notification.build()
     }
 
-    private fun showErrorNotification(message: String) {
+    private fun showErrorNotification(message: String, title: String = "GPS detenido") {
         val contentIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -355,7 +376,7 @@ class SendaLocationService : Service() {
             if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
         val notification = NotificationCompat.Builder(this, ERROR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("GPS detenido")
+            .setContentTitle(title)
             .setContentText(message.take(120))
             .setContentIntent(PendingIntent.getActivity(this, 7314, contentIntent, flags))
             .setCategory(Notification.CATEGORY_ERROR)
@@ -525,18 +546,23 @@ class SendaLocationService : Service() {
         if (session.paused) "GPS en pausa" else
             if (session.mode == "recording") "Grabando tu ruta" else "Siguiendo tu ruta"
 
-    private fun insertLocationWithBusyRetry(sessionId: String, location: Location): Boolean {
-        for (attempt in 0..1) {
-            try {
-                return store.insertLocation(sessionId, location)
-            } catch (error: SQLiteException) {
-                val isTransient = error is SQLiteDatabaseLockedException ||
-                    error is SQLiteTableLockedException
-                if (!isTransient || attempt == 1) throw error
-                SystemClock.sleep(50L)
-            }
+    private fun insertLocationWithBusyRetry(sessionId: String, location: Location): Boolean =
+        retryTransientGpsSqliteWrite { store.insertLocation(sessionId, location) }
+
+    private fun hasFineLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    private fun isLocationEnabled(): Boolean {
+        val manager = getSystemService(LocationManager::class.java) ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) manager.isLocationEnabled
+            else manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        } catch (_: Exception) {
+            false
         }
-        return false
     }
 
     private fun cancelLocationWatchdog() {
@@ -564,6 +590,15 @@ class SendaLocationService : Service() {
                 val silentFor = SystemClock.elapsedRealtime() - lastLocationReceivedElapsedRealtime
                 if (silentFor < LOCATION_SILENCE_TIMEOUT_MS) {
                     scheduleLocationWatchdog(current)
+                    return
+                }
+
+                if (!hasFineLocationPermission()) {
+                    failSession(session.sessionId, "Android ha revocado el permiso de ubicación precisa. Abre SENDA, restablece el permiso y reanuda manualmente.")
+                    return
+                }
+                if (!isLocationEnabled()) {
+                    failSession(session.sessionId, "Los servicios de ubicación están desactivados. Actívalos y reanuda manualmente la actividad.")
                     return
                 }
 
@@ -621,7 +656,9 @@ class SendaLocationService : Service() {
                             if (stopping || activeSessionId != pausedSession.sessionId) return@update
                             activeSessionSnapshot = pausedSession
                             cpuWakeLock.release()
-                            updateNotification("GPS pausado: SENDA no ha confirmado la sesión.")
+                            val reason = "GPS pausado porque SENDA no ha confirmado la sesión durante 15 minutos. Abre la app y reanuda manualmente."
+                            updateNotification(reason)
+                            showErrorNotification(reason, "GPS pausado")
                             configureLocationUpdates(pausedSession)
                         }
                     } catch (error: Exception) {

@@ -620,9 +620,15 @@ async function resumeGpsAfterForeground() {
             if (isRecordingSession && !isPaused
                 && ((status.active === true && status.paused === true)
                     || status.active === false || status.serviceRunning === false)) {
+                const permissionRevoked = status.lastError
+                    && /permiso.*ubicaci[oó]n/i.test(String(status.lastError));
+                const locationDisabled = status.lastError
+                    && /ubicaci[oó]n.*desactivad/i.test(String(status.lastError));
                 const reason = status.active === true && status.paused === true
                     ? 'heartbeat-timeout'
-                    : status.lastError ? 'service-error' : 'service-stopped';
+                    : permissionRevoked ? 'permission-revoked'
+                        : locationDisabled ? 'location-disabled'
+                        : status.lastError ? 'service-error' : 'service-stopped';
                 if (typeof nativeGps.handleInterruption === 'function') {
                     nativeGps.handleInterruption(reason, status);
                 } else if (typeof recordingHandleNativeGpsInterruption === 'function') {
