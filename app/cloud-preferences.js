@@ -35,6 +35,7 @@ const CLOUD_PREFERENCES_SAFETY_CONTACTS_KEY = 'mtb_pro_safety_contacts';
 const CLOUD_PREFERENCES_MAX_SAFETY_CONTACTS = 5;
 // Marca que hay contactos añadidos o borrados sin sesión que todavía no están en ninguna cuenta.
 const CLOUD_PREFERENCES_SAFETY_UNSYNCED_KEY = 'mtb_pro_safety_contacts_unsynced';
+const CLOUD_PREFERENCES_SAFETY_OFFLINE_PREFIX = 'mtb_pro_safety_contacts_offline_';
 
 // Contactos de emergencia: nombre (1-40) y teléfono internacional, sin duplicados.
 // Devuelve null si el valor no es una lista (registros antiguos sin contactos).
@@ -93,12 +94,17 @@ function cloudPreferencesPendingKey(uid, server) {
     return `${CLOUD_PREFERENCES_PENDING_PREFIX}${encodeURIComponent(server)}_${uid}`;
 }
 
+function cloudPreferencesOfflineSafetyContactsKey(scope) {
+    return `${CLOUD_PREFERENCES_SAFETY_OFFLINE_PREFIX}${encodeURIComponent(scope)}`;
+}
+
 async function clearDeletedAccountPreferences(server, uid) {
     if (!server || !uid) throw new Error('account-delete-identity-required');
     const scope = cloudPreferencesOwnerScope(uid, server);
     const cleanupErrors = [];
     try {
         localStorage.removeItem(cloudPreferencesPendingKey(uid, server));
+        localStorage.removeItem(cloudPreferencesOfflineSafetyContactsKey(scope));
         [
             'mtb_pro_stats_weight',
             'mtb_pro_stats_age',
@@ -416,6 +422,7 @@ async function syncCloudPreferences() {
     const generation = cloudPreferencesGeneration;
     const scope = cloudPreferencesOwnerScope(uid, server);
     const pendingKey = cloudPreferencesPendingKey(uid, server);
+    const offlineContactsKey = cloudPreferencesOfflineSafetyContactsKey(scope);
     let submittedPending = null;
     let succeeded = false;
     setCloudPreferencesSyncState('syncing');
@@ -434,6 +441,25 @@ async function syncCloudPreferences() {
             if (pending && pendingRaw !== JSON.stringify(pending)) {
                 pendingRaw = JSON.stringify(pending);
                 localStorage.setItem(pendingKey, pendingRaw);
+            }
+            let offlineContactsRaw = localStorage.getItem(offlineContactsKey);
+            let offlineContacts = null;
+            if (offlineContactsRaw !== null) {
+                try {
+                    const parsedContacts = JSON.parse(offlineContactsRaw);
+                    if (!Array.isArray(parsedContacts)) throw new Error('offline-safety-contacts-not-a-list');
+                    offlineContacts = cloudPreferencesSafetyContacts(parsedContacts);
+                    if (offlineContacts === null) throw new Error('offline-safety-contacts-invalid');
+                    if (offlineContactsRaw !== JSON.stringify(offlineContacts)) {
+                        offlineContactsRaw = JSON.stringify(offlineContacts);
+                        localStorage.setItem(offlineContactsKey, offlineContactsRaw);
+                    }
+                } catch (error) {
+                    console.warn('Se descartó una modificación offline de contactos no válida:', error);
+                    localStorage.removeItem(offlineContactsKey);
+                    offlineContactsRaw = null;
+                    offlineContacts = null;
+                }
             }
             submittedPending = pending ? pendingRaw : null;
             let pendingHasContacts = false;
@@ -468,13 +494,14 @@ async function syncCloudPreferences() {
 
             // Un cambio local durante la consulta manda: no se pisa con lo de la cuenta ni con un
             // pendiente más antiguo; la siguiente pasada sube el cambio nuevo.
-            if (localStorage.getItem(pendingKey) !== submittedPending) {
+            if (localStorage.getItem(pendingKey) !== submittedPending
+                || localStorage.getItem(offlineContactsKey) !== offlineContactsRaw) {
                 setCloudPreferencesSyncState('pending');
                 succeeded = true;
                 return true;
             }
 
-            if (!pending && record) {
+            if (!pending && record && !offlineContacts) {
                 // Contactos de otra cuenta no se heredan, salvo los añadidos sin sesión en este móvil.
                 if (remoteContacts === null && ownerChanged && !unsyncedContacts) setLocalContacts([]);
                 applyCloudPreferences(record.preferences);
@@ -501,6 +528,16 @@ async function syncCloudPreferences() {
             }
 
             let preferences = pending;
+            if (offlineContacts) {
+                const base = preferences || (record
+                    ? normalizeCloudPreferences(record.preferences)
+                    : ownerChanged
+                        ? normalizeCloudPreferences(DEFAULT_CLOUD_PREFERENCES)
+                        : readLocalCloudPreferences());
+                preferences = { ...base, safetyContacts: offlineContacts };
+                pendingHasContacts = true;
+                setLocalContacts(offlineContacts);
+            }
             if (preferences && (!pendingHasContacts || unsyncedContacts)) {
                 // Un pendiente antiguo sin contactos no borra los de la cuenta, y los añadidos sin sesión
                 // se incluyen en la subida.
@@ -535,6 +572,10 @@ async function syncCloudPreferences() {
             if (submittedPending && localStorage.getItem(pendingKey) === submittedPending) {
                 localStorage.removeItem(pendingKey);
             }
+            if (offlineContactsRaw !== null
+                && localStorage.getItem(offlineContactsKey) === offlineContactsRaw) {
+                localStorage.removeItem(offlineContactsKey);
+            }
             cloudPreferencesRetryDelayMs = CLOUD_PREFERENCES_RETRY_INITIAL_MS;
             cloudPreferencesFailureNotified = false;
             setCloudPreferencesSyncState('synced');
@@ -564,7 +605,9 @@ async function syncCloudPreferences() {
         if (succeeded && generation === cloudPreferencesGeneration
             && Cloud.loggedIn() && Cloud.uid === uid && Cloud.server === server) {
             const currentPending = localStorage.getItem(pendingKey);
-            if (currentPending && currentPending !== submittedPending && cloudPreferencesTimer === null) {
+            const currentOfflineContacts = localStorage.getItem(offlineContactsKey);
+            const hasNewPending = Boolean(currentPending && currentPending !== submittedPending);
+            if ((hasNewPending || currentOfflineContacts) && cloudPreferencesTimer === null) {
                 cloudPreferencesTimer = setTimeout(() => {
                     cloudPreferencesTimer = null;
                     syncCloudPreferences();

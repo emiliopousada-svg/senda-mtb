@@ -114,7 +114,18 @@ test('account deletion removes only account-owned routes and matching pending lo
         kv: []
     });
     const kvSeed = db.records.get('kv');
-    kvSeed.set('pendingLiveLocation', { ownerId: 'user-1', groupCode: 'G1' });
+    kvSeed.set('pendingLiveLocation', {
+        server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
+    });
+    kvSeed.set('pendingLiveLocation:' + encoded, {
+        server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
+    });
+    const otherServerLocationKey = 'pendingLiveLocation:' + encodeURIComponent(
+        JSON.stringify(['https://other.example', 'user-1'])
+    );
+    kvSeed.set(otherServerLocationKey, {
+        server: 'https://other.example', ownerId: 'user-1', groupCode: 'G1'
+    });
     kvSeed.set('pendingDeletes', [
         { remoteId: 'a', server: 'https://server.example', ownerId: 'user-1' },
         { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
@@ -144,6 +155,8 @@ test('account deletion removes only account-owned routes and matching pending lo
     assert.deepEqual(Array.from(db.records.get('routePhotos').keys()).sort(), [3, 4]);
     const kv = db.records.get('kv');
     assert.equal(kv.has('pendingLiveLocation'), false);
+    assert.equal(kv.has('pendingLiveLocation:' + encoded), false);
+    assert.equal(kv.has(otherServerLocationKey), true);
     assert.deepEqual(kv.get('pendingDeletes'), [
         { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
     ]);

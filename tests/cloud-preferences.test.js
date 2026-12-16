@@ -505,11 +505,13 @@ test('account deletion preserves signed-out contacts instead of replacing them w
     const uid = 'user-1';
     const unsynced = [{ name: 'Ana', phone: '+34600123456' }];
     const pendingKey = `mtb_pro_preferences_pending_${encodeURIComponent(server)}_${uid}`;
+    const offlineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(`${server}\n${uid}`)}`;
     const { context, values, contactsApplied, wasSyncCancelled } = preferencesCleanupContext({
         initialStorage: {
             mtb_pro_preferences_owner: `${server}\n${uid}`,
             mtb_pro_safety_contacts: JSON.stringify([{ name: 'Old', phone: '+34600999888' }]),
             mtb_pro_safety_contacts_unsynced: JSON.stringify(unsynced),
+            [offlineKey]: JSON.stringify(unsynced),
             [pendingKey]: JSON.stringify({ routeSound: false })
         }
     });
@@ -519,6 +521,7 @@ test('account deletion preserves signed-out contacts instead of replacing them w
     assert.deepEqual(contactsApplied.at(-1), unsynced);
     assert.equal(values.has('mtb_pro_preferences_owner'), false);
     assert.equal(values.has(pendingKey), false);
+    assert.equal(values.has(offlineKey), false);
     assert.equal(wasSyncCancelled(), true);
 });
 
@@ -544,4 +547,78 @@ test('stats cleanup failure does not interrupt independent account preference cl
     assert.equal(values.has('mtb_pro_preferences_owner'), false);
     assert.equal(values.has('mtb_pro_stats_weight'), false);
     assert.equal(wasSyncCancelled(), true);
+});
+
+test('offline contact edits override stale server data only for their original account', async () => {
+    const ownerScope = 'https://pb.example\nuser-1';
+    const offlineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(ownerScope)}`;
+    const edited = [{ name: 'Ana actualizada', phone: '+34600999888' }];
+    const { context, values, calls } = preferencesSyncContext({
+        initialStorage: {
+            mtb_pro_preferences_owner: ownerScope,
+            [offlineKey]: JSON.stringify(edited)
+        },
+        api: async (url, method, body) => method
+            ? { id: 'preferences-1', body }
+            : { items: [{ id: 'preferences-1', preferences: {
+                safetyContacts: [{ name: 'Ana', phone: '+34600123456' }]
+            } }] }
+    });
+    let applied = null;
+    context.safetySetContacts = contacts => { applied = JSON.parse(JSON.stringify(contacts)); };
+
+    assert.equal(await context.syncCloudPreferences(), true);
+    assert.equal(calls[1][1], 'PATCH');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1][2].preferences.safetyContacts)), edited);
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), edited);
+    assert.deepEqual(applied, edited);
+    assert.equal(values.has(offlineKey), false);
+});
+
+test('offline contact deletions sync to the original account', async () => {
+    const ownerScope = 'https://pb.example\nuser-1';
+    const offlineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(ownerScope)}`;
+    const remaining = [{ name: 'Luis', phone: '+34611222333' }];
+    const { context, values, calls } = preferencesSyncContext({
+        initialStorage: {
+            mtb_pro_preferences_owner: ownerScope,
+            [offlineKey]: JSON.stringify(remaining)
+        },
+        api: async (url, method, body) => method
+            ? { id: 'preferences-1', body }
+            : { items: [{ id: 'preferences-1', preferences: {
+                safetyContacts: [
+                    { name: 'Ana', phone: '+34600123456' },
+                    ...remaining
+                ]
+            } }] }
+    });
+
+    assert.equal(await context.syncCloudPreferences(), true);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(calls[1][2].preferences.safetyContacts)),
+        remaining
+    );
+    assert.equal(values.has(offlineKey), false);
+});
+
+test('offline contact changes for another account are not applied or cleared', async () => {
+    const ownerScope = 'https://pb.example\nuser-1';
+    const offlineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(ownerScope)}`;
+    const accountTwoContacts = [{ name: 'Bea', phone: '+34600666777' }];
+    const { context, values, calls } = preferencesSyncContext({
+        uid: 'user-2',
+        initialStorage: {
+            mtb_pro_preferences_owner: ownerScope,
+            [offlineKey]: JSON.stringify([{ name: 'Ana editada', phone: '+34600999888' }])
+        },
+        api: async (url, method, body) => method
+            ? { id: 'preferences-2', body }
+            : { items: [{ id: 'preferences-2', preferences: { safetyContacts: accountTwoContacts } }] }
+    });
+
+    assert.equal(await context.syncCloudPreferences(), true);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), accountTwoContacts);
+    assert.equal(values.has(offlineKey), true);
 });

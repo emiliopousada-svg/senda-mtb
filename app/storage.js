@@ -161,6 +161,7 @@ const DB = {
 
                 const pendingKeys = [
                     'pendingLiveLocation',
+                    'pendingLiveLocation:' + encodedIdentity,
                     'pendingDeletes',
                     'pendingGroupRankingDeletes',
                     'syncOutbox',
@@ -173,7 +174,7 @@ const DB = {
                     request.onsuccess = () => {
                         const value = request.result;
                         if (key === 'pendingLiveLocation') {
-                            if (value && value.ownerId === uid) kv.delete(key);
+                            if (value && value.server === server && value.ownerId === uid) kv.delete(key);
                         } else if (key === 'pendingDeletes' || key === 'pendingGroupRankingDeletes') {
                             if (!Array.isArray(value)) return;
                             const filtered = value.filter(item => !item

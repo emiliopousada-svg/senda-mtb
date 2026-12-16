@@ -120,6 +120,35 @@ test('group live-location cadence accepts only the 30 and 60 second privacy opti
     assert.equal(context.groupLiveLocationIntervalMs(), 30000);
 });
 
+test('pending live locations are stored separately for identical user IDs on different servers', async () => {
+    const { context, cloud } = groupsContext();
+    const records = new Map();
+    context.DB = {
+        kvGet: async key => records.get(key),
+        kvSet: async (key, value) => records.set(key, { ...value }),
+        kvDel: async key => records.delete(key)
+    };
+    context.lastLat = 40;
+    context.lastLon = -3;
+    context.lastAccuracy = 12;
+
+    context.updatePendingLiveLocation('Rider');
+    await context.persistPendingLiveLocation();
+    const firstKey = `pendingLiveLocation:${encodeURIComponent(JSON.stringify([cloud.server, cloud.uid]))}`;
+    assert.equal(records.get(firstKey).server, cloud.server);
+
+    cloud.server = 'https://other.example';
+    await context.loadPendingLiveLocation();
+    assert.equal(vm.runInContext('pendingLiveLocation', context), null);
+    context.updatePendingLiveLocation('Rider');
+    await context.persistPendingLiveLocation();
+
+    const secondKey = `pendingLiveLocation:${encodeURIComponent(JSON.stringify([cloud.server, cloud.uid]))}`;
+    assert.notEqual(firstKey, secondKey);
+    assert.equal(records.has(firstKey), true);
+    assert.equal(records.get(secondKey).server, cloud.server);
+});
+
 test('live sharing is active only with a recent confirmed send and current GPS', () => {
     const { context } = groupsContext();
     context.recordingLiveLocationAllowed = () => true;

@@ -13,13 +13,14 @@ let lastGroupAuthRefreshAt = 0, lastGroupMembershipCheckAt = 0;
 let pendingLiveLocation = null, pendingLiveLocationLoaded = false;
 let pendingLiveLocationLoadPromise = null, pendingLiveLocationWrite = Promise.resolve();
 let pendingLiveLocationRevision = 0, liveLocationRetryTimer = null;
+let pendingLiveLocationLoadedIdentity = '', pendingLiveLocationLoadingIdentity = '';
 let liveLocationRetryBlockedKey = '', liveLocationRetryBlockedStatus = 0;
 let myLiveRecordId = null;
 let groupLiveEndpointUnsupportedFor = '';
 const friendMarkers = new Map();
 let friendMarkersContext = '';
 const DEFAULT_LIVE_INTERVAL_MS = 30000, FRIEND_STALE_MS = 120000;
-const LIVE_PENDING_KEY = 'pendingLiveLocation';
+const LIVE_PENDING_KEY_PREFIX = 'pendingLiveLocation:';
 const LIVE_PENDING_TTL_MS = FRIEND_STALE_MS;
 const LIVE_RETRY_BASE_MS = 5000, LIVE_RETRY_MAX_MS = 60000;
 const FRIENDS_IDLE_REFRESH_MS = 30000;
@@ -84,17 +85,25 @@ function reportPendingLiveLocationStorageError(error) {
     $('group-status').textContent = 'No se pudo guardar la posición pendiente; se reintentará mientras la aplicación siga abierta.';
 }
 
-function queuePendingLiveLocationWrite(value) {
+function queuePendingLiveLocationWrite(value, identity = null) {
+    const server = value ? value.server : identity && identity.server || Cloud.server;
+    const uid = value ? value.ownerId : identity && identity.uid || Cloud.uid;
+    if (!server || !uid) {
+        if (value) return Promise.reject(new Error('pending-live-location-identity-required'));
+        return Promise.resolve();
+    }
+    const key = `${LIVE_PENDING_KEY_PREFIX}${encodeURIComponent(JSON.stringify([server, uid]))}`;
     const write = pendingLiveLocationWrite.then(() => value
-        ? DB.kvSet(LIVE_PENDING_KEY, value)
-        : DB.kvDel(LIVE_PENDING_KEY));
+        ? DB.kvSet(key, value)
+        : DB.kvDel(key));
     pendingLiveLocationWrite = write.catch(reportPendingLiveLocationStorageError);
     return write;
 }
 
-function validPendingLiveLocation(value) {
+function validPendingLiveLocation(value, server = Cloud.server, uid = Cloud.uid) {
     const now = Date.now();
-    return value && value.ownerId === Cloud.uid && value.groupCode === groupName()
+    return value && value.server === server && value.ownerId === uid
+        && value.groupCode === groupName()
         && Number.isFinite(value.lat) && value.lat >= -90 && value.lat <= 90
         && Number.isFinite(value.lon) && value.lon >= -180 && value.lon <= 180
         && typeof value.name === 'string' && value.name.length > 0
@@ -106,25 +115,49 @@ function validPendingLiveLocation(value) {
 }
 
 async function loadPendingLiveLocation() {
-    if (pendingLiveLocationLoaded) return;
-    if (pendingLiveLocationLoadPromise) return pendingLiveLocationLoadPromise;
+    const server = Cloud.server;
+    const uid = Cloud.uid;
+    if (!server || !uid) {
+        pendingLiveLocation = null;
+        pendingLiveLocationLoaded = false;
+        pendingLiveLocationLoadedIdentity = '';
+        return;
+    }
+    const identity = JSON.stringify([server, uid]);
+    if (pendingLiveLocationLoaded && pendingLiveLocationLoadedIdentity === identity) return;
+    if (pendingLiveLocationLoadPromise) {
+        await pendingLiveLocationLoadPromise;
+        if (Cloud.server !== server || Cloud.uid !== uid) return loadPendingLiveLocation();
+        if (pendingLiveLocationLoaded && pendingLiveLocationLoadedIdentity === identity) return;
+    }
+    pendingLiveLocation = null;
+    pendingLiveLocationLoaded = false;
+    pendingLiveLocationLoadedIdentity = '';
+    const revision = ++pendingLiveLocationRevision;
     const load = (async () => {
-        const revision = pendingLiveLocationRevision;
         try {
-            const saved = await DB.kvGet(LIVE_PENDING_KEY);
-            if (revision !== pendingLiveLocationRevision) return;
-            if (saved && validPendingLiveLocation(saved)) {
+            const key = `${LIVE_PENDING_KEY_PREFIX}${encodeURIComponent(identity)}`;
+            const saved = await DB.kvGet(key);
+            if (revision !== pendingLiveLocationRevision
+                || Cloud.server !== server || Cloud.uid !== uid) return;
+            if (saved && validPendingLiveLocation(saved, server, uid)) {
                 pendingLiveLocation = { ...saved, revision: ++pendingLiveLocationRevision };
             } else if (saved) {
-                await queuePendingLiveLocationWrite(null);
+                await queuePendingLiveLocationWrite(null, { server, uid });
             }
             pendingLiveLocationLoaded = true;
+            pendingLiveLocationLoadedIdentity = identity;
         } catch (error) {
             pendingLiveLocationLoaded = false;
+            pendingLiveLocationLoadedIdentity = '';
             reportPendingLiveLocationStorageError(error);
         }
     })();
-    pendingLiveLocationLoadPromise = load.finally(() => { pendingLiveLocationLoadPromise = null; });
+    pendingLiveLocationLoadingIdentity = identity;
+    pendingLiveLocationLoadPromise = load.finally(() => {
+        pendingLiveLocationLoadPromise = null;
+        pendingLiveLocationLoadingIdentity = '';
+    });
     return pendingLiveLocationLoadPromise;
 }
 
@@ -136,12 +169,20 @@ function persistPendingLiveLocation() {
 }
 
 function clearPendingLiveLocation() {
+    const identity = { server: Cloud.server, uid: Cloud.uid };
+    const identityKey = JSON.stringify([identity.server, identity.uid]);
     pendingLiveLocationRevision++;
-    pendingLiveLocation = null;
-    pendingLiveLocationLoaded = true;
-    if (liveLocationRetryTimer) clearTimeout(liveLocationRetryTimer);
-    liveLocationRetryTimer = null;
-    return queuePendingLiveLocationWrite(null);
+    if (pendingLiveLocation && pendingLiveLocation.server === identity.server
+        && pendingLiveLocation.ownerId === identity.uid) {
+        pendingLiveLocation = null;
+    }
+    if (pendingLiveLocationLoadedIdentity === identityKey) {
+        pendingLiveLocationLoaded = true;
+        pendingLiveLocationLoadedIdentity = identityKey;
+        if (liveLocationRetryTimer) clearTimeout(liveLocationRetryTimer);
+        liveLocationRetryTimer = null;
+    }
+    return queuePendingLiveLocationWrite(null, identity);
 }
 
 async function clearDeletedAccountGroupState(server, uid) {
@@ -149,8 +190,24 @@ async function clearDeletedAccountGroupState(server, uid) {
     const leaveKey = `mtb_pro_pending_group_leave_${encodeURIComponent(server)}_${uid}`;
     localStorage.removeItem(leaveKey);
     localStorage.removeItem('mtb_pro_group_joined');
-    await clearPendingLiveLocation();
     await pendingLiveLocationWrite;
+    const identity = JSON.stringify([server, uid]);
+    const pendingKey = `${LIVE_PENDING_KEY_PREFIX}${encodeURIComponent(identity)}`;
+    if (pendingLiveLocationLoadingIdentity === identity
+        || pendingLiveLocationLoadedIdentity === identity
+        || (pendingLiveLocation && pendingLiveLocation.server === server && pendingLiveLocation.ownerId === uid)) {
+        pendingLiveLocationRevision++;
+    }
+    await DB.kvDel(pendingKey);
+    if (pendingLiveLocation && pendingLiveLocation.server === server && pendingLiveLocation.ownerId === uid) {
+        pendingLiveLocation = null;
+        if (liveLocationRetryTimer) clearTimeout(liveLocationRetryTimer);
+        liveLocationRetryTimer = null;
+    }
+    if (Cloud.server === server && Cloud.uid === uid) {
+        pendingLiveLocationLoaded = true;
+        pendingLiveLocationLoadedIdentity = identity;
+    }
     groupJoined = false;
     groupSyncAvailable = false;
     groupInfo = null;
@@ -194,8 +251,10 @@ function liveLocationRetryIsBlocked() {
 
 function updatePendingLiveLocation(nickname) {
     const prior = pendingLiveLocation;
-    const sameGroup = prior && prior.ownerId === Cloud.uid && prior.groupCode === groupName();
+    const sameGroup = prior && prior.server === Cloud.server
+        && prior.ownerId === Cloud.uid && prior.groupCode === groupName();
     pendingLiveLocation = {
+        server: Cloud.server,
         ownerId: Cloud.uid,
         groupCode: groupName(),
         name: nickname,
@@ -979,7 +1038,8 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
         catch (error) { reportPendingLiveLocationStorageError(error); }
         if (!groupLocationSharingEnabled()
             || !groupJoined || !Cloud.loggedIn() || !isRecording || isPaused
-            || groupName() !== snapshot.groupCode || Cloud.uid !== snapshot.ownerId) {
+            || Cloud.server !== snapshot.server || groupName() !== snapshot.groupCode
+            || Cloud.uid !== snapshot.ownerId) {
             await removeMyLiveLocation();
             return;
         }
@@ -1002,7 +1062,8 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
             myLiveRecordId = rec.id;
         }
         if (!groupLocationSharingEnabled()
-            || !groupJoined || !isRecording || isPaused || groupName() !== snapshot.groupCode || Cloud.uid !== snapshot.ownerId) {
+            || !groupJoined || !isRecording || isPaused || Cloud.server !== snapshot.server
+            || groupName() !== snapshot.groupCode || Cloud.uid !== snapshot.ownerId) {
             await removeMyLiveLocation();
             return;
         }
@@ -1032,6 +1093,7 @@ async function sendPendingLiveLocationNow(snapshot, authRetried = false) {
                 if (auth
                     && auth.groupCode === snapshot.groupCode
                     && liveLocationIdentityKey() === identity
+                    && Cloud.server === snapshot.server
                     && Cloud.uid === snapshot.ownerId
                     && groupName() === snapshot.groupCode) {
                     lastGroupAuthRefreshAt = Date.now();

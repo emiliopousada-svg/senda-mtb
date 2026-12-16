@@ -1270,7 +1270,7 @@ async function deleteCloudAccount(event) {
                 await DB.deleteAccountData(server, uid);
             }],
             ['avatar local', () => typeof clearDeletedAccountAvatar === 'function'
-                ? clearDeletedAccountAvatar(uid) : Promise.resolve()],
+                ? clearDeletedAccountAvatar(uid, server) : Promise.resolve()],
             ['estado del grupo y ubicación pendiente', () => typeof clearDeletedAccountGroupState === 'function'
                 ? clearDeletedAccountGroupState(server, uid) : Promise.resolve()]
         ];

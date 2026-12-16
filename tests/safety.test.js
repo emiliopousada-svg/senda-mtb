@@ -276,11 +276,13 @@ test('contact editing follows the contact when the list order changes', () => {
     ]);
 });
 
-test('editing a previous account contact while signed out does not mark it for another account', () => {
+test('editing a previous account contact offline keeps an owner-scoped snapshot without cross-account marker', () => {
+    const ownerScope = 'https://old.example\nuser-1';
+    const ownerKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(ownerScope)}`;
     const { getElement, storage } = loadSafetyUi([
         { name: 'Ana', phone: '+34600123456' }
     ], {
-        initialStorage: { mtb_pro_preferences_owner: 'https://old.example\nuser-1' }
+        initialStorage: { mtb_pro_preferences_owner: ownerScope }
     });
     const list = getElement('safety-contact-list');
     list.listeners.click({ target: list.children[0].children[2] });
@@ -289,6 +291,26 @@ test('editing a previous account contact while signed out does not mark it for a
     getElement('safety-contact-form').listeners.submit({ preventDefault() {} });
 
     assert.equal(storage.has('mtb_pro_safety_contacts_unsynced'), false);
+    assert.deepEqual(JSON.parse(storage.get(ownerKey)), [
+        { name: 'Ana nueva', phone: '+34600999888' }
+    ]);
+});
+
+test('deleting a contact offline stores the account snapshot without the removed contact', () => {
+    const ownerScope = 'https://old.example\nuser-1';
+    const ownerKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(ownerScope)}`;
+    const { getElement, storage } = loadSafetyUi([
+        { name: 'Ana', phone: '+34600123456' },
+        { name: 'Luis', phone: '+34611222333' }
+    ], {
+        initialStorage: { mtb_pro_preferences_owner: ownerScope }
+    });
+    const list = getElement('safety-contact-list');
+    list.listeners.click({ target: list.children[0].children[3] });
+
+    assert.deepEqual(JSON.parse(storage.get(ownerKey)), [
+        { name: 'Luis', phone: '+34611222333' }
+    ]);
 });
 
 test('contact and settings persistence rolls back together when one write fails', () => {

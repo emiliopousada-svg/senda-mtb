@@ -8,23 +8,62 @@ const ACCOUNT_AVATAR_DEFAULT_URL = 'icon-512.png';
 const ACCOUNT_AVATAR_CACHE_PREFIX = 'mtb_pro_avatar_';
 const ACCOUNT_AVATAR_PENDING_PREFIX = 'mtb_pro_avatar_pending_';
 const ACCOUNT_AVATAR_REMOTE_PREFIX = 'mtb_pro_avatar_remote_';
+const ACCOUNT_AVATAR_LAST_IDENTITY_KEY = 'mtb_pro_avatar_last_identity';
 const ACCOUNT_AVATAR_IDB_CACHE_PREFIX = 'avatar-cache:';
 const ACCOUNT_AVATAR_IDB_PENDING_PREFIX = 'avatar-pending:';
 let accountAvatarPreviewUrl = '';
 const accountAvatarUrlCache = new Map();
 let accountProfileSnapshot = {
-    uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+    server: '', uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
 };
 let accountAvatarSyncQueue = Promise.resolve();
 const accountAvatarUploadGenerations = new Map();
 
-function accountAvatarKey(uid) { return `${ACCOUNT_AVATAR_CACHE_PREFIX}${uid}`; }
+function accountAvatarCurrentServer() {
+    if (typeof Cloud !== 'undefined' && Cloud.server) return Cloud.server;
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('mtb_pro_server') || '' : '';
+}
+function accountAvatarIdentity(uid, server = accountAvatarCurrentServer()) {
+    return JSON.stringify([server, uid]);
+}
+function accountAvatarLastIdentity() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+        const identity = JSON.parse(localStorage.getItem(ACCOUNT_AVATAR_LAST_IDENTITY_KEY) || 'null');
+        return Array.isArray(identity) && identity.length === 2
+            && typeof identity[0] === 'string' && typeof identity[1] === 'string'
+            ? { server: identity[0], uid: identity[1] } : null;
+    } catch (error) {
+        console.warn('No se pudo leer la identidad local del avatar:', error);
+        return null;
+    }
+}
+function accountAvatarVisibleIdentity() {
+    const server = accountAvatarCurrentServer();
+    const activeUid = typeof Cloud !== 'undefined'
+        ? Cloud.uid || ''
+        : typeof localStorage !== 'undefined' ? localStorage.getItem('mtb_pro_uid') || '' : '';
+    if (activeUid && server) return { server, uid: activeUid };
+    const last = accountAvatarLastIdentity();
+    return last && last.server === server ? last : null;
+}
+function accountAvatarKey(uid, server = accountAvatarCurrentServer()) {
+    return `${ACCOUNT_AVATAR_CACHE_PREFIX}${encodeURIComponent(accountAvatarIdentity(uid, server))}`;
+}
 function accountAvatarPendingKey(uid, server = typeof Cloud !== 'undefined' ? Cloud.server : '') {
     return `${ACCOUNT_AVATAR_PENDING_PREFIX}${JSON.stringify([server, uid])}`;
 }
-function accountAvatarIdbCacheKey(uid) { return `${ACCOUNT_AVATAR_IDB_CACHE_PREFIX}${uid}`; }
+function accountAvatarIdbCacheKey(uid, server = accountAvatarCurrentServer()) {
+    return `${ACCOUNT_AVATAR_IDB_CACHE_PREFIX}${accountAvatarIdentity(uid, server)}`;
+}
 function accountAvatarIdbPendingKey(uid, server = typeof Cloud !== 'undefined' ? Cloud.server : '') {
     return `${ACCOUNT_AVATAR_IDB_PENDING_PREFIX}${JSON.stringify([server, uid])}`;
+}
+function accountAvatarRemoteKey(uid, server = accountAvatarCurrentServer()) {
+    return `${ACCOUNT_AVATAR_REMOTE_PREFIX}${encodeURIComponent(accountAvatarIdentity(uid, server))}`;
+}
+function accountAvatarCacheKeyFromIdbKey(key) {
+    return `${ACCOUNT_AVATAR_CACHE_PREFIX}${encodeURIComponent(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length))}`;
 }
 function accountAvatarDefaultUrl() { return ACCOUNT_AVATAR_DEFAULT_URL; }
 
@@ -33,7 +72,7 @@ async function accountAvatarStoreGet(key) {
         return DB.run('avatars', 'readonly', store => store.get(key));
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
-        return localStorage.getItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)));
+        return localStorage.getItem(accountAvatarCacheKeyFromIdbKey(key));
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
         return localStorage.getItem(`mtb_pro_avatar_idb_pending_${key.slice(ACCOUNT_AVATAR_IDB_PENDING_PREFIX.length)}`);
@@ -47,7 +86,7 @@ async function accountAvatarStorePut(key, value) {
         return;
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
-        localStorage.setItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)), value);
+        localStorage.setItem(accountAvatarCacheKeyFromIdbKey(key), value);
         return;
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
@@ -61,7 +100,7 @@ async function accountAvatarStoreDelete(key) {
         return;
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_CACHE_PREFIX)) {
-        localStorage.removeItem(accountAvatarKey(key.slice(ACCOUNT_AVATAR_IDB_CACHE_PREFIX.length)));
+        localStorage.removeItem(accountAvatarCacheKeyFromIdbKey(key));
         return;
     }
     if (key.startsWith(ACCOUNT_AVATAR_IDB_PENDING_PREFIX)) {
@@ -69,48 +108,45 @@ async function accountAvatarStoreDelete(key) {
     }
 }
 
-async function accountAvatarReadDataUrl(uid) {
-    const cacheKey = accountAvatarIdbCacheKey(uid);
-    let dataUrl = await accountAvatarStoreGet(cacheKey);
-    if (dataUrl) return dataUrl;
-    const legacyDataUrl = localStorage.getItem(accountAvatarKey(uid)) || '';
-    if (!legacyDataUrl.startsWith('data:image/jpeg')) return '';
-    await accountAvatarStorePut(cacheKey, legacyDataUrl);
-    localStorage.removeItem(accountAvatarKey(uid));
-    return legacyDataUrl;
+async function accountAvatarReadDataUrl(uid, server = accountAvatarCurrentServer()) {
+    return await accountAvatarStoreGet(accountAvatarIdbCacheKey(uid, server)) || '';
 }
 
-async function accountAvatarLoadUrl(uid) {
-    const dataUrl = await accountAvatarReadDataUrl(uid);
-    if (dataUrl) accountAvatarUrlCache.set(uid, dataUrl);
-    else accountAvatarUrlCache.delete(uid);
+async function accountAvatarLoadUrl(uid, server = accountAvatarCurrentServer()) {
+    const identity = accountAvatarIdentity(uid, server);
+    const dataUrl = await accountAvatarReadDataUrl(uid, server);
+    if (dataUrl) accountAvatarUrlCache.set(identity, dataUrl);
+    else accountAvatarUrlCache.delete(identity);
     return dataUrl || accountAvatarDefaultUrl();
 }
 function resetAccountProfileCache() {
     accountProfileSnapshot = {
-        uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+        server: '', uid: '', weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
     };
 }
 
-async function clearDeletedAccountAvatar(uid) {
+async function clearDeletedAccountAvatar(uid, server = accountAvatarCurrentServer()) {
     if (!uid) return;
-    await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid));
-    await accountAvatarStoreDelete(accountAvatarIdbPendingKey(uid, typeof Cloud !== 'undefined' ? Cloud.server : ''));
+    const identity = accountAvatarIdentity(uid, server);
+    await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid, server));
+    await accountAvatarStoreDelete(accountAvatarIdbPendingKey(uid, server));
     [
-        accountAvatarKey(uid),
-        accountAvatarPendingKey(uid, typeof Cloud !== 'undefined' ? Cloud.server : ''),
-        `${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`
+        accountAvatarKey(uid, server),
+        accountAvatarPendingKey(uid, server),
+        accountAvatarRemoteKey(uid, server)
     ].forEach(key => localStorage.removeItem(key));
-    if (localStorage.getItem('mtb_pro_avatar_last_uid') === uid) {
-        localStorage.removeItem('mtb_pro_avatar_last_uid');
+    if (localStorage.getItem(ACCOUNT_AVATAR_LAST_IDENTITY_KEY) === identity) {
+        localStorage.removeItem(ACCOUNT_AVATAR_LAST_IDENTITY_KEY);
     }
-    resetAccountProfileCache();
-    accountAvatarUrlCache.delete(uid);
+    if (accountProfileSnapshot.uid === uid && accountProfileSnapshot.server === server) {
+        resetAccountProfileCache();
+    }
+    accountAvatarUrlCache.delete(identity);
     renderAccountAvatar();
 }
 
-function hasPendingLocalAccountAvatar(uid) {
-    const pendingValue = localStorage.getItem(accountAvatarPendingKey(uid));
+function hasPendingLocalAccountAvatar(uid, server = accountAvatarCurrentServer()) {
+    const pendingValue = localStorage.getItem(accountAvatarPendingKey(uid, server));
     if (!pendingValue) return false;
     try {
         const pending = JSON.parse(pendingValue);
@@ -123,7 +159,7 @@ function enqueueActiveAccountAvatarIfPending() {
     if (typeof syncOutboxEnqueue !== 'function'
         || typeof Cloud === 'undefined'
         || !Cloud.loggedIn()
-        || !hasPendingLocalAccountAvatar(Cloud.uid)) return false;
+        || !hasPendingLocalAccountAvatar(Cloud.uid, Cloud.server)) return false;
     syncOutboxEnqueue({
         type: 'account-avatar',
         key: JSON.stringify([Cloud.server, Cloud.uid]),
@@ -134,17 +170,16 @@ function enqueueActiveAccountAvatarIfPending() {
 
 function getAccountAvatarUrl() {
     // Puede llamarse desde el saludo de inicio antes de que cloud.js defina Cloud.
-    const sessionUid = typeof Cloud !== 'undefined' ? Cloud.uid : localStorage.getItem('mtb_pro_uid');
-    const uid = sessionUid || localStorage.getItem('mtb_pro_avatar_last_uid') || '';
-    if (!uid) return accountAvatarDefaultUrl();
-    if (accountAvatarUrlCache.has(uid)) return accountAvatarUrlCache.get(uid);
-    try { return localStorage.getItem(accountAvatarKey(uid)) || accountAvatarDefaultUrl(); }
+    const account = accountAvatarVisibleIdentity();
+    if (!account) return accountAvatarDefaultUrl();
+    const identity = accountAvatarIdentity(account.uid, account.server);
+    if (accountAvatarUrlCache.has(identity)) return accountAvatarUrlCache.get(identity);
+    try { return localStorage.getItem(accountAvatarKey(account.uid, account.server)) || accountAvatarDefaultUrl(); }
     catch (error) { return accountAvatarDefaultUrl(); }
 }
 
 function renderAccountAvatar() {
-    const sessionUid = typeof Cloud !== 'undefined' ? Cloud.uid : localStorage.getItem('mtb_pro_uid');
-    const uid = sessionUid || localStorage.getItem('mtb_pro_avatar_last_uid') || '';
+    const account = accountAvatarVisibleIdentity();
     const image = $('acc-avatar-image');
     const placeholder = $('acc-avatar-placeholder');
     const applyAvatarUrl = src => {
@@ -153,8 +188,8 @@ function renderAccountAvatar() {
         image.hidden = !src;
         placeholder.hidden = !!src;
     };
-    if (uid) {
-        accountAvatarLoadUrl(uid).then(applyAvatarUrl).catch(error => {
+    if (account) {
+        accountAvatarLoadUrl(account.uid, account.server).then(applyAvatarUrl).catch(error => {
             console.warn('No se pudo leer el avatar local:', error);
             applyAvatarUrl(accountAvatarDefaultUrl());
         });
@@ -204,7 +239,8 @@ function accountAvatarDataUrl(blob) {
 function syncPendingAccountAvatar(record = null) {
     const uid = Cloud.uid;
     const server = Cloud.server;
-    const uploadGeneration = uid ? (accountAvatarUploadGenerations.get(uid) || 0) : 0;
+    const identity = accountAvatarIdentity(uid, server);
+    const uploadGeneration = uid ? (accountAvatarUploadGenerations.get(identity) || 0) : 0;
     const sync = accountAvatarSyncQueue.then(() => {
         if (!uid || Cloud.uid !== uid || Cloud.server !== server) return false;
         return syncPendingAccountAvatarNow(record, uid, uploadGeneration, server);
@@ -221,11 +257,11 @@ async function syncPendingAccountAvatarNow(
 ) {
     const isCurrent = () => Cloud.uid === uid && Cloud.server === server;
     if (!uid || !isCurrent() || !navigator.onLine) return false;
-    const key = accountAvatarPendingKey(uid);
+    const key = accountAvatarPendingKey(uid, server);
     const pendingValue = localStorage.getItem(key);
     if (!pendingValue) {
         if (record && isCurrent()
-            && (accountAvatarUploadGenerations.get(uid) || 0) === queuedUploadGeneration) {
+            && (accountAvatarUploadGenerations.get(accountAvatarIdentity(uid, server)) || 0) === queuedUploadGeneration) {
             await cacheRemoteAccountAvatar(record);
         }
         return true;
@@ -256,17 +292,21 @@ async function syncPendingAccountAvatarNow(
     // No consumas ni apliques una respuesta antigua si se guardó otro snapshot
     // mientras la petición estaba en curso; el nuevo queda pendiente para reintento.
     if (!isCurrent()) return false;
-    accountAvatarUploadGenerations.set(uid, (accountAvatarUploadGenerations.get(uid) || 0) + 1);
+    const identity = accountAvatarIdentity(uid, server);
+    accountAvatarUploadGenerations.set(identity, (accountAvatarUploadGenerations.get(identity) || 0) + 1);
     if (localStorage.getItem(key) !== pendingValue || pending.server !== Cloud.server) return false;
     localStorage.removeItem(key);
     await accountAvatarStoreDelete(accountAvatarIdbPendingKey(uid, server));
-    if (updated && updated.avatar) localStorage.setItem(`${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`, updated.avatar);
+    if (updated && updated.avatar) {
+        localStorage.setItem(accountAvatarRemoteKey(uid, server), updated.avatar);
+    }
     if (updated) renderAccountProfile(updated, true, pending);
     return true;
 }
 
 function renderAccountProfile(record = {}, force = false, submittedSnapshot = null) {
     const uid = Cloud.uid;
+    const server = Cloud.server;
     const hasPhysicalProfile = record && (
         Object.prototype.hasOwnProperty.call(record, 'weightKg')
         || Object.prototype.hasOwnProperty.call(record, 'heightCm')
@@ -286,7 +326,7 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
     let pendingProfile = null;
     if (!submittedSnapshot) {
         try {
-            const pendingValue = localStorage.getItem(accountAvatarPendingKey(uid));
+            const pendingValue = localStorage.getItem(accountAvatarPendingKey(uid, server));
             const parsedPending = pendingValue ? JSON.parse(pendingValue) : null;
             if (parsedPending && typeof parsedPending === 'object' && !Array.isArray(parsedPending)) pendingProfile = parsedPending;
         } catch (error) {
@@ -302,10 +342,10 @@ function renderAccountProfile(record = {}, force = false, submittedSnapshot = nu
     if (typeof pendingProfile?.avatarPublic === 'boolean') {
         profileRecord.avatarPublic = pendingProfile.avatarPublic;
     }
-    const sameProfile = accountProfileSnapshot.uid === uid;
+    const sameProfile = accountProfileSnapshot.uid === uid && accountProfileSnapshot.server === server;
     if (!sameProfile) {
         accountProfileSnapshot = {
-            uid, weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
+            server, uid, weightKg: undefined, heightCm: undefined, age: undefined, avatarPublic: undefined
         };
     }
     const weightKg = Number(profileRecord.weightKg);
@@ -367,25 +407,26 @@ async function cacheRemoteAccountAvatar(record) {
     const generation = Cloud.authGeneration;
     const isCurrent = () => Cloud.uid === uid
         && Cloud.server === server && Cloud.authGeneration === generation;
-    localStorage.setItem('mtb_pro_avatar_last_uid', uid);
+    const identity = accountAvatarIdentity(uid, server);
+    localStorage.setItem(ACCOUNT_AVATAR_LAST_IDENTITY_KEY, identity);
     // Conserva la imagen elegida localmente hasta que se confirme su subida.
-    if (hasPendingLocalAccountAvatar(uid)) {
+    if (hasPendingLocalAccountAvatar(uid, server)) {
         renderAccountAvatar();
         return;
     }
     const remoteName = String(record.avatar || '');
-    const remoteKey = `${ACCOUNT_AVATAR_REMOTE_PREFIX}${uid}`;
+    const remoteKey = accountAvatarRemoteKey(uid, server);
     if (!remoteName) {
-        if (localStorage.getItem(remoteKey)) localStorage.removeItem(accountAvatarKey(uid));
+        if (localStorage.getItem(remoteKey)) localStorage.removeItem(accountAvatarKey(uid, server));
         localStorage.removeItem(remoteKey);
-        await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid));
-        accountAvatarUrlCache.delete(uid);
+        await accountAvatarStoreDelete(accountAvatarIdbCacheKey(uid, server));
+        accountAvatarUrlCache.delete(identity);
         renderAccountAvatar();
         return;
     }
     const remoteVersion = `${remoteName}:${String(record.updated || '')}`;
     if (localStorage.getItem(remoteKey) === remoteVersion
-        && await accountAvatarStoreGet(accountAvatarIdbCacheKey(uid))) return;
+        && await accountAvatarStoreGet(accountAvatarIdbCacheKey(uid, server))) return;
     const tokenResult = await cloudApi('/api/files/token', 'POST', null, { server });
     if (!isCurrent()) return;
     if (!tokenResult || typeof tokenResult.token !== 'string' || !tokenResult.token) {
@@ -417,12 +458,12 @@ async function cacheRemoteAccountAvatar(record) {
     }
     if (!blob.type.startsWith('image/')) throw new Error('El servidor devolvió un archivo de avatar no válido.');
     const dataUrl = await accountAvatarDataUrl(blob);
-    if (!isCurrent() || hasPendingLocalAccountAvatar(uid)) {
+    if (!isCurrent() || hasPendingLocalAccountAvatar(uid, server)) {
         renderAccountAvatar();
         return;
     }
-    await accountAvatarStorePut(accountAvatarIdbCacheKey(uid), dataUrl);
-    accountAvatarUrlCache.set(uid, dataUrl);
+    await accountAvatarStorePut(accountAvatarIdbCacheKey(uid, server), dataUrl);
+    accountAvatarUrlCache.set(identity, dataUrl);
     localStorage.setItem(remoteKey, remoteVersion);
     renderAccountAvatar();
 }
@@ -501,13 +542,13 @@ function initAccountAvatar() {
                 || Cloud.authGeneration !== authGeneration) {
                 throw new Error('La cuenta cambió mientras se preparaba el avatar. Vuelve a guardar.');
             }
-            if (!dataUrl && avatarPublic) dataUrl = await accountAvatarReadDataUrl(uid);
+            if (!dataUrl && avatarPublic) dataUrl = await accountAvatarReadDataUrl(uid, server);
             if (dataUrl) {
-                await accountAvatarStorePut(accountAvatarIdbCacheKey(uid), dataUrl);
+                await accountAvatarStorePut(accountAvatarIdbCacheKey(uid, server), dataUrl);
                 await accountAvatarStorePut(accountAvatarIdbPendingKey(uid, server), dataUrl);
-                accountAvatarUrlCache.set(uid, dataUrl);
+                accountAvatarUrlCache.set(accountAvatarIdentity(uid, server), dataUrl);
             }
-            localStorage.setItem('mtb_pro_avatar_last_uid', uid);
+            localStorage.setItem(ACCOUNT_AVATAR_LAST_IDENTITY_KEY, accountAvatarIdentity(uid, server));
             const pendingKey = accountAvatarPendingKey(uid, server);
             let previousPending = {};
             try { previousPending = JSON.parse(localStorage.getItem(pendingKey) || '{}') || {}; }
@@ -516,6 +557,7 @@ function initAccountAvatar() {
             const wasPendingClear = field => Array.isArray(previousPending.clearedFields)
                 && previousPending.clearedFields.includes(field);
             const previousProfileValue = field => accountProfileSnapshot.uid === uid
+                && accountProfileSnapshot.server === server
                 ? accountProfileSnapshot[field]
                 : undefined;
             const clearedFields = [];

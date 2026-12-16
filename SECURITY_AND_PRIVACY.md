@@ -46,11 +46,12 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
    * La interfaz indica claramente cuándo la posición se está transmitiendo. La frecuencia se puede elegir en este dispositivo: cada 30 o 60 segundos; se comparte la coordenada precisa, no una zona aproximada.
 2. **Ciclo de Vida Efímero de las Coordenadas:**
    * Las posiciones transmitidas en vivo (`live_locations`) se eliminan al finalizar la salida o abandonar el grupo cuando hay conexión.
+   * Los reintentos locales de posición se aíslan por servidor y UID; al borrar una cuenta solo se elimina su propio pendiente.
    * La colección solo permite lectura directa al propietario. El endpoint de grupo verifica que el solicitante y cada propietario pertenecen exactamente al mismo grupo y limita las respuestas a posiciones actualizadas en los últimos dos minutos. Si el servidor no ofrece ese endpoint, el cliente falla de forma cerrada y no consulta la colección directamente.
    * La frecuencia de publicación no amplía la ventana de lectura: el endpoint oculta posiciones de más de dos minutos y la selección de 60 segundos sigue dentro de ese límite.
    * El backend ejecuta cada minuto el cron `live_cleanup.pb.js`, que purga registros sin actualizaciones durante más de cinco minutos.
 3. **Descargo de Responsabilidad SOS:**
-   * Los contactos de emergencia (nombre y teléfono) se guardan en las preferencias privadas de la cuenta (`mtb_user_preferences`, solo accesibles por su propietario) para no tener que volver a introducirlos en otro dispositivo. Sin sesión iniciada se guardan solo en el móvil.
+   * Los contactos de emergencia (nombre y teléfono) se guardan en las preferencias privadas de la cuenta (`mtb_user_preferences`, solo accesibles por su propietario) para no tener que volver a introducirlos en otro dispositivo. Sin sesión iniciada se guardan solo en el móvil; las ediciones y eliminaciones de contactos de una cuenta conocida quedan aisladas por servidor y UID y solo se sincronizan al volver a esa cuenta.
    * La aplicación advierte explícitamente que el mensaje SOS por WhatsApp depende de cobertura celular y batería suficiente en el terminal móvil. No sustituye un dispositivo de rescate satelital dedicado (ej. Garmin inReach / SPOT) en zonas remotas sin señal.
 
 ---
@@ -64,6 +65,7 @@ El modo de seguridad Guardian Mode introduce capacidades críticas de salvaguard
    * Las fotos adjuntadas a rutas son re-procesadas en el cliente, eliminando metadatos EXIF sensibles (marcas de cámara, fecha exacta y coordenadas de disparo incrustadas).
 3. **Perfiles de Usuario:**
    * El registro de perfil (`email`, edad, peso, `groupCode` y el avatar privado) está protegido por reglas de PocketBase que impiden el listado público o la lectura por terceros no autorizados. Un avatar solo se publica como `publicAvatar` tras marcar la casilla de consentimiento explícito; cualquier persona que conozca su URL podrá descargarlo, también fuera de los grupos. Al retirar el consentimiento, el servidor elimina la copia pública y conserva el avatar privado. No se pueden retirar copias que terceros ya hayan descargado.
+   * Las cachés locales de avatar están aisladas por servidor y UID; borrar una cuenta no elimina el avatar local de otra cuenta con el mismo UID en un servidor distinto.
    * La foto de la bici del Garaje se almacena separada del avatar, como archivo JPEG protegido de `users.bikePhoto`; se recupera con un token temporal y solo el propietario puede acceder a ella.
 
 ---

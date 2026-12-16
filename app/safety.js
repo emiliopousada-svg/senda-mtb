@@ -7,6 +7,7 @@ const SAFETY_LEGACY_SESSION_KEY = 'mtb_pro_safety_session';
 const SAFETY_LEGACY_NOTIFICATION_ID = 2480116;
 const SAFETY_MAX_CONTACTS = 5;
 const SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS = 30000;
+const SAFETY_CONTACTS_OFFLINE_PREFIX = 'mtb_pro_safety_contacts_offline_';
 
 function safetyNormalizeGroupTrackingInterval(value) {
     return Number(value) === 60000 ? 60000 : SAFETY_DEFAULT_GROUP_TRACKING_INTERVAL_MS;
@@ -163,9 +164,9 @@ function safetyReadContactList(key) {
     catch (error) { return []; }
 }
 
-// Sin sesión solo se apuntan los contactos añadidos en ese momento; al iniciar sesión se suman a la
-// cuenta. Los que ya estaban (de una cuenta anterior) nunca pasan a otra cuenta.
-function safetyTrackSignedOutContacts(change = {}) {
+// Sin sesión, las altas se asignan al próximo inicio de sesión; las ediciones y bajas de una cuenta
+// conocida se guardan en una instantánea aislada para su propietario original.
+function safetyTrackSignedOutContacts(change = {}, ownerScope = '') {
     const currentByPhone = new Map(safetyContacts.map(contact => [contact.phone, contact]));
     const added = safetyReadContactList(SAFETY_CONTACTS_UNSYNCED_KEY)
         .filter(contact => currentByPhone.has(contact.phone))
@@ -183,6 +184,12 @@ function safetyTrackSignedOutContacts(change = {}) {
     }
     if (added.length) safetySaveJson(SAFETY_CONTACTS_UNSYNCED_KEY, added);
     else localStorage.removeItem(SAFETY_CONTACTS_UNSYNCED_KEY);
+    if (ownerScope && (change.replacedPhone || change.deletedPhone)) {
+        localStorage.setItem(
+            `${SAFETY_CONTACTS_OFFLINE_PREFIX}${encodeURIComponent(ownerScope)}`,
+            JSON.stringify(safetyContacts)
+        );
+    }
 }
 
 // Con sesión no se apuntan altas nuevas, pero un contacto borrado deja de estar pendiente de subir.
@@ -199,10 +206,16 @@ function safetyPersistContactState(previousContacts, previousSettings, change = 
     const keys = [SAFETY_CONTACTS_KEY, SAFETY_SETTINGS_KEY, SAFETY_CONTACTS_UNSYNCED_KEY];
     const previousValues = new Map();
     try {
+        const signedOut = !safetyAccountReady();
+        const ownerScope = signedOut ? localStorage.getItem('mtb_pro_preferences_owner') || '' : '';
+        const offlineKey = ownerScope && (change.replacedPhone || change.deletedPhone)
+            ? `${SAFETY_CONTACTS_OFFLINE_PREFIX}${encodeURIComponent(ownerScope)}`
+            : '';
+        if (offlineKey) keys.push(offlineKey);
         keys.forEach(key => previousValues.set(key, localStorage.getItem(key)));
         safetySaveJson(SAFETY_CONTACTS_KEY, safetyContacts);
         safetySaveJson(SAFETY_SETTINGS_KEY, safetySettings);
-        if (!safetyAccountReady()) safetyTrackSignedOutContacts(change);
+        if (signedOut) safetyTrackSignedOutContacts(change, ownerScope);
         else safetyForgetDeletedSignedOutContacts();
     } catch (error) {
         safetyContacts = previousContacts;
@@ -644,7 +657,7 @@ function safetyBindUI() {
         const removed = safetyContacts.splice(index, 1)[0];
         if (removed.phone === safetySettings.primaryContactPhone) safetySettings.primaryContactPhone = safetyContacts[0]?.phone || '';
         try {
-            safetyPersistContactState(previousContacts, previousSettings, {});
+            safetyPersistContactState(previousContacts, previousSettings, { deletedPhone: removed.phone });
             safetyRenderContacts();
             safetyShowStatus(safetyContactsSavedMessage(`Contacto ${removed.name} eliminado`), 'success');
         } catch (error) {

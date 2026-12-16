@@ -7,11 +7,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.138] - 2026-12-16
+
 ### Añadido
 - Descarga de POI regionales desde paquetes OSM publicados junto a los grafos Valhalla, con validación de manifiesto e integridad antes de sustituir datos locales.
 
 ### Corregido
 - La inicialización de sensores BLE en Android 12+ ya no solicita ubicación para escanear dispositivos.
+- Las ubicaciones pendientes se aíslan por servidor y usuario, también durante el borrado de una cuenta.
+- Las ediciones y eliminaciones offline de contactos se conservan para sincronizarlas únicamente con su cuenta original.
+- Las cachés de avatares se aíslan por servidor y usuario para evitar interferencias entre cuentas con el mismo UID.
+
+### Validación
+- `npm test`: 1.215 pruebas aprobadas; `npm run build` y `npm audit --audit-level=high` completados correctamente (0 vulnerabilidades).
 
 ## [0.2.137] - 2026-12-16
 
