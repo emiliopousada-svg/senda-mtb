@@ -1,4 +1,4 @@
-﻿# PocketBase para senda-mtb
+# PocketBase para senda-mtb
 
 La instancia PocketBase propia de senda-mtb está publicada en `https://mtbpro.ddns.net` y es el servidor por defecto de la aplicación. No reutilices bases de datos, cuentas, ubicaciones, rutas, rankings ni credenciales de instalaciones antiguas, otras aplicaciones o entornos de prueba.
 
@@ -34,7 +34,7 @@ Los nombres siguientes se deducen de las llamadas API del cliente y los hooks in
 - Las categorías `bikeCategory` y `skillLevel` son opcionales y autodeclaradas. El hook de rankings las expone solo a miembros del grupo; los filtros son opcionales y la vista general sigue siendo la predeterminada.
 - Las métricas de grupo con saltos GPS descartados, velocidad punta desde 72 km/h, media desde 45 km/h, distancia desde 250 km o desnivel desde 6000 m quedan `pending` y no se agregan a rankings, desafíos ni títulos hasta que el administrador del grupo las apruebe. Los límites imposibles existentes se rechazan. La revisión es moderación social, no una prueba criptográfica del dispositivo GPS.
 - Publicar solo las rutas comunitarias aprobadas. Exigir `@request.auth.verified = true` en todas las escrituras comunitarias y validar la propiedad en cambios y borrados. Mantener reglas contra duplicados y suplantación para ratings, comentarios y favoritos.
-- Las marcas de segmentos y rutas se guardan únicamente desde `/api/mtb/community/efforts`: el servidor busca una ruta grabada sincronizada del mismo usuario, lee el archivo privado `routes.track` y recalcula la coincidencia y el tiempo. Los registros históricos sin esa procedencia quedan fuera de podios y lideratos hasta volver a verificarse. Esto comprueba el track sincronizado, pero no certifica el sensor ni impide por sí solo que alguien fabrique un track antes de sincronizarlo.
+- Las marcas de segmentos y rutas se guardan únicamente desde `/api/mtb/community/efforts`: el servidor busca una ruta grabada sincronizada del mismo usuario, lee el archivo privado `routes.track` y recalcula la coincidencia y el tiempo. Los esfuerzos históricos o nuevos sin una verificación independiente se muestran como no verificados en el ranking de segmentos; no se presentan como prueba de rendimiento. Esto comprueba el track sincronizado, pero no certifica el sensor ni impide por sí solo que alguien fabrique un track antes de sincronizarlo.
 - Mantener TLS, proteger credenciales administrativas, configurar copias de seguridad y actualizar PocketBase. No habilitar reglas públicas genéricas para simplificar la integración.
 
 ### Proteger tracks de instalaciones existentes
@@ -176,3 +176,10 @@ Antes de publicar o al menos una vez al mes, verifica:
 ### Cierre de sesión por dispositivo
 
 El botón de cerrar sesión borra la sesión únicamente en el dispositivo o pestaña actual mediante la limpieza local del cliente. El flujo intenta detener la compartición de ubicación del grupo, pero ese paso es de mejor esfuerzo y no bloquea el cierre si el teléfono está sin conexión. El cierre normal no llama al endpoint `/api/mtb/account/logout` ni rota el `tokenKey`; por tanto, otras sesiones siguen activas hasta su expiración o revocación independiente. Las rutas, el perfil y el resto de datos ya sincronizados no se borran de PocketBase. No confundas este cierre local con la eliminación de la cuenta.
+
+
+### Lectura de marcas de segmentos sin verificación
+
+La migración `pb_migrations/1797360001_allow_unverified_segment_effort_reads.js` cambia solo las reglas `listRule` y `viewRule` de `community_segment_efforts`: cualquier usuario autenticado puede leer alias y tiempos de segmentos cuyas rutas estén publicadas, aunque `verified` sea falso. Las cuentas anónimas siguen sin acceso; la escritura directa permanece cerrada y las marcas solo se guardan mediante `community_performance.pb.js` a partir de rutas grabadas sincronizadas. El cliente etiqueta cada tiempo y récord personal como no verificado. Esto hace visible el ranking sin afirmar que el GPX demuestre la autenticidad del GPS. `community_route_efforts` conserva su regla anterior.
+
+Haz copia de seguridad y aplica en staging antes del cliente 0.2.140: copia la migración a pb_migrations, ejecuta pocketbase migrate up y comprueba que una cuenta autenticada ve los esfuerzos de segmento, que una petición anónima sigue denegada y que los campos privados de procedencia no se exponen. Después despliega la migración a producción antes de distribuir el cliente; esta actualización modifica reglas de lectura, no datos existentes.

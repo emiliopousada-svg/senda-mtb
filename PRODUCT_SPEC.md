@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.139`
+**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.140`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---
@@ -69,7 +69,7 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
    * Revisión de métricas de actividad sospechosas por el administrador del grupo antes de contarlas.
    * Duelos 1 contra 1 en segmentos comunitarios: aceptación del rival y siete días de intentos calculados desde rutas sincronizadas.
    * Rankings independientes: kilometraje, desnivel positivo, regularidad y segmentos.
-   * Segmentos de montaña: trazado, mejores tiempos, récord personal (PR) y esfuerzos.
+   * Segmentos de montaña: trazado, mejores tiempos y récord personal calculados desde rutas sincronizadas; las coincidencias se muestran como no verificadas y no autentican el GPS.
    * Grupos MTB y seguimiento de compañeros en directo (*Live Tracking*).
 
 5. **Stats (Análisis y Rendimiento):**
@@ -110,13 +110,16 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
 * **Consentimiento y privacidad:** Los enlaces de localización son efímeros y solo accesibles durante la actividad autorizada.
 
 ### 4.3. Garaje y Mantenimiento
+**Alcance actual de la app:** Varias bicicletas con nombre e historial independiente; registro de fecha, categoría general de mantenimiento, coste y notas; foto de la bicicleta principal e intervalo configurable para revisión general. Las salidas grabadas se asignan a la bicicleta activa al iniciar la actividad; las rutas importadas no incrementan el uso. Los avisos actuales son cadena (1.500 km), líquido tubeless (4 meses), suspensión (50 horas en movimiento) y frenos (15.000 m de descenso), además del intervalo de revisión general. La flota e historiales se guardan localmente y se sincronizan de forma privada por cuenta.
+
+**Ampliaciones pendientes respecto a la visión objetivo:**
 * **Registro de Bicicletas:** Nombre, apodo, disciplina (Rally/XC, Trail, Enduro, Downhill, Gravel, e-MTB), peso y fecha de adquisición.
 * **Telemetría de Componentes:**
   * Transmisión (Cadena, Cassette, Plato).
   * Frenos (Pastillas delanteras/traseras, Discos, Líquido).
   * Suspensión (Horquilla: revisión de 50h y 200h; Amortiguador trasero).
   * Neumáticos (Cubierta delantera/trasera, líquido tubeless).
-* **Asignación automática:** La actividad grabada imputa sus kilómetros y horas a la bicicleta seleccionada.
+* **Asignación detallada pendiente:** Asociar piezas y datos específicos de servicio a cada bicicleta; la asignación actual de uso de las salidas grabadas ya está implementada.
 
 ---
 

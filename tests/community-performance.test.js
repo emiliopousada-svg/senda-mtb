@@ -167,11 +167,12 @@ test('segment podium renders the three fastest marks with medals', () => {
     assert.deepEqual(container.children.map(row => [
         row.children[0].textContent,
         row.children[1].textContent,
-        row.children[2].textContent
+        row.children[2].textContent,
+        row.children[3].textContent
     ]), [
-        ['🥇', 'Ciclista 1', '60s'],
-        ['🥈', 'Ciclista 2', '120s'],
-        ['🥉', 'Ciclista 3', '180s']
+        ['🥇', 'Ciclista 1', '60s', 'No verificado'],
+        ['🥈', 'Ciclista 2', '120s', 'No verificado'],
+        ['🥉', 'Ciclista 3', '180s', 'No verificado']
     ]);
 });
 
@@ -214,6 +215,7 @@ test('segment ranking loads a limited public podium and the signed-in user best 
         'Primer puesto', 'Segundo puesto', 'Tercer puesto'
     ]);
     assert.equal(personal.children.find(element => element.className === 'community-personal-best-time').textContent, '240s');
+    assert.match(personal.children.find(element => element.className === 'community-personal-best-details').textContent, /no verificada/);
 });
 
 test('segment ranking discards a personal response after the account changes', async () => {

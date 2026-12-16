@@ -1,7 +1,7 @@
 # senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.140`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -21,7 +21,7 @@ Para asegurar la máxima robustez en una aplicación orientada a actividades al 
 
 Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`. La suite debe completarse con éxito (`npm test`) antes de cada commit o versión; el número de casos no es un criterio fijo.
 
-La validación de `main` basada en la versión `0.2.139` dejó **1.217 pruebas aprobadas**. También se completaron `npm run build`, `npm run test:browser` y `npm audit --audit-level=high` (0 vulnerabilidades). El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones. La prueba de reconexión entre actividades es automatizada; no sustituye la validación con sensores físicos.
+La validación de la versión `0.2.140` completó **1.225 pruebas aprobadas**, `npm run build` y `npm run test:browser`. El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones. La prueba de reconexión entre actividades es automatizada; no sustituye la validación con sensores físicos.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
@@ -110,7 +110,7 @@ La validación de `main` basada en la versión `0.2.139` dejó **1.217 pruebas a
 | **5** | **Sensores BLE** | Emparejamiento simultáneo de banda cardíaca y sensor de cadencia; comprobar reconexión al iniciar una actividad nueva y tras alternar Bluetooth. La app permite hasta 10 s para completar cada conexión GATT. | Dispositivos BLE reales (Polar/Garmin); la regresión entre actividades también tiene prueba automatizada. |
 | **6** | **Competición** | Creación de grupo, publicación de temporada de 4 semanas, cálculo de ranking y exclusión de actividades duplicadas o con velocidades inverosímiles. | Backend PocketBase de pruebas. |
 | **7** | **Guardian Mode** | Disparo de botón SOS con generación de enlace universal de coordenadas; aviso por superación de tiempo previsto; comprobar que la ubicación en directo se activa solo para la actividad y el grupo elegidos. | Validación funcional con contactos de prueba. |
-| **8** | **Garaje** | Imputación automática de km de salida a bicicleta seleccionada; salto de notificación al alcanzar el límite de uso de cadena (ej. 2000 km). | Pruebas de integración de datos. |
+| **8** | **Garaje** | Imputación automática de km y horas de salidas grabadas a la bicicleta activa al iniciar la actividad; comprobar avisos al acercarse y alcanzar el umbral de cadena de 1.500 km, además de historial, sincronización y aislamiento por bicicleta y cuenta. | Pruebas de integración de datos. |
 | **9** | **Comunidad & Eventos**| Creación de evento de salida; inscripción de participantes; visualización de punto de encuentro en el mapa con navegación. | Interfaz web y Android. |
 | **10** | **QA & Publicación** | Generación de APK Release firmado, análisis de seguridad estático, consumo de batería en grabación continua <8% por hora. | Profiler Android Studio. |
 

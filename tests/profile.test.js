@@ -28,6 +28,65 @@ test('profile accepts the app icon as a safe default avatar', () => {
     assert.equal(context.profileSafeImageSource('javascript:alert(1)'), '');
 });
 
+test('profile garage card always shows the primary bike, its photo and its own ride distance', () => {
+    const elements = new Map();
+    const storage = new Map([
+        ['mtb_pro_garage_photo', 'data:image/jpeg;base64,photo'],
+        ['mtb_pro_garage_account_owner', 'account-a'],
+        ['mtb_pro_garage_legacy_owner', 'legacy-a']
+    ]);
+    const context = vm.createContext({
+        document: {
+            activeElement: null,
+            getElementById(id) {
+                if (!elements.has(id)) elements.set(id, {
+                    textContent: '', hidden: false, value: '',
+                    set src(value) { this.imageSource = value; },
+                    removeAttribute(name) { if (name === 'src') this.imageSource = ''; },
+                    replaceChildren() {}, setAttribute() {}, addEventListener() {}, querySelector() { return null; }
+                });
+                return elements.get(id);
+            }
+        },
+        localStorage: {
+            getItem: key => storage.get(key) || null,
+            setItem: (key, value) => storage.set(key, String(value)),
+            removeItem: key => storage.delete(key)
+        },
+        Cloud: { nickname: 'Rider', loggedIn: () => false },
+        savedRoutes: [{ id: 1 }, { id: 2 }],
+        garageFleet: { bikes: [
+            { id: 'default', bikeName: 'Principal' },
+            { id: 'bike-2', bikeName: 'Secundaria' }
+        ] },
+        garageState: { id: 'bike-2', bikeName: 'Secundaria' },
+        GARAGE_PHOTO_KEY: 'mtb_pro_garage_photo',
+        garageRoutesForBike(routes, bikeId, owner, legacyOwner) {
+            assert.equal(bikeId, 'default');
+            assert.equal(owner, 'account-a');
+            assert.equal(legacyOwner, 'legacy-a');
+            return routes.slice(0, 1);
+        },
+        garageSummary(bike, routes) {
+            assert.equal(bike.id, 'default');
+            assert.equal(routes.length, 1);
+            return { totalKm: 42 };
+        },
+        garageFormatKm: km => `${km}`,
+        statsRangeRides: () => [],
+        statsAggregate: () => ({ distanceKm: 0, ascentSampleCount: 0, ascentM: 0, movingTimeSec: 0, rideCount: 0 }),
+        statsAnalyzeRoute: () => ({})
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'app', 'profile.js'), 'utf8'), context);
+
+    context.profileRender();
+
+    assert.equal(elements.get('profile-bike-name').textContent, 'Principal');
+    assert.equal(elements.get('profile-bike-distance').textContent, '42 km');
+    assert.equal(elements.get('profile-bike-image').imageSource, 'data:image/jpeg;base64,photo');
+    assert.equal(elements.get('profile-bike-image').hidden, false);
+});
+
 test('opening the garage from profile waits for its lazy-loaded tools domain', async () => {
     let openGarageCalls = 0;
     let resolveTools;

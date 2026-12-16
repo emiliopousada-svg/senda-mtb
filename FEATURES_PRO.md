@@ -1,6 +1,6 @@
 # senda-mtb — inventario de funciones y roadmap
 
-**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.139`.
+**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.140`.
 
 Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 
@@ -39,6 +39,7 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 | Sincronización de preferencias | Sincronización privada por cuenta para ajustes de mapa, panel, métricas y entrenamiento; requiere aplicar la migración PocketBase `mtb_user_preferences`. |
 | Clasificaciones de grupos | Ya disponible cuando se configura un backend PocketBase propio y la cuenta tiene acceso. |
 | Menú Comunidad | Implementado con seis pestañas: Ranking, Segmentos, Desafíos, Mi grupo, Logros y Actividad. |
+| Marcas de segmentos | Los tiempos se calculan desde rutas sincronizadas y se etiquetan como no verificados; la coincidencia no certifica el GPS. |
 | Navegación principal | Seis accesos inferiores (Inicio, Rutas, Mapa, Comunidad, Stats y Perfil); el Centro de control reúne Seguridad, Garaje, Calendario, panel de grabación, sensores Bluetooth, mapas sin conexión, cartografía y ajustes varios. |
 | Liga privada de cuatro semanas | Implementada en el cliente, hooks y migraciones: temporadas de cuatro semanas, clasificación, títulos, palmarés y desafíos por grupo. Para funcionar en una instalación debe desplegarse `pb_hooks/group_league.pb.js`, `pb_hooks/groups_utils.js` y la migración de `mtb_group_challenges`, además del resto de requisitos de PocketBase. |
 | Modo nocturno automático | Pendiente de programación horaria; la interfaz actual mantiene el tema oscuro. |

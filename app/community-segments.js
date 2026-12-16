@@ -430,7 +430,7 @@ async function communityLoadHubSegments() {
             ranking.setAttribute('aria-label', `Clasificación de tiempos: ${segment.title || 'Segmento'}`);
             const rankingHeading = document.createElement('h4');
             rankingHeading.className = 'community-hub-segment-ranking-title';
-            rankingHeading.textContent = '🏆 TOP 3 · MEJORES TIEMPOS';
+            rankingHeading.textContent = '🏆 TOP 3 · TIEMPOS NO VERIFICADOS';
             const rankingList = document.createElement('div');
             rankingList.className = 'community-hub-effort-list';
             const rankingLoading = document.createElement('p');

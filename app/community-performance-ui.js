@@ -21,8 +21,8 @@ function communityRenderRanking(records, container, totalItems = records.length,
         const empty = document.createElement('p');
         empty.className = 'community-empty';
         empty.textContent = podium
-            ? 'Aún no hay tiempos publicados. ¡Sé el primero en marcarlo!'
-            : 'Todavía no hay marcas publicadas para este trazado.';
+            ? 'Aún no hay coincidencias de tiempo registradas para este segmento.'
+            : 'Todavía no hay coincidencias registradas para este trazado.';
         container.append(empty);
         return;
     }
@@ -38,10 +38,13 @@ function communityRenderRanking(records, container, totalItems = records.length,
         const name = document.createElement('span');
         name.className = 'community-ranking-name';
         name.textContent = record.alias.trim();
+        const verification = document.createElement('small');
+        verification.className = 'community-ranking-verification';
+        verification.textContent = 'No verificado';
         const time = document.createElement('strong');
         time.className = 'community-ranking-time';
         time.textContent = fmtDur(Number(record.elapsedSeconds));
-        row.append(place, name, time);
+        row.append(place, name, time, verification);
         container.append(row);
     });
     if (!podium && totalItems > valid.length) {
@@ -65,7 +68,7 @@ function communityRenderPersonalBest(record, container) {
         details.textContent = 'Inicia sesión para ver tu marca personal.';
     } else if (record && Number(record.elapsedSeconds) > 0) {
         time.textContent = fmtDur(Number(record.elapsedSeconds));
-        details.textContent = 'Récord histórico en este segmento';
+        details.textContent = 'Mejor coincidencia en tus salidas sincronizadas · no verificada';
     } else {
         details.textContent = 'Aún no tienes una marca en este segmento.';
     }

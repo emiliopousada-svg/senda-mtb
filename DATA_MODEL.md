@@ -1,6 +1,6 @@
 # senda-mtb — Modelo de Datos (DATA_MODEL.md)
 
-**Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139` · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.140` · **Referencia:** Documento Maestro del Proyecto senda-mtb
 
 ---
 
@@ -64,7 +64,7 @@ Las colecciones de PocketBase gestionan usuarios, sincronización y vida social 
 | `community_routes` | Base | Lectura pública; escritura autenticada | Rutas comunitarias con comunidad autónoma, POIs y fotos (con recorte de 150 m en extremos para privacidad). El campo remoto `province` se conserva por compatibilidad. |
 | `community_route_favorites`, `community_route_ratings`, `community_route_comments` | Base | Lectura pública limitada a rutas publicadas; escritura autenticada propia | Favoritos, valoraciones y comentarios. |
 | `community_segments` | Base | Lectura pública; escritura autenticada | Trazados de segmentos competitivos. |
-| `community_route_efforts`, `community_segment_efforts` | Base | Lectura pública limitada a trazados publicados; escritura autenticada propia | Récord histórico por persona y segmento, sin pertenencia a grupo. El cliente compara salidas locales no importadas y solo publica apodo y tiempo; la base de datos impide empeorar un récord existente. |
+| `community_route_efforts`, `community_segment_efforts` | Base | Lectura autenticada de trazados publicados; escrituras solo mediante hooks | Récord por persona y segmento. El servidor recalcula coincidencias desde una ruta grabada sincronizada; los esfuerzos de segmento quedan marcados como no verificados y se muestran así en rankings. El cliente no envía la pista al endpoint.
 | `community_route_import_state` | Base | Sin acceso directo de cliente; uso interno del hook de importación | Firma y ruta de origen utilizadas para reconocer importaciones ya procesadas. |
 
 ---

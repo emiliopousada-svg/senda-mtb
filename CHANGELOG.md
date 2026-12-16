@@ -7,6 +7,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.140] - 2026-12-16
+
+### Corregido
+- Las clasificaciones y mejores tiempos personales de segmentos muestran coincidencias calculadas desde rutas sincronizadas, etiquetadas claramente como no verificadas.
+- El perfil mantiene alineados nombre, foto y kilometraje de la bicicleta principal, aunque el Garaje tenga seleccionada otra bicicleta; se corrigió el texto sobre kilometraje.
+- Los comentarios comunitarios usan el apodo de la cuenta y las acciones comunitarias que lo requieren guían al usuario antes de enviar datos.
+
+### Documentación y backend
+- La migración `1797360001_allow_unverified_segment_effort_reads.js` permite leer tiempos de segmentos solo a cuentas autenticadas y en rutas publicadas; conserva cerrada la escritura directa y no modifica registros.
+- El inventario del Garaje y el plan de pruebas de cadena reflejan el comportamiento actual.
+
+### Validación
+- `npm test`: 1.225 pruebas aprobadas; `npm run build` y `npm run test:browser` completados.
+- La publicación de APK/AAB se ejecuta en GitHub Actions al publicar la etiqueta; la migración de PocketBase requiere despliegue y comprobación en staging antes de distribuir el cliente.
+
 ## [0.2.139] - 2026-12-16
 
 ### Mejorado

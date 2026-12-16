@@ -2305,6 +2305,7 @@ body > nav {
 .community-ranking-place { min-width: 30px; color: #ff8a00; font-weight: 800; }
 .community-ranking-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #dce6f4; font-size: .84rem; }
 .community-ranking-time { color: #ffbd82; font-size: .9rem; font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
+.community-ranking-verification { color: #a7b3c2; font-size: .68rem; }
 .community-effort-entry { display: grid; gap: 8px; margin-top: 9px; }
 .community-effort-entry select { width: 100%; min-height: 40px; padding: 8px; }
 .community-effort-entry .btn { margin: 0; }

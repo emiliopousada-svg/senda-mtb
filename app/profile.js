@@ -274,9 +274,16 @@ function profileRender() {
     profileSetText('profile-total-time', profileFormatDuration(summary.movingTimeSec));
     profileSetText('profile-ride-count', `${summary.rideCount} ${summary.rideCount === 1 ? 'salida' : 'salidas'} registradas`);
 
-    const bikeState = typeof garageState === 'undefined' ? null : garageState;
+    const bikeState = typeof garageFleet !== 'undefined' && garageFleet
+        ? garageFleet.bikes.find(bike => bike.id === 'default') || garageFleet.bikes[0] || null
+        : typeof garageState === 'undefined' ? null : garageState;
+    const bikeRoutes = bikeState && typeof garageRoutesForBike === 'function'
+        ? garageRoutesForBike(routes, bikeState.id,
+            localStorage.getItem('mtb_pro_garage_account_owner'),
+            localStorage.getItem('mtb_pro_garage_legacy_owner'))
+        : routes;
     const bikeSummary = bikeState && typeof garageSummary === 'function'
-        ? garageSummary(bikeState, routes)
+        ? garageSummary(bikeState, bikeRoutes)
         : { totalKm: 0 };
     const bikeName = bikeState && bikeState.bikeName ? bikeState.bikeName : 'Añade tu bicicleta en Garaje';
     const bikePhoto = profileSafeImageSource(
