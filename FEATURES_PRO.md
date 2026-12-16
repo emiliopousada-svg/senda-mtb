@@ -1,6 +1,6 @@
-﻿# senda-mtb — inventario de funciones y roadmap
+# senda-mtb — inventario de funciones y roadmap
 
-**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.136`.
+**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.139`.
 
 Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 
@@ -35,6 +35,7 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 | Perfil deportivo | Totales desde Stats, bicicleta y kilómetros desde Garaje, logros por hitos verificables y parámetros de entrenamiento. La localidad es local; las rutas compartidas se consultan con sesión y conexión. |
 | POI regionales offline | Implementado en el cliente mediante el proxy Overpass de PocketBase; la disponibilidad real depende de que el servicio Overpass privado esté healthy y responda. |
 | Panel de sensores Bluetooth | Ya disponible; necesita un sensor BLE compatible y permisos del dispositivo. |
+| Reconexión entre actividades | Implementada: vuelve a intentar conectar los sensores registrados al iniciar una nueva actividad y permite hasta 10 segundos para completar la conexión GATT. La validación en sensores físicos sigue pendiente. |
 | Sincronización de preferencias | Sincronización privada por cuenta para ajustes de mapa, panel, métricas y entrenamiento; requiere aplicar la migración PocketBase `mtb_user_preferences`. |
 | Clasificaciones de grupos | Ya disponible cuando se configura un backend PocketBase propio y la cuenta tiene acceso. |
 | Menú Comunidad | Implementado con seis pestañas: Ranking, Segmentos, Desafíos, Mi grupo, Logros y Actividad. |

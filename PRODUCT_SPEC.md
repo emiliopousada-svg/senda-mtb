@@ -1,8 +1,8 @@
-﻿# senda-mtb — Especificación de Producto (PRODUCT_SPEC.md)
+# senda-mtb — Especificación de Producto (PRODUCT_SPEC.md)
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.136`
+**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---
@@ -32,7 +32,7 @@ La interfaz está optimizada para lectura en exteriores con alta luminosidad y m
 * **Componentes UI:**
   * Tarjetas táctiles con esquinas redondeadas de 14 a 18 px.
   * Botones con objetivo táctil mínimo de 48x48 dp.
-  * Controles de grabación sobredimensionados para evitar pulsaciones erróneas.
+  * Controles de grabación sobredimensionados para evitar pulsaciones erróneas; las cuatro acciones del panel inferior se organizan en una cuadrícula centrada de dos filas por dos columnas.
   * Indicadores de estado visuales e inequívocos para GPS (precisión en metros), sensores BLE y sincronización.
 
 ---

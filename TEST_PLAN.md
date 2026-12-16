@@ -1,7 +1,7 @@
-﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
+# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -21,7 +21,7 @@ Para asegurar la máxima robustez en una aplicación orientada a actividades al 
 
 Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`. La suite debe completarse con éxito (`npm test`) antes de cada commit o versión; el número de casos no es un criterio fijo.
 
-La validación registrada para la versión `0.2.136` dejó **1.189 pruebas aprobadas**. También se completaron `npm run build`, `npm run test:browser` y `npm audit --audit-level=high` sin vulnerabilidades de nivel alto. El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones.
+La validación de `main` basada en la versión `0.2.139` dejó **1.217 pruebas aprobadas**. También se completaron `npm run build`, `npm run test:browser` y `npm audit --audit-level=high` (0 vulnerabilidades). El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones. La prueba de reconexión entre actividades es automatizada; no sustituye la validación con sensores físicos.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
@@ -66,6 +66,7 @@ La validación registrada para la versión `0.2.136` dejó **1.189 pruebas aprob
 ### 2.3. Resiliencia de Persistencia Local (`tests/storage-upgrade.test.js`)
 * Cierre ordenado de conexiones IndexedDB activas (`onversionchange`) cuando otra pestaña o worker solicita una subida de versión de esquema.
 * Detección y aviso cuando una pestaña antigua bloquea la migración (`onblocked`).
+* Limpieza de claves legacy de avatar y ubicación pendiente sin servidor; conservación de claves con identidad completa.
 
 ### 2.4. Service Worker y Caché Offline (`tests/service-worker.test.js`)
 * Validación de intercepción segura de rutas del App Shell (`index.html`, estilos, scripts locales).
@@ -93,6 +94,10 @@ La validación registrada para la versión `0.2.136` dejó **1.189 pruebas aprob
 * Solo se transmite a un grupo; seleccionar otro también actualiza el grupo activo de la aplicación.
 * No se transmite si cambió el grupo activo respecto al seleccionado al iniciar.
 
+### 2.9. Sensores Bluetooth (`tests/sensors.test.js`)
+* Reconexión de un sensor registrado al iniciar una actividad después de desconectarlo al finalizar la anterior.
+* La conexión de reintento conserva el ID registrado y usa el timeout GATT nativo de 10 segundos.
+
 ## 3. Matriz de Pruebas por Fase del Roadmap
 
 | Fase | Área | Prueba / Criterio de Aceptación | Método |
@@ -102,7 +107,7 @@ La validación registrada para la versión `0.2.136` dejó **1.189 pruebas aprob
 | **2** | **GPS & Grabación** | Salida en bicicleta de varias horas con pantalla apagada en Android: comprobar continuidad, interrupción y reanudación manual, tiempos reconstruidos y resumen de huecos; repetir con pérdida de señal y ahorro de batería. | Prueba de campo real en Pixel y un dispositivo Samsung o Xiaomi. |
 | **3** | **Mapas & Offline** | Carga de mapa sin conexión a internet en zona previamente descargada (IGN); bloqueo de descargas masivas sobre OSM estándar. | Prueba en modo avión. |
 | **4** | **Rutas & Seguimiento** | Importación de fichero GPX externo de >100 km; perfil altimétrico según distancia, visualmente continuo ante altitudes ausentes sin cruzar cortes GPS; aviso acústico y visual de desvío al separarse >60 m. | Emulador GPS / Ruta simulada. |
-| **5** | **Sensores BLE** | Emparejamiento simultáneo de banda cardíaca y sensor de cadencia; reconexión automática tras apagar y encender el Bluetooth del móvil en menos de 10 s. | Dispositivos BLE reales (Polar/Garmin). |
+| **5** | **Sensores BLE** | Emparejamiento simultáneo de banda cardíaca y sensor de cadencia; comprobar reconexión al iniciar una actividad nueva y tras alternar Bluetooth. La app permite hasta 10 s para completar cada conexión GATT. | Dispositivos BLE reales (Polar/Garmin); la regresión entre actividades también tiene prueba automatizada. |
 | **6** | **Competición** | Creación de grupo, publicación de temporada de 4 semanas, cálculo de ranking y exclusión de actividades duplicadas o con velocidades inverosímiles. | Backend PocketBase de pruebas. |
 | **7** | **Guardian Mode** | Disparo de botón SOS con generación de enlace universal de coordenadas; aviso por superación de tiempo previsto; comprobar que la ubicación en directo se activa solo para la actividad y el grupo elegidos. | Validación funcional con contactos de prueba. |
 | **8** | **Garaje** | Imputación automática de km de salida a bicicleta seleccionada; salto de notificación al alcanzar el límite de uso de cadena (ej. 2000 km). | Pruebas de integración de datos. |

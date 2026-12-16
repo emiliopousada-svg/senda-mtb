@@ -1,6 +1,6 @@
-﻿# senda-mtb — Modelo de Datos (DATA_MODEL.md)
+# senda-mtb — Modelo de Datos (DATA_MODEL.md)
 
-**Versión:** 1.1 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.138` · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139` · **Referencia:** Documento Maestro del Proyecto senda-mtb
 
 ---
 
@@ -22,7 +22,7 @@ Versión actual de esquema: **3**. La base `mtb_camboya_pro_db` crea estos cuatr
 Usa `id` como clave primaria y contiene registros de ruta. Las salidas grabadas se representan como rutas con `kind: 'recorded'`; las rutas importadas usan `kind: 'imported'`. El registro habitual incluye `name`, `startedAt`, `movingTimeSec`, `distanceKm`, `elevationGain` y `points`. Los puntos se almacenan como arrays con coordenadas y, cuando existen, altitud, tiempo, frecuencia cardíaca, velocidad, cadencia y potencia. La altitud puede faltar si el dispositivo no la proporciona o su lectura no es fiable; en ese caso el punto conserva `null`, no una elevación estimada. Los perfiles suavizan las lecturas GPS con una mediana de cinco muestras y usan distancia acumulada en el eje horizontal. Para dibujar, el gráfico de detalle une visualmente las muestras válidas dentro del mismo tramo GPS; ese enlace no añade ni persiste altitudes. El resumen de desnivel puede usar la corrección MDT05, que se muestra separada de la curva GPS. `trashedAt` identifica una ruta en la papelera; `remoteDeletionPending` evita que una ruta cuya revisión se pospuso vuelva a subirse automáticamente. Los campos varían según el tipo y el origen de la ruta; no hay un esquema TypeScript rígido en IndexedDB.
 
 ### 2.2. ObjectStore: `kv`
-Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para conservar el borrador de grabación y sus bloques de puntos (`draft` y `draft:points:<índice>`), cachés locales, marcadores de sincronización pendientes como `pendingDeletes` y `pendingGroupRankingDeletes`, y el outbox lógico (`syncOutbox`). En grabaciones outdoor Android, el borrador conserva también el identificador de sesión GPS nativa y el último número de secuencia confirmado (`nativeGpsSessionId` y `nativeGpsLastSequence`); los bloques de puntos append-only permiten persistir el checkpoint antes de confirmar eventos en la cola SQLite. El outbox registra señales de trabajo por tipo/clave, no el contenido autoritativo de cada entidad.
+Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para conservar el borrador de grabación y sus bloques de puntos (`draft` y `draft:points:<índice>`), cachés locales, marcadores de sincronización pendientes como `pendingDeletes` y `pendingGroupRankingDeletes`, y el outbox lógico (`syncOutbox`). La ubicación pendiente del grupo se guarda bajo `pendingLiveLocation:<encodeURIComponent(JSON.stringify([servidor, UID]))>`; la clave global `pendingLiveLocation` es un formato heredado y se elimina al abrir la base. En grabaciones outdoor Android, el borrador conserva también el identificador de sesión GPS nativa y el último número de secuencia confirmado (`nativeGpsSessionId` y `nativeGpsLastSequence`); los bloques de puntos append-only permiten persistir el checkpoint antes de confirmar eventos en la cola SQLite. El outbox registra señales de trabajo por tipo/clave, no el contenido autoritativo de cada entidad.
 
 ### 2.3. ObjectStore: `routePhotos`
 Usa `routeId` como clave primaria. Guarda los blobs de fotos de los POI asociados a una ruta como elementos `{ index, photo }`; los metadatos de los POI permanecen en el registro de `routes`. La migración de la versión 1 a la 2 mueve los blobs existentes desde los registros de ruta a este store. Las fotos se eliminan junto a la ruta cuando se purga la papelera al cumplir 30 días o cuando el usuario la elimina definitivamente.
@@ -30,13 +30,14 @@ Usa `routeId` como clave primaria. Guarda los blobs de fotos de los POI asociado
 `activities`, `map_pois`, `bikes`, `components`, `emergency_contacts` y `sync_queue` **no son object stores** de esta base. Las actividades grabadas están representadas en `routes`; los POI personales se gestionan mediante PocketBase; el garaje se serializa bajo claves `garage:fleet:*` de `kv`, sin object store propio. `syncOutbox` es una clave de `kv`, no un object store.
 
 ## 2.4. ObjectStore: `avatars`
-Almacena cachés locales y avatares pendientes de subir, con claves compuestas por servidor y UID para que cuentas coincidentes en servidores distintos no compartan ni borren sus datos.
+Almacena cachés locales y avatares pendientes de subir, con claves compuestas por servidor y UID para que cuentas coincidentes en servidores distintos no compartan ni borren sus datos. En el arranque, la limpieza de compatibilidad elimina las claves anteriores sin servidor (`avatar-cache:<UID>` y `avatar-pending:<UID>`); conserva las claves compuestas actuales. La misma limpieza borra de `localStorage` las cachés, referencias remotas y copias pendientes de avatar sin identidad servidor/UID, además de la antigua ubicación pendiente global en `kv`. No cambia la versión del esquema de IndexedDB.
 
 ## 2.5. Otros datos locales
 
 `localStorage` conserva preferencias y algunos datos de funcionalidad, por ejemplo:
 * Garaje: `mtb_pro_garage` y `mtb_pro_garage_fleet_v1` son claves legacy de migración; la flota activa, hasta dos copias recientes por cuenta y los baselines de sync pasan a `kv` al abrir IndexedDB. Se conserva la clave ligera de propietario en `localStorage`. Las fotos y operaciones de foto pendientes permanecen allí, limitadas por tamaño y cantidad. Las copias de resolución de conflictos se limitan a una.
 * Contactos de seguridad y estado de sincronización: `mtb_pro_safety_contacts` y `mtb_pro_safety_contacts_unsynced`. Las ediciones y eliminaciones sin sesión de contactos de una cuenta conocida se guardan en una instantánea identificada por servidor y UID para sincronizarlas únicamente al volver a esa cuenta.
+* Cachés y pendientes de avatar tienen claves con identidad completa servidor/UID; al abrir IndexedDB se limpian sus claves legacy sin esa identidad.
 * Preferencias de navegación y seguimiento, además de marcas temporales y cursores de sincronización.
 * El adaptador temporal `app/state.js` expone el store ESM de `src/app-state.mjs` a los scripts legacy. El cockpit consume actualizaciones de ese store en lugar de observar mutaciones del DOM; otros consumidores de estado global siguen pendientes de migración.
 

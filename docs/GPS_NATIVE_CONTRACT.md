@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado:** integración operativa en Android outdoor en la versión 0.2.136. La suite de la versión registra 1.189 pruebas aprobadas; siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
+**Estado:** integración operativa en Android outdoor en la versión `0.2.139`. La validación actual de `main` registra 1.217 pruebas aprobadas; siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
 
 ## 1. Objetivo y límites
 
@@ -161,8 +161,8 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 
 ## 8. Estrategia de validación
 
-**Validación automatizada registrada para `0.2.136`:**
-- `npm test`: 1.189 pruebas aprobadas.
+**Validación automatizada registrada para `main` (versión `0.2.139`):**
+- `npm test`: 1.217 pruebas aprobadas.
 - `npm run build` y `npm run test:browser`: completados correctamente.
 - `npm audit --audit-level=high`: completado sin vulnerabilidades de nivel alto.
 - Estas comprobaciones no certifican continuidad bajo Doze, ahorro de batería ni las políticas específicas de cada fabricante.
@@ -187,9 +187,9 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 
 **Resultado actual:** GPS nativo integrado para Android outdoor, con cola SQLite, puente secuencial y checkpoint en el borrador. La lógica deportiva permanece en JavaScript y el proveedor legado sigue presente para web/PWA.
 
-## 11. Integración de GPS nativo y robustez de grabación — estado en `0.2.136`
+## 11. Integración de GPS nativo y robustez de grabación — estado en `0.2.139`
 
-La versión `0.2.136` en `main` conserva la integración entre `SendaLocation` y la grabación habitual, con recuperación de borradores y reconstrucción del tiempo de actividad:
+La versión `0.2.139` en `main` conserva la integración entre `SendaLocation` y la grabación habitual, con recuperación de borradores y reconstrucción del tiempo de actividad:
 
 - En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA y los estados Android que no pertenecen a la grabación outdoor.
 - El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.

@@ -1,7 +1,7 @@
-﻿# senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
+# senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Arquitectura del sistema senda-mtb
 
 ---
@@ -89,6 +89,8 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
   * `routes`: Rutas guardadas, incluidas las grabaciones locales.
   * `kv`: Valores auxiliares de la app.
   * `routePhotos`: Fotografías asociadas a rutas, almacenadas como blobs.
+  * `avatars`: Cachés y avatares pendientes, aislados por servidor y UID.
+  * Al abrir la base, `storage.js` elimina claves antiguas de avatar sin identidad completa y la ubicación pendiente global heredada.
   * `activities`, `map_pois` y `sync_queue` no son object stores de esta base IndexedDB.
 * **LocalStorage:** Usa el prefijo `mtb_pro_*` para preferencias y datos auxiliares de sincronización. No todo el acceso pasa por un repositorio: varios módulos lo leen o escriben directamente.
 * **Sesión web:** El token bearer, la identidad, los metadatos de perfil/grupo y el servidor asociado se guardan en `sessionStorage` por pestaña y se eliminan al cerrar la sesión de la pestaña; al actualizar desde versiones anteriores, migran desde `localStorage`. Las solicitudes autenticadas se rechazan si intentan usar el token con otro servidor.

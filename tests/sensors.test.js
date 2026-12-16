@@ -148,6 +148,7 @@ test('a failed start-up connection is retried only after an activity starts', as
     ctx.context.sensorsReconnectNow();
     await ctx.runTimers();
     assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.connects[1][1], 'HR:01');
     assert.equal(ctx.connectTimeouts.at(-1), 10000);
     assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
 });

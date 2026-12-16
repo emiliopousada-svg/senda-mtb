@@ -7,12 +7,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.139] - 2026-12-16
+
 ### Mejorado
 - Los controles del panel inferior de navegación se distribuyen en dos filas de dos botones, centrados y con mayor área táctil.
+- Los sensores Bluetooth registrados se reconectan al iniciar una nueva actividad y los reintentos respetan el timeout GATT nativo.
 
 ### Corregido
 - Al iniciar, se eliminan claves locales heredadas de avatares y ubicaciones pendientes que no identifican el servidor.
-- Las reconexiones automáticas de sensores Bluetooth esperan el timeout nativo completo y vuelven a conectar sensores registrados al iniciar otra actividad.
+- Las reconexiones automáticas de sensores Bluetooth esperan el timeout nativo completo.
+
+### Validación
+- `npm test`: 1.217 pruebas aprobadas.
+- `npm run build`: completado correctamente.
+- `npm run test:browser`: completado correctamente.
+- `npm audit --audit-level=high`: completado; 0 vulnerabilidades.
 
 ## [0.2.138] - 2026-12-16
 

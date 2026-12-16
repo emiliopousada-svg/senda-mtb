@@ -1,8 +1,8 @@
-﻿# senda-mtb — Proveedores de Mapas y Política Offline (MAP_PROVIDERS.md)
+# senda-mtb — Proveedores de Mapas y Política Offline (MAP_PROVIDERS.md)
 
 **Versión del documento:** 1.0  
 **Fecha de revisión de fuentes:** 25 de noviembre de 2026  
-**Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.137`
+**Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
 ---

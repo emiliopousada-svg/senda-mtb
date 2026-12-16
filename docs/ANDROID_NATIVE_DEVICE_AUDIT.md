@@ -2,7 +2,7 @@
 
 **Fecha de revisión:** 16 de diciembre de 2026  
 **Rama de referencia:** `main`  
-**Versión de la aplicación:** `0.2.136`  
+**Versión de la aplicación:** `0.2.139`
 **Estado:** GPS nativo Android integrado; quedan validaciones físicas prolongadas y por fabricante.
 
 ## 1. Alcance
@@ -43,9 +43,10 @@ El reinicio de un servicio de ubicación desde segundo plano está sujeto a las 
 
 ## 3. Bluetooth LE
 
-- Dependencia de transporte: `@capacitor-community/bluetooth-le` (versión resuelta en el lockfile: 8.3.0).
+- Dependencia de transporte: `@capacitor-community/bluetooth-le` (versión resuelta en el lockfile: 8.4.0).
 - `src/ble.js` adapta el plugin Capacitor y expone la interfaz usada por la aplicación.
 - `app/sensors.js` gestiona selección de dispositivos, sesiones, estados, caducidad de lecturas y reconexión.
+- Al terminar una actividad, los sensores registrados pueden desconectarse para ahorrar recursos y se reconectan al iniciar la siguiente; los intentos disponen del timeout GATT nativo de 10 segundos.
 - Perfiles contemplados: Heart Rate, Cycling Speed and Cadence y Cycling Power.
 - La interpretación de muestras y las métricas deportivas permanecen en JavaScript.
 - No hay que crear una segunda conexión GATT paralela al plugin actual.
@@ -68,14 +69,14 @@ La inspección de manifiesto debe repetirse sobre la variante release cuando cam
 
 ## 5. Validación registrada
 
-Para la versión `0.2.136`:
+Validación automatizada de `main` basada en la versión `0.2.139`:
 
 | Comprobación | Resultado registrado |
 |---|---|
-| `npm test` | 1.189 pruebas aprobadas. |
+| `npm test` | 1.217 pruebas aprobadas. |
 | `npm run build` | Completado correctamente. |
 | `npm run test:browser` | Completado correctamente. |
-| `npm audit --audit-level=high` | Sin vulnerabilidades de nivel alto. |
+| `npm audit --audit-level=high` | 0 vulnerabilidades. |
 
 Estas comprobaciones automatizadas no certifican el comportamiento físico del GPS o BLE durante varias horas, Doze ni las restricciones particulares de cada fabricante.
 
