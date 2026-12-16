@@ -17,6 +17,7 @@ function syncOutboxSecureRandomId() {
 const syncOutboxInstanceId = syncOutboxSecureRandomId();
 let syncOutboxOperationSequence = 0;
 let syncOutboxKnownEntries = new Map();
+let syncOutboxAutoFlushTimer = null;
 
 function syncOutboxEntryId(entry) {
     if (!entry || typeof entry.type !== 'string') return '';
@@ -367,7 +368,25 @@ const appSyncOutbox = MTBSyncOutbox.createSyncOutbox({
     }
 });
 
-function syncOutboxEnqueue(item) { return appSyncOutbox.enqueue(item); }
+function syncOutboxScheduleAutomaticFlush() {
+    if (syncOutboxAutoFlushTimer !== null || typeof setTimeout !== 'function'
+        || typeof navigator === 'undefined' || !navigator.onLine
+        || typeof Cloud === 'undefined' || typeof Cloud.loggedIn !== 'function'
+        || !Cloud.loggedIn()) return;
+    syncOutboxAutoFlushTimer = setTimeout(() => {
+        syncOutboxAutoFlushTimer = null;
+        if (!navigator.onLine || !Cloud.loggedIn()) return;
+        void syncOutboxFlush({ manual: false }).catch(error => {
+            console.warn('No se pudo completar la sincronización automática; se reintentará:', error);
+        });
+    }, 0);
+}
+
+function syncOutboxEnqueue(item) {
+    const entry = appSyncOutbox.enqueue(item);
+    syncOutboxScheduleAutomaticFlush();
+    return entry;
+}
 function syncOutboxRemove(type, key) { return appSyncOutbox.remove(type, key); }
 function syncOutboxFlush(context) { return appSyncOutbox.flush(context); }
 function syncOutboxRegisterHandler(type, handler) {

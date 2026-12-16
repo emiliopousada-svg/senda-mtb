@@ -1400,6 +1400,25 @@ async function syncWhenOnline() {
     syncSharedPois();
 }
 
+const CLOUD_AUTO_SYNC_INTERVAL_MS = 2 * 60 * 1000;
+let automaticCloudSyncInFlight = false;
+
+function runAutomaticCloudSync() {
+    if (automaticCloudSyncInFlight) return;
+    automaticCloudSyncInFlight = true;
+    void syncWhenOnline()
+        .catch(error => console.warn('No se pudo completar la sincronización automática:', error))
+        .finally(() => { automaticCloudSyncInFlight = false; });
+}
+
+function startAutomaticCloudSync() {
+    window.setInterval(() => {
+        if (document.visibilityState === 'visible' && navigator.onLine && Cloud.loggedIn()) {
+            runAutomaticCloudSync();
+        }
+    }, CLOUD_AUTO_SYNC_INTERVAL_MS);
+}
+
 function enqueueRestoredSessionSync(record) {
     if (!record || !record.id
         || typeof syncOutboxFlush !== 'function'
@@ -1478,10 +1497,11 @@ function initAccount() {
     });
     $('acc-delete-form').addEventListener('submit', deleteCloudAccount);
     $('acc-delete-cancel').addEventListener('click', () => toggleAccountDeleteForm(false));
-    window.addEventListener('online', syncWhenOnline);
+    window.addEventListener('online', runAutomaticCloudSync);
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) syncWhenOnline();
+        if (document.visibilityState === 'visible' && navigator.onLine) runAutomaticCloudSync();
     });
+    startAutomaticCloudSync();
     renderAccount();
     dashboardStartServerStatusUpdates();
     Cloud.restoreSession().then(record => {

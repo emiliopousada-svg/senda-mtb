@@ -45,6 +45,41 @@ test('sync outbox coalesces by type and key and flushes in priority order', asyn
     assert.equal(states.at(-1).pendingCount, 0);
 });
 
+test('enqueuing while online and authenticated schedules an automatic flush', async () => {
+    const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
+    const scheduled = [];
+    const calls = [];
+    const kv = new Map();
+    const context = createVmContext({
+        MTBSyncOutbox: { createSyncOutbox },
+        DB: {
+            async kvGet(key) { return kv.get(key); },
+            async kvUpdate(key, update) {
+                const next = update(kv.get(key));
+                kv.set(key, next);
+                return next;
+            }
+        },
+        Cloud: { loggedIn: () => true },
+        navigator: { onLine: true },
+        setTimeout(callback) { scheduled.push(callback); return scheduled.length; },
+        syncOutboxFlush: async options => calls.push(options),
+        console
+    });
+    vm.runInContext(
+        fs.readFileSync(path.join(__dirname, '..', 'app', 'sync-outbox.js'), 'utf8'),
+        context
+    );
+    context.syncOutboxFlush = async options => calls.push(options);
+
+    context.syncOutboxEnqueue({ type: 'routes', key: 'local-change', priority: 30 });
+    assert.equal(scheduled.length, 1);
+    await scheduled[0]();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].manual, false);
+});
+
 test('concurrent forced flushes serialize handlers and process newly queued work', async () => {
     const { createSyncOutbox } = await import('../src/sync-outbox.mjs');
     let activeHandlers = 0;

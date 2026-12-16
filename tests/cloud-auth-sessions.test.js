@@ -2584,6 +2584,35 @@ test('restoring a session on reconnect precedes authenticated syncs', async () =
     assert.deepEqual(events, ['restore', 'profile', 'account', 'group', 'preferences', 'routes', 'pois']);
 });
 
+test('automatic account sync polls while visible, online, and authenticated', async () => {
+    const { context } = cloudContext();
+    let intervalCallback;
+    const calls = [];
+    context.window = {
+        setInterval(callback, delay) {
+            intervalCallback = callback;
+            assert.equal(delay, 2 * 60 * 1000);
+        }
+    };
+    context.document = { visibilityState: 'visible' };
+    context.Cloud.loggedIn = () => true;
+    context.syncWhenOnline = async () => { calls.push('sync'); };
+    vm.runInContext(
+        sourceBetween('const CLOUD_AUTO_SYNC_INTERVAL_MS', '\nfunction enqueueRestoredSessionSync(record)'),
+        context
+    );
+
+    context.startAutomaticCloudSync();
+    intervalCallback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['sync']);
+
+    context.document.visibilityState = 'hidden';
+    intervalCallback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['sync']);
+});
+
 test('cold-start session restoration queues every sync domain including shared POIs', () => {
     const { context } = cloudContext();
     const queued = [];
