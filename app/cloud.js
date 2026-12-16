@@ -1236,7 +1236,7 @@ async function deleteCloudAccount(event) {
     }
     const confirmed = await modal({
         title: 'Eliminar cuenta',
-        message: '¿Eliminar permanentemente la cuenta y los datos vinculados a ella, también los guardados localmente? Se conservarán únicamente las rutas marcadas como datos exclusivos de este dispositivo.',
+        message: '¿Eliminar permanentemente la cuenta y los datos vinculados a ella, también los guardados localmente? Se conservarán las rutas exclusivas del dispositivo y las que no tengan una vinculación de cuenta identificable.',
         ok: 'Eliminar cuenta',
         cancel: 'Cancelar'
     });
@@ -1297,7 +1297,7 @@ async function deleteCloudAccount(event) {
         if (cleanupErrors.length) {
             toast('La cuenta se eliminó, pero hubo un problema al limpiar datos locales: ' + cleanupErrors.map(error => error.message).join('; '), 7000);
         } else {
-            toast('Cuenta eliminada. Se han limpiado los datos vinculados a ella y se conservan las rutas exclusivas del dispositivo.');
+            toast('Cuenta eliminada. Se han limpiado los datos vinculados a ella; se conservan las rutas exclusivas y las que no tienen propietario de cuenta identificable.');
         }
     } catch (error) {
         if (isCurrent()) {
