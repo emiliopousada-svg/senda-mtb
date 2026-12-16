@@ -336,7 +336,14 @@ function createNativeGpsBridge(dependencies = {}) {
                 serviceActive = false;
                 servicePaused = true;
                 clearPoll();
-                notifyInterruption(status.lastError ? 'service-error' : 'service-stopped', status);
+                const permissionRevoked = status.lastError
+                    && /permiso.*ubicaci[oó]n/i.test(String(status.lastError));
+                const locationDisabled = status.lastError
+                    && /ubicaci[oó]n.*desactivad/i.test(String(status.lastError));
+                notifyInterruption(permissionRevoked
+                    ? 'permission-revoked'
+                    : locationDisabled ? 'location-disabled'
+                    : status.lastError ? 'service-error' : 'service-stopped', status);
                 return;
             }
             if (!canStartService()) return;

@@ -598,12 +598,51 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
     assert.equal(context.gpsAppExitPrepared, true);
 });
 
-function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks = [], sensorSampleChunks = []) {
+function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks = [], sensorSampleChunks = [], nativeGps = null) {
     const calls = [];
-    const context = vm.createContext({
-        nativeGpsRecordingSessionAvailable: () => false,
+    let context;
+    context = vm.createContext({
+        nativeGpsRecordingSessionAvailable: () => Boolean(nativeGps),
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         recordingLegacyIndoorDraftPreserved: false,
+        recordingNativeGpsSessionId: null,
+        recordingNativeGpsLastSequence: 0,
+        recordingNativeGpsPendingSequence: null,
+        recordingPois: [],
+        recordingSensorSamples: [],
+        points: [],
+        isRecording: false,
+        isPaused: false,
+        autoPaused: false,
+        followedRoute: null,
+        map: null,
+        recordingTimeTracker: null,
+        resetRecordingState() {},
+        routePoiCoordinatesValid: () => true,
+        showRoutePoisOnMap() {},
+        activityTypeFromName: () => null,
+        elev: { reset() {}, add() {}, gain: 0 },
+        $: () => ({ textContent: '' }),
+        fmtClock: () => '00:00',
+        totalSec: () => 0,
+        createRecordingTimeTracker: () => ({ pause() {}, snapshot: () => ({}) }),
+        recordedMovingSec: () => 0,
+        resetCadenceDisplay() {},
+        setBtnState() {},
+        startTimers() {},
+        pauseTimers() {},
+        toast(message) { calls.push(['toast', message]); },
+        clearNavigationNativeGpsSession() { calls.push(['clearNavigationSession']); },
+        restoreDraft(value) {
+            calls.push(['restoreNativeDraft', value.nativeGpsSessionId]);
+            context.recordingNativeGpsSessionId = value.nativeGpsSessionId;
+            context.recordingNativeGpsLastSequence = value.nativeGpsLastSequence;
+            context.points = value.points;
+            context.startedAt = value.startedAt;
+            context.isRecording = true;
+            context.isPaused = true;
+        },
+        async saveDraft() { calls.push(['saveDraft']); return true; },
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         recordingAccountOwnerIdentity: '',
@@ -619,11 +658,12 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
             async kvGetDraftSensorSampleChunks() { return sensorSampleChunks; }
         },
         async clearDraft() { calls.push(['delete', 'draft']); },
-        async modal() {
+        async modal(options) {
             calls.push(['modal']);
             return modalResult;
         }
     });
+    if (nativeGps) context.window = { MtbNativeGps: nativeGps };
     const start = recordingSource.indexOf('function isLegacyIndoorDraft(d) {');
     const end = recordingSource.indexOf('\nif (typeof document', start);
     assert.notEqual(start, -1);
@@ -1152,6 +1192,67 @@ test('a draft with corrupt distance is discarded before prompting or restoring',
     await assert.doesNotReject(context.maybeRestoreDraft());
 
     assert.deepEqual(calls, [['get', 'draft'], ['delete', 'draft']]);
+});
+
+test('an orphaned native GPS queue is offered for explicit recovery and preserved on cancellation', async () => {
+    const nativeGps = {
+        isAvailable: () => true,
+        async getStatus() { return { sessionId: 'orphan-ride', pendingCount: 2 }; },
+        async discardSession() { assert.fail('queued fixes must not be discarded implicitly'); },
+        async pauseSession() { assert.fail('cancelling recovery must not change the native session'); }
+    };
+    const { context, calls } = draftRestoreContext(null, [], false, [], [], nativeGps);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls.map(call => call[0]), ['get', 'modal', 'toast']);
+    assert.match(calls[2][1], /se conserva en Android/);
+});
+
+test('an orphaned native GPS queue is deleted only after explicit discard confirmation', async () => {
+    const calls = [];
+    const nativeGps = {
+        isAvailable: () => true,
+        async getStatus() { return { sessionId: 'orphan-ride', pendingCount: 2 }; },
+        async discardSession(id) { calls.push(['discard', id]); }
+    };
+    const { context } = draftRestoreContext(null, [], 'extra', [], [], nativeGps);
+    context.clearNavigationNativeGpsSession = () => calls.push(['clearNavigationSession']);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['discard', 'orphan-ride'], ['clearNavigationSession']]);
+});
+
+test('explicit orphan recovery creates a paused draft before draining native GPS fixes', async () => {
+    const calls = [];
+    const nativeGps = {
+        isAvailable: () => true,
+        async getStatus() { calls.push(['status']); return { sessionId: 'orphan-ride', pendingCount: 2 }; },
+        async pauseSession(id) { calls.push(['pause', id]); },
+        async flush(options) {
+            calls.push(['flush', options]);
+            assert.equal(options.recordWhilePaused, true);
+        },
+        async discardSession() { assert.fail('recovered fixes must not be discarded'); }
+    };
+    const { context } = draftRestoreContext(null, [], true, [], [], nativeGps);
+    context.saveDraft = async () => {
+        calls.push(['saveDraft', context.isRecording, context.isPaused, context.recordingNativeGpsSessionId]);
+        return true;
+    };
+    context.toast = message => calls.push(['toast', message]);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 4))), [
+        ['status'],
+        ['pause', 'orphan-ride'],
+        ['saveDraft', true, true, 'orphan-ride'],
+        ['flush', { sessionId: 'orphan-ride', recordWhilePaused: true }]
+    ]);
+    assert.equal(context.isRecording, true);
+    assert.equal(context.isPaused, true);
 });
 
 test('a GPS draft with pause separators remains recoverable', async () => {
