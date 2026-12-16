@@ -1407,6 +1407,55 @@ function garagePhotoRemoteKey(identity) {
     return `${GARAGE_PHOTO_REMOTE_PREFIX}${encodeURIComponent(identity)}`;
 }
 
+async function clearDeletedAccountGarageData(server, uid) {
+    if (!server || !uid) throw new Error('account-delete-identity-required');
+    const identity = garageSyncIdentity(uid, server);
+    const encoded = encodeURIComponent(identity);
+    await garageStorageWriteQueue;
+    if (garageStorageReady && typeof DB !== 'undefined' && DB.db) {
+        await DB.kvDel(garageDbAccountCacheKey(identity));
+        await DB.kvDel(garageDbSyncKey(identity));
+        const owners = await DB.kvGet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
+        if (Array.isArray(owners)) {
+            const next = owners.filter(owner => owner !== identity);
+            if (next.length) await DB.kvSet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY, next);
+            else await DB.kvDel(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
+        }
+        const backup = await DB.kvGet(GARAGE_DB_CONFLICT_BACKUP_KEY);
+        if (backup && backup.identity === identity) await DB.kvDel(GARAGE_DB_CONFLICT_BACKUP_KEY);
+    }
+    [
+        GARAGE_ACCOUNT_CACHE_PREFIX + encoded,
+        garageSyncMetaKey(identity),
+        GARAGE_PHOTO_PENDING_PREFIX + encoded,
+        GARAGE_PHOTO_REMOTE_PREFIX + encoded
+    ].forEach(key => localStorage.removeItem(key));
+    garageLocalStorageKeys(GARAGE_CONFLICT_BACKUP_PREFIX).forEach(key => {
+        if (key.endsWith('_' + encoded)) localStorage.removeItem(key);
+    });
+    if (localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) === identity) {
+        localStorage.removeItem(GARAGE_ACCOUNT_OWNER_KEY);
+        localStorage.removeItem(GARAGE_FLEET_STORAGE_KEY);
+        localStorage.removeItem(GARAGE_STORAGE_KEY);
+        if (garageStorageReady) {
+            await DB.kvDel(GARAGE_DB_PRIMARY_KEY);
+            garagePrimaryFleetSnapshot = '';
+        }
+        garageFleetOwner = '';
+        garageFleet = garageNormalizeFleet({});
+        garageState = garageFleet.bikes[0];
+    }
+    if (localStorage.getItem(GARAGE_PHOTO_OWNER_KEY) === identity) {
+        localStorage.removeItem(GARAGE_PHOTO_KEY);
+        localStorage.removeItem(GARAGE_PHOTO_OWNER_KEY);
+    }
+    garageAccountCaches.delete(identity);
+    garageAccountCacheOwners = garageAccountCacheOwners.filter(owner => owner !== identity);
+    garageSyncMetadata.delete(identity);
+    if (typeof garageRender === 'function') garageRender();
+    return true;
+}
+
 function garageCurrentPhotoIdentity() {
     if (typeof Cloud !== 'undefined' && Cloud.loggedIn()) {
         return garagePhotoAccountIdentity(Cloud.uid, Cloud.server);
