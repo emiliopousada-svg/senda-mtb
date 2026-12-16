@@ -101,6 +101,7 @@ const SENSOR_LEGACY_HR_KEY = 'mtb_pro_hr_device';
 const SENSOR_TYPES = ['hr', 'cadence', 'power', 'speed'];
 const SENSOR_RECONNECT_MIN_MS = 5000;
 const SENSOR_RECONNECT_MAX_MS = 30000;
+const SENSOR_CONNECT_TIMEOUT_MS = 10000;
 const SENSOR_UI_UPDATE_INTERVAL_MS = 250;
 const CSC_EVENT_TICKS_PER_WRAP = 65536;
 const CSC_EVENT_TICKS_PER_SECOND = 1024;
@@ -475,7 +476,9 @@ async function attemptSensorReconnect(type, allowWhileIdle = false) {
         }
         if (generation !== state.generation) return;
         setSensorStatus(type, false, `Buscando ${sensorLabel(type)}…`);
-        if (await connectSensorDevice(type, { deviceId: entry.id, name: entry.name }, generation, { timeout: 4000 })) {
+        if (await connectSensorDevice(type, { deviceId: entry.id, name: entry.name }, generation, {
+            timeout: SENSOR_CONNECT_TIMEOUT_MS
+        })) {
             toast(`✅ ${sensorConfigs[type].name} conectado: ${sensorLabel(type)}`);
             return;
         }

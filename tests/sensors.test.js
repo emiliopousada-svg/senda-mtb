@@ -148,7 +148,7 @@ test('a failed start-up connection is retried only after an activity starts', as
     ctx.context.sensorsReconnectNow();
     await ctx.runTimers();
     assert.equal(ctx.connects.length, 2);
-    assert.equal(ctx.connectTimeouts.at(-1), 4000);
+    assert.equal(ctx.connectTimeouts.at(-1), 10000);
     assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
 });
 
@@ -187,6 +187,24 @@ test('ending a recording disconnects registered sensors without disabling or for
     await ctx.runTimers();
     assert.equal(ctx.connects.length, 1);
     assert.match(ctx.elements.get('sensor-hr-status').textContent, /al iniciar una actividad/);
+});
+
+test('a registered sensor reconnects when the next recording starts', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) }
+    });
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+    await ctx.context.sensorsDisconnectForIdle();
+
+    ctx.context.isRecording = true;
+    ctx.context.sensorsReconnectNow();
+    await ctx.runTimers();
+
+    assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.connectTimeouts.at(-1), 10000);
+    assert.equal(ctx.context.sensorStatesForTest.hr.connected, true);
+    assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
 });
 
 test('a lost sensor keeps retrying until it is available again', async () => {

@@ -49,9 +49,52 @@ function readDraftChunks(db, prefix, keyPattern, valueField) {
     });
 }
 
+function hasScopedAvatarIdentity(value, encoded = false) {
+    try {
+        const identityText = encoded ? decodeURIComponent(value) : value;
+        const identity = JSON.parse(identityText);
+        return Array.isArray(identity) && identity.length === 2
+            && typeof identity[0] === 'string' && identity[0].trim().length > 0
+            && typeof identity[1] === 'string' && identity[1].trim().length > 0;
+    } catch (_) {
+        return false;
+    }
+}
+
+function isLegacyAvatarLocalStorageKey(key) {
+    if (key === 'mtb_pro_avatar_last_uid' || key === 'mtb_pro_avatar_last_identity') return false;
+    const prefixes = [
+        ['mtb_pro_avatar_pending_', false],
+        ['mtb_pro_avatar_remote_', true],
+        ['mtb_pro_avatar_idb_pending_', false],
+        ['mtb_pro_avatar_', true]
+    ];
+    const match = prefixes.find(([prefix]) => key.startsWith(prefix));
+    return match ? !hasScopedAvatarIdentity(key.slice(match[0].length), match[1]) : false;
+}
+
+function isLegacyAvatarDatabaseKey(key) {
+    const prefixes = ['avatar-cache:', 'avatar-pending:'];
+    const prefix = prefixes.find(candidate => key.startsWith(candidate));
+    return prefix ? !hasScopedAvatarIdentity(key.slice(prefix.length)) : false;
+}
+
+function cleanupLegacyAvatarLocalStorage() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+        for (let index = localStorage.length - 1; index >= 0; index--) {
+            const key = localStorage.key(index);
+            if (key && isLegacyAvatarLocalStorageKey(key)) localStorage.removeItem(key);
+        }
+    } catch (error) {
+        console.warn('No se pudieron eliminar claves de avatares heredadas:', error);
+    }
+}
+
 const DB = {
     db: null,
     open() {
+        cleanupLegacyAvatarLocalStorage();
         return new Promise((res, rej) => {
             if (!window.indexedDB) return rej(new Error('no-idb'));
             const r = indexedDB.open('mtb_camboya_pro_db', 3);
@@ -103,9 +146,40 @@ const DB = {
                     }
                 };
                 this.db = db;
-                res();
+                this.cleanupLegacyUnscopedData().then(res, error => {
+                    console.warn('No se pudieron eliminar algunos datos locales heredados:', error);
+                    res();
+                });
             };
             r.onerror = () => rej(r.error);
+        });
+    },
+    cleanupLegacyUnscopedData() {
+        if (!this.db) return Promise.reject(new Error('no-db'));
+        return new Promise((resolve, reject) => {
+            try {
+                const tx = this.db.transaction(['kv', 'avatars'], 'readwrite');
+                tx.objectStore('kv').delete('pendingLiveLocation');
+                const avatars = tx.objectStore('avatars');
+                const keysRequest = avatars.getAllKeys();
+                keysRequest.onsuccess = () => {
+                    try {
+                        keysRequest.result.forEach(key => {
+                            if (typeof key === 'string' && isLegacyAvatarDatabaseKey(key)) {
+                                avatars.delete(key);
+                            }
+                        });
+                    } catch (error) {
+                        try { tx.abort(); } catch (_) {}
+                        reject(error);
+                    }
+                };
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('legacy-data-cleanup-failed'));
+                tx.onabort = () => reject(tx.error || new Error('legacy-data-cleanup-aborted'));
+            } catch (error) {
+                reject(error);
+            }
         });
     },
     run(store, mode, fn) {
@@ -174,7 +248,7 @@ const DB = {
                     request.onsuccess = () => {
                         const value = request.result;
                         if (key === 'pendingLiveLocation') {
-                            if (value && value.server === server && value.ownerId === uid) kv.delete(key);
+                            kv.delete(key);
                         } else if (key === 'pendingDeletes' || key === 'pendingGroupRankingDeletes') {
                             if (!Array.isArray(value)) return;
                             const filtered = value.filter(item => !item

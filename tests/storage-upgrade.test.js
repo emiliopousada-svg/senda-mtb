@@ -114,9 +114,7 @@ test('account deletion removes only account-owned routes and matching pending lo
         kv: []
     });
     const kvSeed = db.records.get('kv');
-    kvSeed.set('pendingLiveLocation', {
-        server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
-    });
+    kvSeed.set('pendingLiveLocation', { ownerId: 'legacy-user', groupCode: 'G1' });
     kvSeed.set('pendingLiveLocation:' + encoded, {
         server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
     });
@@ -189,6 +187,65 @@ test('IndexedDB closes its connection when another tab requests a version upgrad
 
     assert.equal(closed, true);
     assert.equal(context.testDB.db, null);
+});
+
+test('opening IndexedDB removes unscoped legacy avatar and live-location data only', async () => {
+    const { context, state } = storageContext();
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const encodedIdentity = encodeURIComponent(identity);
+    const local = new Map([
+        ['mtb_pro_avatar_user-1', 'legacy-avatar'],
+        ['mtb_pro_avatar_remote_user-1', 'legacy-remote-avatar'],
+        ['mtb_pro_avatar_pending_user-1', 'legacy-pending-avatar'],
+        ['mtb_pro_avatar_idb_pending_user-1', 'legacy-pending-blob'],
+        [`mtb_pro_avatar_pending_${JSON.stringify(['', 'user-1'])}`, 'missing-server-avatar'],
+        [`mtb_pro_avatar_${encodedIdentity}`, 'scoped-avatar'],
+        [`mtb_pro_avatar_remote_${encodedIdentity}`, 'scoped-remote-avatar'],
+        [`mtb_pro_avatar_pending_${identity}`, 'scoped-pending-avatar'],
+        [`mtb_pro_avatar_idb_pending_${identity}`, 'scoped-pending-blob'],
+        ['mtb_pro_avatar_last_uid', 'user-1']
+    ]);
+    context.localStorage = {
+        get length() { return local.size; },
+        key(index) { return Array.from(local.keys())[index] || null; },
+        removeItem(key) { local.delete(key); }
+    };
+    const db = memoryDatabase({
+        kv: [
+            { id: 'pendingLiveLocation', ownerId: 'user-1' },
+            { id: `pendingLiveLocation:${encodedIdentity}`, server: 'https://server.example', ownerId: 'user-1' }
+        ],
+        avatars: [
+            { id: 'avatar-cache:user-1' },
+            { id: 'avatar-pending:user-1' },
+            { id: `avatar-cache:${JSON.stringify(['', 'user-1'])}` },
+            { id: `avatar-cache:${identity}` },
+            { id: `avatar-pending:${identity}` }
+        ]
+    });
+
+    const opening = context.testDB.open();
+    state.request.result = db;
+    state.request.onsuccess();
+    await opening;
+
+    assert.equal(local.has('mtb_pro_avatar_user-1'), false);
+    assert.equal(local.has('mtb_pro_avatar_remote_user-1'), false);
+    assert.equal(local.has('mtb_pro_avatar_pending_user-1'), false);
+    assert.equal(local.has('mtb_pro_avatar_idb_pending_user-1'), false);
+    assert.equal(local.has(`mtb_pro_avatar_pending_${JSON.stringify(['', 'user-1'])}`), false);
+    assert.equal(local.has(`mtb_pro_avatar_${encodedIdentity}`), true);
+    assert.equal(local.has(`mtb_pro_avatar_remote_${encodedIdentity}`), true);
+    assert.equal(local.has(`mtb_pro_avatar_pending_${identity}`), true);
+    assert.equal(local.has(`mtb_pro_avatar_idb_pending_${identity}`), true);
+    assert.equal(local.has('mtb_pro_avatar_last_uid'), true);
+    assert.equal(db.records.get('kv').has('pendingLiveLocation'), false);
+    assert.equal(db.records.get('kv').has(`pendingLiveLocation:${encodedIdentity}`), true);
+    assert.equal(db.records.get('avatars').has('avatar-cache:user-1'), false);
+    assert.equal(db.records.get('avatars').has('avatar-pending:user-1'), false);
+    assert.equal(db.records.get('avatars').has(`avatar-cache:${JSON.stringify(['', 'user-1'])}`), false);
+    assert.equal(db.records.get('avatars').has(`avatar-cache:${identity}`), true);
+    assert.equal(db.records.get('avatars').has(`avatar-pending:${identity}`), true);
 });
 
 test('IndexedDB explains when an old tab blocks the schema upgrade', () => {
