@@ -13,6 +13,9 @@ function bleContext({ timer = globalThis.setTimeout, clearTimer = globalThis.cle
     const calls = [];
     const context = vm.createContext({
         BleClient: {
+            async initialize(options) {
+                calls.push(['initialize', options]);
+            },
             async connect(deviceId, _onDisconnect, options) {
                 calls.push(['connect', deviceId, options.timeout]);
             },
@@ -30,6 +33,15 @@ function bleContext({ timer = globalThis.setTimeout, clearTimer = globalThis.cle
     vm.runInContext(source, context);
     return { ble: context.window.MtbBle, calls, client: context.BleClient };
 }
+
+test('BLE initialization does not request location for sensor scans', async () => {
+    const { ble, calls } = bleContext();
+
+    await ble.init();
+
+    assert.equal(calls[0][0], 'initialize');
+    assert.equal(calls[0][1].androidNeverForLocation, true);
+});
 
 test('BLE connection uses a shorter timeout when one is requested', async () => {
     const { ble, calls } = bleContext();

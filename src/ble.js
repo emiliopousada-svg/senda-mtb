@@ -76,7 +76,7 @@ window.MtbBle = {
 
   // Inicializa BLE; consulta el estado de la radio por separado.
   async init() {
-    await BleClient.initialize();
+    await BleClient.initialize({ androidNeverForLocation: true });
   },
 
   isEnabled() {

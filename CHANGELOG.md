@@ -7,6 +7,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Corregido
+- La inicialización de sensores BLE en Android 12+ ya no solicita ubicación para escanear dispositivos.
+
 ## [0.2.137] - 2026-12-16
 
 ### Mejorado
