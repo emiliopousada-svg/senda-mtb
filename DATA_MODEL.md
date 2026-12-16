@@ -1,6 +1,6 @@
 ﻿# senda-mtb — Modelo de Datos (DATA_MODEL.md)
 
-**Versión:** 1.1 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.135` · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión:** 1.1 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136` · **Referencia:** Documento Maestro del Proyecto senda-mtb
 
 ---
 
@@ -22,7 +22,7 @@ Versión actual de esquema: **3**. La base `mtb_camboya_pro_db` crea estos tres 
 Usa `id` como clave primaria y contiene registros de ruta. Las salidas grabadas se representan como rutas con `kind: 'recorded'`; las rutas importadas usan `kind: 'imported'`. El registro habitual incluye `name`, `startedAt`, `movingTimeSec`, `distanceKm`, `elevationGain` y `points`. Los puntos se almacenan como arrays con coordenadas y, cuando existen, altitud, tiempo, frecuencia cardíaca, velocidad, cadencia y potencia. La altitud puede faltar si el dispositivo no la proporciona o su lectura no es fiable; en ese caso el punto conserva `null`, no una elevación estimada. Los perfiles suavizan las lecturas GPS con una mediana de cinco muestras y usan distancia acumulada en el eje horizontal. Para dibujar, el gráfico de detalle une visualmente las muestras válidas dentro del mismo tramo GPS; ese enlace no añade ni persiste altitudes. El resumen de desnivel puede usar la corrección MDT05, que se muestra separada de la curva GPS. `trashedAt` identifica una ruta en la papelera; `remoteDeletionPending` evita que una ruta cuya revisión se pospuso vuelva a subirse automáticamente. Los campos varían según el tipo y el origen de la ruta; no hay un esquema TypeScript rígido en IndexedDB.
 
 ### 2.2. ObjectStore: `kv`
-Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para conservar el borrador de grabación y sus bloques de puntos (`draft` y `draft:points:<índice>`), cachés locales, marcadores de sincronización pendientes como `pendingDeletes` y `pendingGroupRankingDeletes`, y el outbox lógico (`syncOutbox`). El outbox registra señales de trabajo por tipo/clave, no el contenido autoritativo de cada entidad.
+Almacén clave-valor auxiliar, sin `keyPath`. Se usa, entre otros casos, para conservar el borrador de grabación y sus bloques de puntos (`draft` y `draft:points:<índice>`), cachés locales, marcadores de sincronización pendientes como `pendingDeletes` y `pendingGroupRankingDeletes`, y el outbox lógico (`syncOutbox`). En grabaciones outdoor Android, el borrador conserva también el identificador de sesión GPS nativa y el último número de secuencia confirmado (`nativeGpsSessionId` y `nativeGpsLastSequence`); los bloques de puntos append-only permiten persistir el checkpoint antes de confirmar eventos en la cola SQLite. El outbox registra señales de trabajo por tipo/clave, no el contenido autoritativo de cada entidad.
 
 ### 2.3. ObjectStore: `routePhotos`
 Usa `routeId` como clave primaria. Guarda los blobs de fotos de los POI asociados a una ruta como elementos `{ index, photo }`; los metadatos de los POI permanecen en el registro de `routes`. La migración de la versión 1 a la 2 mueve los blobs existentes desde los registros de ruta a este store. Las fotos se eliminan junto a la ruta cuando se purga la papelera al cumplir 30 días o cuando el usuario la elimina definitivamente.
