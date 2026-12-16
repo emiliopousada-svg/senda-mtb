@@ -1236,7 +1236,7 @@ async function deleteCloudAccount(event) {
     }
     const confirmed = await modal({
         title: 'Eliminar cuenta',
-        message: '¿Eliminar permanentemente la cuenta y sus datos sincronizados? Los datos guardados solo en este dispositivo, incluidas rutas y estadísticas, se conservarán.',
+        message: '¿Eliminar permanentemente la cuenta y los datos vinculados a ella, también los guardados localmente? Se conservarán las rutas exclusivas del dispositivo y las que no tengan propietario identificable. Las rutas públicas que hayas publicado y sus interacciones asociadas también pueden eliminarse.',
         ok: 'Eliminar cuenta',
         cancel: 'Cancelar'
     });
@@ -1256,14 +1256,30 @@ async function deleteCloudAccount(event) {
 
     try {
         await cloudApi('/api/mtb/account/delete', 'POST', { password }, { server });
-        if (!isCurrent()) return;
 
         const cleanupErrors = [];
-        try {
-            if (typeof clearDeletedAccountAvatar === 'function') await clearDeletedAccountAvatar(uid);
-        } catch (error) {
-            cleanupErrors.push(error);
-            console.error('La cuenta se eliminó, pero no se pudo borrar el avatar local:', error);
+        const cleanupTasks = [
+            ['garaje y fotos de bicicleta', () => typeof clearDeletedAccountGarageData === 'function'
+                ? clearDeletedAccountGarageData(server, uid) : Promise.resolve()],
+            ['preferencias y contactos de seguridad', () => typeof clearDeletedAccountPreferences === 'function'
+                ? clearDeletedAccountPreferences(server, uid) : Promise.resolve()],
+            ['rutas, fotografías y datos locales vinculados', async () => {
+                if (typeof DB === 'undefined' || !DB) throw new Error('local-database-unavailable');
+                if (!DB.db && typeof DB.open === 'function') await DB.open();
+                if (typeof DB.deleteAccountData !== 'function') throw new Error('local-account-cleanup-unavailable');
+                await DB.deleteAccountData(server, uid);
+            }],
+            ['avatar local', () => typeof clearDeletedAccountAvatar === 'function'
+                ? clearDeletedAccountAvatar(uid) : Promise.resolve()],
+            ['estado del grupo y ubicación pendiente', () => typeof clearDeletedAccountGroupState === 'function'
+                ? clearDeletedAccountGroupState(server, uid) : Promise.resolve()]
+        ];
+        for (const [label, cleanup] of cleanupTasks) {
+            try { await cleanup(); }
+            catch (error) {
+                cleanupErrors.push(error);
+                console.error(`La cuenta se eliminó, pero no se pudo limpiar ${label}:`, error);
+            }
         }
         try {
             const clearing = Cloud.clearSession();
@@ -1271,12 +1287,6 @@ async function deleteCloudAccount(event) {
         } catch (error) {
             cleanupErrors.push(error);
             console.error('La cuenta se eliminó, pero no se pudo borrar el token local:', error);
-        }
-        try {
-            await stopGroup();
-        } catch (error) {
-            cleanupErrors.push(error);
-            console.warn('La cuenta se eliminó, pero no se pudo limpiar el estado local del grupo:', error);
         }
 
         passwordInput.value = '';
@@ -1286,7 +1296,7 @@ async function deleteCloudAccount(event) {
         if (cleanupErrors.length) {
             toast('La cuenta se eliminó, pero hubo un problema al limpiar datos locales: ' + cleanupErrors.map(error => error.message).join('; '), 7000);
         } else {
-            toast('Cuenta eliminada. Tus rutas y estadísticas locales siguen en este dispositivo.');
+            toast('Cuenta eliminada. Se han limpiado los datos vinculados a ella; se conservan las rutas exclusivas y las que no tienen propietario de cuenta identificable.');
         }
     } catch (error) {
         if (isCurrent()) {

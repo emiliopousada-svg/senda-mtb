@@ -94,6 +94,75 @@ function memoryDatabase(seed = {}) {
     };
 }
 
+test('account deletion removes only account-owned routes and matching pending local data', async () => {
+    const { context } = storageContext();
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const encoded = encodeURIComponent(identity);
+    const db = memoryDatabase({
+        routes: [
+            { id: 1, accountOwnerIdentity: identity, name: 'Account route' },
+            { id: 2, remoteServer: 'https://server.example', remoteOwnerId: 'user-1', name: 'Legacy account route' },
+            { id: 3, accountOwnerIdentity: identity, localDataScope: 'device', name: 'Device-only route' },
+            { id: 4, accountOwnerIdentity: JSON.stringify(['https://server.example', 'user-2']), name: 'Other account route' }
+        ],
+        routePhotos: [
+            { routeId: 1, photos: ['account-photo'] },
+            { routeId: 2, photos: ['legacy-photo'] },
+            { routeId: 3, photos: ['device-photo'] },
+            { routeId: 4, photos: ['other-photo'] }
+        ],
+        kv: []
+    });
+    const kvSeed = db.records.get('kv');
+    kvSeed.set('pendingLiveLocation', { ownerId: 'user-1', groupCode: 'G1' });
+    kvSeed.set('pendingDeletes', [
+        { remoteId: 'a', server: 'https://server.example', ownerId: 'user-1' },
+        { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
+    ]);
+    kvSeed.set('pendingGroupRankingDeletes', [
+        { server: 'https://server.example', ownerId: 'user-1', clientId: 1 },
+        { server: 'https://server.example', ownerId: 'user-2', clientId: 2 }
+    ]);
+    kvSeed.set('syncOutbox', [
+        { type: 'garage-photo', key: identity },
+        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) },
+        { type: 'preferences', key: 'https://server.example_user-1' },
+        { type: 'preferences', key: 'https://server.example_user-2' },
+        { type: 'garage-maintenance', key: identity },
+        { type: 'garage-maintenance', key: JSON.stringify(['https://server.example', 'user-2']) }
+    ]);
+    kvSeed.set('garage:fleet:account:' + encoded, 'account-garage');
+    kvSeed.set('garage:fleet:sync:' + encoded, 'sync-meta');
+    kvSeed.set('garage:fleet:account-cache-index', [identity, JSON.stringify(['https://server.example', 'user-2'])]);
+    kvSeed.set('garage:fleet:primary', JSON.stringify({ ownerIdentity: identity }));
+    context.testDB.db = db;
+
+    const result = await context.testDB.deleteAccountData('https://server.example', 'user-1');
+
+    assert.equal(result.deletedRoutes, 2);
+    assert.deepEqual(Array.from(db.records.get('routes').values()).map(route => route.id).sort(), [3, 4]);
+    assert.deepEqual(Array.from(db.records.get('routePhotos').keys()).sort(), [3, 4]);
+    const kv = db.records.get('kv');
+    assert.equal(kv.has('pendingLiveLocation'), false);
+    assert.deepEqual(kv.get('pendingDeletes'), [
+        { remoteId: 'b', server: 'https://server.example', ownerId: 'user-2' }
+    ]);
+    assert.deepEqual(kv.get('pendingGroupRankingDeletes'), [
+        { server: 'https://server.example', ownerId: 'user-2', clientId: 2 }
+    ]);
+    assert.deepEqual(kv.get('syncOutbox'), [
+        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) },
+        { type: 'preferences', key: 'https://server.example_user-2' },
+        { type: 'garage-maintenance', key: JSON.stringify(['https://server.example', 'user-2']) }
+    ]);
+    assert.equal(kv.has('garage:fleet:account:' + encoded), false);
+    assert.equal(kv.has('garage:fleet:sync:' + encoded), false);
+    assert.deepEqual(kv.get('garage:fleet:account-cache-index'), [
+        JSON.stringify(['https://server.example', 'user-2'])
+    ]);
+    assert.equal(kv.has('garage:fleet:primary'), false);
+});
+
 test('IndexedDB closes its connection when another tab requests a version upgrade', async () => {
     const { context, state } = storageContext();
     let closed = false;

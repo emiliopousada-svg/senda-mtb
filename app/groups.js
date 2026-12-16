@@ -144,6 +144,30 @@ function clearPendingLiveLocation() {
     return queuePendingLiveLocationWrite(null);
 }
 
+async function clearDeletedAccountGroupState(server, uid) {
+    if (!server || !uid) throw new Error('account-delete-identity-required');
+    const leaveKey = `mtb_pro_pending_group_leave_${encodeURIComponent(server)}_${uid}`;
+    localStorage.removeItem(leaveKey);
+    localStorage.removeItem('mtb_pro_group_joined');
+    await clearPendingLiveLocation();
+    await pendingLiveLocationWrite;
+    groupJoined = false;
+    groupSyncAvailable = false;
+    groupInfo = null;
+    groupChoices = [];
+    myLiveRecordId = null;
+    liveLocationConfirmedAt = 0;
+    liveLocationConfirmedKey = '';
+    liveLocationRetryBlockedKey = '';
+    liveLocationRetryBlockedStatus = 0;
+    Cloud.groupCode = '';
+    if (friendsTimer) { clearInterval(friendsTimer); friendsTimer = null; }
+    if (typeof clearCommunityLeagueForGroupChange === 'function') clearCommunityLeagueForGroupChange();
+    renderGroupState(false);
+    renderFriends();
+    return true;
+}
+
 function scheduleLiveLocationRetry(retryAt) {
     if (liveLocationRetryTimer) clearTimeout(liveLocationRetryTimer);
     liveLocationRetryTimer = null;

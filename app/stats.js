@@ -288,6 +288,26 @@ function statsPersistHeartRateMax() {
     }
 }
 
+async function statsClearDeletedAccountProfile() {
+    statsHeartRatePreferenceGeneration++;
+    const nativeApp = statsNativeSecureStorage();
+    if (nativeApp) await nativeApp.removeSecureItem('statsHeartRateMax');
+    statsWeightKg = null;
+    statsAge = null;
+    statsHeightCm = null;
+    statsHeartRateMax = null;
+    statsHeartRateMaxCustom = false;
+    statsPowerFtp = null;
+    statsAnalysisCache = new WeakMap();
+    $('stats-weight').textContent = 'Sin configurar';
+    $('stats-age').textContent = 'Sin configurar';
+    $('stats-hr-max-config').value = '';
+    $('stats-power-ftp').value = '';
+    $('stats-power-ftp').placeholder = 'W';
+    refreshStats();
+    if (typeof recordingPanelUpdateHeartRateZone === 'function') recordingPanelUpdateHeartRateZone();
+}
+
 function statsLoadPreferences() {
     const generation = ++statsHeartRatePreferenceGeneration;
     let legacyHeartRateMax = null;
