@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.135`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136`
 **Referencia:** Arquitectura del sistema senda-mtb
 
 ---
@@ -13,7 +13,7 @@ La arquitectura actual de **senda-mtb** es modular por funcionalidad y se ejecut
 1. **Local-First & Offline-First:** La captura GPS, las rutas locales, los mapas descargados y varias consultas siguen funcionando sin conexión. Las funciones que dependen de PocketBase requieren conectividad y, en muchos casos, una sesión.
 2. **Módulos por funcionalidad:** Archivos como `recording.js`, `stats.js`, `profile.js` y módulos de comunidad coordinan eventos de UI, estado y llamadas a servicios. Algunos también leen o escriben `localStorage`; por tanto, la separación UI/dominio/datos no es estricta.
 3. **Estado compartido:** `state.js` todavía declara variables globales mutables consumidas por varios scripts. Además, `src/app-state.mjs` implementa un almacén reactivo de snapshots inmutables, expuesto como `MTBAppState` en el bundle clásico y utilizado en áreas concretas, como estado de conexión, navegación, GPS, grabación, sensores y sincronización. No sustituye el estado global ni centraliza todas las actualizaciones: el flujo de la aplicación sigue siendo principalmente imperativo y no hay un bus de eventos general.
-4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. `global-error-handler.js` registra errores de ejecución y rechazos de promesas no capturados, con un aviso genérico limitado para evitar ráfagas; los errores recuperables siguen requiriendo manejo específico en cada función. `gps-background.js` encapsula el ciclo de vida del watcher nativo y recibe sus efectos mediante callbacks; `recording.js` coordina ese servicio. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
+4. **Límites parciales:** `storage.js` encapsula operaciones de IndexedDB, `cloud-api.js` centraliza el transporte HTTP, y hay módulos de cálculo y parsing sin acceso al DOM. `global-error-handler.js` registra errores de ejecución y rechazos de promesas no capturados, con un aviso genérico limitado para evitar ráfagas; los errores recuperables siguen requiriendo manejo específico en cada función. En Android outdoor, `SendaLocationPlugin` y `SendaLocationService` son propietarios de la adquisición GPS y `SendaLocationStore` conserva la cola SQLite; `app/native-gps.js` entrega los eventos al `onPos()` de JavaScript y coordina el checkpoint. `gps-background.js` y el proveedor legado permanecen para web/PWA y escenarios que no usan la sesión nativa. Otros accesos a `localStorage`, `Cloud` y `cloudApi` permanecen en módulos de funcionalidad.
 
 ```mermaid
 flowchart TD
@@ -95,7 +95,8 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
 * **Credenciales nativas:** En Android, el token pasa por el almacenamiento seguro de Capacitor; la implementación también conserva compatibilidad con el token heredado en `localStorage`.
 
 ### 2.4. Capa de Servicios Nativos (Capacitor 8)
-* `@capacitor-community/background-geolocation`: Adquisición continua de coordenadas en segundo plano mediante servicios Foreground de Android con notificación persistente.
+* **GPS nativo Android outdoor:** `SendaLocationPlugin` expone la API Capacitor; `SendaLocationService` usa Fused Location Provider en un servicio foreground de tipo `location`; `SendaLocationStore` conserva sesión y eventos pendientes en SQLite. `app/native-gps.js` entrega los fixes secuencialmente al flujo JavaScript y confirma cada lote después de persistir el checkpoint en IndexedDB.
+* `@capacitor-community/background-geolocation`: Proveedor legado que se conserva para web/PWA y escenarios no cubiertos por la sesión GPS nativa Android; no debe ejecutarse en paralelo con `SendaLocation` para una misma sesión.
 * `@capacitor-community/bluetooth-le`: Comunicación directa con chips Bluetooth mediante la pila nativa de Android.
 * `@capacitor/filesystem`: Almacenamiento y exportación de archivos GPX/FIT en el sistema de archivos del dispositivo.
 * `@capacitor/share`: Integración con la hoja de compartir nativa del sistema operativo.

@@ -1,6 +1,6 @@
 ﻿# senda-mtb — inventario de funciones y roadmap
 
-**Estado revisado:** 9 de diciembre de 2026 · aplicación `0.2.119`.
+**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.136`.
 
 Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 
@@ -22,16 +22,18 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 
 | Función | Estado |
 | --- | --- |
+| GPS nativo Android outdoor | Implementado: `SendaLocationService` adquiere posiciones en foreground y las conserva en cola SQLite; el puente JS persiste el checkpoint en el borrador IndexedDB antes de confirmar eventos. Las interrupciones del sistema requieren recuperación y, en ciertos casos, reanudación explícita. |
 | Panel de grabación configurable | Implementado en el Centro de control: ordenar y mostrar u ocultar métricas (incluye velocidad media, cadencia y potencia); preferencias guardadas en el dispositivo. |
 | Perfil de elevación durante la grabación | Implementado: perfil SVG en directo y altitud reciente cuando hay lecturas GPS válidas. |
 | Objetivo semanal del inicio | Implementado: objetivo de distancia editable y barra de progreso local. |
 | Perfil de elevación interactivo | Disponible: el perfil de ruta permite seleccionar puntos y el mapa sincroniza la posición. |
 | Navegación por voz | Con conexión y servicio Valhalla disponible: instrucciones giro a giro con nombres de vías/sendas mediante map matching, anunciadas antes del giro. Sin servicio o sin conexión: conserva la guía geométrica y los avisos de desvío y reincorporación; no equivale a instrucciones cartográficas completas. |
 | Capas globales del mapa | Disponibles online: topográfica, ciclismo, callejero y satélite; selector del mapa en el Centro de control y acceso rápido dentro del mapa. |
-| Mapas offline por regiones | El Centro de control ofrece áreas de descarga para las comunidades de España y Portugal continental mediante la capa IGN. Los límites de una región en la app no garantizan cobertura del proveedor: la cartografía IGN documentada cubre España; no se debe prometer cobertura offline en Portugal. Los grafos de navegación se descargan por separado. |
+| Mapas offline por regiones | El Centro de control ofrece áreas de descarga para España y Portugal continental mediante la capa IGN. La cobertura offline de IGN documentada corresponde a España; no se debe prometer cobertura en Portugal. La descarga regional intenta instalar también el grafo de routing aunque las teselas tengan errores o queden pendientes, salvo cancelación manual; depende de que los paquetes de grafos estén publicados para esa región. |
 | Comparación de rutas | Implementada: compara perfiles de altitud y métricas de dos rutas guardadas. |
 | Récords y logros | Ya disponible para récords personales y medallas. |
 | Perfil deportivo | Totales desde Stats, bicicleta y kilómetros desde Garaje, logros por hitos verificables y parámetros de entrenamiento. La localidad es local; las rutas compartidas se consultan con sesión y conexión. |
+| POI regionales offline | Implementado en el cliente mediante el proxy Overpass de PocketBase; la disponibilidad real depende de que el servicio Overpass privado esté healthy y responda. |
 | Panel de sensores Bluetooth | Ya disponible; necesita un sensor BLE compatible y permisos del dispositivo. |
 | Sincronización de preferencias | Sincronización privada por cuenta para ajustes de mapa, panel, métricas y entrenamiento; requiere aplicar la migración PocketBase `mtb_user_preferences`. |
 | Clasificaciones de grupos | Ya disponible cuando se configura un backend PocketBase propio y la cuenta tiene acceso. |

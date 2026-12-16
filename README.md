@@ -17,11 +17,14 @@ El alta de una cuenta nueva requiere correo y contraseña y, después, un códig
 El proyecto cuenta con especificaciones completas para cada área técnica y de producto:
 
 - [Especificación de Producto (PRODUCT_SPEC.md)](PRODUCT_SPEC.md): Visión, pilares, mapa de pantallas, reglas funcionales y de negocio.
+- [Inventario de funciones (FEATURES_PRO.md)](FEATURES_PRO.md): Estado de las funciones implementadas, dependencias externas y propuestas futuras.
 - [Arquitectura del Sistema (ARCHITECTURE.md)](ARCHITECTURE.md): Capas modulares, motores de dominio, flujo unidireccional y build.
 - [Modelo de Datos (DATA_MODEL.md)](DATA_MODEL.md): Entidades y esquemas de IndexedDB y colecciones remotas de PocketBase.
 - [Proveedores de Mapas y Política Offline (MAP_PROVIDERS.md)](MAP_PROVIDERS.md): Capas, condiciones de uso de teselas y límites offline.
 - [Seguridad y Privacidad (SECURITY_AND_PRIVACY.md)](SECURITY_AND_PRIVACY.md): Aislamiento, permisos Android, Guardian Mode y protección de ubicación.
 - [Plan de Pruebas (TEST_PLAN.md)](TEST_PLAN.md): Pruebas automatizadas, de hardware y criterios de aceptación por fase.
+- [Contrato de GPS nativo (docs/GPS_NATIVE_CONTRACT.md)](docs/GPS_NATIVE_CONTRACT.md): API Kotlin/Capacitor, cola SQLite, recuperación y límites de Android.
+- [Auditoría de arquitectura Android (docs/ANDROID_NATIVE_DEVICE_AUDIT.md)](docs/ANDROID_NATIVE_DEVICE_AUDIT.md): Estado actual de GPS, BLE, ciclo de vida y validaciones pendientes.
 - [Historial de Cambios (CHANGELOG.md)](CHANGELOG.md): Registro de versiones y cambios del proyecto.
 - [Plan de Extracción (EXTRACTION_PLAN.md)](EXTRACTION_PLAN.md): Trazabilidad de código y aislamiento respecto al repositorio original.
 - [Guía de PocketBase (POCKETBASE.md)](POCKETBASE.md): Configuración de colecciones y hooks en el servidor independiente.
@@ -100,7 +103,7 @@ La configuración que cambia según el entorno está en `APP_ENVIRONMENTS`, dent
 | `staging` | El que indiques en `MTB_CLOUD_SERVER` (obligatorio, HTTPS) | Probar contra un PocketBase de pruebas sin tocar datos reales. |
 | `development` | `http://127.0.0.1:8090` o `MTB_CLOUD_SERVER` | Desarrollo en el navegador con `pocketbase serve` local. Solo en este entorno se admite `http://` y únicamente para `localhost`/`127.0.0.1`. |
 
-Opcionalmente, `MTB_GRAPH_SERVER` configura la base URL que usa el Service Worker solo para descargar catálogos y paquetes de grafos offline; debe usar HTTPS, puede incluir un prefijo de ruta (por ejemplo, `https://mtbpro.ddns.net/graphs`) y, si se omite, usa el servidor PocketBase del entorno. Para las releases de Android, configura la variable de Actions `MTB_GRAPH_SERVER` solo después de desplegar y verificar el servicio independiente.
+Opcionalmente, `MTB_GRAPH_SERVER` configura la base URL que usa el Service Worker para descargar catálogos y paquetes de grafos offline; debe usar HTTPS, puede incluir un prefijo de ruta (por ejemplo, `https://mtbpro.ddns.net/graphs`) y, si se omite, usa el servidor PocketBase del entorno. La descarga regional de mapas intenta instalar también el grafo de routing aunque la descarga de teselas sea parcial, salvo cancelación manual. La disponibilidad del grafo depende de que el catálogo, el manifiesto y los archivos de esa región estén publicados y verificados.
 
 Opcionalmente, `MTB_POI_OVERPASS_URL` configura el endpoint HTTPS usado para descargar POI regionales offline. Por defecto usa el proxy interno de PocketBase `https://mtbpro.ddns.net/api/mtb/overpass/interpreter`; puede apuntar a otra instancia Overpass propia, sin credenciales ni parámetros.
 

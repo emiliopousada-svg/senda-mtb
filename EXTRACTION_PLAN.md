@@ -51,7 +51,7 @@ Capacitor 8, Leaflet, Chart.js, `fit-file-parser`, plugins de geolocalización e
 
 - OpenStreetMap estándar (`tile.openstreetmap.org`) no permite uso offline; se desactiva su persistencia local en PRO.
 - OpenTopoMap, CyclOSM, Esri e IGN tienen condiciones propias que deben comprobarse antes de ofrecer descarga/caché offline persistente.
-- La sincronización está deshabilitada por defecto al no haber servidor PRO configurado.
+- Nota histórica de la fase de extracción: la sincronización estuvo deshabilitada antes del despliegue del backend propio. Estado actual: la aplicación usa PocketBase `https://mtbpro.ddns.net` como servidor predeterminado; los flujos concretos dependen de sesión, conexión, hooks y migraciones desplegados.
 - La prueba local de compilación no sustituye las pruebas de GPS, BLE, mapas offline ni autorización en dispositivos/servidor real.
 
 ## Referencias
