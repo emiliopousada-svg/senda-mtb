@@ -110,6 +110,37 @@ test('community publication cannot proceed until a difficulty is selected', asyn
         /id="community-share-difficulty" required/);
 });
 
+test('community publication requires the account nickname before contacting PocketBase', async () => {
+    const calls = [];
+    const { context, getElement } = communityContext({
+        Cloud: { loggedIn: () => true, uid: 'user-1', nickname: '' },
+        DB: { kvGet: async () => null, kvSet: async () => {}, put: async () => {} },
+        FormData: class FormData { append() {} },
+        communityPublicPoiData: () => ({ json: '[]', skipped: 0, count: 0 }),
+        communityPerformedDate: () => null,
+        activityTypeForRoute: () => 'mtb',
+        cloudApi: async (...args) => {
+            calls.push(args);
+            throw Object.assign(new Error('Configura un apodo antes de publicar rutas.'), { status: 400 });
+        },
+        toast() {},
+        console: { warn() {} }
+    });
+    context.testRoute = {
+        name: 'Ridge',
+        points: [[40, -3, 100], [40.001, -3.001, 110]]
+    };
+    vm.runInContext('communityShareRoute = testRoute', context);
+    getElement('community-share-autonomous-community').value = 'Galicia';
+    getElement('community-share-difficulty').value = 'moderate';
+    getElement('community-share-consent').checked = true;
+
+    await context.submitCommunityRoute();
+
+    assert.equal(calls.length, 0);
+    assert.match(getElement('community-modal-status').textContent, /apodo/i);
+});
+
 test('private-zone clipping splits a track at circle boundaries and preserves interpolated altitude', () => {
     const { context } = communityContext();
     const source = [[[0, -0.01, 100], [0, 0.01, 200]]];

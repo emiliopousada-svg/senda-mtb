@@ -508,13 +508,18 @@ function communityCancelSegmentCreation() {
     const editor = $('community-segment-editor');
     if (editor) editor.hidden = true;
     const create = $('community-create-segment');
-    if (create) create.hidden = !communityDetailRecord || !Cloud.loggedIn() || !navigator.onLine;
+    if (create) create.hidden = !communityDetailRecord || !Cloud.loggedIn()
+        || !String(Cloud.nickname || '').trim() || !navigator.onLine;
     if (communityPreviewMap) communityPreviewMap.getContainer().style.cursor = '';
 }
 
 function communityBeginSegmentCreation() {
     if (!Cloud.loggedIn()) {
         toast('Inicia sesión para crear un segmento comunitario.');
+        return;
+    }
+    if (!String(Cloud.nickname || '').trim()) {
+        toast('Añade un apodo en Cuenta antes de crear un segmento comunitario.');
         return;
     }
     if (!navigator.onLine || !communityDetailRecord || !communityPreviewMap || !communityDetailLines) {
@@ -587,6 +592,12 @@ function communityPickSegmentPoint(event) {
 
 async function communitySubmitSegment() {
     if (!Cloud.loggedIn() || !communityDetailRecord || !communitySegmentGeometry) return;
+    if (!String(Cloud.nickname || '').trim()) {
+        const status = $('community-segment-editor-status');
+        status.textContent = 'Añade un apodo en Cuenta antes de publicar un segmento comunitario.';
+        status.classList.add('error');
+        return;
+    }
     const title = $('community-segment-name').value.trim().slice(0, 60);
     const status = $('community-segment-editor-status');
     if (title.length < 3) {

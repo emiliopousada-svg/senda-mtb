@@ -673,7 +673,8 @@ function openCommunityDetail(record, lines, options = {}) {
     const showCommunityTools = Boolean(communityDetailRecord);
     $('community-social').hidden = !showCommunityTools;
     $('community-segments-section').hidden = !showCommunityTools;
-    $('community-create-segment').hidden = !showCommunityTools || !Cloud.loggedIn() || !navigator.onLine;
+    $('community-create-segment').hidden = !showCommunityTools || !Cloud.loggedIn()
+        || !String(Cloud.nickname || '').trim() || !navigator.onLine;
     $('community-segment-list').replaceChildren();
 
     $('community-dialog').hidden = false;
@@ -911,6 +912,10 @@ function communityIsDuplicateError(error) {
 
 async function submitCommunityRoute() {
     if (!communityShareRoute || !Cloud.loggedIn() || communityPublishing) return;
+    if (!String(Cloud.nickname || '').trim()) {
+        communitySetStatus('Añade un apodo en Cuenta antes de publicar rutas comunitarias.', true);
+        return;
+    }
     const autonomousCommunity = $('community-share-autonomous-community').value;
     const difficulty = $('community-share-difficulty').value;
     if (!autonomousCommunity || !Object.prototype.hasOwnProperty.call(COMMUNITY_DIFFICULTIES, difficulty)

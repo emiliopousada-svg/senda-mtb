@@ -8,6 +8,12 @@ function communitySocialError(error, collection) {
         : `Error de conexión: ${error.message || 'no se pudieron cargar los datos'}`;
 }
 
+function communityNicknameForAction(target, action) {
+    const nickname = String(Cloud.nickname || '').trim();
+    if (!nickname) target.textContent = `Añade un apodo en Cuenta antes de ${action}.`;
+    return nickname;
+}
+
 async function communityLoadSocial(record) {
     const targetId = record.id;
     const isCurrent = () => communityDetailRecord && communityDetailRecord.id === targetId;
@@ -55,6 +61,7 @@ async function communityLoadRatings(route, summary, form, isCurrent) {
             form.textContent = 'Inicia sesión y conéctate para valorar esta ruta.';
             return;
         }
+        if (!communityNicknameForAction(form, 'valorar esta ruta')) return;
         const own = ratings.find(item => item.owner === Cloud.uid);
         const select = document.createElement('select');
         select.setAttribute('aria-label', 'Tu valoración de una a cinco estrellas');
@@ -67,14 +74,16 @@ async function communityLoadRatings(route, summary, form, isCurrent) {
         submit.className = 'btn secondary';
         submit.textContent = own ? 'Actualizar valoración' : 'Valorar ruta';
         submit.addEventListener('click', async () => {
+            const alias = communityNicknameForAction(form, 'valorar esta ruta');
+            if (!alias) return;
             submit.disabled = true;
             try {
                 if (own) {
                     await cloudApi(`/api/collections/community_route_ratings/records/${encodeURIComponent(own.id)}`,
-                        'PATCH', { alias: Cloud.nickname, rating: Number(select.value) });
+                        'PATCH', { alias, rating: Number(select.value) });
                 } else {
                     await cloudApi('/api/collections/community_route_ratings/records', 'POST', {
-                        owner: Cloud.uid, route: route.id, alias: Cloud.nickname, rating: Number(select.value)
+                        owner: Cloud.uid, route: route.id, alias, rating: Number(select.value)
                     });
                 }
                 await communityLoadRatings(route, summary, form, isCurrent);
@@ -176,6 +185,7 @@ async function communityLoadComments(route, container, form, isCurrent) {
             form.textContent = 'Inicia sesión y conéctate para comentar.';
             return;
         }
+        if (!communityNicknameForAction(form, 'publicar un comentario')) return;
         const input = document.createElement('textarea');
         input.maxLength = 500;
         input.rows = 3;
@@ -191,10 +201,10 @@ async function communityLoadComments(route, container, form, isCurrent) {
                 toast('Escribe un comentario antes de publicarlo.');
                 return;
             }
+            const alias = communityNicknameForAction(form, 'publicar un comentario');
+            if (!alias) return;
             submit.disabled = true;
             try {
-                const alias = await communityGetPublicAlias();
-                if (!alias) return;
                 await cloudApi('/api/collections/community_route_comments/records', 'POST', {
                     owner: Cloud.uid, route: route.id, alias, comment
                 });
