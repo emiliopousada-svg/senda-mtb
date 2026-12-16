@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.136`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136`
 **Referencia:** Seguridad y privacidad de senda-mtb  
 
 ---
