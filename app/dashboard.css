@@ -2630,3 +2630,11 @@ button:focus-visible {
 .native-gps-events { display:grid; gap:7px; max-height:300px; overflow:auto; padding:0 0 0 22px; color:#d5deea; font-size:.7rem; }
 .native-gps-events li { padding:8px; border:1px solid rgba(255,255,255,.07); border-radius:9px; background:rgba(5,10,17,.45); overflow-wrap:anywhere; }
 @media (max-width:420px) { .native-gps-actions { grid-template-columns:1fr; } }
+
+/* Seguridad: acciones directas y acceso SOS durante una actividad. */
+.safety-call-112 { display:flex; align-items:center; justify-content:center; min-height:54px; padding:12px; border-radius:12px; background:#b83232; color:#fff; font-size:1rem; font-weight:900; letter-spacing:.04em; text-decoration:none; text-align:center; }
+.safety-call-112:active,.safety-sos-button:active,.safety-quick-sos:active { filter:brightness(.88); }
+.safety-contact-item { flex-wrap:wrap; }
+.safety-contact-item button:disabled { color:#80e6a8; opacity:1; }
+.safety-quick-sos { min-width:54px; min-height:48px; padding:0 12px; border:2px solid #fff; border-radius:12px; background:#c62828; color:#fff; font:inherit; font-size:.85rem; font-weight:900; box-shadow:0 3px 12px #0008; touch-action:manipulation; }
+.safety-quick-sos[hidden] { display:none !important; }

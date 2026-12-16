@@ -179,6 +179,7 @@
                         <span class="map-route-action-icon" id="btn-follow-route-icon" aria-hidden="true">↗</span>
                         <span id="btn-follow-route-label">Seguir ruta</span>
                     </button>
+                    <button id="safety-quick-sos" class="safety-quick-sos" type="button" aria-label="Preparar mensaje SOS" hidden>SOS</button>
                     <button class="btn-icon-only btn-danger-stop" id="btn-stop" type="button" title="Mantén pulsado 1 segundo para finalizar la ruta" aria-label="Finalizar ruta" hidden><span aria-hidden="true">⚑</span><span class="map-stop-label">Finalizar</span><span class="map-recording-hold-progress" aria-hidden="true"></span></button>
                     <p class="map-recording-hold-hint">Mantén pulsado 1 segundo para iniciar, pausar, reanudar o finalizar la grabación.</p>
                 </div>
@@ -1421,32 +1422,37 @@
                     <header class="safety-heading">
                         <span class="eyebrow">PREPARACIÓN DE RUTA</span>
                         <h2 id="safety-title">Seguridad</h2>
-                        <p>Guarda tus contactos de emergencia. En una emergencia, WhatsApp se abrirá con el mensaje preparado; tú tendrás que enviarlo.</p>
+                        <p>Ten a mano tus contactos y prepara un aviso con tu última ubicación disponible.</p>
                     </header>
                     <div class="safety-grid">
                         <section class="safety-card" aria-labelledby="safety-contacts-title">
                             <h3 id="safety-contacts-title">Contactos de emergencia</h3>
                             <p id="safety-contacts-storage">Se guardan en tu cuenta: al iniciar sesión en otro móvil los tendrás disponibles.</p>
+                            <label class="safety-field-row" for="safety-primary-contact">Contacto principal
+                                <select id="safety-primary-contact" aria-label="Contacto principal"></select>
+                            </label>
                             <button id="safety-add-contact" class="safety-secondary-button safety-contact-add" type="button" aria-controls="safety-contact-form" aria-expanded="false" hidden>Añadir contacto</button>
                             <form id="safety-contact-form" class="safety-contact-form" hidden>
                                 <label for="safety-contact-name">Nombre</label>
                                 <input id="safety-contact-name" type="text" maxlength="40" autocomplete="name" required>
                                 <label for="safety-contact-phone">Teléfono internacional</label>
                                 <input id="safety-contact-phone" type="tel" inputmode="tel" placeholder="+34600123456" autocomplete="tel" required>
-                                <button class="safety-secondary-button" type="submit">Guardar contacto</button>
+                                <button id="safety-contact-submit" class="safety-secondary-button" type="submit">Guardar contacto</button>
                             </form>
                             <ul id="safety-contact-list" class="safety-contact-list" aria-label="Contactos guardados"></ul>
                             <p id="safety-status" class="safety-note" role="status" aria-live="polite"></p>
                         </section>
                         <section class="safety-card safety-active-card" aria-labelledby="safety-active-title">
                             <h3 id="safety-active-title">Emergencias</h3>
-                            <a id="safety-call-contact" class="safety-secondary-button safety-call-button" hidden>Llamar al contacto predeterminado</a>
+                            <a id="safety-call-112" class="safety-call-112" href="tel:112">LLAMAR AL 112</a>
+                            <a id="safety-call-contact" class="safety-secondary-button safety-call-button" hidden>Llamar al contacto principal</a>
                             <label class="safety-field-row" for="safety-sos-contact">
-                                Contactar mediante WhatsApp
+                                Enviar aviso a
                                 <select id="safety-sos-contact"></select>
                             </label>
-                            <button id="safety-send-sos" class="safety-sos-button" type="button">Preparar mensaje SOS</button>
-                            <p class="safety-note">El SOS no se envía automáticamente: WhatsApp se abre con el mensaje y tu ubicación, y tú pulsas Enviar.</p>
+                            <button id="safety-send-sos" class="safety-sos-button" type="button">Preparar SOS por WhatsApp</button>
+                            <button id="safety-send-sms" class="safety-secondary-button" type="button">Preparar SOS por SMS</button>
+                            <p class="safety-note">La aplicación no envía mensajes automáticamente. Revisa el texto y pulsa Enviar. Si no se consigue una posición nueva, se indicará que se usa la última conocida.</p>
                         </section>
                     </div>
                 </section>
