@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado:** integración operativa en la versión 0.2.135; pendientes pruebas físicas en un dispositivo Android online.
+**Estado:** integración operativa en Android outdoor en la versión 0.2.136. La suite de la versión registra 1.189 pruebas aprobadas; siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
 
 ## 1. Objetivo y límites
 
@@ -161,11 +161,11 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 
 ## 8. Estrategia de validación
 
-**Validación automatizada y CI de la versión `0.2.135`:**
-- La CI de release compiló el APK/AAB firmado y publicó los artefactos.
-- La suite JS pasó con 1.173 pruebas; el build web, el smoke offline y el APK debug también terminaron correctamente.
-- La prueba instrumentada de `main` no llegó a ejecutarse porque el emulador de GitHub Actions falló al desactivar animaciones (`Broken pipe`, `adb exit 224`).
-- El resultado no certifica continuidad bajo Doze, ahorro de batería ni las políticas específicas de cada fabricante.
+**Validación automatizada registrada para `0.2.136`:**
+- `npm test`: 1.189 pruebas aprobadas.
+- `npm run build` y `npm run test:browser`: completados correctamente.
+- `npm audit --audit-level=high`: completado sin vulnerabilidades de nivel alto.
+- Estas comprobaciones no certifican continuidad bajo Doze, ahorro de batería ni las políticas específicas de cada fabricante.
 
 **Validación todavía pendiente en dispositivos físicos:**
 1. Probar continuidad con pantalla bloqueada durante 30 minutos y 2 horas, pérdida/restauración de señal y alternancia de aplicaciones.
@@ -187,9 +187,9 @@ No se elimina `navigator.geolocation`, `MtbGpsBackground` ni el plugin actual ha
 
 **Resultado actual:** GPS nativo integrado para Android outdoor, con cola SQLite, puente secuencial y checkpoint en el borrador. La lógica deportiva permanece en JavaScript y el proveedor legado sigue presente para web/PWA.
 
-## 11. Integración de GPS nativo y robustez de grabación — 11 de diciembre de 2026
+## 11. Integración de GPS nativo y robustez de grabación — estado en `0.2.136`
 
-La versión `0.2.135` en `main` incorpora la integración entre `SendaLocation` y la grabación habitual:
+La versión `0.2.136` en `main` conserva la integración entre `SendaLocation` y la grabación habitual, con recuperación de borradores y reconstrucción del tiempo de actividad:
 
 - En Android, una grabación outdoor crea un `nativeGpsSessionId` y utiliza `SendaLocation` como proveedor de posición. El servicio anterior de Background Geolocation y `navigator.geolocation` permanecen para web/PWA y los estados Android que no pertenecen a la grabación outdoor.
 - El puente `app/native-gps.js` lee la cola SQLite por secuencia y entrega cada evento al `onPos()` existente. No traslada a Kotlin los filtros, el cálculo de distancia/desnivel, la pausa automática, el seguimiento de rutas ni las métricas.
