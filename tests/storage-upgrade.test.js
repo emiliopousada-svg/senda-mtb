@@ -125,7 +125,10 @@ test('account deletion removes only account-owned routes and matching pending lo
     ]);
     kvSeed.set('syncOutbox', [
         { type: 'garage-photo', key: identity },
-        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) }
+        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) },
+        { type: 'preferences', key: 'https://server.example_user-1' },
+        { type: 'preferences', key: 'https://server.example_user-2' },
+        { type: 'garage-maintenance', key: JSON.stringify(['https://server.example', 'user-2']) }
     ]);
     kvSeed.set('garage:fleet:account:' + encoded, 'account-garage');
     kvSeed.set('garage:fleet:sync:' + encoded, 'sync-meta');
@@ -147,7 +150,9 @@ test('account deletion removes only account-owned routes and matching pending lo
         { server: 'https://server.example', ownerId: 'user-2', clientId: 2 }
     ]);
     assert.deepEqual(kv.get('syncOutbox'), [
-        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) }
+        { type: 'garage-photo', key: JSON.stringify(['https://server.example', 'user-2']) },
+        { type: 'preferences', key: 'https://server.example_user-2' },
+        { type: 'garage-maintenance', key: JSON.stringify(['https://server.example', 'user-2']) }
     ]);
     assert.equal(kv.has('garage:fleet:account:' + encoded), false);
     assert.equal(kv.has('garage:fleet:sync:' + encoded), false);
