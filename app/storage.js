@@ -128,6 +128,101 @@ const DB = {
         return this.run('routes', 'readonly', s => s.getAll())
             .then(routes => routes.filter(route => route.trashedAt));
     },
+    async deleteAccountData(server, uid) {
+        if (typeof server !== 'string' || !server.trim() || typeof uid !== 'string' || !uid.trim()) {
+            throw new Error('account-delete-identity-required');
+        }
+        if (!this.db) throw new Error('no-db');
+        const identity = JSON.stringify([server, uid]);
+        const encodedIdentity = encodeURIComponent(identity);
+        return new Promise((resolve, reject) => {
+            try {
+                const tx = this.db.transaction(['routes', 'routePhotos', 'kv'], 'readwrite');
+                const routes = tx.objectStore('routes');
+                const photos = tx.objectStore('routePhotos');
+                const kv = tx.objectStore('kv');
+                const routeRequest = routes.openCursor();
+                let deletedRoutes = 0;
+                let deletedPhotos = 0;
+                routeRequest.onsuccess = () => {
+                    const cursor = routeRequest.result;
+                    if (!cursor) return;
+                    const route = cursor.value || {};
+                    const owner = route.accountOwnerIdentity || route.garageOwnerIdentity
+                        || (route.remoteOwnerId && route.remoteServer
+                            ? JSON.stringify([route.remoteServer, route.remoteOwnerId]) : '');
+                    if (route.localDataScope !== 'device' && owner === identity) {
+                        photos.delete(route.id);
+                        cursor.delete();
+                        deletedRoutes++;
+                        deletedPhotos++;
+                    }
+                    cursor.continue();
+                };
+                routeRequest.onerror = () => { try { tx.abort(); } catch (_) {} };
+
+                const pendingKeys = [
+                    'pendingLiveLocation',
+                    'pendingDeletes',
+                    'pendingGroupRankingDeletes',
+                    'syncOutbox',
+                    'garage:fleet:account:' + encodedIdentity,
+                    'garage:fleet:sync:' + encodedIdentity
+                ];
+                pendingKeys.forEach(key => {
+                    const request = kv.get(key);
+                    request.onsuccess = () => {
+                        const value = request.result;
+                        if (key === 'pendingLiveLocation') {
+                            if (value && value.ownerId === uid) kv.delete(key);
+                        } else if (key === 'pendingDeletes' || key === 'pendingGroupRankingDeletes') {
+                            if (!Array.isArray(value)) return;
+                            const filtered = value.filter(item => !item
+                                || item.server !== server || item.ownerId !== uid);
+                            if (filtered.length) kv.put(filtered, key);
+                            else kv.delete(key);
+                        } else if (key === 'syncOutbox') {
+                            if (!Array.isArray(value)) return;
+                            const filtered = value.filter(item => !item
+                                || item.key !== identity);
+                            if (filtered.length !== value.length) {
+                                if (filtered.length) kv.put(filtered, key);
+                                else kv.delete(key);
+                            }
+                        } else if (value !== undefined) {
+                            kv.delete(key);
+                        }
+                    };
+                    request.onerror = () => { try { tx.abort(); } catch (_) {} };
+                });
+
+                const indexRequest = kv.get('garage:fleet:account-cache-index');
+                indexRequest.onsuccess = () => {
+                    if (!Array.isArray(indexRequest.result)) return;
+                    const next = indexRequest.result.filter(owner => owner !== identity);
+                    if (next.length !== indexRequest.result.length) {
+                        if (next.length) kv.put(next, 'garage:fleet:account-cache-index');
+                        else kv.delete('garage:fleet:account-cache-index');
+                    }
+                };
+                indexRequest.onerror = () => { try { tx.abort(); } catch (_) {} };
+
+                const primaryRequest = kv.get('garage:fleet:primary');
+                primaryRequest.onsuccess = () => {
+                    if (typeof primaryRequest.result !== 'string') return;
+                    try {
+                        const primary = JSON.parse(primaryRequest.result);
+                        if (primary && primary.ownerIdentity === identity) kv.delete('garage:fleet:primary');
+                    } catch (_) {}
+                };
+                primaryRequest.onerror = () => { try { tx.abort(); } catch (_) {} };
+
+                tx.oncomplete = () => resolve({ deletedRoutes, deletedRoutePhotos: deletedPhotos });
+                tx.onerror = () => reject(tx.error || new Error('account-local-data-delete-failed'));
+                tx.onabort = () => reject(tx.error || new Error('account-local-data-delete-aborted'));
+            } catch (error) { reject(error); }
+        });
+    },
     moveRouteToTrash(id, deletion, rankingDelete, options = {}) {
         return new Promise((resolve, reject) => {
             const remoteDeleteRequested = Boolean(options.queueRemoteDelete && deletion && deletion.remoteId);
