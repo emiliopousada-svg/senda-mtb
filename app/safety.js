@@ -347,6 +347,10 @@ function safetyHandleBackButton() {
     const form = safetyElement('safety-contact-form');
     if (!safetyContactFormOpen || !safetyContacts.length || !form || form.hidden) return false;
     safetyContactFormOpen = false;
+    safetyEditingContactIndex = -1;
+    if (safetyElement('safety-contact-name')) safetyElement('safety-contact-name').value = '';
+    if (safetyElement('safety-contact-phone')) safetyElement('safety-contact-phone').value = '';
+    if (safetyElement('safety-contact-submit')) safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
     safetyRenderContacts();
     return true;
 }
@@ -486,6 +490,10 @@ function safetyBindUI() {
     }
 
     safetyElement('safety-add-contact')?.addEventListener('click', () => {
+        safetyEditingContactIndex = -1;
+        safetyElement('safety-contact-name').value = '';
+        safetyElement('safety-contact-phone').value = '';
+        safetyElement('safety-contact-submit').textContent = 'Guardar contacto';
         safetyContactFormOpen = true;
         safetyRenderContacts();
         safetyElement('safety-contact-name')?.focus();
