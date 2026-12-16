@@ -1,7 +1,7 @@
 ﻿# senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
-**Última revisión:** 15 de diciembre de 2026 · aplicación `0.2.135`
+**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.136`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -21,7 +21,7 @@ Para asegurar la máxima robustez en una aplicación orientada a actividades al 
 
 Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`. La suite debe completarse con éxito (`npm test`) antes de cada commit o versión; el número de casos no es un criterio fijo.
 
-La revisión de esta versión dejó **1.173 pruebas aprobadas**. También se verificaron `npm run build`, `npm run test:browser`, el build de Capacitor y la ausencia de vulnerabilidades de dependencia con `npm audit --audit-level=high`.
+La validación registrada para la versión `0.2.136` dejó **1.189 pruebas aprobadas**. También se completaron `npm run build`, `npm run test:browser` y `npm audit --audit-level=high` sin vulnerabilidades de nivel alto. El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
