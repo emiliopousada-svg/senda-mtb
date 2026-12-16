@@ -57,7 +57,7 @@ function loadSafetyUi(initialContacts = []) {
             setInterval() {},
             open: url => {
                 openedUrls.push(url);
-                return {};
+                return { location: { set href(value) { openedUrls.push(value); } } };
             },
             Capacitor: null
         }
@@ -213,7 +213,7 @@ test('live-location cadence is local, bounded and survives safety settings reloa
     assert.equal(interval.value, '60000');
 });
 
-test('emergency form preselects the first saved contact for WhatsApp SOS', () => {
+test('emergency form preselects the primary contact for WhatsApp SOS', async () => {
     const { getElement, openedUrls } = loadSafetyUi([
         { name: 'Ana', phone: '+34600123456' },
         { name: 'Luis', phone: '+34611222333' }
@@ -222,6 +222,29 @@ test('emergency form preselects the first saved contact for WhatsApp SOS', () =>
     assert.equal(getElement('safety-sos-contact').value, '0');
     getElement('safety-send-sos').listeners.click();
 
-    assert.match(openedUrls[0], /^https:\/\/wa\.me\/34600123456\?text=/);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(openedUrls.some(url => /^https:\/\/wa\.me\/34600123456\?text=/.test(url)));
     assert.match(getElement('safety-status').textContent, /pulsa Enviar/);
+});
+
+
+test('primary emergency contact is selectable and stored locally', () => {
+    const { getElement, storage } = loadSafetyUi([
+        { name: 'Ana', phone: '+34600123456' },
+        { name: 'Luis', phone: '+34611222333' }
+    ]);
+    const primary = getElement('safety-primary-contact');
+    assert.equal(primary.value, '+34600123456');
+    primary.listeners.change({ target: { value: '+34611222333' } });
+    assert.equal(JSON.parse(storage.get('mtb_pro_safety_settings')).primaryContactPhone, '+34611222333');
+});
+
+test('emergency screen exposes direct 112 and SMS actions', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const start = html.indexOf('<section id="safety-workspace"');
+    const end = html.indexOf('</section>', html.indexOf('<div class="safety-grid">', start)) + 10;
+    const safety = html.slice(start, end);
+    assert.match(safety, /href="tel:112"/);
+    assert.match(safety, /id="safety-send-sms"/);
+    assert.match(safety, /id="safety-primary-contact"/);
 });
