@@ -632,7 +632,7 @@ async function syncLocalRoutes(context) {
 let syncing = false, syncQueued = false, syncQueuedManual = false;
 let syncQueuedUid = '', syncQueuedServer = '', syncQueuedAuthGeneration = -1;
 async function syncRoutes(manual = false) {
-    if (!Cloud.loggedIn()) return false;
+    if (!Cloud.loggedIn() || Cloud.accountDeletionInProgress) return false;
     if (syncing) {
         const sameQueuedContext = syncQueued && syncQueuedUid === Cloud.uid
             && syncQueuedServer === Cloud.server

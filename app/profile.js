@@ -39,6 +39,22 @@ function profileStoreAccountLocation(uid, location) {
     localStorage.setItem(PROFILE_LOCATION_OWNER_KEY, uid);
 }
 
+function profileClearDeletedAccountLocation(uid) {
+    if (!uid) throw new Error('account-delete-identity-required');
+    const owner = localStorage.getItem(PROFILE_LOCATION_OWNER_KEY) || '';
+    localStorage.removeItem(profileLocationUserKey(uid));
+    localStorage.removeItem(profileLocationPendingKey(uid));
+    if (!owner || owner === uid) {
+        localStorage.removeItem(PROFILE_LOCATION_KEY);
+        localStorage.removeItem(PROFILE_LOCATION_OWNER_KEY);
+    }
+    if (profileCurrentUid() === uid) {
+        profileDisplayLocation('');
+        profileSetLocationNote('La localidad asociada a esta cuenta se ha eliminado.');
+    }
+    return true;
+}
+
 function profileSetPendingAccountLocation(uid, location) {
     const safeUid = String(uid || '');
     const normalized = profileNormalizeLocation(location);

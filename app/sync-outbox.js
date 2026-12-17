@@ -372,10 +372,10 @@ function syncOutboxScheduleAutomaticFlush() {
     if (syncOutboxAutoFlushTimer !== null || typeof setTimeout !== 'function'
         || typeof navigator === 'undefined' || !navigator.onLine
         || typeof Cloud === 'undefined' || typeof Cloud.loggedIn !== 'function'
-        || !Cloud.loggedIn()) return;
+        || !Cloud.loggedIn() || Cloud.accountDeletionInProgress) return;
     syncOutboxAutoFlushTimer = setTimeout(() => {
         syncOutboxAutoFlushTimer = null;
-        if (!navigator.onLine || !Cloud.loggedIn()) return;
+        if (!navigator.onLine || !Cloud.loggedIn() || Cloud.accountDeletionInProgress) return;
         void syncOutboxFlush({ manual: false }).catch(error => {
             console.warn('No se pudo completar la sincronización automática; se reintentará:', error);
         });
@@ -388,7 +388,10 @@ function syncOutboxEnqueue(item) {
     return entry;
 }
 function syncOutboxRemove(type, key) { return appSyncOutbox.remove(type, key); }
-function syncOutboxFlush(context) { return appSyncOutbox.flush(context); }
+function syncOutboxFlush(context) {
+    if (typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress) return Promise.resolve(false);
+    return appSyncOutbox.flush(context);
+}
 function syncOutboxRegisterHandler(type, handler) {
     return appSyncOutbox.registerHandler(type, async (entry, context) => {
         const claim = await syncOutboxClaim(entry, context);

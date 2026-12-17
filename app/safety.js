@@ -159,6 +159,25 @@ function safetySetContacts(contacts) {
 
 const SAFETY_CONTACTS_UNSYNCED_KEY = 'mtb_pro_safety_contacts_unsynced';
 
+function safetyClearDeletedAccountData(server, uid, options = {}) {
+    if (!server || !uid) throw new Error('account-delete-identity-required');
+    const trackingInterval = safetyGroupTrackingIntervalMs();
+    const offlineKey = `${SAFETY_CONTACTS_OFFLINE_PREFIX}${encodeURIComponent(`${server}\n${uid}`)}`;
+    localStorage.removeItem(offlineKey);
+    if (!options.preserveGlobal) {
+        localStorage.removeItem(SAFETY_CONTACTS_KEY);
+        localStorage.removeItem(SAFETY_CONTACTS_UNSYNCED_KEY);
+        safetyContacts = [];
+        safetySettings = {
+            groupLiveTrackingIntervalMs: trackingInterval,
+            primaryContactPhone: ''
+        };
+        safetySaveJson(SAFETY_SETTINGS_KEY, safetySettings);
+        safetyRenderContacts();
+    }
+    return true;
+}
+
 function safetyReadContactList(key) {
     try { return safetyNormalizeContacts(JSON.parse(localStorage.getItem(key) || '[]')); }
     catch (error) { return []; }

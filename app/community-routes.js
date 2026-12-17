@@ -73,6 +73,10 @@ const COMMUNITY_TOTAL_COUNT_CACHE_KEY = 'community-published-total-v1';
 const COMMUNITY_PRIVATE_ZONES_KEY = 'community-private-zones-v1';
 const COMMUNITY_PRIVATE_ZONE_LIMIT = 5;
 const COMMUNITY_PRIVATE_ZONE_RADIUS_M = 200;
+function communityClearDeletedAccountPrivateZones() {
+    localStorage.removeItem(COMMUNITY_PRIVATE_ZONES_KEY);
+    return true;
+}
 const COMMUNITY_DIFFICULTIES = {
     easy: 'Fácil',
     moderate: 'Moderada',

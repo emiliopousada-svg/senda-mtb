@@ -57,6 +57,20 @@ const Cloud = {
     emailVerified: false,
     serverSwitchInFlight: false,
     logoutInProgress: false,
+    _accountDeletionInProgress: false,
+    get accountDeletionInProgress() {
+        if (this._accountDeletionInProgress) return true;
+        try {
+            return typeof localStorage !== 'undefined'
+                && Boolean(localStorage.getItem('senda-mtb-account-delete-cleanup-v1'));
+        } catch (error) {
+            console.error('No se pudo comprobar el bloqueo compartido de borrado de cuenta:', error);
+            return true;
+        }
+    },
+    set accountDeletionInProgress(value) {
+        this._accountDeletionInProgress = Boolean(value);
+    },
     usesSecureTokenStorage() {
         if (typeof MTBNativeApp !== 'undefined'
             && typeof MTBNativeApp.isNativePlatform === 'function') {
@@ -328,11 +342,17 @@ const Cloud = {
                 ? refreshRestrictedFeatureAccess() : null;
             if (accessRefresh && typeof accessRefresh.then === 'function') {
                 return accessRefresh.then(() => {
+                    if (typeof document !== 'undefined') {
+                        document.dispatchEvent(new Event('senda:account-session-ready'));
+                    }
                     if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
                         communityScheduleAutomaticSegmentEffortScan();
                     }
                     return true;
                 });
+            }
+            if (typeof document !== 'undefined') {
+                document.dispatchEvent(new Event('senda:account-session-ready'));
             }
             if (typeof communityScheduleAutomaticSegmentEffortScan === 'function') {
                 communityScheduleAutomaticSegmentEffortScan();
@@ -406,7 +426,7 @@ const Cloud = {
             : null;
     },
     async restoreSession() {
-        if (this.serverSwitchInFlight) return null;
+        if (this.serverSwitchInFlight || this.accountDeletionInProgress) return null;
         const server = this.server;
         const generation = this.authGeneration;
         this.sessionState = 'pending';
@@ -504,6 +524,11 @@ const Cloud = {
         if (typeof dashboardUpdateGreeting === 'function') dashboardUpdateGreeting();
         const accessRefresh = typeof refreshRestrictedFeatureAccess === 'function'
             ? refreshRestrictedFeatureAccess() : null;
+        if (typeof maybeRestoreDraft === 'function') {
+            void Promise.resolve().then(() => maybeRestoreDraft()).catch(error => {
+                console.warn('No se pudo recuperar el borrador después de cerrar sesión:', error);
+            });
+        }
         if (usesSecureStorage) {
             const tokenRemoval = this.enqueueSecureTokenOperation(async () => {
                 try {
@@ -1201,6 +1226,266 @@ async function logoutCloudAccount() {
     }
 }
 
+const ACCOUNT_DELETE_CLEANUP_STORAGE_KEY = 'senda-mtb-account-delete-cleanup-v1';
+let accountDeletionCleanupMarker = null;
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', event => {
+        if (event.key !== ACCOUNT_DELETE_CLEANUP_STORAGE_KEY && event.key !== null) return;
+        accountDeletionHandleMarkerStorageChange();
+    });
+}
+
+function accountDeletionReadMarker() {
+    const raw = localStorage.getItem(ACCOUNT_DELETE_CLEANUP_STORAGE_KEY);
+    if (!raw) return null;
+    const marker = JSON.parse(raw);
+    if (!marker || typeof marker.server !== 'string' || typeof marker.uid !== 'string'
+        || !['preparing', 'requesting', 'unknown', 'server-deleted'].includes(marker.status)) {
+        throw new Error('El estado persistido de limpieza de cuenta no es válido.');
+    }
+    return marker;
+}
+
+function accountDeletionMarkersMatch(left, right) {
+    if (!left || !right) return false;
+    if (left.operationId || right.operationId) {
+        return Boolean(left.operationId && right.operationId
+            && left.operationId === right.operationId);
+    }
+    return left.server === right.server && left.uid === right.uid
+        && left.createdAt === right.createdAt;
+}
+
+function accountDeletionHandleMarkerStorageChange() {
+    try {
+        const marker = accountDeletionReadMarker();
+        const pending = Boolean(marker);
+        Cloud._accountDeletionInProgress = pending;
+        if (!logoutInFlight) Cloud.logoutInProgress = pending;
+        if (!marker) {
+            accountDeletionCleanupMarker = null;
+            accountDeletionHidePending();
+            renderAccount();
+            return;
+        }
+        accountDeletionCleanupMarker = marker;
+        accountDeletionShowPending(
+            marker,
+            marker.status === 'server-deleted'
+                ? 'Otra pestaña actualizó la limpieza local pendiente.'
+                : 'Otra pestaña cambió el estado del borrado de cuenta. Comprueba antes de continuar.'
+        );
+    } catch (error) {
+        Cloud._accountDeletionInProgress = true;
+        Cloud.logoutInProgress = true;
+        accountDeletionShowPending(null, `No se pudo sincronizar el estado de borrado entre pestañas: ${error.message}.`);
+        console.error('No se pudo sincronizar el bloqueo de borrado entre pestañas:', error);
+    }
+}
+
+function accountDeletionRemoveMarker(marker) {
+    const current = accountDeletionReadMarker();
+    if (!current) return false;
+    const sameOperation = marker && (
+        marker.operationId && current.operationId
+            ? marker.operationId === current.operationId && marker.status === current.status
+            : marker.status === current.status
+                && marker.server === current.server && marker.uid === current.uid
+                && marker.createdAt === current.createdAt
+    );
+    if (!sameOperation) return false;
+    localStorage.removeItem(ACCOUNT_DELETE_CLEANUP_STORAGE_KEY);
+    accountDeletionCleanupMarker = null;
+    return true;
+}
+
+async function accountDeletionWriteMarker(marker, options = {}) {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+    if ((!locks || typeof locks.request !== 'function') && !options.allowWithoutLocks) {
+        throw new Error('No se puede coordinar el marcador de borrado entre pestañas.');
+    }
+    const write = () => {
+        const current = accountDeletionReadMarker();
+        if ((options.requireCurrentStatus || options.requireCurrentStatuses)
+            && (!current
+                || (options.requireCurrentStatus && current.status !== options.requireCurrentStatus)
+                || (options.requireCurrentStatuses
+                    && !options.requireCurrentStatuses.includes(current.status))
+                || !accountDeletionMarkersMatch(marker, current))) {
+            throw new Error('El borrado fue cancelado antes de enviar la solicitud.');
+        }
+        if (!options.requireCurrentStatus && !options.requireCurrentStatuses && current
+            && !accountDeletionMarkersMatch(marker, current)) {
+            throw new Error('El estado persistido de borrado cambió en otra pestaña.');
+        }
+        localStorage.setItem(ACCOUNT_DELETE_CLEANUP_STORAGE_KEY, JSON.stringify(marker));
+        accountDeletionCleanupMarker = marker;
+    };
+    if (locks && typeof locks.request === 'function') {
+        await locks.request('senda-mtb-account-delete-marker-v1', { mode: 'exclusive' }, write);
+    } else {
+        write();
+    }
+}
+
+function accountDeletionShowPending(marker, message) {
+    accountDeletionCleanupMarker = marker;
+    const section = $('acc-delete-cleanup-status');
+    const status = $('acc-delete-cleanup-message');
+    const retry = $('acc-delete-cleanup-retry');
+    const cancel = $('acc-delete-cleanup-cancel');
+    if (!section || !status || !retry || !cancel) {
+        console.error('No se puede mostrar la opción de reintento de limpieza local.');
+        return;
+    }
+    section.hidden = false;
+    status.textContent = message;
+    retry.disabled = !marker || marker.status === 'preparing';
+    retry.textContent = marker && marker.status === 'server-deleted'
+        ? 'Reintentar limpieza local'
+        : marker && marker.status === 'preparing'
+            ? 'Borrado en preparación'
+            : 'Confirmar borrado y limpiar datos locales';
+    cancel.hidden = Boolean(marker && marker.status === 'server-deleted');
+}
+
+function accountDeletionHidePending() {
+    const section = $('acc-delete-cleanup-status');
+    if (section) section.hidden = true;
+}
+
+async function completeAccountDeletionLocalCleanup(marker) {
+    Cloud.accountDeletionInProgress = true;
+    Cloud.logoutInProgress = true;
+    const failures = [];
+    try {
+        if (typeof window.clearLocalAccountDeletionData !== 'function') {
+            throw new Error('La limpieza local de la cuenta no está disponible en esta versión.');
+        }
+        await window.clearLocalAccountDeletionData(marker.server, marker.uid);
+    } catch (error) {
+        failures.push(error);
+    }
+    const canClearSession = Cloud.server === marker.server
+        && (!Cloud.uid || Cloud.uid === marker.uid);
+    if (canClearSession) {
+        marker.sessionCleanupPending = true;
+        try {
+            await accountDeletionWriteMarker(marker, { allowWithoutLocks: true });
+            const clearing = Cloud.clearSession();
+            if (clearing && typeof clearing.then === 'function') await clearing;
+            marker.sessionCleanupPending = false;
+            await accountDeletionWriteMarker(marker, { allowWithoutLocks: true });
+        } catch (error) {
+            failures.push(error);
+        }
+    }
+    if (failures.length) {
+        const details = failures.map(error => error && error.message ? error.message : String(error));
+        marker.status = 'server-deleted';
+        marker.errors = details;
+        try { await accountDeletionWriteMarker(marker, { allowWithoutLocks: true }); }
+        catch (error) {
+            console.error('No se pudo actualizar el estado persistido de limpieza de cuenta:', error);
+            details.push(`No se pudo guardar el reintento: ${error.message || error}`);
+        }
+        accountDeletionShowPending(
+            marker,
+            `El servidor ya eliminó la cuenta, pero la limpieza local no terminó: ${details.join('; ')}. Reintenta para completarla.`
+        );
+        renderAccount();
+        return false;
+    }
+    try {
+        localStorage.removeItem(ACCOUNT_DELETE_CLEANUP_STORAGE_KEY);
+    } catch (error) {
+        marker.status = 'server-deleted';
+        accountDeletionShowPending(
+            marker,
+            `El servidor ya eliminó la cuenta y la limpieza se ejecutó, pero no se pudo retirar el marcador local: ${error.message || error}. Reintenta para confirmar el cierre.`
+        );
+        console.error('No se pudo retirar el marcador de limpieza de cuenta:', error);
+        renderAccount();
+        return false;
+    }
+    accountDeletionCleanupMarker = null;
+    Cloud.accountDeletionInProgress = false;
+    Cloud.logoutInProgress = false;
+    accountDeletionHidePending();
+    renderFriends();
+    renderAccount();
+    return true;
+}
+
+async function initializePendingAccountDeletionCleanup() {
+    let marker;
+    try {
+        marker = accountDeletionReadMarker();
+    } catch (error) {
+        Cloud.accountDeletionInProgress = true;
+        Cloud.logoutInProgress = true;
+        accountDeletionShowPending(null, `No se pudo leer el estado de limpieza local: ${error.message}. No se restaurará la sesión para evitar exponer datos anteriores.`);
+        console.error('No se pudo leer el marcador persistido de limpieza de cuenta:', error);
+        return;
+    }
+    if (!marker) return;
+    Cloud.accountDeletionInProgress = true;
+    Cloud.logoutInProgress = true;
+    if (marker.status === 'preparing') {
+        accountDeletionShowPending(
+            marker,
+            'El borrado se está preparando en esta u otra pestaña y todavía no se ha enviado al servidor. Si la operación ya no está activa, cancela este bloqueo; la pestaña que inició el proceso comprobará la cancelación antes de enviar la solicitud.'
+        );
+        return;
+    }
+    if (marker.status === 'requesting') {
+        const unknownMarker = { ...marker, status: 'unknown' };
+        try {
+            await accountDeletionWriteMarker(unknownMarker, { allowWithoutLocks: true });
+            marker = unknownMarker;
+        }
+        catch (error) {
+            console.error('No se pudo guardar el estado incierto del borrado de cuenta:', error);
+        }
+    }
+    if (marker.status === 'server-deleted') {
+        await completeAccountDeletionLocalCleanup(marker);
+        return;
+    }
+    accountDeletionShowPending(
+        marker,
+        'La aplicación no pudo confirmar si el servidor eliminó la cuenta. No se ha reanudado la sincronización. Si comprobaste que la cuenta ya no existe, confirma la limpieza local; si sigue activa, cancela este estado y vuelve a iniciar sesión.'
+    );
+}
+
+async function cancelUnknownAccountDeletion() {
+    const marker = accountDeletionCleanupMarker;
+    if (marker && marker.status === 'server-deleted') return;
+    if (marker) {
+        if (!accountDeletionRemoveMarker(marker)) {
+            throw new Error('El estado de borrado cambió en otra pestaña; vuelve a comprobarlo antes de cancelar.');
+        }
+    } else {
+        localStorage.removeItem(ACCOUNT_DELETE_CLEANUP_STORAGE_KEY);
+    }
+    accountDeletionCleanupMarker = null;
+    Cloud.accountDeletionInProgress = false;
+    Cloud.logoutInProgress = false;
+    accountDeletionHidePending();
+    if (!Cloud.loggedIn()) {
+        const record = await Cloud.restoreSession();
+        if (record) {
+            renderAccountProfile(record);
+            renderAccount();
+            enqueueRestoredSessionSync(record);
+        }
+    } else {
+        renderAccount();
+        runAutomaticCloudSync();
+    }
+}
+
 function toggleAccountDeleteForm(show) {
     const form = $('acc-delete-form');
     const toggle = $('acc-delete-toggle');
@@ -1215,7 +1500,8 @@ function toggleAccountDeleteForm(show) {
 
 async function deleteCloudAccount(event) {
     event.preventDefault();
-    if (accountDeleteInFlight || logoutInFlight || Cloud.serverSwitchInFlight) return;
+    if (accountDeleteInFlight || logoutInFlight || Cloud.serverSwitchInFlight
+        || Cloud.accountDeletionInProgress) return;
     if (!Cloud.loggedIn()) {
         toast('Inicia sesión para eliminar tu cuenta.');
         return;
@@ -1244,9 +1530,11 @@ async function deleteCloudAccount(event) {
         cancel: 'Cancelar'
     });
     if (!confirmed) return;
+    if (Cloud.accountDeletionInProgress) return;
 
     accountDeleteInFlight = true;
     logoutInFlight = true;
+    Cloud.accountDeletionInProgress = true;
     Cloud.logoutInProgress = true;
     const server = Cloud.server;
     const uid = Cloud.uid;
@@ -1255,62 +1543,113 @@ async function deleteCloudAccount(event) {
         && Cloud.authGeneration === generation;
     const submit = $('acc-delete-submit');
     submit.disabled = true;
-    status.textContent = 'Eliminando la cuenta…';
-
+    status.textContent = 'Deteniendo GPS y preparando el borrado…';
+    let marker = null;
+    let requestSent = false;
     try {
-        await cloudApi('/api/mtb/account/delete', 'POST', { password }, { server });
-
-        const cleanupErrors = [];
-        const cleanupTasks = [
-            ['garaje y fotos de bicicleta', () => typeof clearDeletedAccountGarageData === 'function'
-                ? clearDeletedAccountGarageData(server, uid) : Promise.resolve()],
-            ['preferencias y contactos de seguridad', () => typeof clearDeletedAccountPreferences === 'function'
-                ? clearDeletedAccountPreferences(server, uid) : Promise.resolve()],
-            ['rutas, fotografías y datos locales vinculados', async () => {
-                if (typeof DB === 'undefined' || !DB) throw new Error('local-database-unavailable');
-                if (!DB.db && typeof DB.open === 'function') await DB.open();
-                if (typeof DB.deleteAccountData !== 'function') throw new Error('local-account-cleanup-unavailable');
-                await DB.deleteAccountData(server, uid);
-            }],
-            ['avatar local', () => typeof clearDeletedAccountAvatar === 'function'
-                ? clearDeletedAccountAvatar(uid, server) : Promise.resolve()],
-            ['estado del grupo y ubicación pendiente', () => typeof clearDeletedAccountGroupState === 'function'
-                ? clearDeletedAccountGroupState(server, uid) : Promise.resolve()]
-        ];
-        for (const [label, cleanup] of cleanupTasks) {
-            try { await cleanup(); }
-            catch (error) {
-                cleanupErrors.push(error);
-                console.error(`La cuenta se eliminó, pero no se pudo limpiar ${label}:`, error);
+        marker = {
+            server,
+            uid,
+            status: 'preparing',
+            operationId: `${Date.now()}-${Math.random()}`,
+            createdAt: Date.now()
+        };
+        await accountDeletionWriteMarker(marker);
+        if (typeof window.recordingPrepareForAccountDeletion !== 'function') {
+            throw new Error('No está disponible la preparación segura del GPS para borrar la cuenta.');
+        }
+        await window.recordingPrepareForAccountDeletion(server, uid);
+        if (typeof cloudApiWaitForInFlightRequests !== 'function') {
+            throw new Error('No está disponible la espera de sincronizaciones pendientes.');
+        }
+        await cloudApiWaitForInFlightRequests();
+        const persistedMarker = accountDeletionReadMarker();
+        if (!isCurrent() || !persistedMarker
+            || persistedMarker.operationId !== marker.operationId
+            || persistedMarker.status !== 'preparing') {
+            if (persistedMarker && persistedMarker.operationId === marker.operationId) {
+                accountDeletionRemoveMarker(marker);
             }
+            let anotherDeletionIsPending = true;
+            try { anotherDeletionIsPending = Boolean(accountDeletionReadMarker()); }
+            catch (error) {
+                console.error('No se pudo comprobar el bloqueo de borrado compartido tras cambiar la sesión:', error);
+            }
+            Cloud.accountDeletionInProgress = anotherDeletionIsPending;
+            Cloud.logoutInProgress = anotherDeletionIsPending;
+            status.textContent = 'El borrado no se envió porque la sesión cambió o la operación se canceló en otra pestaña.';
+            return;
         }
+        const requestingMarker = { ...marker, status: 'requesting' };
+        await accountDeletionWriteMarker(requestingMarker, { requireCurrentStatus: 'preparing' });
+        marker = requestingMarker;
+        status.textContent = 'Eliminando la cuenta…';
+        requestSent = true;
+        await cloudApi('/api/mtb/account/delete', 'POST', { password }, {
+            server,
+            accountDeletionOperationId: marker.operationId
+        });
+        const deletedMarker = { ...marker, status: 'server-deleted' };
         try {
-            const clearing = Cloud.clearSession();
-            if (clearing && typeof clearing.then === 'function') await clearing;
-        } catch (error) {
-            cleanupErrors.push(error);
-            console.error('La cuenta se eliminó, pero no se pudo borrar el token local:', error);
+            await accountDeletionWriteMarker(deletedMarker, {
+                requireCurrentStatuses: ['requesting', 'unknown']
+            });
         }
-
+        catch (error) {
+            console.error('El servidor eliminó la cuenta, pero no se pudo actualizar el estado de limpieza local:', error);
+        }
+        marker = deletedMarker;
+        const cleaned = await completeAccountDeletionLocalCleanup(marker);
         passwordInput.value = '';
         toggleAccountDeleteForm(false);
-        renderFriends();
-        renderAccount();
-        if (cleanupErrors.length) {
-            toast('La cuenta se eliminó, pero hubo un problema al limpiar datos locales: ' + cleanupErrors.map(error => error.message).join('; '), 7000);
+        if (!cleaned) {
+            toast('El servidor eliminó la cuenta. La limpieza local sigue pendiente; usa el aviso para reintentarla.', 7000);
         } else {
-            toast('Cuenta eliminada. Se han limpiado los datos vinculados a ella; se conservan las rutas exclusivas y las que no tienen propietario de cuenta identificable.');
+            toast('Cuenta eliminada. Se borraron los datos vinculados; se conservaron las rutas excluidas, las estadísticas históricas y las preferencias locales no vinculadas.');
         }
     } catch (error) {
-        if (isCurrent()) {
-            passwordInput.value = '';
-            status.textContent = error.message || 'No se pudo eliminar la cuenta.';
+        passwordInput.value = '';
+        if (!requestSent || error.requestNotSent === true) {
+            if (marker) {
+                try { accountDeletionRemoveMarker(marker); }
+                catch (storageError) { console.error('No se pudo retirar el estado previo al borrado:', storageError); }
+            }
+            accountDeletionCleanupMarker = null;
+            let anotherDeletionIsPending = false;
+            try { anotherDeletionIsPending = Boolean(accountDeletionReadMarker()); }
+            catch (storageError) {
+                anotherDeletionIsPending = true;
+                console.error('No se pudo comprobar el bloqueo persistente de borrado:', storageError);
+            }
+            Cloud.accountDeletionInProgress = anotherDeletionIsPending;
+            Cloud.logoutInProgress = anotherDeletionIsPending;
+            status.textContent = error.message || 'No se pudo preparar el borrado de la cuenta.';
+            toast('No se pudo preparar el borrado: ' + status.textContent, 7000);
+        } else if (error.status !== undefined && error.status >= 400 && error.status < 500) {
+            try { accountDeletionRemoveMarker(marker); }
+            catch (storageError) { console.error('No se pudo retirar el estado del borrado rechazado:', storageError); }
+            accountDeletionCleanupMarker = null;
+            Cloud.accountDeletionInProgress = false;
+            Cloud.logoutInProgress = false;
+            status.textContent = error.message || 'El servidor no pudo eliminar la cuenta.';
             toast('No se pudo eliminar la cuenta: ' + status.textContent, 7000);
+        } else {
+            marker.status = 'unknown';
+            try { await accountDeletionWriteMarker(marker); }
+            catch (storageError) {
+                console.error('No se pudo guardar el resultado incierto del borrado:', storageError);
+            }
+            accountDeletionShowPending(
+                marker,
+                'No se pudo confirmar la respuesta del servidor. No se han limpiado los datos locales ni reanudado la sincronización. Comprueba si la cuenta sigue activa antes de elegir una opción.'
+            );
+            status.textContent = 'No se pudo confirmar el resultado del borrado. La sincronización permanece bloqueada hasta resolverlo.';
+            console.error('No se pudo confirmar si el servidor eliminó la cuenta:', error);
         }
     } finally {
         accountDeleteInFlight = false;
         logoutInFlight = false;
-        Cloud.logoutInProgress = false;
+        Cloud.logoutInProgress = Cloud.accountDeletionInProgress;
         if (isCurrent()) submit.disabled = false;
     }
 }
@@ -1358,6 +1697,7 @@ function initSettings() {
 }
 
 async function syncWhenOnline() {
+    if (Cloud.accountDeletionInProgress) return;
     let restoredSession = null;
     if ((!Cloud.loggedIn() || Cloud.sessionState === 'offline-cached')
         && !accAuthInFlight && !Cloud.serverSwitchInFlight) {
@@ -1417,7 +1757,7 @@ const CLOUD_AUTO_SYNC_INTERVAL_MS = 2 * 60 * 1000;
 let automaticCloudSyncInFlight = false;
 
 function runAutomaticCloudSync() {
-    if (automaticCloudSyncInFlight) return;
+    if (automaticCloudSyncInFlight || Cloud.accountDeletionInProgress) return;
     automaticCloudSyncInFlight = true;
     void syncWhenOnline()
         .catch(error => console.warn('No se pudo completar la sincronización automática:', error))
@@ -1514,6 +1854,51 @@ function initAccount() {
     });
     $('acc-delete-form').addEventListener('submit', deleteCloudAccount);
     $('acc-delete-cancel').addEventListener('click', () => toggleAccountDeleteForm(false));
+    $('acc-delete-cleanup-retry').addEventListener('click', async () => {
+        let marker = accountDeletionCleanupMarker;
+        if (!marker) return;
+        const retry = $('acc-delete-cleanup-retry');
+        retry.disabled = true;
+        try {
+            let persisted;
+            try { persisted = accountDeletionReadMarker(); }
+            catch (error) {
+                accountDeletionShowPending(null, `No se pudo comprobar el estado vigente del borrado: ${error.message}.`);
+                throw error;
+            }
+            if (!accountDeletionMarkersMatch(marker, persisted)) {
+                accountDeletionCleanupMarker = null;
+                accountDeletionHidePending();
+                Cloud.accountDeletionInProgress = false;
+                Cloud.logoutInProgress = false;
+                renderAccount();
+                toast('El estado del borrado cambió en otra pestaña. Vuelve a comprobarlo antes de continuar.', 7000);
+                return;
+            }
+            marker = persisted;
+            if (marker.status !== 'server-deleted') {
+                marker.status = 'server-deleted';
+                marker.userConfirmedDeletion = true;
+                await accountDeletionWriteMarker(marker, { allowWithoutLocks: true });
+            }
+            if (await completeAccountDeletionLocalCleanup(marker)) {
+                toast('Se completó la limpieza local pendiente.');
+            }
+        } catch (error) {
+            accountDeletionShowPending(marker, `No se pudo reintentar la limpieza local: ${error.message || error}.`);
+        } finally {
+            retry.disabled = false;
+        }
+    });
+    $('acc-delete-cleanup-cancel').addEventListener('click', () => {
+        void cancelUnknownAccountDeletion().catch(error => {
+            console.error('No se pudo cancelar el estado incierto del borrado:', error);
+            accountDeletionShowPending(
+                accountDeletionCleanupMarker,
+                `No se pudo cancelar el estado pendiente: ${error.message || error}.`
+            );
+        });
+    });
     window.addEventListener('online', runAutomaticCloudSync);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && navigator.onLine) runAutomaticCloudSync();
@@ -1580,6 +1965,17 @@ async function init() {
     } catch (e) {
         console.warn('Sin IndexedDB:', e);
         toast('⚠️ Sin almacenamiento persistente: las rutas se perderán al cerrar la app.', 6000);
+    }
+    try {
+        await initializePendingAccountDeletionCleanup();
+    } catch (error) {
+        Cloud.accountDeletionInProgress = true;
+        Cloud.logoutInProgress = true;
+        accountDeletionShowPending(
+            accountDeletionCleanupMarker,
+            `No se pudo reanudar la limpieza local: ${error.message || error}. La sincronización seguirá bloqueada.`
+        );
+        console.error('No se pudo reanudar la limpieza local de cuenta:', error);
     }
     renderSavedRoutes();
     initAccount();

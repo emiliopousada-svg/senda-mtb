@@ -599,16 +599,27 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
     assert.equal(context.gpsAppExitPrepared, true);
 });
 
-function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks = [], sensorSampleChunks = []) {
+function draftRestoreContext(
+    draft,
+    chunks = [],
+    modalResult = true,
+    poiChunks = [],
+    sensorSampleChunks = [],
+    modalAction = null
+) {
     const calls = [];
-    const context = vm.createContext({
+    let context;
+    context = vm.createContext({
         nativeGpsRecordingSessionAvailable: () => false,
         ACTIVITY_TYPES: { mtb: {}, hiking: {}, road: {}, horse: {}, running: {} },
         recordingLegacyIndoorDraftPreserved: false,
+        recordingProtectedDraftPreserved: false,
+        nativeGpsRecordingSessionAvailable: () => false,
         DRAFT_POINTS_CHUNK_SIZE: 500,
         DRAFT_SENSOR_SAMPLES_CHUNK_SIZE: 500,
         recordingAccountOwnerIdentity: '',
         recordingLocalDataScope: '',
+        Cloud: { loggedIn: () => false, localAccountIdentity: '' },
         clearBgWatcherRecovery() {},
         DB: {
             async kvGet(key) {
@@ -622,6 +633,7 @@ function draftRestoreContext(draft, chunks = [], modalResult = true, poiChunks =
         async clearDraft() { calls.push(['delete', 'draft']); },
         async modal() {
             calls.push(['modal']);
+            if (modalAction) await modalAction(context);
             return modalResult;
         }
     });
@@ -1152,7 +1164,23 @@ test('a draft with corrupt distance is discarded before prompting or restoring',
 
     await assert.doesNotReject(context.maybeRestoreDraft());
 
-    assert.deepEqual(calls, [['get', 'draft'], ['delete', 'draft']]);
+    assert.deepEqual(calls, [['get', 'draft'], ['get', 'draft'], ['delete', 'draft']]);
+});
+
+test('a draft with invalid chunk hydration is discarded without replacing it', async () => {
+    const { context, calls } = draftRestoreContext({
+        format: 4,
+        pointCount: 1,
+        pointChunkCount: 1,
+        poiCount: 0,
+        sensorSampleCount: 0,
+        sensorSampleChunkCount: 0,
+        points: []
+    });
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['get', 'draft'], ['get', 'draft'], ['delete', 'draft']]);
 });
 
 test('a GPS draft with pause separators remains recoverable', async () => {
@@ -1163,7 +1191,7 @@ test('a GPS draft with pause separators remains recoverable', async () => {
 
     await context.maybeRestoreDraft();
 
-    assert.deepEqual(calls, [['get', 'draft'], ['modal'], ['restore', 3]]);
+    assert.deepEqual(calls, [['get', 'draft'], ['modal'], ['get', 'draft'], ['restore', 3]]);
 });
 
 test('a draft from an unsupported activity is preserved unless deletion is confirmed', async () => {
@@ -1175,6 +1203,192 @@ test('a draft from an unsupported activity is preserved unless deletion is confi
     await context.maybeRestoreDraft();
 
     assert.deepEqual(calls, [['get', 'draft'], ['modal']]);
+});
+
+test('an ownerless draft is not attributed to a signed-in account or overwritten by a new ride', async () => {
+    const { context, calls } = draftRestoreContext({
+        points: [[42.1, -8.6]]
+    });
+    context.Cloud = {
+        loggedIn: () => true,
+        localAccountIdentity: JSON.stringify(['https://server.example', 'user-1'])
+    };
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['get', 'draft']]);
+    assert.equal(context.recordingProtectedDraftPreserved, true);
+});
+
+test('a protected ownerless draft blocks a new recording instead of being overwritten', () => {
+    const calls = [];
+    const context = vm.createContext({
+        recordingProtectedDraftPreserved: true,
+        toast(message) { calls.push(message); }
+    });
+    const start = recordingSource.indexOf('function startRecording(');
+    const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.startRecording = startRecording;`,
+        context
+    );
+
+    assert.equal(context.startRecording('mtb'), false);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /borrador local conservado/);
+});
+
+test('a new recording waits while the draft owner check is still pending', () => {
+    const calls = [];
+    const context = vm.createContext({
+        recordingProtectedDraftPreserved: false,
+        draftRestoreOperation: Promise.resolve(),
+        toast(message) { calls.push(message); }
+    });
+    const start = recordingSource.indexOf('function startRecording(');
+    const end = recordingSource.indexOf('\nfunction pauseRecording(', start);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.startRecording = startRecording;`,
+        context
+    );
+
+    assert.equal(context.startRecording('mtb'), false);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /borrador local conservado/);
+});
+
+test('a device-scoped draft remains device-scoped when recovered while signed in', async () => {
+    const { context, calls } = draftRestoreContext({
+        localDataScope: 'device',
+        points: [[42.1, -8.6]]
+    });
+    context.Cloud = {
+        loggedIn: () => true,
+        localAccountIdentity: JSON.stringify(['https://server.example', 'user-1'])
+    };
+    context.restoreDraft = draft => calls.push(['restore', draft.localDataScope]);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['get', 'draft'], ['modal'], ['get', 'draft'], ['restore', 'device']]);
+    assert.equal(context.recordingProtectedDraftPreserved, false);
+});
+
+test('a pending draft recovery is invalidated when account deletion begins', async () => {
+    const { context, calls } = draftRestoreContext(
+        { localDataScope: 'device', points: [[42.1, -8.6]] },
+        [], true, [], [], current => {
+            current.Cloud.accountDeletionInProgress = true;
+        }
+    );
+    context.restoreDraft = () => calls.push(['restore']);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['get', 'draft'], ['modal']]);
+});
+
+test('a pending draft recovery is invalidated by an auth generation change', async () => {
+    const { context, calls } = draftRestoreContext(
+        { localDataScope: 'device', points: [[42.1, -8.6]] },
+        [], true, [], [], current => {
+            current.Cloud.authGeneration++;
+        }
+    );
+    context.Cloud = {
+        accountDeletionInProgress: false,
+        authGeneration: 1,
+        loggedIn: () => true,
+        localAccountIdentity: JSON.stringify(['https://server.example', 'user-1'])
+    };
+    context.restoreDraft = () => calls.push(['restore']);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['get', 'draft'], ['modal']]);
+});
+
+test('a pending draft recovery refuses to restore a draft replaced during the dialog', async () => {
+    const draft = {
+        localDataScope: 'device',
+        points: [[42.1, -8.6]],
+        savedAt: 100
+    };
+    const { context, calls } = draftRestoreContext(draft);
+    let reads = 0;
+    context.DB.kvGet = async () => {
+        reads++;
+        return reads === 1 ? draft : { ...draft, savedAt: 200 };
+    };
+    context.restoreDraft = () => calls.push(['restore']);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['modal']]);
+});
+
+test('a pending draft recovery revalidates the session after reading the draft', async () => {
+    const draft = { localDataScope: 'device', points: [[42.1, -8.6]] };
+    const { context, calls } = draftRestoreContext(draft);
+    let reads = 0;
+    context.DB.kvGet = async () => {
+        reads++;
+        if (reads === 1) return draft;
+        context.Cloud.accountDeletionInProgress = true;
+        return draft;
+    };
+    context.restoreDraft = () => calls.push(['restore']);
+
+    await context.maybeRestoreDraft();
+
+    assert.deepEqual(calls, [['modal']]);
+});
+
+test('account session ready skips draft recovery while a recording is active', () => {
+    const listeners = {};
+    const calls = [];
+    const context = vm.createContext({
+        document: {
+            addEventListener(name, handler) { listeners[name] = handler; }
+        },
+        isRecording: true,
+        maybeRestoreDraft() { calls.push('restore'); },
+        clearInterval() {},
+        timerInterval: null,
+        clearBgWatcherRecovery() {},
+        async saveDraft() {},
+        startTimerDisplay() {},
+        acquireWake() {},
+        console: { error() {} }
+    });
+    const start = recordingSource.indexOf("if (typeof document !== 'undefined') {");
+    const end = recordingSource.indexOf("\nif (typeof window !== 'undefined')", start);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    listeners['senda:account-session-ready']();
+
+    assert.deepEqual(calls, []);
+});
+
+test('draft recovery returns without effects while a recording is active', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        isRecording: true,
+        Cloud: { accountDeletionInProgress: false },
+        draftRestoreOperation: null,
+        maybeRestoreDraftForCurrentAccount() { calls.push('restore'); }
+    });
+    const start = recordingSource.indexOf('function maybeRestoreDraft() {');
+    const end = recordingSource.indexOf('\nif (typeof document', start);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.maybeRestoreDraft = maybeRestoreDraft;`,
+        context
+    );
+
+    assert.equal(await context.maybeRestoreDraft(), false);
+    assert.deepEqual(calls, []);
 });
 
 test('legacy indoor drafts are retained unless deletion is confirmed, even without sensor samples', async () => {
@@ -1191,7 +1405,7 @@ test('legacy indoor drafts are retained unless deletion is confirmed, even witho
 
         const discarded = draftRestoreContext(draft, [], true);
         await discarded.context.maybeRestoreDraft();
-        assert.deepEqual(discarded.calls, [['get', 'draft'], ['modal'], ['delete', 'draft']]);
+        assert.deepEqual(discarded.calls, [['get', 'draft'], ['modal'], ['get', 'draft'], ['delete', 'draft']]);
         assert.equal(discarded.context.recordingLegacyIndoorDraftPreserved, false);
     }
 });
@@ -2471,6 +2685,224 @@ test('clearDraft strict mode propagates pending-save and native-session failures
     };
     assert.equal(await context.clearDraft(), false);
     await assert.rejects(context.clearDraft({ throwOnError: true }), discardError);
+});
+
+test('account deletion waits for an in-flight draft write and then clears it even if that write failed', async () => {
+    const calls = [];
+    const context = vm.createContext({
+        DB: { async kvClearDraft() { calls.push('clear'); } },
+        clearTimeout() {},
+        console: { warn() {} },
+        toast() {},
+        draftSaveTimer: null,
+        draftSaveMaxWaitTimer: null,
+        pendingDraft: { sessionId: 1 },
+        draftSessionId: 1,
+        draftSavePromise: Promise.resolve(false),
+        recordingNativeGpsSessionId: null
+    });
+    const start = recordingSource.indexOf('async function clearDraft(');
+    const end = recordingSource.indexOf('\nfunction buildSegments(', start);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.clearDraft = clearDraft;`,
+        context
+    );
+
+    assert.equal(await context.clearDraft({ throwOnError: true, discardPending: true }), true);
+    assert.deepEqual(calls, ['clear']);
+    assert.equal(context.pendingDraft, null);
+});
+
+function accountDeletionRecordingContext({
+    isRecording = false,
+    draft = null,
+    status = null,
+    recordingOwner,
+    recordingScope
+} = {}) {
+    const calls = [];
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const nativeStatus = status || { active: false, sessionId: null, pendingCount: 0 };
+    const db = {
+        db: {},
+        async kvGet(key) {
+            calls.push(['kvGet', key]);
+            return key === 'draft' ? draft : null;
+        },
+        async kvClearDraft() { calls.push(['kvClearDraft']); }
+    };
+    const context = vm.createContext({
+        DB: db,
+        window: {
+            Capacitor: { isNativePlatform: () => true },
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() { calls.push(['getStatus']); return { ...nativeStatus }; },
+                async stop(options) { calls.push(['stop', options]); nativeStatus.active = false; },
+                async discardSession(sessionId) {
+                    calls.push(['discardSession', sessionId]);
+                    nativeStatus.active = false;
+                    nativeStatus.pendingCount = 0;
+                    nativeStatus.sessionId = null;
+                }
+            }
+        },
+        Cloud: { accountDeletionInProgress: true, loggedIn: () => true, localAccountIdentity: identity },
+        recordingAccountOwnerIdentity: recordingOwner === undefined
+            ? (isRecording ? identity : '') : recordingOwner,
+        recordingLocalDataScope: recordingScope === undefined
+            ? (isRecording ? 'account' : '') : recordingScope,
+        recordingNativeGpsSessionId: draft && draft.nativeGpsSessionId || null,
+        navigationNativeGpsSessionId: null,
+        NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY: 'mtb_native_gps_navigation_checkpoint',
+        nativeGpsLifecyclePromise: Promise.resolve(),
+        isRecording,
+        isPaused: false,
+        autoPaused: false,
+        followedRoute: null,
+        clearGpsWatch() { calls.push(['clearGpsWatch']); },
+        stopBgWatcher(options) { calls.push(['stopBgWatcher', options]); return Promise.resolve(true); },
+        pauseRecording() { calls.push(['pauseRecording']); context.isPaused = true; },
+        async saveDraft() { calls.push(['saveDraft']); return true; },
+        clearTimeout() {},
+        stopTimers() { calls.push(['stopTimers']); },
+        stopRideAdvisories() { calls.push(['stopRideAdvisories']); },
+        releaseWake() { calls.push(['releaseWake']); },
+        resetRecordingState() { calls.push(['resetRecordingState']); },
+        clearNavigationNativeGpsSession() { calls.push(['clearNavigationNativeGpsSession']); },
+        setBtnState(state) { calls.push(['setBtnState', state]); },
+        unfollowRoute() { calls.push(['unfollowRoute']); },
+        localStorage: { removeItem(key) { calls.push(['removeItem', key]); } },
+        console: { warn() {} },
+        DB: db,
+        identity
+    });
+    const checkStart = recordingSource.indexOf('async function recordingCheckAccountDeletionReadiness(');
+    const checkEnd = recordingSource.indexOf('\nfunction clearBgWatcherRecovery()', checkStart);
+    assert.notEqual(checkStart, -1);
+    assert.notEqual(checkEnd, -1);
+    vm.runInContext(recordingSource.slice(checkStart, checkEnd), context);
+    return { context, calls, nativeStatus, identity };
+}
+
+test('account deletion preparation leaves an already stopped GPS service stopped', async () => {
+    const { context, calls } = accountDeletionRecordingContext({
+        status: { active: false, sessionId: null, pendingCount: 0 }
+    });
+
+    assert.equal(await context.recordingPrepareForAccountDeletion('https://server.example', 'user-1'), true);
+    assert.equal(calls.some(call => call[0] === 'stop'), false);
+    assert.equal(calls.some(call => call[0] === 'clearGpsWatch'), true);
+});
+
+test('account deletion pauses and stops an active recording without draining queued GPS', async () => {
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const { context, calls } = accountDeletionRecordingContext({
+        isRecording: true,
+        draft: { accountOwnerIdentity: identity, nativeGpsSessionId: 'ride-active' },
+        status: { active: true, sessionId: 'ride-active', pendingCount: 3 }
+    });
+    assert.equal(await context.recordingPrepareForAccountDeletion('https://server.example', 'user-1'), true);
+    assert.equal(calls.some(call => call[0] === 'pauseRecording'), true);
+    const stop = calls.find(call => call[0] === 'stop');
+    assert.equal(stop[1].sessionId, 'ride-active');
+    assert.equal(stop[1].drain, false);
+    assert.equal(stop[1].preserveQueue, true);
+    assert.equal(calls.some(call => call[0] === 'saveDraft'), true);
+});
+
+test('account deletion does not stop or change an active recording without a verified owner', async () => {
+    const { context, calls } = accountDeletionRecordingContext({
+        isRecording: true,
+        recordingOwner: '',
+        recordingScope: 'device',
+        status: { active: true, sessionId: 'device-ride', pendingCount: 2 }
+    });
+
+    await assert.rejects(
+        context.recordingPrepareForAccountDeletion('https://server.example', 'user-1'),
+        /grabación local o de otra cuenta/
+    );
+    assert.equal(calls.some(call => call[0] === 'pauseRecording'), false);
+    assert.equal(calls.some(call => call[0] === 'stop'), false);
+    assert.equal(calls.some(call => call[0] === 'discardSession'), false);
+});
+
+test('account deletion preserves a device draft even if stale metadata names that account', async () => {
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const { context, calls } = accountDeletionRecordingContext({
+        draft: {
+            accountOwnerIdentity: identity,
+            localDataScope: 'device',
+            nativeGpsSessionId: 'device-ride'
+        },
+        status: { active: false, sessionId: 'device-ride', pendingCount: 1 }
+    });
+
+    await assert.rejects(
+        context.recordingPrepareForAccountDeletion('https://server.example', 'user-1'),
+        /borrador de dispositivo/
+    );
+    assert.equal(calls.some(call => call[0] === 'getStatus'), false);
+    assert.equal(calls.some(call => call[0] === 'stop'), false);
+    assert.equal(calls.some(call => call[0] === 'discardSession'), false);
+});
+
+test('account deletion discards a pending native GPS queue and clears its draft', async () => {
+    const identity = JSON.stringify(['https://server.example', 'user-1']);
+    const { context, calls } = accountDeletionRecordingContext({
+        isRecording: false,
+        draft: { accountOwnerIdentity: identity, nativeGpsSessionId: 'ride-pending' },
+        status: { active: false, sessionId: 'ride-pending', pendingCount: 2 }
+    });
+    context.clearDraft = async options => {
+        calls.push(['clearDraft', options]);
+        await context.DB.kvClearDraft();
+        return true;
+    };
+    const accountCleanupStart = recordingSource.indexOf('async function recordingClearDeletedAccountData(');
+    const accountCleanupEnd = recordingSource.indexOf('\nfunction buildSegments(', accountCleanupStart);
+    assert.notEqual(accountCleanupStart, -1);
+    assert.notEqual(accountCleanupEnd, -1);
+    vm.runInContext(recordingSource.slice(accountCleanupStart, accountCleanupEnd), context);
+
+    assert.equal(await context.recordingClearDeletedAccountData('https://server.example', 'user-1'), true);
+    assert.equal(calls.some(call => call[0] === 'discardSession' && call[1] === 'ride-pending'), true);
+    const clearDraftOptions = calls.find(call => call[0] === 'clearDraft')[1];
+    assert.equal(clearDraftOptions.throwOnError, true);
+    assert.equal(clearDraftOptions.discardPending, true);
+});
+
+test('a draft from another account is neither recovered nor accessed by the current account', async () => {
+    const otherIdentity = JSON.stringify(['https://server.example', 'user-2']);
+    const calls = [];
+    const context = vm.createContext({
+        DB: { async kvGet() { return { accountOwnerIdentity: otherIdentity, nativeGpsSessionId: 'other-ride' }; } },
+        Cloud: {
+            accountDeletionInProgress: false,
+            loggedIn: () => true,
+            localAccountIdentity: JSON.stringify(['https://server.example', 'user-1'])
+        },
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() { return { active: true, sessionId: 'other-ride' }; },
+                async pauseSession(sessionId) { calls.push(['pauseSession', sessionId]); }
+            }
+        },
+        console: { warn() {} },
+        modal: async () => { calls.push(['modal']); return true; }
+    });
+    const start = recordingSource.indexOf('async function maybeRestoreDraftForCurrentAccount() {');
+    const end = recordingSource.indexOf('\nlet draftRestoreOperation', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(recordingSource.slice(start, end), context);
+
+    await context.maybeRestoreDraftForCurrentAccount();
+
+    assert.deepEqual(calls, []);
+    assert.equal(context.recordingProtectedDraftPreserved, true);
 });
 
 test('automatic pause resets its movement baseline after a stale GPS gap', () => {

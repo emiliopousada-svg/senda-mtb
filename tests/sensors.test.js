@@ -108,6 +108,29 @@ test('sensor registry keeps valid entries and migrates the legacy heart-rate dev
         hr: { id: 'HR:01', name: 'Polar H10', enabled: true },
         cadence: { id: 'AA:BB', name: 'Garmin', enabled: false }
     });
+
+    test('account deletion clears registered sensor switches after disconnecting', async () => {
+        const ctx = sensorsContext({
+            storage: {
+                mtb_pro_ble_sensors_v1: JSON.stringify({
+                    cadence: { id: 'CAD', name: 'Cadence', enabled: true },
+                    power: { id: 'PWR', name: 'Power', enabled: true },
+                    speed: { id: 'SPD', name: 'Speed', enabled: true }
+                })
+            }
+        });
+        ctx.context.initSensorConnections();
+        for (const type of ['cadence', 'power', 'speed']) {
+            ctx.elements.get(`sensor-${type}-enabled`).checked = true;
+        }
+
+        await ctx.context.sensorsClearDeletedAccountData();
+
+        for (const type of ['cadence', 'power', 'speed']) {
+            assert.equal(ctx.elements.get(`sensor-${type}-enabled`).checked, false);
+        }
+        assert.equal(ctx.values.has('mtb_pro_ble_sensors_v1'), false);
+    });
 });
 
 test('reconnect delay backs off from 5 s up to 30 s', () => {

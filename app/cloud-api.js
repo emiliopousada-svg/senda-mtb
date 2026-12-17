@@ -1,4 +1,77 @@
 const CLOUD_TIMEOUT_MS = 10000;
+let cloudApiInFlightRequests = 0;
+const cloudApiIdleWaiters = new Set();
+
+function cloudApiWaitForInFlightRequests() {
+    if (cloudApiInFlightRequests === 0) return Promise.resolve();
+    return new Promise(resolve => cloudApiIdleWaiters.add(resolve));
+}
+
+function cloudApiRequestFinished() {
+    cloudApiInFlightRequests--;
+    if (cloudApiInFlightRequests !== 0) return;
+    const waiters = Array.from(cloudApiIdleWaiters);
+    cloudApiIdleWaiters.clear();
+    waiters.forEach(resolve => resolve());
+}
+
+function cloudApiAccountDeletionIsBlocked() {
+    if (Cloud.accountDeletionInProgress) return true;
+    try {
+        return typeof localStorage !== 'undefined'
+            && Boolean(localStorage.getItem('senda-mtb-account-delete-cleanup-v1'));
+    } catch (error) {
+        console.error('No se pudo comprobar el bloqueo compartido de borrado de cuenta:', error);
+        return true;
+    }
+}
+
+function cloudApiHasCurrentDeletionMarker(operationId) {
+    if (!operationId) return true;
+    try {
+        const marker = JSON.parse(localStorage.getItem('senda-mtb-account-delete-cleanup-v1'));
+        return Boolean(marker && marker.operationId === operationId && marker.status === 'requesting');
+    } catch (error) {
+        console.error('No se pudo comprobar el marcador antes del borrado remoto:', error);
+        return false;
+    }
+}
+
+function cloudApiWithCrossTabLock(accountDeletionRequest, operationId, signal, operation) {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+    if (!locks || typeof locks.request !== 'function') {
+        if (!accountDeletionRequest) return operation();
+        const error = new Error('No se puede coordinar el borrado con las otras pestañas del navegador.');
+        error.code = 'CLOUD_CROSS_TAB_LOCK_UNAVAILABLE';
+        error.requestNotSent = true;
+        throw error;
+    }
+
+    let fetchStarted = false;
+    return locks.request(
+        'senda-mtb-cloud-requests-v1',
+        {
+            mode: accountDeletionRequest ? 'exclusive' : 'shared',
+            signal
+        },
+        async () => {
+            if (cloudApiAccountDeletionIsBlocked() && !accountDeletionRequest) {
+                throw new Error('La cuenta se está eliminando; se ha bloqueado la sincronización para proteger los datos locales.');
+            }
+            if (accountDeletionRequest && !cloudApiHasCurrentDeletionMarker(operationId)) {
+                const error = new Error('El borrado fue cancelado o cambió en otra pestaña antes de enviarse al servidor.');
+                error.code = 'CLOUD_ACCOUNT_DELETION_CANCELLED';
+                error.requestNotSent = true;
+                throw error;
+            }
+            fetchStarted = true;
+            return operation();
+        }
+    ).catch(error => {
+        if (accountDeletionRequest && !fetchStarted) error.requestNotSent = true;
+        throw error;
+    });
+}
 
 function isRetryableCloudStatus(status) {
     return status === 408 || status === 429 || status >= 500;
@@ -7,12 +80,16 @@ function isRetryableCloudStatus(status) {
 async function cloudApi(path, method = 'GET', body = null, options = {}) {
     const timeoutMs = typeof options === 'number' ? options : (options?.timeoutMs || CLOUD_TIMEOUT_MS);
     const server = typeof options === 'object' && options?.server ? options.server : Cloud.server;
+    const accountDeletionRequest = path === '/api/mtb/account/delete';
+    if (cloudApiAccountDeletionIsBlocked() && !accountDeletionRequest) {
+        throw new Error('La cuenta se está eliminando; se ha bloqueado la sincronización para proteger los datos locales.');
+    }
     const isUnauthenticatedEndpoint = path === '/api/collections/users/auth-with-password'
         || path === '/api/collections/users/request-otp'
         || path === '/api/collections/users/auth-with-otp'
         || path === '/api/collections/users/request-password-reset'
         || path === '/api/collections/users/confirm-password-reset';
-    if (path !== '/api/collections/users/auth-refresh'
+    if (!accountDeletionRequest && path !== '/api/collections/users/auth-refresh'
         && !isUnauthenticatedEndpoint
         && typeof Cloud.ensureFreshSession === 'function') {
         await Cloud.ensureFreshSession();
@@ -48,6 +125,9 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
         && (!Cloud.server || normalizeServer(server) !== normalizeServer(Cloud.server))) {
         throw new Error('La sesión no corresponde al servidor solicitado.');
     }
+    if (cloudApiAccountDeletionIsBlocked() && !accountDeletionRequest) {
+        throw new Error('La cuenta se está eliminando; se ha bloqueado la sincronización para proteger los datos locales.');
+    }
 
     const controller = new AbortController();
     if (options?.signal) {
@@ -59,9 +139,14 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
         timeoutErr.name = 'TimeoutError';
         controller.abort(timeoutErr);
     }, timeoutMs);
+    cloudApiInFlightRequests++;
 
     try {
-        const res = await fetch(url.href, {
+        const res = await cloudApiWithCrossTabLock(
+            accountDeletionRequest,
+            typeof options === 'object' ? options?.accountDeletionOperationId : null,
+            controller.signal,
+            () => fetch(url.href, {
             method,
             headers,
             body: payload,
@@ -69,7 +154,8 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
             credentials: 'omit',
             cache: 'no-store',
             redirect: 'error'
-        });
+            })
+        );
         if (typeof dashboardSetServerStatus === 'function') {
             if (res.ok) dashboardSetServerStatus('connected', server);
             else if (res.status >= 500) dashboardSetServerStatus('offline', server);
@@ -99,6 +185,7 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
             const timeoutErr = new Error('Tiempo de espera agotado al conectar con el servidor');
             timeoutErr.code = 'CLOUD_TIMEOUT';
             timeoutErr.retryable = true;
+            if (e.requestNotSent === true) timeoutErr.requestNotSent = true;
             throw timeoutErr;
         }
         if (e.status === undefined && e.retryable === undefined) {
@@ -108,6 +195,7 @@ async function cloudApi(path, method = 'GET', body = null, options = {}) {
         throw e;
     } finally {
         clearTimeout(timer);
+        cloudApiRequestFinished();
     }
 }
 
