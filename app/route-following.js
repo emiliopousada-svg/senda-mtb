@@ -974,15 +974,22 @@ function followRoute(r) {
 }
 
 function unfollowRoute() {
+    const routeToUnfollow = followedRoute;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (typeof setRouteDirectionsAttribution === 'function') {
         setRouteDirectionsAttribution(false);
     }
-    if (followedRoute && followedRoute.directionsController) {
-        followedRoute.directionsController.abort();
+    if (routeToUnfollow && routeToUnfollow.directionsController) {
+        routeToUnfollow.directionsController.abort();
     }
-    if (followedRoute && followedRoute.recalculationController) {
-        followedRoute.recalculationController.abort();
+    if (routeToUnfollow && routeToUnfollow.recalculationController) {
+        routeToUnfollow.recalculationController.abort();
+    }
+    if (routeToUnfollow && typeof routePlannerClearPreviewForRoute === 'function') {
+        routePlannerClearPreviewForRoute(routeToUnfollow.id);
+    }
+    if (routeToUnfollow && typeof communityClearVisibleRoute === 'function') {
+        communityClearVisibleRoute(routeToUnfollow);
     }
     followedRoute = null;
     const recordingStillNeedsGps = isRecording && (!isPaused || autoPaused);

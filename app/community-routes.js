@@ -88,6 +88,7 @@ let communityPublishedCountRequest = 0;
 let communitySearchActive = false;
 let communitySearchRequest = 0;
 let communityVisibleLayers = new Map();
+let communityVisibleLayerButtons = new Map();
 let communityLayerGroup = null;
 let communityPreviewMap = null;
 let communityPreviewBaseLayer = null;
@@ -460,6 +461,7 @@ function communityHandleAccountStateChange() {
     communityCatalogRoutes = [];
     if (map) communityVisibleLayers.forEach(layer => map.removeLayer(layer));
     communityVisibleLayers.clear();
+    communityVisibleLayerButtons.clear();
     if (communityDetailRecord || communityShareRoute) closeCommunityDialog();
     if (routesTab === 'community') setRoutesTab('done');
     renderCommunityRoutes([]);
@@ -1245,6 +1247,7 @@ function toggleCommunityRoute(record, lines, button) {
     if (oldLayer) {
         map.removeLayer(oldLayer);
         communityVisibleLayers.delete(record.id);
+        communityVisibleLayerButtons.delete(record.id);
         button.textContent = 'Mostrar en mapa';
         return;
     }
@@ -1254,11 +1257,26 @@ function toggleCommunityRoute(record, lines, button) {
     });
     layer.addTo(map);
     communityVisibleLayers.set(record.id, layer);
+    communityVisibleLayerButtons.set(record.id, button);
     button.textContent = 'Quitar del mapa';
     const bounds = layer.getBounds();
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
     goToPage(0);
     closeCommunityDialog();
+}
+
+function communityClearVisibleRoute(route) {
+    if (!route) return;
+    const routeIds = new Set([route.id, route.communityRouteId].filter(id => id != null));
+    routeIds.forEach(id => {
+        const layer = communityVisibleLayers.get(id);
+        if (!layer) return;
+        if (map) map.removeLayer(layer);
+        communityVisibleLayers.delete(id);
+        const button = communityVisibleLayerButtons.get(id);
+        if (button) button.textContent = 'Mostrar en mapa';
+        communityVisibleLayerButtons.delete(id);
+    });
 }
 
 function renderCommunityRoutes(records) {

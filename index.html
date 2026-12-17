@@ -674,19 +674,22 @@
                         <div><label for="route-planner-kind">Recorrido</label>
                             <select id="route-planner-kind"><option value="point">Punto a punto</option><option value="circular">Circular por kilómetros</option></select>
                         </div>
-                        <div><label for="route-planner-distance">Distancia objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
+                        <div id="route-planner-distance-field" hidden><label for="route-planner-distance">Distancia aproximada objetivo (km)</label><input id="route-planner-distance" type="number" min="2" max="100" step="1" value="20" inputmode="numeric"></div>
                         <div id="route-planner-point-fields">
-                            <span class="route-planner-field-label">Dirección de referencia</span>
+                            <span class="route-planner-field-label">Puntos de paso (máximo 3)</span>
                             <div class="route-planner-destination-control">
-                                <strong id="route-planner-destination">Sin seleccionar</strong>
-                                <button class="btn secondary" id="route-planner-pick-destination" type="button" aria-label="Elegir dirección de referencia en el mapa">Elegir en el mapa</button>
+                                <strong id="route-planner-destination">Sin puntos marcados</strong>
+                                <div class="route-planner-waypoint-actions">
+                                    <button class="btn secondary" id="route-planner-pick-destination" type="button" aria-label="Añadir puntos de paso en el mapa">Añadir puntos en el mapa</button>
+                                    <button class="btn secondary" id="route-planner-remove-last" type="button" aria-label="Deshacer el último punto marcado" hidden>Deshacer último</button>
+                                </div>
                             </div>
                         </div>
                     </div>
                     <p class="hint">Calcula recorridos en el dispositivo usando el grafo regional descargado. Necesitas GPS para fijar el inicio.</p>
                     <p class="hint">Prioriza pistas forestales, caminos y senderos; penaliza las carreteras. La calidad depende de cómo esté cartografiada la zona en OpenStreetMap.</p>
-                    <p id="route-planner-point-help" class="hint">En modo punto a punto, sales desde tu posición GPS. Elige una dirección en el mapa; el planificador situará la llegada en esa dirección para aproximarse a la distancia objetivo.</p>
-                    <p id="route-planner-circular-help" class="hint" hidden>En modo circular, la ruta empieza y termina en tu ubicación GPS. Indica la distancia total: el planificador busca un circuito cercano a ella e intenta evitar caminos repetidos.</p>
+                    <p id="route-planner-point-help" class="hint">En modo punto a punto, sales desde tu posición GPS. Marca hasta 3 puntos en orden; la ruta pasará por ellos y terminará en el último (o en el único marcado). Los kilómetros son aproximados y dependen de los caminos del grafo offline.</p>
+                    <p id="route-planner-circular-help" class="hint" hidden>En modo circular, la ruta empieza y termina en tu ubicación GPS. Indica una distancia aproximada; el planificador compara varios circuitos y evita los que repiten una parte significativa del recorrido. Si el grafo no ofrece una vuelta suficientemente distinta, pedirá probar otra distancia o zona.</p>
                     <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. No mide la dificultad técnica del terreno.</p>
                     <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
                     <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>

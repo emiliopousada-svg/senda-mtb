@@ -98,6 +98,31 @@ test('community publication cannot proceed until a difficulty is selected', asyn
         Cloud: { loggedIn: () => true, uid: 'user-1', nickname: 'Rider' },
         cloudApi: async () => { requests++; return { id: 'published-route' }; }
     });
+
+    test('clearing a followed community route removes only its visible layer and resets its button', () => {
+        const removedLayers = [];
+        const { context } = communityContext({
+            map: { removeLayer(layer) { removedLayers.push(layer); } }
+        });
+        const followedLayer = {};
+        const unrelatedLayer = {};
+        const button = { textContent: 'Quitar del mapa' };
+        context.followedLayer = followedLayer;
+        context.unrelatedLayer = unrelatedLayer;
+        context.visibleButton = button;
+        vm.runInContext(`
+            communityVisibleLayers.set('community-1', followedLayer);
+            communityVisibleLayers.set('community-2', unrelatedLayer);
+            communityVisibleLayerButtons.set('community-1', visibleButton);
+        `, context);
+
+        vm.runInContext('communityClearVisibleRoute({ id: 12, communityRouteId: "community-1" })', context);
+
+        assert.deepEqual(removedLayers, [followedLayer]);
+        assert.equal(button.textContent, 'Mostrar en mapa');
+        assert.equal(vm.runInContext('communityVisibleLayers.has("community-1")', context), false);
+        assert.equal(vm.runInContext('communityVisibleLayers.has("community-2")', context), true);
+    });
     vm.runInContext('communityShareRoute = { name: "Ridge", points: [] }', context);
     getElement('community-share-autonomous-community').value = 'Galicia';
     getElement('community-share-consent').checked = true;

@@ -44,7 +44,11 @@ function plannerApi() {
         };
         return element;
     };
-    for (const id of ['page-map', 'route-planner-status', 'route-planner-destination']) {
+    for (const id of [
+        'page-map', 'route-planner-status', 'route-planner-destination',
+        'route-planner-pick-destination', 'route-planner-remove-last',
+        'route-planner-result', 'route-planner-difficulty', 'route-planner-follow'
+    ]) {
         elements.set(id, makeElement(id));
     }
     const getElement = id => elements.get(id) || null;
@@ -86,8 +90,13 @@ function plannerApi() {
     };
     const map = {
         removedMarkers: [],
-        removeLayer(marker) { this.removedMarkers.push(marker); },
-        invalidateSize() {}
+        removedLayers: [],
+        removeLayer(layer) {
+            if (layer && layer.isRoutePreview) this.removedLayers.push(layer);
+            else this.removedMarkers.push(layer);
+        },
+        invalidateSize() {},
+        fitBounds() {}
     };
     const L = {
         circleMarker(point, options) {
@@ -98,6 +107,14 @@ function plannerApi() {
                 bindPopup(message) { this.popup = message; return this; }
             };
             return marker;
+        },
+        polyline(points) {
+            return {
+                isRoutePreview: true,
+                points,
+                addTo(target) { this.map = target; return this; },
+                getBounds() { return {}; }
+            };
         }
     };
     const context = vm.createContext({
@@ -113,6 +130,7 @@ function plannerApi() {
                 return element;
             }
         },
+        navigator: { onLine: false },
         $: getElement,
         map,
         L,
@@ -131,17 +149,20 @@ function plannerApi() {
         globalThis.testApi = {
             routePlannerBuildCosting,
             routePlannerOffsetPoint,
-            routePlannerBearing,
             routePlannerCalculatePointToPoint,
             routePlannerCalculateCircular,
             routePlannerCircularOverlapRatio,
             routePlannerDifficulty,
+            routePlannerShowResult,
+            routePlannerClearPreviewForRoute,
             routePlannerChooseDestination,
             routePlannerHandleMapClick,
             routePlannerCancelDestinationPicking,
-            get destination() { return routePlannerDestination; },
+            routePlannerFinishDestinationPicking,
+            routePlannerRemoveLastWaypoint,
+            get waypoints() { return routePlannerWaypoints; },
             get picking() { return routePlannerPickingDestination; },
-            get marker() { return routePlannerDestinationMarker; }
+            get markers() { return routePlannerWaypointMarkers; }
         };
     `, context);
     const api = context.testApi;
@@ -150,6 +171,7 @@ function plannerApi() {
     api.messages = messages;
     api.addedMarkers = addedMarkers;
     api.routeRequests = routeRequests;
+    api.map = map;
     api.router = router;
     api.setRouteFactory = factory => { routeFactory = factory; };
     api.setDecodedPoints = points => { decodedPoints = points; };
@@ -173,6 +195,22 @@ test('hiking planning uses pedestrian costing', () => {
     assert.equal(costing.costing_options.pedestrian.walking_speed, 5);
 });
 
+test('stopping a planned route clears only its matching map preview', () => {
+    const api = plannerApi();
+    const routeId = api.routePlannerShowResult({
+        points: [[42.5, -8.5], [42.51, -8.49]],
+        distanceMeters: 1500
+    }, 'mtb', false);
+
+    api.routePlannerClearPreviewForRoute('planned-other');
+    assert.equal(api.map.removedLayers.length, 0);
+
+    api.routePlannerClearPreviewForRoute(routeId);
+    assert.equal(api.map.removedLayers.length, 1);
+    api.routePlannerClearPreviewForRoute(routeId);
+    assert.equal(api.map.removedLayers.length, 1);
+});
+
 test('circular route waypoint offset is calculated in the requested direction and distance', () => {
     const api = plannerApi();
     const origin = [42.5, -8.5];
@@ -181,50 +219,65 @@ test('circular route waypoint offset is calculated in the requested direction an
     assert.ok(Math.abs(north[1] - origin[1]) < 0.001);
     const south = api.routePlannerOffsetPoint(origin, 1000, 180);
     assert.ok(south[0] < origin[0]);
-    assert.ok(api.routePlannerBearing(origin, [42.5, -8.4]) > 89);
-    assert.ok(api.routePlannerBearing(origin, [42.5, -8.4]) < 91);
 });
 
-test('point-to-point route approaches its target distance along the selected forward direction', async () => {
+test('point-to-point route passes through marked waypoints in order and ends at the last one', async () => {
     const api = plannerApi();
     const origin = [42.5, -8.5];
-    const directionPoint = [42.5, -8.4];
-    api.setRouteFactory(request => {
-        const from = [request.origin.lat, request.origin.lon];
-        const to = [request.destination.lat, request.destination.lon];
-        api.setDecodedPoints([from, to]);
-        const latitude1 = from[0] * Math.PI / 180;
-        const latitude2 = to[0] * Math.PI / 180;
-        const deltaLatitude = latitude2 - latitude1;
-        const deltaLongitude = (to[1] - from[1]) * Math.PI / 180;
-        const haversine = Math.sin(deltaLatitude / 2) ** 2
-            + Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(deltaLongitude / 2) ** 2;
-        const directMeters = 6371000 * 2 * Math.atan2(
-            Math.sqrt(haversine),
-            Math.sqrt(1 - haversine)
-        );
-        return {
-            native: {
-                trip: {
-                    legs: [{
-                        shape: 'encoded',
-                        summary: { length: directMeters * 2 / 1000 }
-                    }]
-                }
-            }
-        };
-    });
+    const waypoints = [[42.51, -8.49], [42.52, -8.48], [42.53, -8.47]];
     const result = await api.routePlannerCalculatePointToPoint(
         origin,
-        directionPoint,
-        10000,
+        waypoints,
         api.routePlannerBuildCosting('mtb'),
         undefined
     );
 
-    assert.ok(result.distanceMeters >= 8000 && result.distanceMeters <= 12000);
-    assert.ok(result.points[result.points.length - 1][1] > origin[1]);
-    assert.equal(api.routeRequests.length, 2);
+    assert.equal(api.routeRequests.length, 3);
+    assert.deepEqual(api.routeRequests.map(request => [
+        [request.origin.lat, request.origin.lon],
+        [request.destination.lat, request.destination.lon]
+    ]), [
+        [origin, waypoints[0]],
+        [waypoints[0], waypoints[1]],
+        [waypoints[1], waypoints[2]]
+    ]);
+    assert.ok(result.distanceMeters > 0);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[0])), origin);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), waypoints[2]);
+});
+
+test('point-to-point route rejects an empty or oversized waypoint list', async () => {
+    const api = plannerApi();
+    const costing = api.routePlannerBuildCosting('mtb');
+    await assert.rejects(
+        api.routePlannerCalculatePointToPoint([42.5, -8.5], [], costing),
+        /Marca entre uno y tres puntos/
+    );
+    await assert.rejects(
+        api.routePlannerCalculatePointToPoint(
+            [42.5, -8.5],
+            [[42.5, -8.4], [42.5, -8.3], [42.5, -8.2], [42.5, -8.1]],
+            costing
+        ),
+        /Marca entre uno y tres puntos/
+    );
+});
+
+test('one marked point is used as the point-to-point endpoint', async () => {
+    const api = plannerApi();
+    const destination = [42.52, -8.47];
+    const result = await api.routePlannerCalculatePointToPoint(
+        [42.5, -8.5],
+        [destination],
+        api.routePlannerBuildCosting('mtb')
+    );
+
+    assert.equal(api.routeRequests.length, 1);
+    assert.deepEqual(
+        [api.routeRequests[0].destination.lat, api.routeRequests[0].destination.lon],
+        destination
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), destination);
 });
 
 test('circular routes close exactly at their start and avoid repeated track sections', async () => {
@@ -242,6 +295,46 @@ test('circular routes close exactly at their start and avoid repeated track sect
     assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), origin);
     assert.ok(result.distanceMeters >= 8000 && result.distanceMeters <= 12000);
     assert.ok(result.overlapRatio >= 0);
+});
+
+test('circular and point-to-point summaries label distance as approximate', () => {
+    const api = plannerApi();
+    const result = { points: [[42.5, -8.5], [42.51, -8.49]], distanceMeters: 12500 };
+    api.routePlannerShowResult(result, 'mtb', true);
+    assert.match(api.elements.get('route-planner-result').textContent, /^12\.5 km aprox\./);
+
+    api.routePlannerShowResult(result, 'mtb', false);
+    assert.match(api.elements.get('route-planner-result').textContent, /^12\.5 km aprox\./);
+});
+
+test('circular planner rejects every candidate when each repeats a significant section', async () => {
+    const api = plannerApi();
+    const sharedTrail = Array.from({ length: 41 }, (_, index) => [42.45 + index * 0.001, -8.5]);
+    api.setRouteFactory(request => {
+        api.setDecodedPoints([
+            [request.origin.lat, request.origin.lon],
+            ...sharedTrail,
+            [request.destination.lat, request.destination.lon]
+        ]);
+        return {
+            native: {
+                trip: {
+                    legs: [{ shape: 'encoded', summary: { length: 2.5 } }]
+                }
+            }
+        };
+    });
+
+    await assert.rejects(
+        api.routePlannerCalculateCircular(
+            api.router,
+            [42.5, -8.5],
+            10000,
+            api.routePlannerBuildCosting('mtb')
+        ),
+        /No se encontró un circuito circular sin repetir tramos de forma significativa/
+    );
+    assert.ok(api.routeRequests.length > 8);
 });
 
 test('circular planning selects the lower-overlap waypoint order', async () => {
@@ -292,13 +385,13 @@ test('circular planning selects the lower-overlap waypoint order', async () => {
     firstCandidate[0] = origin;
     firstCandidate[firstCandidate.length - 1] = origin;
 
-    assert.equal(api.routeRequests.length, 8);
+    assert.ok(api.routeRequests.length > 8);
     assert.ok(result.overlapRatio < api.routePlannerCircularOverlapRatio(firstCandidate));
     assert.deepEqual(JSON.parse(JSON.stringify(result.points[0])), origin);
     assert.deepEqual(JSON.parse(JSON.stringify(result.points[result.points.length - 1])), origin);
 });
 
-test('destination selection clears map overlays, confirms the point and returns to the planner', () => {
+test('destination selection adds a point and can finish back at the planner', () => {
     const api = plannerApi();
     api.routePlannerChooseDestination();
 
@@ -310,21 +403,49 @@ test('destination selection clears map overlays, confirms the point and returns 
 
     api.routePlannerHandleMapClick({ latlng: { lat: 42.5, lng: -8.5 } });
 
-    assert.equal(api.picking, false);
-    assert.deepEqual(JSON.parse(JSON.stringify(api.destination)), [42.5, -8.5]);
-    assert.deepEqual(api.pageCalls, [0, 3]);
-    assert.equal(api.elements.get('page-map').classList.contains('route-planner-picking-destination'), false);
-    assert.equal(api.elements.has('route-planner-pick-prompt'), false);
+    assert.equal(api.picking, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(api.waypoints)), [[42.5, -8.5]]);
+    assert.deepEqual(api.pageCalls, [0]);
+    assert.equal(api.elements.get('page-map').classList.contains('route-planner-picking-destination'), true);
+    assert.equal(api.elements.has('route-planner-pick-prompt'), true);
     assert.equal(api.addedMarkers.length, 1);
-    assert.equal(api.marker.popup, 'Dirección de referencia');
-    assert.match(api.elements.get('route-planner-destination').textContent, /42\.50000, -8\.50000/);
+    assert.equal(api.markers[0].popup, 'Punto 1 · llegada');
+    assert.match(api.elements.get('route-planner-destination').textContent, /Punto 1 \(llegada\): 42\.50000, -8\.50000/);
+
+    const finishButton = api.elements.get('route-planner-pick-prompt').children[1];
+    finishButton.listeners.get('click')();
+    assert.equal(api.picking, false);
+    assert.deepEqual(api.pageCalls, [0, 3]);
+    assert.equal(api.elements.has('route-planner-pick-prompt'), false);
+});
+
+test('three map points are routed in order, the last is the endpoint, and the final point can be undone', () => {
+    const api = plannerApi();
+    const selected = [[42.5, -8.5], [42.6, -8.4], [42.7, -8.3]];
+    api.routePlannerChooseDestination();
+    selected.forEach(([lat, lng]) => api.routePlannerHandleMapClick({ latlng: { lat, lng } }));
+
+    assert.equal(api.picking, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(api.waypoints)), selected);
+    assert.deepEqual(api.pageCalls, [0, 3]);
+    assert.equal(api.markers.length, 3);
+    assert.equal(api.markers[0].popup, 'Punto 1 · paso');
+    assert.equal(api.markers[2].popup, 'Punto 3 · llegada');
+    assert.equal(api.elements.get('route-planner-pick-destination').disabled, true);
+
+    api.routePlannerRemoveLastWaypoint();
+
+    assert.deepEqual(JSON.parse(JSON.stringify(api.waypoints)), selected.slice(0, 2));
+    assert.equal(api.markers.length, 2);
+    assert.equal(api.markers[1].popup, 'Punto 2 · llegada');
+    assert.equal(api.elements.get('route-planner-pick-destination').disabled, false);
 });
 
 test('destination selection can be cancelled from its map prompt', () => {
     const api = plannerApi();
     api.routePlannerChooseDestination();
     const prompt = api.elements.get('route-planner-pick-prompt');
-    const cancelButton = prompt.children[1];
+    const cancelButton = prompt.children[2];
 
     cancelButton.listeners.get('click')();
 
@@ -332,7 +453,7 @@ test('destination selection can be cancelled from its map prompt', () => {
     assert.deepEqual(api.pageCalls, [0, 3]);
     assert.equal(api.elements.get('page-map').classList.contains('route-planner-picking-destination'), false);
     assert.equal(api.elements.has('route-planner-pick-prompt'), false);
-    assert.equal(api.destination, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(api.waypoints)), []);
 });
 
 test('physical difficulty is estimated from distance and ascent, not technical terrain', () => {

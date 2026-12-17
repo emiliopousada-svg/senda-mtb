@@ -477,6 +477,27 @@ test('unfollowing stops route-only background GPS but preserves recording GPS', 
     assert.equal(backgroundStops.length, 1);
 });
 
+test('unfollowing clears map previews associated with offline, community, and imported routes', () => {
+    const { api, context } = routeContext();
+    const routePlannerClears = [];
+    const communityClears = [];
+    context.routePlannerClearPreviewForRoute = routeId => routePlannerClears.push(routeId);
+    context.communityClearVisibleRoute = route => communityClears.push(route);
+    const routes = [
+        { id: 'planned-1', kind: 'offline' },
+        { id: 'community-1', kind: 'community' },
+        { id: 42, communityRouteId: 'community-2', kind: 'imported' }
+    ];
+
+    routes.forEach(route => {
+        context.followedRoute = route;
+        api.unfollowRoute();
+    });
+
+    assert.deepEqual(routePlannerClears, ['planned-1', 'community-1', 42]);
+    assert.deepEqual(communityClears, routes);
+});
+
 test('route guidance waits until the rider reaches the segment containing a maneuver', () => {
     const { api, context, announcements } = routeContext();
     context.followedRoute = {

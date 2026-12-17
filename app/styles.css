@@ -1990,6 +1990,7 @@ body {
 .route-planner-field-label { color: var(--text-secondary); font-size: .82rem; }
 .route-planner-destination-control { display: flex; min-width: 0; align-items: center; gap: 8px; }
 #route-planner-destination { min-width: 0; overflow-wrap: anywhere; }
+.route-planner-waypoint-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 6px; }
 #route-planner-pick-destination {
     width: auto;
     flex: 0 0 auto;
@@ -1999,9 +2000,17 @@ body {
     font-size: .8rem;
     white-space: nowrap;
 }
+#route-planner-remove-last {
+    width: auto;
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 11px;
+}
+#route-planner-remove-last[hidden] { display: none; }
 @media (max-width: 520px) {
     #route-planner-point-fields { grid-template-columns: 1fr; }
     .route-planner-destination-control { flex-wrap: wrap; }
+    .route-planner-waypoint-actions { width: 100%; }
 }
 #route-list-controls[hidden] { display: none; }
 #routes-latest-section[hidden] { display: none; }
