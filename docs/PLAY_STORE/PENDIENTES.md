@@ -4,7 +4,7 @@
 
 ## Estado tras remediación — 2026-12-17
 
-Trabajo registrado en el commit de remediación de `audit/google-play-remediation-2026-12-17`, creado desde `a0851e6`. Corregido en código: disclosure/consentimiento previo al GPS y recurso web de eliminación preparado y enlazado desde Perfil. Las pruebas automatizadas y compilación constan en [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). El commit está preparado para aplicar a `main` y sincronizar con `origin`.
+Trabajo registrado en el commit de remediación de `audit/google-play-remediation-2026-12-17`, creado desde `a0851e6` y aplicado a `main` mediante avance rápido. Corregido en código: disclosure/consentimiento previo al GPS y recurso web de eliminación preparado y enlazado desde Perfil. Las pruebas automatizadas y compilación constan en [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). Queda pendiente únicamente sincronizar `main` con `origin` si aún no lo está al publicar esta revisión.
 
 Siguen bloqueos reales: política de privacidad y enlace público; publicar y probar la página de eliminación en el hosting; resolver el caso de administradores de grupos; términos, denuncia, bloqueo y operación de moderación UGC. No se modificaron permisos ni producción. Requieren dispositivo físico: primer consentimiento/permiso, GPS foreground/background/pantalla apagada, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
 
