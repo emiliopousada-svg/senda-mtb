@@ -257,10 +257,34 @@ test('service worker returns a network graph when caching the response fails', a
     assert.equal(await response.text(), 'graph data');
 });
 
-test('routing graph requests use a cached response when the server returns 5xx', async () => {
+test('routing graph requests do not substitute a stale cache entry for a server 5xx', async () => {
     const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json');
+    let cacheReads = 0;
     const policy = serviceWorkerPolicy({
         fetch: async () => new Response('temporarily unavailable', { status: 503 }),
+        caches: {
+            async open() {
+                return {
+                    async match() {
+                        cacheReads++;
+                        return new Response('cached graph');
+                    },
+                    async put() {}
+                };
+            }
+        }
+    });
+    const response = await policy.routingGraphNetworkFirst(new Request(graphUrl), graphUrl);
+
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'temporarily unavailable');
+    assert.equal(cacheReads, 0);
+});
+
+test('routing graph requests still use cached data when the network is unavailable', async () => {
+    const graphUrl = new URL('https://example.test/mtb/api/mtb/navigation/graphs/norte/2026-06/manifest.json');
+    const policy = serviceWorkerPolicy({
+        fetch: async () => { throw new TypeError('network unavailable'); },
         caches: {
             async open() {
                 return {
@@ -273,6 +297,7 @@ test('routing graph requests use a cached response when the server returns 5xx',
             }
         }
     });
+
     const response = await policy.routingGraphNetworkFirst(new Request(graphUrl), graphUrl);
 
     assert.equal(response.status, 200);

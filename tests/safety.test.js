@@ -74,13 +74,26 @@ function loadSafetyUi(initialContacts = [], { initialStorage = {}, failSetItemOn
                 return { location: { set href(value) { openedUrls.push(value); } } };
             },
             Capacitor: null
-        }
+        },
+        toolsCloseWorkspaces() { context.closedToolWorkspaces++; },
+        toolsScrollToTop() { context.toolScrollCalls++; },
+        closedToolWorkspaces: 0,
+        toolScrollCalls: 0
     };
     const source = fs.readFileSync(path.join(__dirname, '../app/safety.js'), 'utf8');
     vm.runInNewContext(source, context);
     documentListeners.forEach(listener => listener());
     return { getElement, openedUrls, handleBack: context.safetyHandleBackButton, context, storage };
 }
+
+test('closing safety returns to the tools hub without scrolling the horizontal carousel', () => {
+    const { context } = loadSafetyUi();
+
+    context.safetyCloseWorkspace();
+
+    assert.equal(context.closedToolWorkspaces, 1);
+    assert.equal(context.toolScrollCalls, 1);
+});
 
 test('emergency phone numbers are normalized to international format', () => {
     assert.equal(safetyNormalizePhone('+34 (600) 123-456'), '+34600123456');

@@ -625,6 +625,7 @@ test('closing tool workspaces restores the hub', () => {
         ['recording-settings-workspace', new FakeElement(false)],
         ['sensors-workspace', new FakeElement(false)],
         ['maps-workspace', new FakeElement(false)],
+        ['pois-workspace', new FakeElement(false)],
         ['misc-settings-workspace', new FakeElement(false)]
     ]);
     const context = vm.createContext({
@@ -644,6 +645,7 @@ test('closing tool workspaces restores the hub', () => {
     assert.equal(elements.get('recording-settings-workspace').hidden, true);
     assert.equal(elements.get('sensors-workspace').hidden, true);
     assert.equal(elements.get('maps-workspace').hidden, true);
+    assert.equal(elements.get('pois-workspace').hidden, true);
     assert.equal(elements.get('misc-settings-workspace').hidden, true);
     assert.equal(context.toolsHandleBackButton(), false);
 });
@@ -661,7 +663,7 @@ test('opening a control-center workspace hides the hub and shows only the chosen
     const workspaceIds = [
         'safety-workspace', 'garage-workspace',
         'recording-settings-workspace', 'sensors-workspace',
-        'maps-workspace',
+        'maps-workspace', 'pois-workspace',
         'misc-settings-workspace'
     ];
     const elements = new Map([

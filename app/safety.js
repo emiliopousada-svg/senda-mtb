@@ -471,7 +471,7 @@ function safetyOpenWorkspace() {
 
 function safetyCloseWorkspace() {
     toolsCloseWorkspaces();
-    document.querySelector('.tools-hub')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof toolsScrollToTop === 'function') toolsScrollToTop();
 }
 
 function safetySelectedContact() {
