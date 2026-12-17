@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 16 de diciembre de 2026 · aplicación `0.2.140`
+**Última revisión funcional:** 17 de diciembre de 2026 · aplicación `0.2.141`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---
@@ -55,6 +55,7 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
    * Pestaña "Comunidad": Rutas públicas aprobadas y compartidas por otros ciclistas.
    * Importador de tracks (GPX, KML, GeoJSON, FIT).
    * Planificador de rutas y visor de perfiles altimétricos con pendientes porcentuales.
+   * Planificación offline punto a punto con hasta tres puntos intermedios ordenados y distancia aproximada; las rutas circulares regresan al origen y evitan trazados con solapamiento significativo cuando hay alternativas.
 
 3. **Mapa (Cartografía y Navegación):**
    * Visor cartográfico a pantalla completa con soporte de rotación según rumbo (bearing).
@@ -62,6 +63,7 @@ La aplicación se articula sobre seis accesos principales en la navegación infe
    * Puntos de Interés (POIs) orientados a MTB: fuentes de agua, refugios, pasos técnicos, miradores y talleres.
    * Panel de navegación flotante: perfil de elevación dinámico, distancia restante y avisos de desvío.
    * Gestor de mapas descargados y almacenamiento offline.
+   * Al dejar de seguir una ruta, retirar del mapa la línea activa y las vistas previas asociadas, sin borrar rutas guardadas ni overlays ajenos.
 
 4. **Comunidad (Competición y Social):**
    * Clasificaciones y ligas privadas por grupo (temporadas de 4 semanas).

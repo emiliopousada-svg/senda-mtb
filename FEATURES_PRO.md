@@ -1,6 +1,6 @@
 # senda-mtb — inventario de funciones y roadmap
 
-**Estado revisado:** 16 de diciembre de 2026 · aplicación `0.2.140`.
+**Estado revisado:** 17 de diciembre de 2026 · aplicación `0.2.141`.
 
 Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 
@@ -30,6 +30,8 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 | Navegación por voz | Con conexión y servicio Valhalla disponible: instrucciones giro a giro con nombres de vías/sendas mediante map matching, anunciadas antes del giro. Sin servicio o sin conexión: conserva la guía geométrica y los avisos de desvío y reincorporación; no equivale a instrucciones cartográficas completas. |
 | Capas globales del mapa | Disponibles online: topográfica, ciclismo, callejero y satélite; selector del mapa en el Centro de control y acceso rápido dentro del mapa. |
 | Mapas offline por regiones | El Centro de control ofrece áreas de descarga para España y Portugal continental mediante la capa IGN. La cobertura offline de IGN documentada corresponde a España; no se debe prometer cobertura en Portugal. La descarga regional intenta instalar también el grafo de routing aunque las teselas tengan errores o queden pendientes, salvo cancelación manual; depende de que los paquetes de grafos estén publicados para esa región. |
+| Planificador offline | Punto a punto con hasta tres puntos ordenados y distancia aproximada; las rutas circulares cierran en el GPS, prueban varios órdenes para reducir solapamiento y no se generan si todas las alternativas superan el umbral estimado. |
+| Capas de ruta seguida | Dejar de seguir una ruta offline, comunitaria o importada retira del mapa la ruta activa y sus vistas previas asociadas, sin quitar otras rutas comunitarias mostradas. |
 | Comparación de rutas | Implementada: compara perfiles de altitud y métricas de dos rutas guardadas. |
 | Récords y logros | Ya disponible para récords personales y medallas. |
 | Perfil deportivo | Totales desde Stats, bicicleta y kilómetros desde Garaje, logros por hitos verificables y parámetros de entrenamiento. La localidad es local; las rutas compartidas se consultan con sesión y conexión. |
@@ -37,6 +39,7 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 | Panel de sensores Bluetooth | Ya disponible; necesita un sensor BLE compatible y permisos del dispositivo. |
 | Reconexión entre actividades | Implementada: vuelve a intentar conectar los sensores registrados al iniciar una nueva actividad y permite hasta 10 segundos para completar la conexión GATT. La validación en sensores físicos sigue pendiente. |
 | Sincronización de preferencias | Sincronización privada por cuenta para ajustes de mapa, panel, métricas y entrenamiento; requiere aplicar la migración PocketBase `mtb_user_preferences`. |
+| Estado de sincronización del perfil | Muestra sincronización automática, elementos pendientes y estado sin conexión; el botón permite iniciar un intento manual. |
 | Clasificaciones de grupos | Ya disponible cuando se configura un backend PocketBase propio y la cuenta tiene acceso. |
 | Menú Comunidad | Implementado con seis pestañas: Ranking, Segmentos, Desafíos, Mi grupo, Logros y Actividad. |
 | Marcas de segmentos | Los tiempos se calculan desde rutas sincronizadas y se etiquetan como no verificados; la coincidencia no certifica el GPS. |

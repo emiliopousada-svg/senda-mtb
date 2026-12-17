@@ -7,6 +7,24 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.141] - 2026-12-17
+
+### Añadido
+- El planificador offline permite marcar hasta tres puntos ordenados en rutas punto a punto; el último es el destino y la distancia se indica como aproximada.
+
+### Mejorado
+- Las rutas circulares prueban hasta seis órdenes de puntos, priorizan trazados con menos solapamiento y no generan el circuito si todas las alternativas superan el 5 % estimado; mantienen la salida y llegada en la ubicación GPS. La distancia es aproximada.
+- El perfil refleja el estado de sincronización automática, los cambios pendientes y la falta de conexión; el botón queda para solicitar una sincronización manual.
+- Al dejar de seguir una ruta offline, comunitaria o importada, desaparecen del mapa sus capas asociadas sin borrar otros trazados comunitarios.
+
+### Corregido
+- El service worker ya no sustituye una respuesta HTTP 5xx del grafo de rutas por una respuesta obsoleta en caché, y mantiene el fallback offline ante fallos reales de red.
+- El retorno desde el panel de Seguridad del Centro de Control usa el desplazamiento compartido; se amplió la prueba de navegación con el panel de Puntos de interés.
+
+### Validación
+- `npm test`: 1.236 pruebas aprobadas; `npm run build` y `npm run test:browser` completados.
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+
 ## [0.2.140] - 2026-12-16
 
 ### Corregido

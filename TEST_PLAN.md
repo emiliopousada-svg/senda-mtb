@@ -1,7 +1,7 @@
 # senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.140`
+**Última revisión:** 17 de diciembre de 2026 · aplicación `0.2.141`
 **Referencia:** Plan de pruebas de senda-mtb
 
 ---
@@ -21,7 +21,7 @@ Para asegurar la máxima robustez en una aplicación orientada a actividades al 
 
 Las pruebas se descubren automáticamente desde `tests/` mediante `node --test`. La suite debe completarse con éxito (`npm test`) antes de cada commit o versión; el número de casos no es un criterio fijo.
 
-La validación de la versión `0.2.140` completó **1.225 pruebas aprobadas**, `npm run build` y `npm run test:browser`. El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones. La prueba de reconexión entre actividades es automatizada; no sustituye la validación con sensores físicos.
+La validación de la versión `0.2.141` completó **1.236 pruebas aprobadas**, `npm run prepare-web`, `npm run test:browser` y `npm audit --audit-level=high` (0 vulnerabilidades). El recuento es una referencia de esa ejecución, no un número fijo exigible en futuras versiones. La prueba de reconexión entre actividades es automatizada; no sustituye la validación con sensores físicos.
 
 ### 2.1. Motor Estadístico y Telemetría (`tests/statistics-engine.test.js`)
 * Cálculo de distancia geodésica mediante la fórmula de Haversine.
@@ -58,43 +58,49 @@ La validación de la versión `0.2.140` completó **1.225 pruebas aprobadas**, `
 * Verificación de constantes de almacenamiento (presupuesto de 256 MiB y reserva local de 128 MiB).
 * Formateo localizado de bytes y tamaños en MiB.
 
-### 2.3. Parser de Archivos Binarios FIT (`tests/fit-parser.test.js`)
+### 2.4. Parser de Archivos Binarios FIT (`tests/fit-parser.test.js`)
 * Extracción precisa de marcas de tiempo, coordenadas, altitud y pulsaciones desde streams binarios FIT estándar.
 * Detección y división de tracks en discontinuidades largas de grabación.
 * Tratamiento de archivos corruptos o truncados con emisión de mensajes de error legibles.
 
-### 2.3. Resiliencia de Persistencia Local (`tests/storage-upgrade.test.js`)
+### 2.5. Resiliencia de Persistencia Local (`tests/storage-upgrade.test.js`)
 * Cierre ordenado de conexiones IndexedDB activas (`onversionchange`) cuando otra pestaña o worker solicita una subida de versión de esquema.
 * Detección y aviso cuando una pestaña antigua bloquea la migración (`onblocked`).
 * Limpieza de claves legacy de avatar y ubicación pendiente sin servidor; conservación de claves con identidad completa.
 
-### 2.4. Service Worker y Caché Offline (`tests/service-worker.test.js`)
+### 2.6. Service Worker y Caché Offline (`tests/service-worker.test.js`)
 * Validación de intercepción segura de rutas del App Shell (`index.html`, estilos, scripts locales).
 * Exclusión estricta de caché para respuestas privadas, cabeceras `no-store` o respuestas variables con `Vary: *`.
+* Una respuesta HTTP 5xx del grafo no se sustituye por una copia obsoleta en caché; el fallback local se conserva ante fallos reales de red.
 
-### 2.5. Rendimiento Comunitario y Segmentos (`tests/community-performance.test.js`)
+### 2.7. Planificador y seguimiento de rutas (`tests/route-planner.test.js`, `tests/route-following.test.js`, `tests/community-route-search.test.js`)
+* Selección de hasta tres puntos de paso en orden para una ruta punto a punto y uso del último punto como destino.
+* Rutas circulares cerradas en el GPS, distancia aproximada, selección de alternativas con menor solapamiento y rechazo si todas exceden el umbral estimado.
+* Al dejar de seguir, limpieza de la capa activa y de la vista previa correspondiente; los overlays comunitarios no relacionados se conservan.
+
+### 2.8. Rendimiento Comunitario y Segmentos (`tests/community-performance.test.js`)
 * Coincidencia precisa de un track GPS contra un trazado de ruta de referencia (incluso recorrido en sentido inverso).
 * Identificación de esfuerzos en segmentos personales dentro de una actividad más larga.
 * Rechazo de tracks que no cubren el recorrido completo o que se desvían de la tolerancia geográfica permitida.
 * Rechazo de tracks sin marcas de tiempo (evitando estimaciones falsas de tiempo en esfuerzo).
 
-### 2.6. Consistencia de Versión (`tests/version-consistency.test.js`)
+### 2.9. Consistencia de Versión (`tests/version-consistency.test.js`)
 * Comprobación automática de que la versión declarada en `package.json` coincide exactamente con `app/config.js` y `README.md`.
 
 ---
 
-### 2.7. Cuenta, verificación y sesión local (`tests/cloud-auth-sessions.test.js`)
+### 2.10. Cuenta, verificación y sesión local (`tests/cloud-auth-sessions.test.js`)
 * El alta solicita un OTP de seis cifras y no crea una sesión autenticada ni sincroniza hasta que `auth-with-otp` devuelve el usuario con `verified = true`.
 * Las llamadas OTP no adjuntan ni renuevan una sesión anterior.
 * El cierre de sesión limpia solo la sesión del dispositivo actual y no depende de la disponibilidad del servidor de revocación.
 * Un fallo al detener la compartición del grupo no impide cerrar la sesión local; los datos remotos y otras sesiones permanecen intactos.
 
-### 2.8. Ubicación en directo por actividad (`tests/groups-live.test.js`, `tests/recording-lifecycle.test.js`)
+### 2.11. Ubicación en directo por actividad (`tests/groups-live.test.js`, `tests/recording-lifecycle.test.js`)
 * La transmisión empieza desactivada en cada actividad y requiere una selección explícita.
 * Solo se transmite a un grupo; seleccionar otro también actualiza el grupo activo de la aplicación.
 * No se transmite si cambió el grupo activo respecto al seleccionado al iniciar.
 
-### 2.9. Sensores Bluetooth (`tests/sensors.test.js`)
+### 2.12. Sensores Bluetooth (`tests/sensors.test.js`)
 * Reconexión de un sensor registrado al iniciar una actividad después de desconectarlo al finalizar la anterior.
 * La conexión de reintento conserva el ID registrado y usa el timeout GATT nativo de 10 segundos.
 
