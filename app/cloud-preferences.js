@@ -102,41 +102,18 @@ async function clearDeletedAccountPreferences(server, uid) {
     if (!server || !uid) throw new Error('account-delete-identity-required');
     const scope = cloudPreferencesOwnerScope(uid, server);
     const cleanupErrors = [];
+    cancelCloudPreferencesSync();
     try {
         localStorage.removeItem(cloudPreferencesPendingKey(uid, server));
         localStorage.removeItem(cloudPreferencesOfflineSafetyContactsKey(scope));
-        [
-            'mtb_pro_stats_weight',
-            'mtb_pro_stats_age',
-            'mtb_pro_stats_height_cm',
-            'mtb_pro_stats_hr_max',
-            'mtb_pro_stats_hr_max_custom',
-            'mtb_pro_stats_ftp'
-        ].forEach(key => localStorage.removeItem(key));
+        localStorage.removeItem(CLOUD_PREFERENCES_SAFETY_UNSYNCED_KEY);
     } catch (error) {
         cleanupErrors.push(error);
     }
-    if (typeof statsClearDeletedAccountProfile === 'function') {
-        try { await statsClearDeletedAccountProfile(); }
-        catch (error) { cleanupErrors.push(error); }
-    }
     if (localStorage.getItem(CLOUD_PREFERENCES_OWNER_KEY) === scope) {
+        applyCloudPreferences({ ...DEFAULT_CLOUD_PREFERENCES, safetyContacts: [] });
         localStorage.removeItem(CLOUD_PREFERENCES_OWNER_KEY);
-        let unsynced = [];
-        try {
-            const saved = JSON.parse(localStorage.getItem(CLOUD_PREFERENCES_SAFETY_UNSYNCED_KEY) || '[]');
-            if (Array.isArray(saved)) unsynced = cloudPreferencesSafetyContacts(saved) || [];
-        } catch (_) {}
-        if (unsynced.length) {
-            localStorage.setItem(CLOUD_PREFERENCES_SAFETY_CONTACTS_KEY, JSON.stringify(unsynced));
-            if (typeof safetySetContacts === 'function') safetySetContacts(unsynced);
-        } else {
-            localStorage.removeItem(CLOUD_PREFERENCES_SAFETY_CONTACTS_KEY);
-            if (typeof safetySetContacts === 'function') safetySetContacts([]);
-        }
-        applyCloudPreferences({ ...DEFAULT_CLOUD_PREFERENCES, safetyContacts: unsynced });
     }
-    cancelCloudPreferencesSync();
     if (cleanupErrors.length) {
         console.error('La cuenta se eliminó, pero no se pudieron limpiar todos los ajustes personales:', cleanupErrors);
         throw new Error(`No se pudieron limpiar todos los ajustes personales: ${cleanupErrors.map(error => error.message).join('; ')}`);
@@ -406,7 +383,7 @@ function scheduleCloudPreferencesRetry(uid, server, generation) {
 }
 
 async function syncCloudPreferences() {
-    if (typeof Cloud === 'undefined' || !Cloud.loggedIn()) {
+    if (typeof Cloud === 'undefined' || !Cloud.loggedIn() || Cloud.accountDeletionInProgress) {
         setCloudPreferencesSyncState('signed-out');
         return false;
     }

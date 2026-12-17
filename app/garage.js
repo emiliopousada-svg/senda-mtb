@@ -572,6 +572,7 @@ function garageAccountCacheOrder() {
 }
 
 function garageWriteAccountCache(owner, serialized, required = false) {
+    if (typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress) return false;
     if (serialized.length > GARAGE_MAX_LOCAL_SNAPSHOT_CHARS) return false;
     const order = garageAccountCacheOrder().filter(cachedOwner => cachedOwner !== owner);
     if (garageStorageReady) {
@@ -613,6 +614,7 @@ function garageWriteAccountCache(owner, serialized, required = false) {
 }
 
 function garagePersist() {
+    if (typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress) return false;
     try {
         const owner = localStorage.getItem(GARAGE_ACCOUNT_OWNER_KEY) || '';
         if (owner !== garageFleetOwner) return false;
@@ -1411,19 +1413,29 @@ async function clearDeletedAccountGarageData(server, uid) {
     if (!server || !uid) throw new Error('account-delete-identity-required');
     const identity = garageSyncIdentity(uid, server);
     const encoded = encodeURIComponent(identity);
-    await garageStorageWriteQueue;
-    if (garageStorageReady && typeof DB !== 'undefined' && DB.db) {
-        await DB.kvDel(garageDbAccountCacheKey(identity));
-        await DB.kvDel(garageDbSyncKey(identity));
-        const owners = await DB.kvGet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
-        if (Array.isArray(owners)) {
-            const next = owners.filter(owner => owner !== identity);
-            if (next.length) await DB.kvSet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY, next);
-            else await DB.kvDel(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
-        }
-        const backup = await DB.kvGet(GARAGE_DB_CONFLICT_BACKUP_KEY);
-        if (backup && backup.identity === identity) await DB.kvDel(GARAGE_DB_CONFLICT_BACKUP_KEY);
+    if (typeof DB === 'undefined' || !DB) throw new Error('garage-storage-unavailable');
+    if (!DB.db) {
+        if (typeof DB.open !== 'function') throw new Error('garage-storage-unavailable');
+        await DB.open();
     }
+    if (!garageStorageReady) {
+        if (typeof garageInitializeStorage !== 'function') throw new Error('garage-storage-not-initialized');
+        const initialized = await garageInitializeStorage();
+        if (!initialized || !garageStorageReady) throw new Error('garage-storage-not-initialized');
+    }
+    if (!DB.db) throw new Error('garage-storage-unavailable');
+
+    await garageStorageWriteQueue;
+    await DB.kvDel(garageDbAccountCacheKey(identity));
+    await DB.kvDel(garageDbSyncKey(identity));
+    const owners = await DB.kvGet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
+    if (Array.isArray(owners)) {
+        const next = owners.filter(owner => owner !== identity);
+        if (next.length) await DB.kvSet(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY, next);
+        else await DB.kvDel(GARAGE_DB_ACCOUNT_CACHE_INDEX_KEY);
+    }
+    const backup = await DB.kvGet(GARAGE_DB_CONFLICT_BACKUP_KEY);
+    if (backup && backup.identity === identity) await DB.kvDel(GARAGE_DB_CONFLICT_BACKUP_KEY);
     [
         GARAGE_ACCOUNT_CACHE_PREFIX + encoded,
         garageSyncMetaKey(identity),

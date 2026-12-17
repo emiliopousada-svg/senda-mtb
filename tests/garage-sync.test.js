@@ -89,6 +89,30 @@ test('garage keeps account histories isolated on the same device', async () => {
     assert.equal(JSON.parse(server.records.get('alice').snapshot).bikes[0].bikeName, 'Alice bike');
 });
 
+test('account deletion fails closed when IndexedDB garage storage cannot be initialized', async () => {
+    const { context } = device(makeServer());
+    context.DB = {
+        db: {},
+        async kvGet() { throw new Error('garage-idb-unavailable'); },
+        async kvSet() {}
+    };
+
+    await assert.rejects(
+        context.clearDeletedAccountGarageData('https://pb.example', 'alice'),
+        /garage-storage-not-initialized/
+    );
+});
+
+test('garage persistence cannot recreate account caches during account deletion', () => {
+    const { context, Cloud } = device(makeServer());
+    vm.runInContext("garageState.bikeName = 'Before deletion'; garagePersist()", context);
+    Cloud.accountDeletionInProgress = true;
+
+    assert.equal(vm.runInContext("garageState.bikeName = 'After deletion'; garagePersist()", context), false);
+    assert.equal(vm.runInContext("garageFleet.bikes[0].bikeName", context), 'After deletion');
+    assert.equal(context.garageWriteAccountCache('alice', JSON.stringify({ stale: true })), false);
+});
+
 test('garage restores each bicycle and maintenance entry on another device', async () => {
     const server = makeServer();
     const first = device(server);

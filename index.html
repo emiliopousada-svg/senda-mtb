@@ -888,7 +888,7 @@
                                             <form id="acc-delete-form" class="account-delete-form" hidden>
                                                 <h3 id="acc-delete-title">Borrar cuenta permanentemente</h3>
                                                 <p class="hint">Se eliminarán la cuenta y los datos sincronizados asociados, incluidas las rutas publicadas y la actividad comunitaria. Si administras un grupo, transfiere la administración o elimínalo antes.</p>
-                                                <p class="hint">Los datos guardados solo en este dispositivo —como rutas, estadísticas y preferencias— se conservarán para que puedas seguir usando la app de forma privada.</p>
+                                                <p class="hint">Se conservarán siempre las rutas exclusivas del dispositivo o sin propietario identificable, junto con las estadísticas históricas y preferencias generales que no estén vinculadas a esta cuenta. Se eliminarán los datos y preferencias vinculados a la cuenta, además de los datos personales indicados en el aviso de confirmación.</p>
                                                 <label for="acc-delete-password">Contraseña actual</label>
                                                 <input id="acc-delete-password" type="password" autocomplete="current-password" required>
                                                 <p class="hint" id="acc-delete-status" role="status" aria-live="polite"></p>
@@ -899,6 +899,14 @@
                                             </form>
                                         </section>
                                     </div>
+                                    <section id="acc-delete-cleanup-status" class="account-delete-section" aria-labelledby="acc-delete-cleanup-title" hidden>
+                                        <h3 id="acc-delete-cleanup-title">Limpieza local pendiente</h3>
+                                        <p id="acc-delete-cleanup-message" class="hint" role="status" aria-live="polite"></p>
+                                        <div class="account-delete-actions">
+                                            <button class="btn danger" id="acc-delete-cleanup-retry" type="button">Completar limpieza local</button>
+                                            <button class="btn secondary" id="acc-delete-cleanup-cancel" type="button" hidden>Cancelar estado pendiente</button>
+                                        </div>
+                                    </section>
                                 </section>
                                 <details class="profile-account-subsection">
                                     <summary>Datos del perfil y competición</summary>

@@ -527,6 +527,20 @@ function stopGpsForAppExit() {
     gpsRetryTimer = null;
 }
 
+function gpsClearDeletedAccountLocation() {
+    localStorage.removeItem('mtb_pro_last_pos');
+    lastLat = null;
+    lastLon = null;
+    lastAccuracy = null;
+    lastPositionAt = 0;
+    lastGpsFixAccuracy = null;
+    lastGpsFixAt = 0;
+    lastReliableGpsTimestamp = null;
+    if (userMarker && map) map.removeLayer(userMarker);
+    userMarker = null;
+    return true;
+}
+
 function resumeGpsAfterAppExitFailure() {
     gpsAppExitPrepared = false;
     try { refreshGpsMode(); }

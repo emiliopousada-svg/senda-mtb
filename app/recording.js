@@ -37,6 +37,7 @@ let draftSavedPoiCount = 0;
 let draftSavedSensorSampleCount = 0;
 let draftSessionId = 0;
 let recordingLegacyIndoorDraftPreserved = false;
+let recordingProtectedDraftPreserved = false;
 
 function recordingLiveLocationAllowed() {
     if (!recordingLiveLocationEnabled || typeof isRecording === 'undefined' || !isRecording
@@ -284,6 +285,9 @@ function stopBgWatcher(options = {}) {
         const navigationOnly = sessionId === navigationNativeGpsSessionId
             && sessionId !== recordingNativeGpsSessionId;
         const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
+            if (options.stopService) {
+                return nativeGps.stop({ sessionId, drain: false, preserveQueue: true });
+            }
             if (appExitInProgress || !isRecording) {
                 if (navigationOnly) {
                     const discarded = await nativeGps.discardSession(sessionId);
@@ -326,6 +330,90 @@ function stopBgWatcher(options = {}) {
         return operation;
     }
     return gpsBackgroundService ? gpsBackgroundService.stop(options) : Promise.resolve();
+}
+
+async function recordingCheckAccountDeletionReadiness(server, uid) {
+    if (!server || !uid) throw new Error('account-delete-identity-required');
+    if (typeof DB === 'undefined' || !DB || typeof DB.kvGet !== 'function') {
+        throw new Error('local-database-unavailable');
+    }
+    if (!DB.db) {
+        if (typeof DB.open !== 'function') throw new Error('local-database-unavailable');
+        await DB.open();
+    }
+    const identity = JSON.stringify([server, uid]);
+    const activeRecordingOwner = typeof recordingAccountOwnerIdentity === 'string'
+        ? recordingAccountOwnerIdentity : '';
+    const activeRecordingScope = typeof recordingLocalDataScope === 'string'
+        ? recordingLocalDataScope : '';
+    if (isRecording && (activeRecordingOwner !== identity || activeRecordingScope === 'device')) {
+        throw new Error('Hay una grabación local o de otra cuenta activa. Guárdala o termínala antes de eliminar esta cuenta; no se modificará el GPS.');
+    }
+    const draft = await DB.kvGet('draft');
+    if (draft) {
+        const draftOwner = typeof draft.accountOwnerIdentity === 'string'
+            ? draft.accountOwnerIdentity : '';
+        const isAccountDraft = draftOwner === identity && draft.localDataScope !== 'device';
+        if (!isAccountDraft) {
+            throw new Error(draft.localDataScope === 'device'
+                ? 'Hay un borrador de dispositivo que se conserva sin modificar.'
+                : draftOwner
+                ? 'Hay un borrador de otra cuenta; se conserva sin modificar. Elimina la cuenta desde su sesión propietaria.'
+                : 'Hay un borrador local sin propietario identificable; se conserva sin modificar. Recupéralo o guárdalo antes de eliminar una cuenta.');
+        }
+    }
+
+    const capacitor = typeof window !== 'undefined' ? window.Capacitor : null;
+    const nativePlatform = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function'
+        && capacitor.isNativePlatform());
+    const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+    if (nativePlatform && (!nativeGps || !nativeGps.isAvailable())) {
+        throw new Error('No se pudo verificar el estado del servicio GPS antes de eliminar la cuenta.');
+    }
+    if (nativeGps && nativeGps.isAvailable()) {
+        const status = await nativeGps.getStatus();
+        const knownSessionIds = new Set([
+            draft && draft.nativeGpsSessionId,
+            activeRecordingOwner === identity && activeRecordingScope !== 'device'
+                && typeof recordingNativeGpsSessionId !== 'undefined'
+                ? recordingNativeGpsSessionId : null
+        ].filter(sessionId => typeof sessionId === 'string' && sessionId.trim()));
+        if (status && (status.active || Number(status.pendingCount) > 0)
+            && (!status.sessionId || !knownSessionIds.has(status.sessionId))) {
+            throw new Error('Hay una sesión GPS cuyo propietario no se puede identificar; se conserva y no se modificará.');
+        }
+    }
+    return true;
+}
+
+async function recordingPrepareForAccountDeletion(server, uid) {
+    await recordingCheckAccountDeletionReadiness(server, uid);
+    if (isRecording && !isPaused) pauseRecording();
+    const stoppingGps = stopBgWatcher({
+        resumeForegroundGps: false,
+        stopService: true,
+        throwOnError: true
+    });
+    if (stoppingGps && typeof stoppingGps.then === 'function') await stoppingGps;
+    await nativeGpsLifecyclePromise;
+    if (typeof clearGpsWatch === 'function') clearGpsWatch();
+    const capacitor = typeof window !== 'undefined' ? window.Capacitor : null;
+    const nativePlatform = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function'
+        && capacitor.isNativePlatform());
+    const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+    if (nativePlatform && (!nativeGps || !nativeGps.isAvailable())) {
+        throw new Error('No se pudo verificar ni detener el servicio GPS nativo.');
+    }
+    if (nativeGps && nativeGps.isAvailable()) {
+        const status = await nativeGps.getStatus();
+        if (status && status.active && status.sessionId) {
+            await nativeGps.stop({ sessionId: status.sessionId, drain: false, preserveQueue: true });
+        }
+    }
+    if (isRecording && !await saveDraft()) {
+        throw new Error('No se pudo conservar el borrador local antes de solicitar el borrado de la cuenta.');
+    }
+    return true;
 }
 
 function clearBgWatcherRecovery() {
@@ -1201,6 +1289,12 @@ function confirmDiscardLegacyIndoorDraftBeforeRecording(activityType, shareLiveL
 }
 
 function startRecording(activityType, shareLiveLocation = false) {
+    if ((typeof draftRestoreOperation !== 'undefined' && draftRestoreOperation)
+        || (typeof recordingProtectedDraftPreserved !== 'undefined'
+            && recordingProtectedDraftPreserved)) {
+        toast('Hay un borrador local conservado que no pertenece de forma verificable a esta cuenta. Cierra sesión para recuperarlo o inicia sesión con su cuenta propietaria.');
+        return false;
+    }
     if (typeof recordingLegacyIndoorDraftPreserved !== 'undefined'
         && recordingLegacyIndoorDraftPreserved) {
         confirmDiscardLegacyIndoorDraftBeforeRecording(activityType, shareLiveLocation);
@@ -1267,6 +1361,7 @@ function startRecording(activityType, shareLiveLocation = false) {
 
 function pauseRecording(automatic = false) {
     if (!isRecording || isPaused) return;
+    const accountDeletion = typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress === true;
     const interruptedGps = typeof recordingGpsInterruption !== 'undefined'
         && Boolean(recordingGpsInterruption);
     if (!automatic && !interruptedGps && nativeGpsRecordingSessionAvailable()
@@ -1303,7 +1398,10 @@ function pauseRecording(automatic = false) {
     stopRideAdvisories();
     releaseWake();
     if (!automatic && !followedRoute && !interruptedGps) {
-        const stoppingGps = stopBgWatcher({ resumeForegroundGps: true });
+        const stoppingGps = stopBgWatcher({
+            resumeForegroundGps: !accountDeletion,
+            stopService: accountDeletion
+        });
         if (stoppingGps && typeof stoppingGps.catch === 'function') {
             stoppingGps.catch(error => {
                 console.warn('No se pudo pausar el GPS al detener la grabación:', error);
@@ -2178,18 +2276,28 @@ function persistPendingDraft() {
     return draftSavePromise;
 }
 
-async function clearDraft({ throwOnError = false } = {}) {
+async function clearDraft({ throwOnError = false, discardPending = false } = {}) {
     clearTimeout(draftSaveTimer);
     draftSaveTimer = null;
     clearTimeout(draftSaveMaxWaitTimer);
     draftSaveMaxWaitTimer = null;
+    if (discardPending) {
+        draftSessionId++;
+        pendingDraft = null;
+    }
     if (draftSavePromise) {
-        const saved = await draftSavePromise;
-        if (saved === false) {
-            const error = new Error('No se pudo guardar la última posición GPS antes de borrar el borrador.');
-            if (throwOnError) throw error;
-            toast('No se ha borrado el borrador porque no se pudo guardar la última posición GPS.', 7000);
-            return false;
+        if (discardPending) {
+            await draftSavePromise.catch(error => {
+                console.warn('No se pudo completar una escritura del borrador que se va a descartar:', error);
+            });
+        } else {
+            const saved = await draftSavePromise;
+            if (saved === false) {
+                const error = new Error('No se pudo guardar la última posición GPS antes de borrar el borrador.');
+                if (throwOnError) throw error;
+                toast('No se ha borrado el borrador porque no se pudo guardar la última posición GPS.', 7000);
+                return false;
+            }
         }
     }
 
@@ -2227,6 +2335,95 @@ async function clearDraft({ throwOnError = false } = {}) {
     }
 }
 
+async function recordingClearDeletedAccountData(server, uid) {
+    if (!server || !uid) throw new Error('account-delete-identity-required');
+    if (typeof DB === 'undefined' || !DB || typeof DB.kvGet !== 'function'
+        || typeof DB.kvClearDraft !== 'function') {
+        throw new Error('local-draft-cleanup-unavailable');
+    }
+    if (!DB.db) {
+        if (typeof DB.open !== 'function') throw new Error('local-database-unavailable');
+        await DB.open();
+    }
+    const identity = JSON.stringify([server, uid]);
+    const draft = await DB.kvGet('draft');
+    const draftOwner = draft && typeof draft.accountOwnerIdentity === 'string'
+        ? draft.accountOwnerIdentity : '';
+    const accountDraft = Boolean(draft && draftOwner === identity && draft.localDataScope !== 'device');
+    const recordingOwner = typeof recordingAccountOwnerIdentity === 'string'
+        ? recordingAccountOwnerIdentity : '';
+    const recordingScope = typeof recordingLocalDataScope === 'string' ? recordingLocalDataScope : '';
+    const currentRecordingBelongsToAccount = recordingOwner === identity && recordingScope !== 'device';
+    if (draft && !accountDraft) {
+        console.warn('Se conserva un borrador local cuya identidad no coincide con la cuenta eliminada.');
+        return true;
+    }
+    if (isRecording && !currentRecordingBelongsToAccount) {
+        console.warn('Se conserva una grabación GPS que no pertenece a la cuenta eliminada.');
+        return true;
+    }
+
+    await nativeGpsLifecyclePromise.catch(error => {
+        console.warn('La operación GPS anterior terminó con error; se comprobará la sesión antes de limpiar:', error);
+    });
+    const capacitor = typeof window !== 'undefined' ? window.Capacitor : null;
+    const nativePlatform = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function'
+        && capacitor.isNativePlatform());
+    const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+    if (nativePlatform && (!nativeGps || !nativeGps.isAvailable())) {
+        throw new Error('No se pudo acceder al servicio GPS nativo para descartar la sesión y su cola.');
+    }
+    if (nativeGps && nativeGps.isAvailable()) {
+        const status = await nativeGps.getStatus();
+        const sessionIds = new Set([
+            accountDraft && draft.nativeGpsSessionId,
+            currentRecordingBelongsToAccount && typeof recordingNativeGpsSessionId !== 'undefined'
+                ? recordingNativeGpsSessionId : null
+        ].filter(sessionId => typeof sessionId === 'string' && sessionId.trim()));
+        if (status && (status.active || Number(status.pendingCount) > 0)
+            && (!status.sessionId || !sessionIds.has(status.sessionId))) {
+            throw new Error('La sesión GPS activa no pertenece de forma verificable a la cuenta eliminada.');
+        }
+        for (const sessionId of sessionIds) {
+            const currentStatus = await nativeGps.getStatus();
+            if (currentStatus && currentStatus.active && currentStatus.sessionId !== sessionId) {
+                throw new Error('La sesión GPS activa no pertenece de forma verificable a la cuenta eliminada.');
+            }
+            await nativeGps.discardSession(sessionId);
+        }
+        const remainingStatus = await nativeGps.getStatus();
+        if (remainingStatus && (remainingStatus.active || Number(remainingStatus.pendingCount) > 0)) {
+            throw new Error('El servicio GPS nativo mantiene una sesión o cola que no se ha podido descartar de forma segura.');
+        }
+    }
+
+    if (accountDraft || currentRecordingBelongsToAccount) {
+        recordingNativeGpsSessionId = null;
+        if (typeof clearDraft !== 'function') throw new Error('local-draft-cleanup-unavailable');
+        if (await clearDraft({ throwOnError: true, discardPending: true }) === false) {
+            throw new Error('No se pudo eliminar el borrador local.');
+        }
+    }
+    if (accountDraft || currentRecordingBelongsToAccount) {
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(NAVIGATION_NATIVE_GPS_CHECKPOINT_KEY);
+        clearNavigationNativeGpsSession();
+        if (followedRoute && typeof unfollowRoute === 'function') unfollowRoute();
+        isRecording = false;
+        isPaused = false;
+        stopTimers();
+        stopRideAdvisories();
+        releaseWake();
+        resetRecordingState();
+        recordingGarageBikeId = 'default';
+        recordingGarageOwnerIdentity = '';
+        recordingAccountOwnerIdentity = '';
+        recordingLocalDataScope = '';
+        if (typeof setBtnState === 'function') setBtnState('idle');
+        if (typeof clearGpsWatch === 'function') clearGpsWatch();
+    }
+    return true;
+}
+
 function buildSegments(pts) {
     const segs = [];
     let segment = null;
@@ -2246,6 +2443,7 @@ function buildSegments(pts) {
 
 function restoreDraft(d) {
     resetRecordingState();
+    recordingProtectedDraftPreserved = false;
     recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'
         && d.nativeGpsSessionId.trim() ? d.nativeGpsSessionId.trim() : null;
     recordingNativeGpsLastSequence = Number.isSafeInteger(d.nativeGpsLastSequence)
@@ -2274,7 +2472,7 @@ function restoreDraft(d) {
     recordingAccountOwnerIdentity = typeof d.accountOwnerIdentity === 'string'
         ? d.accountOwnerIdentity.slice(0, 1000) : '';
     recordingLocalDataScope = d.localDataScope === 'device' || d.localDataScope === 'account'
-        ? d.localDataScope : '';
+        ? d.localDataScope : recordingAccountOwnerIdentity ? 'account' : 'device';
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
         : [];
@@ -2381,6 +2579,41 @@ function isValidRecordingSensorSample(sample) {
     );
 }
 
+function recordingDraftRestoreKey(d) {
+    return JSON.stringify([
+        d && d.savedAt,
+        d && d.nativeGpsSessionId,
+        d && d.accountOwnerIdentity,
+        d && d.localDataScope,
+        d && d.format,
+        d && d.pointCount,
+        d && d.pointChunkCount,
+        d && d.startedAt,
+        d && d.totalDistance
+    ]);
+}
+
+async function recordingDraftRestoreStillCurrent(identity, generation, draftKey) {
+    const sessionStillCurrent = () => {
+        if (typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress) return false;
+        if (typeof Cloud !== 'undefined' && Number.isSafeInteger(Cloud.authGeneration)
+            && Cloud.authGeneration !== generation) return false;
+        const currentIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+            ? Cloud.localAccountIdentity : '';
+        return currentIdentity === identity;
+    };
+    if (!sessionStillCurrent()) return false;
+    try {
+        const current = await DB.kvGet('draft');
+        if (!sessionStillCurrent()) return false;
+        if (!draftKey) return !current;
+        return Boolean(current && recordingDraftRestoreKey(current) === draftKey);
+    } catch (error) {
+        console.warn('No se pudo comprobar el borrador antes de recuperarlo:', error);
+        return false;
+    }
+}
+
 async function hydrateDraft(d) {
     if (!d || (d.format !== 2 && d.format !== 3 && d.format !== 4)) return d;
     if (!Number.isSafeInteger(d.pointCount) || d.pointCount < 0
@@ -2439,23 +2672,31 @@ async function hydrateDraft(d) {
     return { ...d, points, pois, sensorSamples };
 }
 
-async function maybeRestoreDraft() {
+async function maybeRestoreDraftForCurrentAccount() {
     let d;
     let nativeGpsRecoveryMode = null;
+    let restoreIdentity = '';
+    let restoreGeneration = null;
+    let restoreDraftKey = '';
     try {
         d = await DB.kvGet('draft');
-        if (!d) {
-            const nativeStatus = typeof window !== 'undefined' && window.MtbNativeGps
-                && window.MtbNativeGps.isAvailable()
-                ? await window.MtbNativeGps.getStatus() : null;
-            if (nativeStatus && nativeStatus.sessionId) {
-                // Remove stale inactive queues too: without an IndexedDB draft they
-                // have no owner and must not remain indefinitely on the device.
-                await window.MtbNativeGps.discardSession(nativeStatus.sessionId);
-            }
-            clearNavigationNativeGpsSession();
+        if (!d) return;
+        const draftOwnerIdentity = typeof d.accountOwnerIdentity === 'string'
+            ? d.accountOwnerIdentity : '';
+        const currentIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
+            ? Cloud.localAccountIdentity : '';
+        restoreIdentity = currentIdentity;
+        restoreGeneration = typeof Cloud !== 'undefined'
+            && Number.isSafeInteger(Cloud.authGeneration) ? Cloud.authGeneration : 0;
+        const scope = d.localDataScope === 'device' || d.localDataScope === 'account'
+            ? d.localDataScope : '';
+        if ((draftOwnerIdentity && draftOwnerIdentity !== currentIdentity)
+            || (!draftOwnerIdentity && scope === 'account')
+            || (!draftOwnerIdentity && !scope && currentIdentity)) {
+            recordingProtectedDraftPreserved = true;
             return;
         }
+        recordingProtectedDraftPreserved = false;
         recordingNativeGpsSessionId = typeof d.nativeGpsSessionId === 'string'
             && d.nativeGpsSessionId.trim() ? d.nativeGpsSessionId.trim() : null;
         recordingNativeGpsLastSequence = Number.isSafeInteger(d.nativeGpsLastSequence)
@@ -2469,13 +2710,16 @@ async function maybeRestoreDraft() {
             }
             await window.MtbNativeGps.pauseSession(recordingNativeGpsSessionId);
         }
+        restoreDraftKey = recordingDraftRestoreKey(d);
         d = await hydrateDraft(d);
     } catch (error) {
         console.warn('No se pudo leer el borrador de la ruta:', error);
         return;
     }
     if (!d) {
-        await clearDraft();
+        if (await recordingDraftRestoreStillCurrent(restoreIdentity, restoreGeneration, restoreDraftKey)) {
+            await clearDraft();
+        }
         return;
     }
     if (isLegacyIndoorDraft(d)) {
@@ -2486,7 +2730,9 @@ async function maybeRestoreDraft() {
             ok: 'Eliminar borrador',
             cancel: 'Conservar'
         });
-        if (discard && await clearDraft() !== false) {
+        if (discard && await recordingDraftRestoreStillCurrent(
+            restoreIdentity, restoreGeneration, restoreDraftKey
+        ) && await clearDraft() !== false) {
             recordingLegacyIndoorDraftPreserved = false;
         }
         return;
@@ -2502,10 +2748,14 @@ async function maybeRestoreDraft() {
                 ok: 'Eliminar borrador',
                 cancel: 'Conservar'
             });
-            if (discard) await clearDraft();
+            if (discard && await recordingDraftRestoreStillCurrent(
+                restoreIdentity, restoreGeneration, restoreDraftKey
+            )) await clearDraft();
             return;
         }
-        await clearDraft();
+        if (await recordingDraftRestoreStillCurrent(
+            restoreIdentity, restoreGeneration, restoreDraftKey
+        )) await clearDraft();
         return;
     }
     const saved = d.savedAt ? ` · guardada ${new Date(d.savedAt).toLocaleString('es-ES')}` : '';
@@ -2514,6 +2764,9 @@ async function maybeRestoreDraft() {
         ok: 'Recuperar', cancel: 'Descartar'
     });
     if (ok) {
+        if (!await recordingDraftRestoreStillCurrent(
+            restoreIdentity, restoreGeneration, restoreDraftKey
+        )) return;
         restoreDraft(d);
         if (nativeGpsRecordingSessionAvailable()) {
             try {
@@ -2529,10 +2782,30 @@ async function maybeRestoreDraft() {
         }
         return;
     }
-    await clearDraft();
+    if (await recordingDraftRestoreStillCurrent(
+        restoreIdentity, restoreGeneration, restoreDraftKey
+    )) await clearDraft();
+}
+
+let draftRestoreOperation = null;
+
+function maybeRestoreDraft() {
+    if (typeof isRecording !== 'undefined' && isRecording) return Promise.resolve(false);
+    if (typeof Cloud !== 'undefined' && Cloud.accountDeletionInProgress) return Promise.resolve(false);
+    if (draftRestoreOperation) return draftRestoreOperation;
+    draftRestoreOperation = maybeRestoreDraftForCurrentAccount().finally(() => {
+        draftRestoreOperation = null;
+    });
+    return draftRestoreOperation;
 }
 
 if (typeof document !== 'undefined') {
+    document.addEventListener('senda:account-session-ready', () => {
+        if (isRecording) return;
+        void maybeRestoreDraft().catch(error => {
+            console.error('No se pudo comprobar el borrador después de iniciar sesión:', error);
+        });
+    });
     document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'hidden') {
             clearInterval(timerInterval);

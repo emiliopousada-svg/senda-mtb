@@ -101,6 +101,66 @@ test('emergency phone numbers are normalized to international format', () => {
     assert.equal(safetyNormalizePhone('not a phone'), null);
 });
 
+test('account deletion clears personal safety contacts but retains the general tracking interval', () => {
+    const server = 'https://server.example';
+    const uid = 'user-1';
+    const deletedOfflineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(`${server}\n${uid}`)}`;
+    const otherOfflineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(`${server}\nuser-2`)}`;
+    const { context, storage } = loadSafetyUi(
+        [{ name: 'Emergency', phone: '+34600123456' }],
+        {
+            initialStorage: {
+                mtb_pro_safety_settings: JSON.stringify({
+                    groupLiveTrackingIntervalMs: 60000,
+                    primaryContactPhone: '+34600123456'
+                }),
+                mtb_pro_safety_contacts_unsynced: JSON.stringify([{ name: 'Emergency', phone: '+34600123456' }]),
+                [deletedOfflineKey]: '[]',
+                [otherOfflineKey]: '[]'
+            }
+        }
+    );
+
+    assert.equal(context.safetyClearDeletedAccountData(server, uid), true);
+
+    assert.equal(storage.has('mtb_pro_safety_contacts'), false);
+    assert.equal(storage.has('mtb_pro_safety_contacts_unsynced'), false);
+    assert.equal(storage.has(deletedOfflineKey), false);
+    assert.equal(storage.has(otherOfflineKey), true);
+    assert.deepEqual(JSON.parse(storage.get('mtb_pro_safety_settings')), {
+        groupLiveTrackingIntervalMs: 60000,
+        primaryContactPhone: ''
+    });
+});
+
+test('account cleanup preserves another active account global safety data', () => {
+    const server = 'https://server.example';
+    const uid = 'user-1';
+    const deletedOfflineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(`${server}\n${uid}`)}`;
+    const { context, storage } = loadSafetyUi(
+        [{ name: 'Current account', phone: '+34600123456' }],
+        {
+            initialStorage: {
+                mtb_pro_safety_settings: JSON.stringify({
+                    groupLiveTrackingIntervalMs: 60000,
+                    primaryContactPhone: '+34600123456'
+                }),
+                mtb_pro_safety_contacts_unsynced: JSON.stringify([
+                    { name: 'Current account', phone: '+34600123456' }
+                ]),
+                [deletedOfflineKey]: '[]'
+            }
+        }
+    );
+
+    assert.equal(context.safetyClearDeletedAccountData(server, uid, { preserveGlobal: true }), true);
+
+    assert.equal(storage.has(deletedOfflineKey), false);
+    assert.equal(storage.has('mtb_pro_safety_contacts'), true);
+    assert.equal(storage.has('mtb_pro_safety_contacts_unsynced'), true);
+    assert.equal(storage.has('mtb_pro_safety_settings'), true);
+});
+
 test('WhatsApp composer URL encodes the SOS message and validates its recipient', () => {
     const url = safetyBuildWhatsAppUrl(
         { phone: '+34600123456' },

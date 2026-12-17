@@ -26,10 +26,7 @@ function sourceFrom(startMarker, source) {
 }
 
 function loadCloudApi(context) {
-    vm.runInContext(
-        `${sourceBetween('async function cloudApi(', '\nfunction normalizeServer(', cloudApiSource)}\n${sourceFrom('function normalizeServer(', cloudApiSource)}`,
-        context
-    );
+    vm.runInContext(cloudApiSource, context);
 }
 
 function sessionToken(expiresAt) {
@@ -581,6 +578,19 @@ test('clearing a session removes account-specific sync status', () => {
     assert.equal(sessionValues.has('mtb_pro_lastsync'), false);
     assert.equal(sessionValues.has('mtb_pro_sync_failures'), false);
     assert.equal(context.Cloud.uid, '');
+});
+
+test('clearing a session retries draft recovery after the identity is removed', async () => {
+    const { context } = cloudContext();
+    let restoreCalls = 0;
+    context.maybeRestoreDraft = () => {
+        restoreCalls++;
+        return Promise.resolve(false);
+    };
+
+    await context.Cloud.clearSession();
+
+    assert.equal(restoreCalls, 1);
 });
 
 test('changing servers invalidates an in-flight session restoration', async () => {

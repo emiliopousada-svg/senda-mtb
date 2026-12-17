@@ -103,18 +103,22 @@ test('account deletion removes only account-owned routes and matching pending lo
             { id: 1, accountOwnerIdentity: identity, name: 'Account route' },
             { id: 2, remoteServer: 'https://server.example', remoteOwnerId: 'user-1', name: 'Legacy account route' },
             { id: 3, accountOwnerIdentity: identity, localDataScope: 'device', name: 'Device-only route' },
-            { id: 4, accountOwnerIdentity: JSON.stringify(['https://server.example', 'user-2']), name: 'Other account route' }
+            { id: 4, accountOwnerIdentity: JSON.stringify(['https://server.example', 'user-2']), name: 'Other account route' },
+            { id: 5, name: 'Route without identifiable owner' }
         ],
         routePhotos: [
             { routeId: 1, photos: ['account-photo'] },
             { routeId: 2, photos: ['legacy-photo'] },
             { routeId: 3, photos: ['device-photo'] },
-            { routeId: 4, photos: ['other-photo'] }
+            { routeId: 4, photos: ['other-photo'] },
+            { routeId: 5, photos: ['unowned-photo'] }
         ],
         kv: []
     });
     const kvSeed = db.records.get('kv');
-    kvSeed.set('pendingLiveLocation', { ownerId: 'legacy-user', groupCode: 'G1' });
+    kvSeed.set('pendingLiveLocation', {
+        server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
+    });
     kvSeed.set('pendingLiveLocation:' + encoded, {
         server: 'https://server.example', ownerId: 'user-1', groupCode: 'G1'
     });
@@ -149,8 +153,8 @@ test('account deletion removes only account-owned routes and matching pending lo
     const result = await context.testDB.deleteAccountData('https://server.example', 'user-1');
 
     assert.equal(result.deletedRoutes, 2);
-    assert.deepEqual(Array.from(db.records.get('routes').values()).map(route => route.id).sort(), [3, 4]);
-    assert.deepEqual(Array.from(db.records.get('routePhotos').keys()).sort(), [3, 4]);
+    assert.deepEqual(Array.from(db.records.get('routes').values()).map(route => route.id).sort(), [3, 4, 5]);
+    assert.deepEqual(Array.from(db.records.get('routePhotos').keys()).sort(), [3, 4, 5]);
     const kv = db.records.get('kv');
     assert.equal(kv.has('pendingLiveLocation'), false);
     assert.equal(kv.has('pendingLiveLocation:' + encoded), false);
@@ -172,6 +176,20 @@ test('account deletion removes only account-owned routes and matching pending lo
         JSON.stringify(['https://server.example', 'user-2'])
     ]);
     assert.equal(kv.has('garage:fleet:primary'), false);
+});
+
+test('account deletion retains a legacy live-location item without an identifiable server owner', async () => {
+    const { context } = storageContext();
+    const db = memoryDatabase({ routes: [], routePhotos: [], kv: [] });
+    db.records.get('kv').set('pendingLiveLocation', { ownerId: 'user-1', groupCode: 'G1' });
+    context.testDB.db = db;
+
+    await context.testDB.deleteAccountData('https://server.example', 'user-1');
+
+    assert.deepEqual(db.records.get('kv').get('pendingLiveLocation'), {
+        ownerId: 'user-1',
+        groupCode: 'G1'
+    });
 });
 
 test('IndexedDB closes its connection when another tab requests a version upgrade', async () => {

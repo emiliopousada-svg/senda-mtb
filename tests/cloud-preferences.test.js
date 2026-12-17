@@ -53,7 +53,7 @@ function preferencesSyncContext({ api, initialStorage = {}, online = true, uid =
     return { context, values, calls, status, warnings, timers };
 }
 
-function preferencesCleanupContext({ initialStorage = {}, failStatsCleanup = false } = {}) {
+function preferencesCleanupContext({ initialStorage = {}, onSetItem } = {}) {
     const values = new Map(Object.entries(initialStorage));
     const contactsApplied = [];
     let syncCancelled = false;
@@ -62,7 +62,10 @@ function preferencesCleanupContext({ initialStorage = {}, failStatsCleanup = fal
             get length() { return values.size; },
             key(index) { return Array.from(values.keys())[index] || null; },
             getItem(key) { return values.has(key) ? values.get(key) : null; },
-            setItem(key, value) { values.set(key, String(value)); },
+            setItem(key, value) {
+                if (typeof onSetItem === 'function') onSetItem(key, value);
+                values.set(key, String(value));
+            },
             removeItem(key) { values.delete(key); }
         },
         document: {
@@ -74,9 +77,6 @@ function preferencesCleanupContext({ initialStorage = {}, failStatsCleanup = fal
         safetySetContacts(contacts) {
             contactsApplied.push(JSON.parse(JSON.stringify(contacts)));
             values.set('mtb_pro_safety_contacts', JSON.stringify(contacts));
-        },
-        statsClearDeletedAccountProfile: async () => {
-            if (failStatsCleanup) throw new Error('secure-storage-cleanup-failed');
         },
         console: { warn() {}, error() {} },
         cancelCloudSyncRetry() {},
@@ -500,53 +500,99 @@ test('a contact added while a new account has no record yet is kept for the foll
     assert.equal(holder.ctx.timers.length, 1);
 });
 
-test('account deletion preserves signed-out contacts instead of replacing them with defaults', async () => {
+test('account deletion resets only that account’s synced preferences and preserves local statistics', async () => {
     const server = 'https://pb.example';
     const uid = 'user-1';
-    const unsynced = [{ name: 'Ana', phone: '+34600123456' }];
     const pendingKey = `mtb_pro_preferences_pending_${encodeURIComponent(server)}_${uid}`;
     const offlineKey = `mtb_pro_safety_contacts_offline_${encodeURIComponent(`${server}\n${uid}`)}`;
     const { context, values, contactsApplied, wasSyncCancelled } = preferencesCleanupContext({
         initialStorage: {
             mtb_pro_preferences_owner: `${server}\n${uid}`,
             mtb_pro_safety_contacts: JSON.stringify([{ name: 'Old', phone: '+34600999888' }]),
-            mtb_pro_safety_contacts_unsynced: JSON.stringify(unsynced),
-            [offlineKey]: JSON.stringify(unsynced),
-            [pendingKey]: JSON.stringify({ routeSound: false })
+            mtb_pro_safety_contacts_unsynced: JSON.stringify([{ name: 'Ana', phone: '+34600123456' }]),
+            [offlineKey]: JSON.stringify([{ name: 'Ana', phone: '+34600123456' }]),
+            [pendingKey]: JSON.stringify({ routeSound: false }),
+            mtb_pro_route_sound: '0',
+            mtb_pro_map_style: 'street',
+            mtb_pro_stats_ftp: '250',
+            mtb_pro_stats_weight: '70',
+            mtb_pro_stats_age: '35',
+            mtb_pro_stats_height_cm: '180',
+            mtb_pro_stats_hr_max: '190'
         }
     });
 
     assert.equal(await context.clearDeletedAccountPreferences(server, uid), true);
-    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), unsynced);
-    assert.deepEqual(contactsApplied.at(-1), unsynced);
+    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), []);
+    assert.deepEqual(contactsApplied.at(-1), []);
     assert.equal(values.has('mtb_pro_preferences_owner'), false);
     assert.equal(values.has(pendingKey), false);
     assert.equal(values.has(offlineKey), false);
+    assert.equal(values.has('mtb_pro_safety_contacts_unsynced'), false);
+    assert.equal(values.get('mtb_pro_route_sound'), '1');
+    assert.equal(values.get('mtb_pro_map_style'), 'topographic');
+    assert.equal(values.has('mtb_pro_stats_ftp'), false);
+    assert.equal(values.get('mtb_pro_stats_weight'), '70');
+    assert.equal(values.get('mtb_pro_stats_age'), '35');
+    assert.equal(values.get('mtb_pro_stats_height_cm'), '180');
+    assert.equal(values.get('mtb_pro_stats_hr_max'), '190');
     assert.equal(wasSyncCancelled(), true);
 });
 
-test('stats cleanup failure does not interrupt independent account preference cleanup', async () => {
+test('account deletion preserves preferences owned by another account', async () => {
     const server = 'https://pb.example';
     const uid = 'user-1';
-    const unsynced = [{ name: 'Ana', phone: '+34600123456' }];
-    const { context, values, contactsApplied, wasSyncCancelled } = preferencesCleanupContext({
+    const otherScope = `${server}\nuser-2`;
+    const { context, values, wasSyncCancelled } = preferencesCleanupContext({
         initialStorage: {
-            mtb_pro_preferences_owner: `${server}\n${uid}`,
-            mtb_pro_safety_contacts_unsynced: JSON.stringify(unsynced),
-            mtb_pro_stats_weight: '70'
+            mtb_pro_preferences_owner: otherScope,
+            [`mtb_pro_preferences_pending_${encodeURIComponent(server)}_${uid}`]: JSON.stringify({ routeSound: false }),
+            mtb_pro_route_sound: '0',
+            mtb_pro_stats_ftp: '250'
+        }
+    });
+
+    assert.equal(await context.clearDeletedAccountPreferences(server, uid), true);
+    assert.equal(values.get('mtb_pro_preferences_owner'), otherScope);
+    assert.equal(values.get('mtb_pro_route_sound'), '0');
+    assert.equal(values.get('mtb_pro_stats_ftp'), '250');
+    assert.equal(values.has(`mtb_pro_preferences_pending_${encodeURIComponent(server)}_${uid}`), false);
+    assert.equal(wasSyncCancelled(), true);
+});
+
+test('account preference cleanup retains ownership marker after a partial reset and retries', async () => {
+    const server = 'https://pb.example';
+    const uid = 'user-1';
+    const scope = `${server}\n${uid}`;
+    let failed = false;
+    const { context, values } = preferencesCleanupContext({
+        initialStorage: {
+            mtb_pro_preferences_owner: scope,
+            mtb_pro_route_sound: '0',
+            mtb_pro_route_vibration: '0',
+            mtb_pro_stats_ftp: '250'
         },
-        failStatsCleanup: true
+        onSetItem(key) {
+            if (!failed && key === 'mtb_pro_route_vibration') {
+                failed = true;
+                throw new Error('injected-preference-write-failure');
+            }
+        }
     });
 
     await assert.rejects(
         context.clearDeletedAccountPreferences(server, uid),
-        /No se pudieron limpiar todos los ajustes personales: secure-storage-cleanup-failed/
+        /injected-preference-write-failure/
     );
-    assert.deepEqual(JSON.parse(values.get('mtb_pro_safety_contacts')), unsynced);
-    assert.deepEqual(contactsApplied.at(-1), unsynced);
+    assert.equal(values.get('mtb_pro_preferences_owner'), scope);
+    assert.equal(values.get('mtb_pro_route_sound'), '1');
+    assert.equal(values.get('mtb_pro_route_vibration'), '0');
+
+    assert.equal(await context.clearDeletedAccountPreferences(server, uid), true);
     assert.equal(values.has('mtb_pro_preferences_owner'), false);
-    assert.equal(values.has('mtb_pro_stats_weight'), false);
-    assert.equal(wasSyncCancelled(), true);
+    assert.equal(values.get('mtb_pro_route_sound'), '1');
+    assert.equal(values.get('mtb_pro_route_vibration'), '1');
+    assert.equal(values.has('mtb_pro_stats_ftp'), false);
 });
 
 test('offline contact edits override stale server data only for their original account', async () => {

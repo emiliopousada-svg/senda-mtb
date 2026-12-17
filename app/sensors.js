@@ -574,6 +574,9 @@ async function sensorsDisconnectForIdle() {
         const state = sensorStates[type], config = sensorConfigs[type];
         state.generation++;
         clearSensorTimer(type);
+        state.connecting = false;
+        state.connectingGeneration = null;
+        state.deviceName = '';
         const deviceId = state.deviceId, subscription = state.subscription;
         state.deviceId = null;
         state.subscription = null;
@@ -593,6 +596,46 @@ async function sensorsDisconnectForIdle() {
         }
     }
     if (failures.length) throw new Error(`No se pudieron desconectar los sensores: ${failures.join(', ')}`);
+}
+
+async function sensorsClearDeletedAccountData() {
+    const failures = [];
+    for (const type of SENSOR_TYPES) {
+        const state = sensorStates[type], config = sensorConfigs[type];
+        state.generation++;
+        clearSensorTimer(type);
+        state.connecting = false;
+        state.connectingGeneration = null;
+        state.deviceName = '';
+        const deviceId = state.deviceId, subscription = state.subscription;
+        let disconnected = true;
+        if (deviceId && subscription && isNativeApp()) {
+            try {
+                const ble = await loadNativeBle();
+                await ble.disconnectCharacteristic(deviceId, config.service, config.characteristic, subscription);
+            } catch (error) {
+                console.warn(`No se pudo desconectar ${config.name} al eliminar la cuenta:`, error);
+                failures.push(config.name);
+                disconnected = false;
+            }
+        }
+        if (disconnected) {
+            state.deviceId = null;
+            state.subscription = null;
+            state.alerted = false;
+            state.connected = false;
+            clearSensorReading(type);
+            setSensorStatus(type, false, 'Desconectado');
+        }
+    }
+    if (typeof toggleWebHr === 'function') await toggleWebHr(false);
+    if (failures.length) throw new Error(`No se pudieron desconectar los sensores: ${failures.join(', ')}`);
+    localStorage.removeItem(SENSOR_REGISTRY_KEY);
+    localStorage.removeItem(SENSOR_LEGACY_HR_KEY);
+    sensorRegistry = {};
+    for (const type of SENSOR_TYPES) setSensorStatus(type, false, 'Desconectado');
+    renderRegisteredSensors();
+    return true;
 }
 
 async function disableSensor(type, { forget = false } = {}) {
