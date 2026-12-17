@@ -750,6 +750,7 @@ test('last ride map renders tracks with shared community geometry', () => {
         map: {},
         following: true,
         updateCenterBtn() {},
+        mapFollowClearResumeTimer() {},
         goToPage(page) { pages.push(page); },
         toast(message) { messages.push(message); },
         setTimeout() {}
