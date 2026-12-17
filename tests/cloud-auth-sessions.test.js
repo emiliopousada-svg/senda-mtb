@@ -2446,6 +2446,8 @@ test('manual account sync shows progress and returns to the ready state when com
     context.toast = () => {};
     context.pendingSharedPoiCount = () => 0;
     context.poiSyncPendingMessage = () => '';
+    let outboxStatus = { inFlight: false };
+    context.syncOutboxStatus = () => outboxStatus;
     vm.runInContext(
         sourceBetween('let manualAccountSyncInFlight = false;', '\nfunction renderAccount()'),
         context
@@ -2457,6 +2459,14 @@ test('manual account sync shows progress and returns to the ready state when com
     context.Cloud.setSession({ id: 'user-1', nickname: 'Rider' }, 'token');
     context.renderProfileManualSyncButton();
     assert.equal(button.disabled, false);
+    assert.equal(label.textContent, 'Sincronizar ahora');
+
+    outboxStatus = { inFlight: true };
+    context.renderProfileManualSyncButton();
+    assert.equal(button.disabled, true);
+    assert.equal(label.textContent, 'Sincronizando automáticamente…');
+    outboxStatus = { inFlight: false };
+    context.renderProfileManualSyncButton();
 
     let finishPreferences;
     let signalStarted;
@@ -2485,7 +2495,7 @@ test('manual account sync shows progress and returns to the ready state when com
     assert.deepEqual(calls, ['preferences', 'routes-manual', 'group', 'pois']);
     assert.equal(button.disabled, false);
     assert.equal(button.title, 'Sincronizar ahora');
-    assert.equal(label.textContent, 'Sincronizar');
+    assert.equal(label.textContent, 'Sincronizar ahora');
     assert.equal(attributes['aria-busy'], 'false');
     assert.equal(classes.has('is-syncing'), false);
 });

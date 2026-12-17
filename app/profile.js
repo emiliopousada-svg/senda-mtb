@@ -334,7 +334,16 @@ function profileUpdateAccountStatus() {
     if (!status) return;
     if (typeof Cloud !== 'undefined' && typeof Cloud.loggedIn === 'function' && Cloud.loggedIn()) {
         const failures = Number(Cloud.getSessionValue('mtb_pro_sync_failures') || 0);
-        status.textContent = failures ? 'Conectada · sincronización pendiente' : 'Conectada · datos sincronizables';
+        const outbox = typeof syncOutboxStatus === 'function' ? syncOutboxStatus() : null;
+        if (outbox && outbox.inFlight) {
+            status.textContent = 'Sincronizando automáticamente…';
+        } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            status.textContent = 'Conectada · se sincronizará al recuperar conexión';
+        } else if (failures || (outbox && (outbox.pendingCount > 0 || outbox.lastError))) {
+            status.textContent = 'Conectada · sincronización automática pendiente';
+        } else {
+            status.textContent = 'Conectada · sincronización automática activa';
+        }
     } else {
         status.textContent = 'Sin sesión';
     }
@@ -464,10 +473,24 @@ function profileBindUI() {
 }
 
 if (typeof document !== 'undefined') profileBindUI();
+if (typeof appStateSubscribe === 'function') {
+    appStateSubscribe(state => {
+        if (state && Object.prototype.hasOwnProperty.call(state, 'syncOutbox')) {
+            profileUpdateAccountStatus();
+            if (typeof renderProfileManualSyncButton === 'function') renderProfileManualSyncButton();
+        }
+    });
+}
 if (typeof window !== 'undefined') {
     window.addEventListener('online', () => {
         const uid = profileCurrentUid();
         if (uid) profileStartLocationSync(uid);
+        profileUpdateAccountStatus();
+        if (typeof renderProfileManualSyncButton === 'function') renderProfileManualSyncButton();
+    });
+    window.addEventListener('offline', () => {
+        profileUpdateAccountStatus();
+        if (typeof renderProfileManualSyncButton === 'function') renderProfileManualSyncButton();
     });
 }
 

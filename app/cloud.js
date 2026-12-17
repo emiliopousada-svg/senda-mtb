@@ -563,7 +563,10 @@ let accountDeleteInFlight = false;
 function renderProfileManualSyncButton() {
     const button = $('profile-manual-sync');
     if (!button) return;
-    const syncingNow = manualAccountSyncInFlight;
+    const outboxStatus = typeof syncOutboxStatus === 'function' ? syncOutboxStatus() : null;
+    const syncingAutomatically = Boolean(outboxStatus && outboxStatus.inFlight && !manualAccountSyncInFlight);
+    const syncingNow = manualAccountSyncInFlight || syncingAutomatically;
+    const syncingLabel = syncingAutomatically ? 'Sincronizando automáticamente…' : 'Sincronizando…';
     const loggedIn = Cloud.loggedIn();
     const hasNickname = Boolean(Cloud.nickname);
     const online = navigator.onLine;
@@ -571,14 +574,14 @@ function renderProfileManualSyncButton() {
     button.disabled = syncingNow || !canSync;
     button.classList.toggle('is-syncing', syncingNow);
     button.setAttribute('aria-busy', syncingNow ? 'true' : 'false');
-    button.setAttribute('aria-label', syncingNow ? 'Sincronizando' : 'Sincronizar ahora');
-    button.title = syncingNow ? 'Sincronizando…'
+    button.setAttribute('aria-label', syncingNow ? syncingLabel : 'Sincronizar ahora');
+    button.title = syncingNow ? syncingLabel
         : !loggedIn ? 'Inicia sesión para sincronizar'
             : !hasNickname ? 'Completa tu apodo para sincronizar'
                 : !online ? 'Sin conexión a internet'
                     : 'Sincronizar ahora';
     const label = button.querySelector('.profile-manual-sync-label');
-    if (label) label.textContent = syncingNow ? 'Sincronizando…' : 'Sincronizar';
+    if (label) label.textContent = syncingNow ? syncingLabel : 'Sincronizar ahora';
 }
 
 async function syncAccountManually() {

@@ -28,6 +28,39 @@ test('profile accepts the app icon as a safe default avatar', () => {
     assert.equal(context.profileSafeImageSource('javascript:alert(1)'), '');
 });
 
+test('profile account status reflects automatic sync progress and pending work', () => {
+    const status = { textContent: '' };
+    let online = true;
+    let outbox = { inFlight: false, pendingCount: 0, lastError: '' };
+    let appStateListener;
+    const context = vm.createContext({
+        document: { getElementById: id => id === 'profile-account-status' ? status : null },
+        navigator: { get onLine() { return online; } },
+        Cloud: {
+            loggedIn: () => true,
+            getSessionValue: () => '0'
+        },
+        syncOutboxStatus: () => outbox,
+        appStateSubscribe(listener) { appStateListener = listener; }
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'app', 'profile.js'), 'utf8'), context);
+
+    context.profileUpdateAccountStatus();
+    assert.equal(status.textContent, 'Conectada · sincronización automática activa');
+
+    outbox = { inFlight: true, pendingCount: 1, lastError: '' };
+    appStateListener({ syncOutbox: outbox });
+    assert.equal(status.textContent, 'Sincronizando automáticamente…');
+
+    outbox = { inFlight: false, pendingCount: 1, lastError: 'network unavailable' };
+    appStateListener({ syncOutbox: outbox });
+    assert.equal(status.textContent, 'Conectada · sincronización automática pendiente');
+
+    online = false;
+    appStateListener({ syncOutbox: outbox });
+    assert.equal(status.textContent, 'Conectada · se sincronizará al recuperar conexión');
+});
+
 test('profile garage card always shows the primary bike, its photo and its own ride distance', () => {
     const elements = new Map();
     const storage = new Map([
