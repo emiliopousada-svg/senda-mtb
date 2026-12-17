@@ -5,6 +5,140 @@
 let lastRidePreviewLayer = null;
 let routeDirectionsAttributionControl = null;
 const ROUTE_DIRECTIONS_ATTRIBUTION = 'Indicaciones: © <a href="https://www.openstreetmap.org/copyright">Colaboradores de OpenStreetMap</a>';
+const MAP_GPS_FOLLOW_RESUME_MS = 10000;
+let mapFollowResumeTimer = null;
+let mapFollowInteractionDepth = 0;
+let mapFollowTouchGestureActive = false;
+let mapFollowBoundMap = null;
+let mapFollowBoundContainer = null;
+
+function mapFollowClearResumeTimer() {
+    if (mapFollowResumeTimer !== null) {
+        clearTimeout(mapFollowResumeTimer);
+        mapFollowResumeTimer = null;
+    }
+}
+
+function mapFollowGpsActive() {
+    return (typeof isRecording !== 'undefined' && isRecording === true)
+        || (typeof followedRoute !== 'undefined' && followedRoute !== null);
+}
+
+function mapFollowPositionPrecise() {
+    const recenterLimit = typeof GPS_RECENTER_ACCURACY_M === 'number'
+        ? GPS_RECENTER_ACCURACY_M : 100;
+    return lastLat !== null && lastLon !== null
+        && Number.isFinite(lastAccuracy)
+        && lastAccuracy >= 0
+        && lastAccuracy <= recenterLimit;
+}
+
+function mapFollowActivateGps() {
+    if (!mapFollowPositionPrecise()) return false;
+    following = true;
+    updateCenterBtn();
+    if (map) {
+        map.setView([lastLat, lastLon], Math.max(map.getZoom(), 16));
+        if (lastHeading !== null) applyMapHeading(lastHeading);
+    }
+    return true;
+}
+
+function mapFollowResumeGps() {
+    if (mapFollowInteractionDepth > 0 || !mapFollowGpsActive()) return false;
+    return mapFollowActivateGps();
+}
+
+function mapFollowScheduleResume() {
+    mapFollowClearResumeTimer();
+    if (mapFollowInteractionDepth > 0 || !mapFollowGpsActive() || following) return;
+    mapFollowResumeTimer = setTimeout(() => {
+        mapFollowResumeTimer = null;
+        mapFollowResumeGps();
+    }, MAP_GPS_FOLLOW_RESUME_MS);
+}
+
+function mapFollowManualInteractionStart() {
+    mapFollowInteractionDepth++;
+    mapFollowClearResumeTimer();
+    following = false;
+    updateCenterBtn();
+}
+
+function mapFollowManualInteractionEnd() {
+    mapFollowInteractionDepth = Math.max(0, mapFollowInteractionDepth - 1);
+    if (mapFollowInteractionDepth === 0) mapFollowScheduleResume();
+}
+
+function mapFollowManualInput() {
+    mapFollowManualInteractionStart();
+    mapFollowManualInteractionEnd();
+}
+
+function mapFollowTouchStart(event) {
+    if (!event.touches || event.touches.length < 2 || mapFollowTouchGestureActive) return;
+    mapFollowTouchGestureActive = true;
+    mapFollowManualInteractionStart();
+}
+
+function mapFollowTouchEnd(event) {
+    if (!mapFollowTouchGestureActive) return;
+    const touches = event && event.touches ? event.touches : [];
+    if (touches.length >= 2) return;
+    mapFollowTouchGestureActive = false;
+    mapFollowManualInteractionEnd();
+}
+
+function mapFollowDetachHandlers() {
+    mapFollowClearResumeTimer();
+    if (mapFollowBoundMap) {
+        mapFollowBoundMap.off('dragstart', mapFollowManualInteractionStart);
+        mapFollowBoundMap.off('dragend', mapFollowManualInteractionEnd);
+        mapFollowBoundMap.off('rotatestart', mapFollowManualInteractionStart);
+        mapFollowBoundMap.off('rotateend', mapFollowManualInteractionEnd);
+        mapFollowBoundMap.off('dblclick', mapFollowManualInput);
+    }
+    if (mapFollowBoundContainer) {
+        mapFollowBoundContainer.removeEventListener('touchstart', mapFollowTouchStart);
+        mapFollowBoundContainer.removeEventListener('touchend', mapFollowTouchEnd);
+        mapFollowBoundContainer.removeEventListener('touchcancel', mapFollowTouchEnd);
+        mapFollowBoundContainer.removeEventListener('wheel', mapFollowManualInput);
+    }
+    mapFollowBoundMap = null;
+    mapFollowBoundContainer = null;
+    mapFollowInteractionDepth = 0;
+    mapFollowTouchGestureActive = false;
+}
+
+function mapFollowBindHandlers(targetMap) {
+    mapFollowDetachHandlers();
+    mapFollowBoundMap = targetMap;
+    mapFollowBoundContainer = targetMap.getContainer();
+    targetMap.on('dragstart', mapFollowManualInteractionStart);
+    targetMap.on('dragend', mapFollowManualInteractionEnd);
+    targetMap.on('rotatestart', mapFollowManualInteractionStart);
+    targetMap.on('rotateend', mapFollowManualInteractionEnd);
+    targetMap.on('dblclick', mapFollowManualInput);
+    mapFollowBoundContainer.addEventListener('touchstart', mapFollowTouchStart, { passive: true });
+    mapFollowBoundContainer.addEventListener('touchend', mapFollowTouchEnd, { passive: true });
+    mapFollowBoundContainer.addEventListener('touchcancel', mapFollowTouchEnd, { passive: true });
+    mapFollowBoundContainer.addEventListener('wheel', mapFollowManualInput, { passive: true });
+}
+
+function mapCenterOnGps() {
+    mapFollowClearResumeTimer();
+    if (lastLat === null) {
+        void gpsRequestLocationActivation();
+        toast('Buscando señal GPS...');
+        return;
+    }
+    if (!mapFollowPositionPrecise()) {
+        void gpsRequestLocationActivation();
+        toast('Buscando una posición GPS más precisa…');
+        return;
+    }
+    mapFollowActivateGps();
+}
 
 function initMap() {
     if (typeof L === 'undefined') {
@@ -44,15 +178,7 @@ function initMap() {
     savedRouteLayer = L.polyline([], { color: '#29b6f6', weight: 4, dashArray: '5, 5' }).addTo(map);
     lastRidePreviewLayer = L.polyline([], { color: '#168cff', weight: 5, opacity: .95, lineCap: 'round' }).addTo(map);
 
-    // Al arrastrar el mapa se desactiva el seguimiento automático
-    map.on('dragstart', () => { following = false; updateCenterBtn(); });
-    map.on('rotatestart', () => { following = false; updateCenterBtn(); });
-    map.getContainer().addEventListener('touchstart', event => {
-        if (event.touches.length >= 2) {
-            following = false;
-            updateCenterBtn();
-        }
-    }, { passive: true });
+    mapFollowBindHandlers(map);
     map.on('zoomend', updateMapZoomButtons);
     updateMapZoomButtons();
     setTimeout(() => map.invalidateSize(), 300);
@@ -95,6 +221,7 @@ function openLastRideOnMap(route) {
         return;
     }
 
+    mapFollowClearResumeTimer();
     lastRidePreviewLayer.setLatLngs(lines);
     following = false;
     updateCenterBtn();
@@ -132,32 +259,18 @@ function updateCenterBtn() {
     }
 }
 
-$('btn-center').addEventListener('click', () => {
-    if (lastLat === null) { void gpsRequestLocationActivation(); toast('Buscando señal GPS...'); return; }
-    const recenterLimit = typeof GPS_RECENTER_ACCURACY_M === 'number' ? GPS_RECENTER_ACCURACY_M : 100;
-    if (!Number.isFinite(lastAccuracy) || lastAccuracy < 0 || lastAccuracy > recenterLimit) {
-        void gpsRequestLocationActivation();
-        toast('Buscando una posición GPS más precisa…');
-        return;
-    }
-    following = true;
-    updateCenterBtn();
-    if (map) {
-        map.setView([lastLat, lastLon], Math.max(map.getZoom(), 16));
-        if (lastHeading !== null) applyMapHeading(lastHeading);
-    }
-});
+$('btn-center').addEventListener('click', mapCenterOnGps);
 $('btn-map-zoom-in').addEventListener('click', () => {
     if (!map) return;
-    following = false;
-    updateCenterBtn();
+    mapFollowManualInteractionStart();
     map.zoomIn();
+    mapFollowManualInteractionEnd();
 });
 $('btn-map-zoom-out').addEventListener('click', () => {
     if (!map) return;
-    following = false;
-    updateCenterBtn();
+    mapFollowManualInteractionStart();
     map.zoomOut();
+    mapFollowManualInteractionEnd();
 });
 
 // Alterna entre norte arriba y mapa girado según la dirección de la ruta.
