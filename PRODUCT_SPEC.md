@@ -2,7 +2,7 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión funcional:** 17 de diciembre de 2026 · aplicación `0.2.141`
+**Última revisión funcional:** 17 de diciembre de 2026 · aplicación `0.2.142`
 **Referencia:** Especificación de producto de senda-mtb  
 
 ---

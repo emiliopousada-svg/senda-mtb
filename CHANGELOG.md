@@ -7,6 +7,26 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.142] - 2026-12-17
+
+### Añadido
+- Expediente documental de Google Play en `docs/PLAY_STORE/`, con inventario funcional, checklist, pruebas, evidencias, seguridad, mapas/offline y lista de pendientes.
+- Recuperación de contraseña de usuario con solicitud por correo, confirmación con token y soporte de enlaces Android.
+
+### Mejorado
+- La auditoría de mapas y grafos Valhalla distingue código comprobado de estimaciones, documenta descarga individual de los 92 archivos, SHA-256, reanudación, caché IGN y límites de concurrencia.
+- La documentación de evidencias físicas incluye pasos, capturas, vídeos y datos que debe aportar el propietario.
+
+### Corregido
+- El consentimiento de ubicación se muestra antes de solicitar permisos GPS y declinarlo bloquea lecturas e inicio de grabación.
+- Se añadió y vinculó desde Perfil el flujo web de eliminación de cuenta.
+
+### Validación
+- `npm test`: 1.246 pruebas aprobadas.
+- `npm run test:browser`: smoke de navegador aprobado.
+- `git diff --check`: sin errores.
+- No se realizaron pruebas físicas ni se confirmó el servidor publicado en esta release.
+
 ## [0.2.141] - 2026-12-17
 
 ### Añadido
