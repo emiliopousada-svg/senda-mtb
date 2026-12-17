@@ -127,6 +127,43 @@ test('SOS message labels the last known location and handles a missing fix', () 
     assert.doesNotMatch(withoutLocation, /maps\.google\.com/);
 });
 
+test('SOS respects declined location disclosure and does not request a fresh fix', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'safety.js'), 'utf8');
+    const start = source.indexOf('function safetyGetFreshLocation(');
+    const end = source.indexOf('\nfunction safetySendSOS()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    const calls = [];
+    const context = vm.createContext({
+        navigator: {
+            geolocation: {
+                getCurrentPosition() { calls.push('getCurrentPosition'); }
+            }
+        },
+        window: {
+            open() {
+                return { location: {}, opener: null };
+            }
+        },
+        gpsEnsureLocationDisclosure: async () => false,
+        safetySelectedContact: () => ({ phone: '+34600123456' }),
+        safetyShowStatus: message => calls.push(message),
+        safetyGetLocation: () => ({ lat: 40.1, lon: -3.2 }),
+        safetyBuildSOSMessage: location => JSON.stringify(location),
+        safetyBuildWhatsAppUrl: (_contact, message) => `https://wa.me/?text=${encodeURIComponent(message)}`,
+        console
+    });
+    vm.runInContext(
+        `${source.slice(start, end)}\nglobalThis.testSafetyPrepareSOS = safetyPrepareSOS;`,
+        context
+    );
+
+    await context.testSafetyPrepareSOS();
+
+    assert.equal(calls.includes('getCurrentPosition'), false);
+    assert.ok(calls.some(message => String(message).includes('No se solicitó una ubicación nueva')));
+});
+
 test('emergency contact lists drop invalid entries, duplicates and extras', () => {
     assert.deepEqual(safetyNormalizeContacts(null), []);
     assert.deepEqual(safetyNormalizeContacts([

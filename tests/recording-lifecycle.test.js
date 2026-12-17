@@ -564,6 +564,7 @@ test('app exit invalidates pending one-shot GPS callbacks before they can retry'
         gpsRetryDelay: 2000,
         gpsPermissionDenied: false,
         gpsPermissionNoticeShown: false,
+        gpsHasLocationDisclosure: () => true,
         gpsBackgroundIsActive: () => false,
         navigator: {
             geolocation: {

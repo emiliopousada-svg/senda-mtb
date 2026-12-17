@@ -1,0 +1,69 @@
+# GPS, grabación y seguimiento
+
+**Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
+
+## Seguimiento de remediación — 2026-12-17
+
+- Se añadió en [app/gps.js](../../app/gps.js) un aviso destacado de ubicación con botones separados para aceptar o declinar, previo al acceso GPS y al permiso Android. El consentimiento aceptado se guarda localmente con versión; si se declina, la app no abre el watcher ni inicia grabación.
+- La comprobación se aplica también al recentrado del mapa, al SOS de ubicación reciente y al diagnóstico nativo. No se modificó ningún permiso, servicio ni configuración Android.
+- Pruebas: `gps-location-settings.test.js` y `safety.test.js`; junto a pruebas de borrado: 48/48 aprobadas. Suite completa: 1.246/1.246; build Android debug correcto.
+- **Pendiente físico:** primera instalación, lectura/aceptación y declinación, solicitud precisa Android, GPS real, servicio foreground, segundo plano y pantalla apagada. No se ha conectado un teléfono ni se afirma continuidad de GPS.
+
+## Arquitectura localizada
+
+| Función | Componente | Evidencia / estado |
+|---|---|---|
+| Inicio, pausa, auto-pausa, reanudación y guardado | [app/recording.js](../../app/recording.js) | IMPLEMENTADO; lógica de ciclo de vida cubierta por [tests/recording-lifecycle.test.js](../../tests/recording-lifecycle.test.js). |
+| Lectura y filtros GPS en JS | [app/gps.js](../../app/gps.js) | IMPLEMENTADO; calcula/valida fixes para el flujo compartido de actividad y navegación. |
+| Puente entre WebView y Android | [app/native-gps.js](../../app/native-gps.js), [SendaLocationPlugin.kt](../../android/app/src/main/java/com/emiliopousada/sendamtb/SendaLocationPlugin.kt) | IMPLEMENTADO; lecturas secuenciadas, confirmación y reconciliación del borrador. |
+| FGS y Fused Location Provider | [SendaLocationService.kt](../../android/app/src/main/java/com/emiliopousada/sendamtb/SendaLocationService.kt) | IMPLEMENTADO; tipo `location`, prioridad alta, actualizaciones configuradas a 1 s, notificación persistente y `START_STICKY`. |
+| Cola durable de posiciones | [SendaLocationStore.kt](../../android/app/src/main/java/com/emiliopousada/sendamtb/SendaLocationStore.kt) | IMPLEMENTADO; SQLite local, secuencia por fix y eventos pendientes hasta confirmación JS. |
+| Wake lock | [SendaCpuWakeLock.kt](../../android/app/src/main/java/com/emiliopousada/sendamtb/SendaCpuWakeLock.kt) | IMPLEMENTADO; mantiene CPU despierta mientras el seguimiento está activo. Supone consumo adicional y no neutraliza Doze ni políticas del fabricante. |
+| Recuperación del watcher en segundo plano | [app/gps-background.js](../../app/gps-background.js) | IMPLEMENTADO como camino de recuperación/fallback; puede mostrar aviso y recuperación limitada. No implica que Android permita relanzar el FGS desde cualquier estado. |
+
+La documentación de contrato existente es [docs/GPS_NATIVE_CONTRACT.md](../GPS_NATIVE_CONTRACT.md) y el estado Android previo está en [docs/ANDROID_NATIVE_DEVICE_AUDIT.md](../ANDROID_NATIVE_DEVICE_AUDIT.md). Ambos deben leerse teniendo en cuenta que sus metadatos reflejan una versión anterior.
+
+## Ciclo observado en código
+
+1. La app muestra primero el aviso de uso y espera una acción afirmativa; si se declina, no inicia acceso GPS.
+2. Tras aceptación, pide ubicación y comprueba que el proveedor esté habilitado.
+3. Inicia el servicio cuando el usuario inicia grabación o seguimiento desde la app.
+4. Android publica una notificación foreground y guarda fixes en SQLite.
+5. JavaScript consume los eventos por secuencia, actualiza borrador/track y confirma el lote procesado.
+6. Pausa manual detiene adquisición para la grabación. La navegación puede seguir activa cuando la ruta continúa en seguimiento.
+7. La auto-pausa se basa en movimiento confirmado; no debe confundirse un hueco de señal con una parada real.
+8. El watchdog detecta silencio GPS (45 s) y ausencia prolongada de heartbeat JS (15 min). Conserva eventos y comunica el error/estado en vez de fabricar coordenadas.
+9. Una parada explícita desde la notificación no debe reiniciar silenciosamente el servicio.
+
+Los detalles de garantías de la cola, checkpoint, límites y transiciones están en el contrato de GPS. Las pruebas unitarias no demuestran callbacks puntuales con pantalla bloqueada.
+
+## Permisos y límites Android
+
+El manifest fuente [AndroidManifest.xml](../../android/app/src/main/AndroidManifest.xml) declara ubicación coarse/fine, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS` y `WAKE_LOCK`. No declara `ACCESS_BACKGROUND_LOCATION`. `BLUETOOTH_SCAN` y `BLUETOOTH_CONNECT` son para sensores, no ubicación.
+
+La implementación está orientada a iniciar el FGS desde una acción visible del usuario. La continuación durante el uso de otra app o con la pantalla apagada depende de permisos concedidos, restricciones del sistema, energía y fabricante. No se debe presentar `START_STICKY` como garantía de reinicio: un force-stop, revocación de permisos, apagado o limitación del fabricante puede detener la sesión.
+
+La política de FGS de Play requiere declarar el tipo `location`, su finalidad, los efectos si se retrasa/interrumpe y un vídeo que demuestre el flujo. Estado de esa presentación: **EXTERNO / PENDIENTE**; véase [CHECKLIST_PLAY_STORE.md](CHECKLIST_PLAY_STORE.md).
+
+## Verificación realizada
+
+- Auditoría base: `npm test` registró 1.236 aprobadas, 0 fallidas. La suite reejecutada tras la remediación registró 1.246/1.246; véase [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md).
+- Build debug actual: `:app:assembleDebug` completó correctamente.
+- Se instaló y lanzó la app en el AVD `mtb_test`, Android API 36 x86_64. Se verificó que se puede capturar la pantalla Inicio. El emulador no proporciona evidencia de un trayecto GPS real y no se usó para simular una prueba de campo.
+- Sin teléfono Android físico conectado. No se probaron permisos runtime en hardware, pérdida real de GPS, Doze, fabricante, batería, navegación ni pantalla apagada.
+
+## Pruebas físicas pendientes
+
+Realizar con un teléfono Android real y anotar marca/modelo, versión Android, nivel de batería y ajustes de ahorro:
+
+1. **Permisos y primer fix:** en instalación limpia, abrir SENDA MTB y registrar el aviso de ubicación; probar «Ahora no» y verificar que no inicia GPS. Reabrir/solicitar GPS desde Mapa, aceptar el aviso, luego aceptar ubicación precisa/notificaciones Android; iniciar actividad de prueba y esperar un fix. Comprobar denegación del permiso por separado.
+2. **Grabación normal:** recorrer una ruta de al menos 10 minutos; verificar que el contador y track evolucionan y que al finalizar se guarda una actividad. Registrar si se ven saltos o segmentos desconocidos.
+3. **Pantalla apagada:** iniciar grabación, bloquear el teléfono durante 20–30 minutos y volver a abrir. Grabar la notificación GPS persistente antes y después; comparar la continuidad de puntos y tiempos. No asumir precisión por un icono de estado.
+4. **Segundo plano/Doze:** con grabación activa, cambiar a otra app, esperar con pantalla apagada y repetir con ahorro de batería activado. Registrar si el sistema pausa/interrumpe; no desactivar optimizaciones como única prueba.
+5. **Pausa/reanudación:** probar pausa manual y reanudación; después probar auto-pausa tras detenerse y reanudar movimiento. Verificar que la pausa no conecta puntos con una línea falsa.
+6. **Pérdida de señal/reinicio del proceso:** probar en un lugar con pérdida GPS segura y controlada; documentar huecos. No force-stopear una salida real sin antes aceptar que esa prueba puede interrumpirla.
+7. **Seguimiento:** iniciar una ruta guardada/importada, comprobar dirección, perfil y aviso de desvío; terminar seguimiento y confirmar que desaparece el trazado activo.
+8. **Detención explícita y recuperación:** comprobar parada desde la notificación y retorno a la app, que se muestra el error y que no se reinicia sin acción explícita.
+
+No enviar una captura de pantalla como sustituto del vídeo para el FGS si Play solicita vídeo. Un vídeo de revisión debe enseñar la acción del usuario que inicia la ubicación, la notificación foreground y el comportamiento visible ante una interrupción.
+

@@ -130,6 +130,8 @@ if (panel && Capacitor.getPlatform() === 'android') {
 
     startButton.addEventListener('click', () => runAction(async () => {
         if (state?.active) return;
+        if (typeof globalThis.gpsEnsureLocationDisclosure !== 'function'
+            || !await globalThis.gpsEnsureLocationDisclosure()) return;
         sessionId = createDiagnosticSessionId();
         const result = await NativeGps.start({ sessionId, mode: 'recording' });
         if (!result?.accepted) throw new Error('Android no ha aceptado el inicio del GPS nativo.');

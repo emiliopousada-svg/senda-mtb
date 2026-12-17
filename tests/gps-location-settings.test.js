@@ -21,29 +21,153 @@ test('Android location checks survive activity stops and do not open dialogs in 
     assert.match(plugin, /resolveStatus\(call, isLocationEnabled\(\), true\);\s*return;/);
 });
 
-function gpsSettingsContext(plugin) {
-    const calls = [];
+function gpsSettingsContext(plugin, {
+    disclosureValue = '1',
+    modalResult = true,
+    callLog = []
+} = {}) {
+    const calls = callLog;
+    const disclosures = [];
     const context = vm.createContext({
         window: plugin ? { Capacitor: { Plugins: { LocationSettings: plugin } } } : {},
+        MTBGeoDistance: { distanceMeters() { return 0; } },
+        localStorage: {
+            value: disclosureValue,
+            getItem() { return this.value; },
+            setItem(_key, value) { this.value = value; }
+        },
         gpsLocationServiceDisabled: false,
         gpsLocationUnavailable: false,
         gpsLocationSettingsResolutionAvailable: true,
         gpsLocationCheckPromise: null,
+        gpsLocationDisclosurePromise: null,
         dashboardUpdateGpsStatus: () => calls.push(['updateStatus']),
         startGps: (...args) => calls.push(['startGps', ...args]),
         toast: message => calls.push(['toast', message]),
-        console: { error: (...args) => calls.push(['error', ...args]) }
+        modal: options => {
+            calls.push('disclosure');
+            disclosures.push(options);
+            return Promise.resolve(modalResult);
+        },
+        console: { error: (...args) => calls.push(['error', ...args]), warn() {} }
     });
-    const start = source.indexOf('function gpsLocationSettingsPlugin() {');
+    const start = source.indexOf('const GPS_LOCATION_DISCLOSURE_KEY =');
     const end = source.indexOf('\nfunction gpsSpeedFromFix(', start);
     assert.notEqual(start, -1);
     assert.notEqual(end, -1);
     vm.runInContext(
-        `${source.slice(start, end)}\nglobalThis.testGpsInitializeAtStartup = gpsInitializeAtStartup; globalThis.testGpsPrepareForRecording = gpsPrepareForRecording;`,
+        `${source.slice(start, end)}\nglobalThis.testGpsInitializeAtStartup = gpsInitializeAtStartup; globalThis.testGpsPrepareForRecording = gpsPrepareForRecording; globalThis.testGpsLocationServiceDisabled = () => gpsLocationServiceDisabled;`,
         context
     );
-    return { context, calls };
+    return { context, calls, disclosures };
 }
+
+test('location disclosure is accepted before Android requests location permission', async () => {
+    const calls = [];
+    const { context, disclosures } = gpsSettingsContext({
+        async checkLocationPermission() {
+            calls.push('checkPermission');
+            return { fineGranted: false, coarseGranted: false };
+        },
+        async requestLocationPermission() {
+            calls.push('requestPermission');
+            return { fineGranted: true, coarseGranted: true };
+        },
+        async ensureLocationEnabled() {
+            calls.push('checkServices');
+            return { enabled: true, resolutionAvailable: true };
+        }
+    }, { disclosureValue: null, callLog: calls });
+
+    assert.equal(await context.testGpsPrepareForRecording(), true);
+    assert.deepEqual(calls.slice(0, 4), ['disclosure', 'checkPermission', 'requestPermission', 'checkServices']);
+    const disclosure = context.localStorage.value;
+    assert.equal(disclosure, '1');
+    assert.match(disclosures[0].message, /pantalla apagada/);
+});
+
+test('declining location disclosure prevents Android permission and service requests', async () => {
+    const calls = [];
+    const { context } = gpsSettingsContext({
+        async checkLocationPermission() { calls.push('checkPermission'); return { fineGranted: false }; },
+        async requestLocationPermission() { calls.push('requestPermission'); return { fineGranted: true }; },
+        async ensureLocationEnabled() { calls.push('checkServices'); return { enabled: true }; }
+    }, { disclosureValue: null, modalResult: false, callLog: calls });
+
+    assert.equal(await context.testGpsPrepareForRecording(), false);
+    assert.equal(calls[0], 'disclosure');
+});
+
+test('startup asks for location disclosure before starting the GPS watcher', async () => {
+    const { context, calls, disclosures } = gpsSettingsContext(null, {
+        disclosureValue: null,
+        callLog: []
+    });
+
+    await context.testGpsInitializeAtStartup();
+
+    assert.equal(calls[0], 'disclosure');
+    assert.deepEqual(calls[1], ['startGps']);
+    assert.match(disclosures[0].message, /pantalla apagada/);
+});
+
+test('declining location disclosure prevents automatic GPS startup', async () => {
+    const { context, calls } = gpsSettingsContext(null, {
+        disclosureValue: null,
+        modalResult: false,
+        callLog: []
+    });
+
+    await context.testGpsInitializeAtStartup();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0], 'disclosure');
+});
+
+test('GPS watcher and one-shot reads remain blocked without stored location consent', () => {
+    const accesses = [];
+    const context = vm.createContext({
+        gpsAppExitPrepared: false,
+        gpsHasLocationDisclosure: () => false,
+        gpsNativeShouldOwnLocation: () => false,
+        gpsBackgroundIsActive: () => false,
+        gpsPermissionDenied: false,
+        gpsWatchId: null,
+        gpsWatchOptions: null,
+        gpsCallbackToken: 0,
+        gpsOneShotPending: false,
+        gpsRetryTimer: null,
+        gpsRecenterPending: true,
+        GPS_LOW_POWER_OPTIONS: {},
+        GPS_ACTIVE_OPTIONS: {},
+        GPS_FOLLOW_OPTIONS: {},
+        isRecording: false,
+        isPaused: false,
+        autoPaused: false,
+        followedRoute: null,
+        navigator: {
+            geolocation: {
+                watchPosition() { accesses.push('watch'); },
+                getCurrentPosition() { accesses.push('one-shot'); }
+            }
+        },
+        clearTimeout() {},
+        clearGpsWatch() {}
+    });
+    const start = source.indexOf('function requestCurrentGpsFix() {');
+    const end = source.indexOf('\nfunction refreshGpsMode()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${source.slice(start, end)}\nglobalThis.testStartGps = startGps; globalThis.testRequestCurrentGpsFix = requestCurrentGpsFix;`,
+        context
+    );
+
+    context.testStartGps();
+    context.testRequestCurrentGpsFix();
+
+    assert.deepEqual(accesses, []);
+});
 
 test('recording requests precise location permission before checking GPS services', async () => {
     const calls = [];
@@ -97,7 +221,7 @@ test('startup asks Android to enable disabled location services and waits before
 
     await context.testGpsInitializeAtStartup();
 
-    assert.equal(context.gpsLocationServiceDisabled, true);
+    assert.equal(context.testGpsLocationServiceDisabled(), true);
     assert.deepEqual(calls, [['updateStatus']]);
 });
 

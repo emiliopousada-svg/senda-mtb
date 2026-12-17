@@ -133,10 +133,10 @@ function updateCenterBtn() {
 }
 
 $('btn-center').addEventListener('click', () => {
-    if (lastLat === null) { startGps(true); toast('Buscando señal GPS...'); return; }
+    if (lastLat === null) { void gpsRequestLocationActivation(); toast('Buscando señal GPS...'); return; }
     const recenterLimit = typeof GPS_RECENTER_ACCURACY_M === 'number' ? GPS_RECENTER_ACCURACY_M : 100;
     if (!Number.isFinite(lastAccuracy) || lastAccuracy < 0 || lastAccuracy > recenterLimit) {
-        startGps(true);
+        void gpsRequestLocationActivation();
         toast('Buscando una posición GPS más precisa…');
         return;
     }

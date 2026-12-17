@@ -35,7 +35,7 @@ Este inventario separa lo que está implementado en el repositorio, lo que depen
 | Comparación de rutas | Implementada: compara perfiles de altitud y métricas de dos rutas guardadas. |
 | Récords y logros | Ya disponible para récords personales y medallas. |
 | Perfil deportivo | Totales desde Stats, bicicleta y kilómetros desde Garaje, logros por hitos verificables y parámetros de entrenamiento. La localidad es local; las rutas compartidas se consultan con sesión y conexión. |
-| POI regionales offline | Implementado en el cliente mediante el proxy Overpass de PocketBase; la disponibilidad real depende de que el servicio Overpass privado esté healthy y responda. |
+| POI regionales offline | Implementados como `pois.json` estático asociado al paquete regional de grafos y descargados por el flujo de grafos de PocketBase; no dependen de Overpass para la instalación offline. La disponibilidad depende de publicar catálogo, manifiesto y paquete compatibles. La búsqueda POI online es un flujo separado. |
 | Panel de sensores Bluetooth | Ya disponible; necesita un sensor BLE compatible y permisos del dispositivo. |
 | Reconexión entre actividades | Implementada: vuelve a intentar conectar los sensores registrados al iniciar una nueva actividad y permite hasta 10 segundos para completar la conexión GATT. La validación en sensores físicos sigue pendiente. |
 | Sincronización de preferencias | Sincronización privada por cuenta para ajustes de mapa, panel, métricas y entrenamiento; requiere aplicar la migración PocketBase `mtb_user_preferences`. |

@@ -1454,6 +1454,10 @@ function enqueueRestoredSessionSync(record) {
 
 function initAccount() {
     initAccountAvatar();
+    const deleteWebLink = $('acc-delete-web-link');
+    if (deleteWebLink && DEFAULT_CLOUD_SERVER) {
+        deleteWebLink.href = `${normalizeServer(DEFAULT_CLOUD_SERVER)}/delete-account.html`;
+    }
     const savedServer = localStorage.getItem('mtb_pro_server');
     try {
         localStorage.setItem('mtb_pro_server', normalizeServer(savedServer || DEFAULT_CLOUD_SERVER));

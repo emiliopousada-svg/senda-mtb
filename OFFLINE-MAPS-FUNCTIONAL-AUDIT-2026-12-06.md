@@ -55,3 +55,9 @@ Revisión de la descarga y lectura de teselas IGN, caché offline, proxy de graf
 No se confirmó un fallo crítico que inutilice los mapas o detenga la grabación. Se corrigieron dos defectos de prioridad media: cancelación incompleta de descargas de routing y lecturas IndexedDB excesivamente seriales al buscar teselas de respaldo. La cobertura de grafos de producción y la validación en dispositivos reales siguen siendo tareas operativas pendientes.
 
 El PocketBase independiente no se ha desplegado ni se ha accedido al NAS. Container Manager reportó múltiples archivos Compose y no pudo resolver el Dockerfile; verificar el contexto y el nombre del archivo en DSM antes de reintentar. No se debe cambiar la configuración de producción hasta que el proxy y los endpoints de solo lectura hayan sido comprobados.
+
+## Addendum de evidencia posterior — 17 de diciembre de 2026
+
+La conclusión sobre HTTP 404 arriba corresponde a la consulta del **6 de diciembre** y se conserva como registro histórico. En una consulta pública posterior, el **17 de diciembre de 2026**, GET del catálogo `https://mtbpro.ddns.net/api/mtb/navigation/graphs/catalog.json` y del manifiesto de Galicia devolvieron HTTP 200. HEAD de `graph.tar`, `config.json` y una tesela `.gph` también devolvieron HTTP 200. La ruta alternativa bajo `/graphs/api/...` respondió 404.
+
+Esto rectifica el estado observado del catálogo en esa fecha, pero no demuestra descarga íntegra, instalación en el teléfono, cálculo offline, cobertura regional ni capacidad concurrente. La app solicita archivos individuales del manifiesto y valida SHA-256; no descarga ni extrae `graph.tar`. No se hizo prueba de carga. El detalle de tamaños, límites, cancelación y estimaciones está en [docs/PLAY_STORE/MAPAS_Y_OFFLINE.md](docs/PLAY_STORE/MAPAS_Y_OFFLINE.md).

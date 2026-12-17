@@ -28,7 +28,7 @@ if (!/^\d+\.\d+\.\d+$/.test(appVersion)) {
 fs.rmSync(www, { recursive: true, force: true });
 fs.mkdirSync(path.join(www, 'lib', 'leaflet'), { recursive: true });
 
-for (const f of ['index.html', 'manifest.json']) {
+for (const f of ['index.html', 'manifest.json', 'delete-account.html']) {
   fs.copyFileSync(path.join(root, f), path.join(www, f));
 }
 for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'estrella-galicia.svg']) {
@@ -264,6 +264,7 @@ const CORE_BUNDLE_GLOBALS = [
   '$',
   'CommunityRouteGeometry',
   'cloudApi',
+  'gpsEnsureLocationDisclosure',
   'dashboardUpdateNetworkStatus',
   'communityDetailLines',
   'communityDetailRecord',
@@ -379,7 +380,7 @@ for (const cssName of ['styles.css', 'dashboard.css']) {
 
 for (const fileName of fs.readdirSync(path.join(www, 'app'))) {
   if (!fileName.endsWith('.js') || fileName === 'route-files-worker.js'
-    || fileName === 'core.bundle.js' || fileName === 'community.bundle.js'
+    || fileName === 'account-deletion-web.js' || fileName === 'core.bundle.js' || fileName === 'community.bundle.js'
     || fileName === 'tools.bundle.js' || fileName === 'route-files.js') continue;
   fs.rmSync(path.join(www, 'app', fileName), { force: true });
 }

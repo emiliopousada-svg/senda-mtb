@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'">
+    <meta name="referrer" content="no-referrer">
+    <title>Eliminar cuenta — SENDA MTB</title>
+    <link rel="stylesheet" href="app/account-deletion-web.css">
+</head>
+<body>
+    <main>
+        <h1>Eliminar cuenta de SENDA MTB</h1>
+        <p>Esta página permite eliminar la cuenta y los datos asociados almacenados en el servidor. La eliminación es permanente.</p>
+        <p>Si administras un grupo, transfiere su administración o elimínalo desde la aplicación antes de continuar. La solicitud no se completará mientras sigas siendo responsable de un grupo.</p>
+        <p>Los datos guardados únicamente en este dispositivo no se pueden borrar desde esta página. Para eliminarlos, usa la opción de eliminación dentro de SENDA MTB o borra los datos locales de la aplicación en los ajustes del dispositivo.</p>
+        <form id="account-deletion-form">
+            <label for="account-email">Correo de la cuenta</label>
+            <input id="account-email" name="email" type="email" autocomplete="username" required>
+            <label for="account-password">Contraseña actual</label>
+            <input id="account-password" name="password" type="password" autocomplete="current-password" required>
+            <label class="confirmation">
+                <input id="account-confirmation" name="confirmation" type="checkbox" required>
+                <span>Entiendo que la eliminación de la cuenta y sus datos del servidor es permanente.</span>
+            </label>
+            <p id="account-deletion-status" role="status" aria-live="polite"></p>
+            <button id="account-deletion-submit" type="submit">Eliminar cuenta permanentemente</button>
+        </form>
+        <p><a href="/">Volver a SENDA MTB</a></p>
+    </main>
+    <script src="app/account-deletion-web.js" defer></script>
+</body>
+</html>

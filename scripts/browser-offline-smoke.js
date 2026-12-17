@@ -58,6 +58,12 @@ async function run() {
         await page.goto(origin, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.__sendaAppReady === true, null, { timeout: 30000 });
         await page.waitForFunction(() => {
+            const modal = document.getElementById('modal');
+            return modal?.classList.contains('show')
+                && document.getElementById('modal-title')?.textContent === 'Uso de la ubicación';
+        }, null, { timeout: 10000 });
+        await page.locator('#modal-cancel').click();
+        await page.waitForFunction(() => {
             const accountForm = document.getElementById('acc-form');
             const accountPanel = document.getElementById('acc-logged');
             return accountForm?.style.display === 'none' && accountPanel?.style.display === 'block';
@@ -103,6 +109,7 @@ async function run() {
                 communitySegmentStart: typeof globalThis.communitySegmentStart,
                 communitySetStatus: typeof globalThis.communitySetStatus,
                 currentPage: typeof globalThis.currentPage,
+                gpsEnsureLocationDisclosure: typeof globalThis.gpsEnsureLocationDisclosure,
                 fmtDur: typeof globalThis.fmtDur,
                 garageOpenWorkspace: typeof globalThis.garageOpenWorkspace,
                 groupDuelLoadRoster: typeof globalThis.groupDuelLoadRoster,
@@ -221,6 +228,45 @@ async function run() {
         if (Object.values(isolatedCloudResult.deferredGlobals).some(type => type === 'undefined')) {
             throw new Error(`Los bundles diferidos no expusieron sus APIs: ${JSON.stringify(isolatedCloudResult.deferredGlobals)}`);
         }
+
+        const deletionRequests = [];
+        const deletionPage = await context.newPage();
+        await deletionPage.route('**/api/collections/users/auth-with-password', route =>
+            route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ token: 'temporary-test-token' })
+            }));
+        await deletionPage.route('**/api/mtb/account/delete', route => {
+            deletionRequests.push({
+                authorization: route.request().headers().authorization,
+                body: route.request().postDataJSON()
+            });
+            return route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ ok: true })
+            });
+        });
+        await deletionPage.goto(`${origin}/delete-account.html`, { waitUntil: 'domcontentloaded' });
+        await deletionPage.locator('#account-email').fill('test@example.invalid');
+        await deletionPage.locator('#account-password').fill('test-only-password');
+        await deletionPage.locator('#account-confirmation').check();
+        await deletionPage.locator('#account-deletion-submit').click();
+        await deletionPage.waitForFunction(() =>
+            document.getElementById('account-deletion-status')?.textContent
+                === 'La cuenta y los datos asociados del servidor se han eliminado.',
+        null, { timeout: 5000 });
+        if (deletionRequests.length !== 1
+            || deletionRequests[0].authorization !== 'temporary-test-token'
+            || deletionRequests[0].body.password !== 'test-only-password') {
+            throw new Error('El flujo web de eliminación no envió la confirmación esperada.');
+        }
+        if (await deletionPage.evaluate(() => sessionStorage.length !== 0)) {
+            throw new Error('El flujo web de eliminación guardó una sesión en el navegador.');
+        }
+        await deletionPage.close();
+
         await page.waitForTimeout(1000);
 
         const unhandledRejections = await page.evaluate(() => window.__sendaUnhandledRejections);

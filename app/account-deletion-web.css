@@ -1,0 +1,83 @@
+:root {
+    color-scheme: dark;
+    font-family: system-ui, sans-serif;
+    background: #111318;
+    color: #f3f5f8;
+}
+
+body {
+    margin: 0;
+    padding: 24px;
+}
+
+main {
+    box-sizing: border-box;
+    width: min(100%, 560px);
+    margin: 6vh auto;
+    padding: 24px;
+    border: 1px solid #343943;
+    border-radius: 16px;
+    background: #191d24;
+}
+
+h1 {
+    margin-top: 0;
+    font-size: 1.5rem;
+}
+
+p {
+    line-height: 1.55;
+    color: #c6ccd6;
+}
+
+form {
+    display: grid;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+label {
+    font-weight: 650;
+}
+
+input[type="email"],
+input[type="password"] {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #505764;
+    border-radius: 8px;
+    background: #101318;
+    color: inherit;
+}
+
+.confirmation {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-weight: 400;
+    line-height: 1.45;
+}
+
+button {
+    min-height: 46px;
+    border: 0;
+    border-radius: 8px;
+    background: #a93442;
+    color: white;
+    font: inherit;
+    font-weight: 700;
+}
+
+button:disabled {
+    opacity: .6;
+}
+
+#account-deletion-status {
+    min-height: 1.5em;
+}
+
+a {
+    color: #a5c7ff;
+}

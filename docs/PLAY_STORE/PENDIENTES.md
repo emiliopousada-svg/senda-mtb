@@ -1,0 +1,67 @@
+# Pendientes y orden recomendado
+
+**Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
+
+## Estado tras remediación — 2026-12-17
+
+Trabajo registrado en el commit de remediación de `audit/google-play-remediation-2026-12-17`, creado desde `a0851e6`. Corregido en código: disclosure/consentimiento previo al GPS y recurso web de eliminación preparado y enlazado desde Perfil. Las pruebas automatizadas y compilación constan en [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). El commit está preparado para aplicar a `main` y sincronizar con `origin`.
+
+Siguen bloqueos reales: política de privacidad y enlace público; publicar y probar la página de eliminación en el hosting; resolver el caso de administradores de grupos; términos, denuncia, bloqueo y operación de moderación UGC. No se modificaron permisos ni producción. Requieren dispositivo físico: primer consentimiento/permiso, GPS foreground/background/pantalla apagada, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
+
+## P0 — Bloqueos de política y privacidad
+
+| Pendiente | Estado | Evidencia actual | Criterio de cierre |
+|---|---|---|---|
+| Publicar política de privacidad y enlazarla en app/ficha | PENDIENTE | No se añadió una política incompleta ni se inventó identidad/contacto. El disclosure GPS nuevo no la sustituye; [SEGURIDAD_Y_PRIVACIDAD.md](SEGURIDAD_Y_PRIVACIDAD.md) enumera los datos que faltan confirmar. | Confirmar titular legal, contacto, destinatarios, retención/backups/logs y procesos reales; publicar página HTTPS y enlazarla en app/Play Console. |
+| Proveer recurso web para borrado de cuenta/datos | PARCIAL | [delete-account.html](../../delete-account.html) y el cliente de borrado están implementados y enlazados desde Perfil; se copian a `www` y Android. No se publicó ni probó en el host. Endpoint bloquea cuentas administradoras de grupos. | Publicar en el servidor HTTPS, probar en cuenta de prueba sin sesión, comprobar borrado y tratamiento de errores; resolver grupo administrado y retenciones. |
+| Completar moderación de UGC | PENDIENTE | Rutas y comunidad permiten contenido de usuarios; no se encontraron términos aceptados, reporte, bloqueo ni proceso operativo. No se añadieron acciones que no tengan destino/proceso verificado. | Aprobar reglas/términos; implementar aceptación antes de publicar, denuncia de contenido/usuarios, bloqueo efectivo y mecanismo de revisión y actuación dentro de la app. |
+| Probar disclosure y permiso GPS | IMPLEMENTADO en código / PRUEBA FÍSICA PENDIENTE | Consentimiento previo a GPS; pruebas automáticas aprobadas. | Verificar en teléfono real instalación limpia, declinación, aceptación y permiso Android; registrar pantallas sin afirmar telemetría de campo. |
+
+## P1 — Play Console y declaraciones
+
+| Pendiente | Estado | Criterio de cierre |
+|---|---|---|
+| Data Safety y Data deletion | EXTERNO | Declarar categorías, propósitos, proveedores, transferencia/compartición, cifrado, retención y borrado basándose en tráfico y configuración real del backend. |
+| Health apps declaration | EXTERNO | Clasificar la app como fitness/health según sus funciones y responder declaración aplicable; revisar avisos de que estadísticas/calorías/potencia pueden ser estimaciones y cualquier disclaimer requerido. |
+| FGS Location declaration y vídeo | EXTERNO | Declarar ubicación foreground, motivo central de grabación/navegación, retraso/interrupción y proporcionar vídeo de flujo real. |
+| App access para revisores | EXTERNO | Preparar credenciales de prueba y pasos para login OTP, perfil, grupo y funciones protegidas. No dar acceso a cuenta personal ni depender de OTP entregado a un correo inaccesible. |
+| Público objetivo, clasificación de contenido y anuncios | EXTERNO | Completar formularios de Play Console con la presencia de UGC y confirmar si hay ads en todo el paquete/servidor. |
+| Play App Signing | EXTERNO | Verificar inscripción, clave de app y clave de subida en Play Console; firmar el AAB no prueba esta inscripción. |
+| Revisión de manifest del AAB final | PENDIENTE | Extraer el manifest del bundle final y comprobar permisos/componentes fusionados, incluido `SCHEDULE_EXACT_ALARM`, receiver de boot y servicios de plugins. |
+| Compatibilidad del catálogo Play | EXTERNO | Revisar dispositivos excluidos por `minSdk 24` y feature GPS requerida; decidir si esa exclusión representa el producto. |
+
+## P1 — Validación real en dispositivos
+
+| Pendiente | Estado | Criterio de cierre |
+|---|---|---|
+| Grabación, pausa, pantalla bloqueada y Doze | PENDIENTE | Completar las pruebas indicadas en [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md) con teléfono real, fabricante, Android y resultado observables. |
+| Recuperación GPS y borrador | PENDIENTE | Probar interrupción/retorno en condiciones seguras; documentar huecos y confirmar que no se inventan coordenadas ni distancia. |
+| Mapas IGN y routing sin conexión | PENDIENTE | Descargar de verdad, cambiar a modo avión, usar mapa y calcular/seguir ruta; registrar cobertura y límites. |
+| BLE y Wahoo | PENDIENTE | Probar modelos reales para HR/CSC/potencia; registrar protocolo, desconexión, reconexión y métricas. No afirmar compatibilidad de marca antes de hacerlo. |
+| Notificaciones y alarmas | PENDIENTE | Probar permiso Android, recordatorios diferidos, denegación, app cerrada y reinicio; decidir si el exact alarm es necesario para una función principal. |
+| Compartición comunitaria / SOS | PENDIENTE | Probar con cuentas y números de prueba; confirmar alcance del grupo, consentimiento, fin de actividad y limpieza de ubicación. |
+
+## P2 — Material de ficha y operativa
+
+| Pendiente | Estado | Criterio de cierre |
+|---|---|---|
+| Capturas de tienda y feature graphic | PENDIENTE | Crear capturas actuales y assets de ficha que cumplan requisitos; no reutilizar hero images como evidencia. Inventario en [EVIDENCIAS.md](EVIDENCIAS.md). |
+| Vídeos funcionales | PENDIENTE | Grabar GPS, segundo plano, modo avión, navegación y sensores reales. Añadir vídeo requerido en la declaración FGS. |
+| Descripción y soporte | PENDIENTE / EXTERNO | Preparar texto breve y completo en idiomas ofrecidos, contacto de soporte, URL privacidad y URL eliminación; no anunciar funciones sin prueba. |
+| App Links | PARCIAL | [assetlinks.json](../../assetlinks.json) está versionado y [scripts/prepare-web.js](../../scripts/prepare-web.js) lo copia a `www/.well-known/assetlinks.json`; el manifest declara `autoVerify` para `mtbpro.ddns.net`. No se verificó el recurso servido en producción ni su huella contra la firma de Play. | Probar el recurso HTTPS público y comparar su fingerprint con el certificado correcto de Play App Signing; probar reset de contraseña desde Android real. |
+| Confirmar backend de producción | EXTERNO | Confirmar que hooks y migraciones requeridos están desplegados, permisos de colecciones, cron de limpieza, TLS, backups, retenciones, Valhalla y configuración de email. No se validó el servidor en esta auditoría. |
+| Eventos/quedadas | PENDIENTE | No se encontró UI/endpoint; `TEST_PLAN.md` lo incluye como fase futura. Decidir si se elimina de expectativas/listing o si se implementa en una fase autorizada posterior. |
+| Sincronizar documentación antigua | PARCIAL | [SECURITY_AND_PRIVACY.md](../../SECURITY_AND_PRIVACY.md), [docs/ANDROID_NATIVE_DEVICE_AUDIT.md](../ANDROID_NATIVE_DEVICE_AUDIT.md) y [MAP_PROVIDERS.md](../../MAP_PROVIDERS.md) describen versiones anteriores; actualizar únicamente en una fase documental autorizada. |
+| Confirmar condiciones de descargas IGN | EXTERNO | [MAP_PROVIDERS.md](../../MAP_PROVIDERS.md) no acredita permiso ni tasa para descarga masiva desde el endpoint TMS; confirmar antes de ampliar o promocionar mapas offline. |
+
+## Orden recomendado
+
+1. Resolver política pública de privacidad, eliminación de cuenta web y moderación UGC.
+2. Confirmar diseño de datos/retención y completar declaraciones Data Safety, Health y acceso de revisores en Play Console.
+3. Ejecutar pruebas físicas GPS, sensores, alarmas, mapas y navegación; corregir cualquier fallo solo tras autorización del usuario.
+4. Inspeccionar manifiesto y firma del AAB candidato y verificar catálogo de dispositivos y App Links.
+5. Preparar capturas, vídeos, ficha, soporte y declarar FGS con su evidencia.
+6. Sincronizar documentación versionada, volver a ejecutar pruebas/build, revisar release y esperar aprobación antes de publicar.
+
+No se ha creado commit ni se ha publicado nada. El trabajo local queda a la espera de los datos del responsable, la revisión de términos/moderación UGC y la publicación externa; las pruebas físicas se detallan en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
+

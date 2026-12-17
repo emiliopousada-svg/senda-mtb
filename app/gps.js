@@ -4,6 +4,8 @@
 // ============================================================
 const GPS_MAX_ACC_M = typeof MAX_ACC_M !== 'undefined' ? MAX_ACC_M : 30;
 const GPS_MIN_STEP_M = typeof MIN_STEP_M !== 'undefined' ? MIN_STEP_M : 4;
+const GPS_LOCATION_DISCLOSURE_KEY = 'senda-mtb-location-disclosure-version';
+const GPS_LOCATION_DISCLOSURE_VERSION = '1';
 
 const GPS_MAX_TRACK_GAP_MS = 120000;
 const GPS_SIGNAL_STALE_MS = 15000;
@@ -49,6 +51,7 @@ let gpsPermissionDenied = false, gpsPermissionNoticeShown = false;
 let gpsOneShotPending = false, gpsResumeCheckPending = false;
 let gpsLocationServiceDisabled = false, gpsLocationUnavailable = false;
 let gpsLocationSettingsResolutionAvailable = true, gpsLocationCheckPromise = null;
+let gpsLocationDisclosurePromise = null;
 let gpsCallbackToken = 0, gpsAppExitPrepared = false;
 let gpsNativeStartPending = false;
 let gpsRecenterPending = true;
@@ -64,6 +67,38 @@ let lastGpsVisualUpdateAt = 0;
 function gpsLocationSettingsPlugin() {
     const plugins = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins;
     return plugins && plugins.LocationSettings || null;
+}
+
+function gpsHasLocationDisclosure() {
+    try {
+        return localStorage.getItem(GPS_LOCATION_DISCLOSURE_KEY) === GPS_LOCATION_DISCLOSURE_VERSION;
+    } catch (error) {
+        console.error('No se pudo comprobar el consentimiento de ubicación:', error);
+        return false;
+    }
+}
+
+async function gpsEnsureLocationDisclosure() {
+    if (gpsHasLocationDisclosure()) return true;
+    if (gpsLocationDisclosurePromise) return gpsLocationDisclosurePromise;
+    gpsLocationDisclosurePromise = (async () => {
+        const accepted = await modal({
+            title: 'Uso de la ubicación',
+            message: 'SENDA MTB accede a tu ubicación precisa para mostrar tu posición, grabar actividades y seguir rutas. Durante una grabación o un seguimiento, puede continuar recogiéndola en segundo plano, también con la pantalla apagada. La actividad se guarda en este dispositivo y, si usas una cuenta, puede sincronizarse con el servidor. Solo al publicar una ruta se comparte públicamente una copia simplificada y los elementos que incluyas. El proveedor del mapa puede recibir solicitudes de teselas de la zona que consultas. Si no aceptas, no se iniciará el acceso al GPS.',
+            ok: 'Aceptar y continuar',
+            cancel: 'Ahora no'
+        });
+        if (!accepted) return false;
+        try {
+            localStorage.setItem(GPS_LOCATION_DISCLOSURE_KEY, GPS_LOCATION_DISCLOSURE_VERSION);
+            return true;
+        } catch (error) {
+            console.error('No se pudo guardar el consentimiento de ubicación:', error);
+            toast('No se pudo guardar tu consentimiento. No se iniciará el GPS.', 7000);
+            return false;
+        }
+    })().finally(() => { gpsLocationDisclosurePromise = null; });
+    return gpsLocationDisclosurePromise;
 }
 
 function gpsCheckLocationServices() {
@@ -92,6 +127,7 @@ function gpsCheckLocationServices() {
 }
 
 async function gpsInitializeAtStartup() {
+    if (!await gpsEnsureLocationDisclosure()) return;
     const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
     if (nativeGps && nativeGps.isAvailable()) {
         try {
@@ -111,6 +147,10 @@ async function gpsInitializeAtStartup() {
 }
 
 async function gpsPrepareForRecording() {
+    if (!await gpsEnsureLocationDisclosure()) {
+        toast('No se inició la actividad porque no se aceptó el uso de la ubicación.', 6000);
+        return false;
+    }
     const plugin = gpsLocationSettingsPlugin();
     if (plugin) {
         if (typeof plugin.checkLocationPermission !== 'function'
@@ -198,6 +238,7 @@ async function gpsPrepareForRecording() {
 }
 
 async function gpsRequestLocationActivation() {
+    if (!await gpsEnsureLocationDisclosure()) return false;
     const plugin = gpsLocationSettingsPlugin();
     if (plugin) {
         const enabled = await gpsCheckLocationServices();
@@ -524,7 +565,8 @@ function handleGpsError(error) {
 }
 
 function requestCurrentGpsFix() {
-    if (gpsAppExitPrepared || !navigator.geolocation || gpsOneShotPending || gpsBackgroundIsActive()) return;
+    if (gpsAppExitPrepared || !gpsHasLocationDisclosure()
+        || !navigator.geolocation || gpsOneShotPending || gpsBackgroundIsActive()) return;
     const callbackToken = gpsCallbackToken;
     gpsOneShotPending = true;
     navigator.geolocation.getCurrentPosition(pos => {
@@ -540,7 +582,7 @@ function requestCurrentGpsFix() {
 }
 
 function startGps(force = false) {
-    if (gpsAppExitPrepared) return;
+    if (gpsAppExitPrepared || !gpsHasLocationDisclosure()) return;
     if (gpsNativeShouldOwnLocation()) {
         clearGpsWatch();
         return;

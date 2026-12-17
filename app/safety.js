@@ -508,7 +508,9 @@ async function safetyPrepareSOS(channel = 'whatsapp') {
     // Abrir una ventana dentro del gesto del usuario evita que el navegador bloquee la acción tras esperar al GPS.
     let popup = null;
     try { popup = window.open('about:blank', '_blank'); } catch (_) {}
-    const freshLocation = await safetyGetFreshLocation();
+    const locationConsent = typeof gpsEnsureLocationDisclosure === 'function'
+        && await gpsEnsureLocationDisclosure();
+    const freshLocation = locationConsent ? await safetyGetFreshLocation() : null;
     const location = freshLocation || safetyGetLocation();
     const message = safetyBuildSOSMessage(location);
     const url = channel === 'sms'
@@ -521,7 +523,12 @@ async function safetyPrepareSOS(channel = 'whatsapp') {
         } else {
             window.location.href = url;
         }
-        safetyShowStatus(`${channel === 'sms' ? 'Mensajes' : 'WhatsApp'} se ha abierto. Revisa el texto y pulsa Enviar. ${freshLocation ? 'Ubicación actualizada.' : 'No se pudo actualizar el GPS; se incluye la última ubicación conocida, si existe.'}`, 'success');
+        const locationStatus = freshLocation
+            ? 'Ubicación actualizada.'
+            : locationConsent
+                ? 'No se pudo actualizar el GPS; se incluye la última ubicación conocida, si existe.'
+                : 'No se solicitó una ubicación nueva; se incluye la última ubicación conocida, si existe.';
+        safetyShowStatus(`${channel === 'sms' ? 'Mensajes' : 'WhatsApp'} se ha abierto. Revisa el texto y pulsa Enviar. ${locationStatus}`, 'success');
     } catch (error) {
         console.error('No se pudo preparar el mensaje SOS:', error);
         safetyShowStatus(`No se pudo preparar el mensaje SOS: ${error.message}`, 'error');
