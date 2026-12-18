@@ -658,8 +658,12 @@ async function beginTracking(showToast, useGps = true) {
     await acquireWake();
     if (!useGps) return true;
     let ok = false;
+    let startError = null;
     try { ok = await startBgWatcher(); }
-    catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
+    catch (error) {
+        startError = error;
+        console.warn('No se pudo completar el inicio del GPS en segundo plano:', error);
+    }
     if (ok) {
         if (showToast) {
             const nativeActive = nativeGpsRecordingSessionAvailable()
@@ -673,8 +677,23 @@ async function beginTracking(showToast, useGps = true) {
         return true;
     }
     if (nativeGpsRecordingSessionAvailable()) {
+        const nativeGps = window.MtbNativeGps;
+        const detail = String(startError && startError.message
+            || (nativeGps && typeof nativeGps.getLastError === 'function'
+                && nativeGps.getLastError() && nativeGps.getLastError().message) || '');
+        const reason = /permiso.*ubicaci[oó]n/i.test(detail)
+            ? 'permission-revoked'
+            : /ubicaci[oó]n.*desactivad/i.test(detail)
+                ? 'location-disabled' : 'service-start-failed';
         if (showToast) {
-            toast('No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+            toast(reason === 'permission-revoked'
+                ? 'Android no permite el GPS: restablece el permiso de ubicación y pulsa REANUDAR.'
+                : reason === 'location-disabled'
+                    ? 'Activa la ubicación del teléfono y pulsa REANUDAR.'
+                    : 'No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+        }
+        if (typeof recordingHandleNativeGpsInterruption === 'function') {
+            recordingHandleNativeGpsInterruption(reason);
         }
         return false;
     }
@@ -703,8 +722,17 @@ function startTrackingSafely(showToast, useGps, operation) {
         if (!useGps || !isRecording || isPaused || appExitInProgress
             || (typeof gpsBackgroundIsActive === 'function' && gpsBackgroundIsActive())) return;
         if (nativeGpsRecordingSessionAvailable()) {
-            toast(`No se pudo iniciar el GPS nativo: ${error.message || 'error del servicio'}.`, 7000);
-            recordingHandleNativeGpsInterruption('service-start-failed');
+            const detail = String(error && error.message || '');
+            const reason = /permiso.*ubicaci[oó]n/i.test(detail)
+                ? 'permission-revoked'
+                : /ubicaci[oó]n.*desactivad/i.test(detail)
+                    ? 'location-disabled' : 'service-start-failed';
+            toast(reason === 'permission-revoked'
+                ? 'Android no permite el GPS: restablece el permiso de ubicación y pulsa REANUDAR.'
+                : reason === 'location-disabled'
+                    ? 'Activa la ubicación del teléfono y pulsa REANUDAR.'
+                    : `No se pudo iniciar el GPS nativo: ${detail || 'error del servicio'}.`, 7000);
+            recordingHandleNativeGpsInterruption(reason);
             return;
         }
         toast(`No se pudo ${operation} el seguimiento GPS. Mantén la app abierta y comprueba el GPS.`, 7000);
@@ -876,6 +904,8 @@ function renderRecordingGpsInterruption() {
     const messages = {
         'user-stopped': 'El GPS se detuvo desde la notificación.',
         'heartbeat-timeout': 'El GPS se pausó porque SENDA dejó de confirmar la sesión.',
+        'permission-revoked': 'Android revocó el permiso de ubicación precisa.',
+        'location-disabled': 'Los servicios de ubicación del teléfono están desactivados.',
         'service-error': 'El servicio GPS se detuvo por un error.',
         'service-stopped': 'El servicio GPS dejó de estar activo.',
         'service-unavailable': 'Android no permite reanudar el GPS en este momento.',
@@ -2672,6 +2702,98 @@ async function hydrateDraft(d) {
     return { ...d, points, pois, sensorSamples };
 }
 
+async function recoverOrphanedNativeGpsRecording() {
+    const nativeGps = typeof window !== 'undefined' ? window.MtbNativeGps : null;
+    if (!nativeGps || !nativeGps.isAvailable()) return false;
+
+    let status = await nativeGps.getStatus();
+    const sessionId = status && typeof status.sessionId === 'string'
+        ? status.sessionId.trim() : '';
+    const pendingCount = Number(status && status.pendingCount);
+    // Las sesiones de seguimiento pertenecen a la navegación, no a una nueva grabación.
+    if (!sessionId || !status || status.mode !== 'recording'
+        || !Number.isSafeInteger(pendingCount) || pendingCount <= 0) return false;
+
+    if (status.active && !status.paused) {
+        await nativeGps.pauseSession(sessionId);
+        status = await nativeGps.getStatus();
+        if (!status || status.sessionId !== sessionId || status.mode !== 'recording'
+            || (status.active && !status.paused)) {
+            toast('No se pudo pausar la sesión GPS huérfana. Las posiciones se conservan en Android.', 7000);
+            return true;
+        }
+    }
+
+    const choice = await modal({
+        title: 'Posiciones GPS recuperables',
+        message: `Hay ${pendingCount} posiciones GPS guardadas en Android, pero falta el borrador de la actividad. Puedes recuperarlas como un nuevo borrador; no se podrán restaurar sus sensores ni datos anteriores.`,
+        ok: 'Recuperar posiciones',
+        cancel: 'Conservar para después',
+        extra: 'Descartar posiciones'
+    });
+
+    if (choice === 'extra') {
+        await nativeGps.discardSession(sessionId);
+        toast('Las posiciones GPS pendientes se han descartado.', 5000);
+        return true;
+    }
+    if (!choice) {
+        toast('La cola GPS se conserva en Android y la sesión queda pausada. Puedes recuperarla más adelante.', 7000);
+        return true;
+    }
+
+    const latestStatus = await nativeGps.getStatus();
+    if (!latestStatus || latestStatus.sessionId !== sessionId
+        || latestStatus.mode !== 'recording'
+        || (latestStatus.active && !latestStatus.paused)) {
+        toast('La sesión GPS ha cambiado y no se ha recuperado. Las posiciones se conservan en Android.', 7000);
+        return true;
+    }
+
+    const recoveryDraft = {
+        format: 4,
+        pointCount: 0,
+        pointChunkCount: 0,
+        points: [],
+        poiCount: 0,
+        pois: [],
+        sensorSampleCount: 0,
+        sensorSampleChunkCount: 0,
+        sensorSamples: [],
+        startedAt: new Date().toISOString(),
+        activityType: 'mtb',
+        autoPaused: false,
+        movingMs: 0,
+        totalDistance: 0,
+        savedAt: Date.now(),
+        nativeGpsSessionId: sessionId,
+        nativeGpsLastSequence: 0
+    };
+    restoreDraft(recoveryDraft);
+    if (!await saveDraft()) {
+        toast('No se pudo guardar el borrador de recuperación. Las posiciones siguen guardadas en Android.', 7000);
+        return true;
+    }
+
+    try {
+        await nativeGps.flush({ sessionId, recordWhilePaused: true });
+        const firstTimestamp = points.reduce((earliest, point) =>
+            Array.isArray(point) && Number.isFinite(point[3])
+                ? Math.min(earliest, point[3]) : earliest, Infinity);
+        if (Number.isFinite(firstTimestamp)) {
+            startedAt = new Date(firstTimestamp).toISOString();
+            // startedAt forma parte del borrador; invalida expresamente la instantánea anterior.
+            draftStateVersion++;
+            if (!await saveDraft()) throw new Error('No se pudo guardar la fecha de inicio recuperada.');
+        }
+        toast('Posiciones GPS recuperadas en un borrador nuevo y en pausa.', 7000);
+    } catch (error) {
+        console.warn('La cola GPS se conserva para continuar la recuperación:', error);
+        toast('Borrador de recuperación creado. Algunas posiciones siguen pendientes en Android.', 7000);
+    }
+    return true;
+}
+
 async function maybeRestoreDraftForCurrentAccount() {
     let d;
     let nativeGpsRecoveryMode = null;
@@ -2680,7 +2802,15 @@ async function maybeRestoreDraftForCurrentAccount() {
     let restoreDraftKey = '';
     try {
         d = await DB.kvGet('draft');
-        if (!d) return;
+        if (!d) {
+            try {
+                await recoverOrphanedNativeGpsRecording();
+            } catch (error) {
+                console.warn('No se pudo recuperar la cola GPS nativa sin borrador:', error);
+                toast('No se pudo recuperar la cola GPS. Las posiciones siguen conservadas en Android.', 7000);
+            }
+            return;
+        }
         const draftOwnerIdentity = typeof d.accountOwnerIdentity === 'string'
             ? d.accountOwnerIdentity : '';
         const currentIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()

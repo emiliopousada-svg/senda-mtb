@@ -1,5 +1,7 @@
 package com.emiliopousada.sendamtb
 
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
 import android.location.Location
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -227,6 +229,54 @@ class SendaLocationStoreTest {
     @Test
     fun routeFollowingAcceptsStationaryLocationCallbacks() {
         assertEquals(0f, buildSendaLocationRequest().minUpdateDistanceMeters, 0f)
+    }
+
+    @Test
+    fun transientSqliteBusyUsesBoundedBackoffAndEventuallySucceeds() {
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+
+        val result = retryTransientGpsSqliteWrite(sleep = { delays.add(it) }) {
+            attempts++
+            if (attempts < 4) throw SQLiteException("database is busy")
+            "stored"
+        }
+
+        assertEquals("stored", result)
+        assertEquals(4, attempts)
+        assertEquals(listOf(50L, 100L, 200L), delays)
+    }
+
+    @Test
+    fun persistentOrNonTransientSqliteErrorIsNotRetried() {
+        var attempts = 0
+        val delays = mutableListOf<Long>()
+
+        assertThrows(SQLiteException::class.java) {
+            retryTransientGpsSqliteWrite(sleep = { delays.add(it) }) {
+                attempts++
+                throw SQLiteException("disk error")
+            }
+        }
+
+        assertEquals(1, attempts)
+        assertTrue(delays.isEmpty())
+    }
+
+    @Test
+    fun transientSqliteLockStopsAfterTheConfiguredAttemptLimit() {
+        var attempts = 0
+        val delays = mutableListOf<Long>()
+
+        assertThrows(SQLiteDatabaseLockedException::class.java) {
+            retryTransientGpsSqliteWrite(sleep = { delays.add(it) }) {
+                attempts++
+                throw SQLiteDatabaseLockedException("locked")
+            }
+        }
+
+        assertEquals(5, attempts)
+        assertEquals(listOf(50L, 100L, 200L, 400L), delays)
     }
 
     @Test
