@@ -436,6 +436,8 @@ test('internal AbortError releases route rerouting state for a later retry', asy
         rerouting: false
     };
     context.followedRoute = route;
+    context.isRecording = true;
+    route.hasReachedRoute = true;
 
     api.requestRouteRecalculation(points[0][0], points[0][1], { index: 0 });
     await new Promise(resolve => setImmediate(resolve));
@@ -616,6 +618,51 @@ test('route deviation wakes the dimmed OLED cockpit once and return to route kee
     api.checkOffRoute(42, -8, { distance: 20 });
     assert.equal(navigationWakes.length, 1);
     assert.equal(announcements[1], 'Has vuelto a la ruta.');
+});
+
+test('loading a route far away never recalculates until recording has reached the route', async () => {
+    const calls = [];
+    const { api, context } = routeContext({
+        online: true,
+        cloudApi: async path => {
+            calls.push(path);
+            return { source: 'valhalla', shape: encodePolyline6([meterPoint(20, 100), meterPoint(500, 0)]), distanceMeters: 500, maneuvers: [] };
+        }
+    });
+    const points = [meterPoint(0, 0), meterPoint(600, 0)];
+    const route = {
+        pts: points,
+        breakBefore: [false, false],
+        segmentIds: [0, 0],
+        cumulativeMeters: api.buildRouteCumulativeDistances(points),
+        spatialIndex: api.buildRouteSpatialIndex(points),
+        progressIndex: 0,
+        offRouteFixCount: 2,
+        offRouteSince: Date.now() - 9000,
+        lastRecalculationAt: 0,
+        rerouting: false,
+        hasReachedRoute: false,
+        maneuvers: [],
+        nextManeuverIndex: 0,
+        nextManeuverWakeIndex: 0,
+        gainCum: new Float64Array(points.length),
+        name: 'Test route'
+    };
+    context.followedRoute = route;
+    context.isRecording = false;
+
+    api.checkOffRoute(...meterPoint(20, 100), { index: 0, distance: 100, segmentId: 0 });
+    context.isRecording = true;
+    api.checkOffRoute(...meterPoint(20, 100), { index: 0, distance: 100, segmentId: 0 });
+
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, []);
+    assert.equal(route.pts.length, 2);
+    assert.equal(route.hasReachedRoute, false);
+
+    api.checkOffRoute(...points[0], { index: 0, distance: 0, segmentId: 0 });
+    assert.equal(route.hasReachedRoute, true);
+    assert.equal(route.offRouteFixCount, 0);
 });
 
 test('sustained route deviation requests an online reroute and replaces only the remaining track', async () => {
