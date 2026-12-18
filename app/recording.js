@@ -658,8 +658,12 @@ async function beginTracking(showToast, useGps = true) {
     await acquireWake();
     if (!useGps) return true;
     let ok = false;
+    let startError = null;
     try { ok = await startBgWatcher(); }
-    catch (error) { console.warn('No se pudo completar el inicio del GPS en segundo plano:', error); }
+    catch (error) {
+        startError = error;
+        console.warn('No se pudo completar el inicio del GPS en segundo plano:', error);
+    }
     if (ok) {
         if (showToast) {
             const nativeActive = nativeGpsRecordingSessionAvailable()
@@ -673,8 +677,23 @@ async function beginTracking(showToast, useGps = true) {
         return true;
     }
     if (nativeGpsRecordingSessionAvailable()) {
+        const nativeGps = window.MtbNativeGps;
+        const detail = String(startError && startError.message
+            || (nativeGps && typeof nativeGps.getLastError === 'function'
+                && nativeGps.getLastError() && nativeGps.getLastError().message) || '');
+        const reason = /permiso.*ubicaci[oó]n/i.test(detail)
+            ? 'permission-revoked'
+            : /ubicaci[oó]n.*desactivad/i.test(detail)
+                ? 'location-disabled' : 'service-start-failed';
         if (showToast) {
-            toast('No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+            toast(reason === 'permission-revoked'
+                ? 'Android no permite el GPS: restablece el permiso de ubicación y pulsa REANUDAR.'
+                : reason === 'location-disabled'
+                    ? 'Activa la ubicación del teléfono y pulsa REANUDAR.'
+                    : 'No se pudo iniciar el GPS nativo. La grabación se pausará para evitar guardar una ruta sin posiciones.', 7000);
+        }
+        if (typeof recordingHandleNativeGpsInterruption === 'function') {
+            recordingHandleNativeGpsInterruption(reason);
         }
         return false;
     }
