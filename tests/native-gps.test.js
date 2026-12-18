@@ -378,6 +378,30 @@ test('native GPS reports a service-side pause after its JS heartbeat expires', a
         && /15 minutos sin confirmación/.test(call[1])));
 });
 
+test('native GPS classifies a revoked location permission separately from a generic service stop', async () => {
+    const f = fixture({ autoPoll: true, isRecording: true });
+    await f.bridge.start();
+    f.status.active = false;
+    f.status.serviceRunning = false;
+    f.status.lastError = 'Android ha revocado el permiso de ubicación precisa.';
+
+    await f.runNextPoll();
+
+    assert.equal(f.interruptions[0].reason, 'permission-revoked');
+});
+
+test('native GPS classifies disabled system location separately from a generic service stop', async () => {
+    const f = fixture({ autoPoll: true, isRecording: true });
+    await f.bridge.start();
+    f.status.active = false;
+    f.status.serviceRunning = false;
+    f.status.lastError = 'Los servicios de ubicación están desactivados.';
+
+    await f.runNextPoll();
+
+    assert.equal(f.interruptions[0].reason, 'location-disabled');
+});
+
 test('recording interruptions require an explicit resume and preserve the pending session', async () => {
     const f = fixture({ autoPoll: true, isRecording: true });
     await f.bridge.start();
