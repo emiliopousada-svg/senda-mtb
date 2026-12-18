@@ -125,6 +125,39 @@ eventos comunitarios.
 - El panel confirmó el listado del backup, mientras que su fecha reciente fue
   confirmada por el propietario; no se validó una restauración.
 
+## Smoke automatizado repetible
+
+El workflow manual `PocketBase staging smoke` ofrece dos modos alternativos:
+el smoke habitual, o una prueba de borrado con una cuenta QA desechable. La
+opción `run_account_deletion` está desactivada por defecto; al activarla, la
+prueba crea datos sintéticos, llama a `POST /api/mtb/account/delete` y comprueba
+la desaparición de la sesión, el archivo de ruta, los datos comunitarios y, si
+se configura un grupo aislado cuyo nombre contiene `qa`, `test` o `staging`, la
+membresía y ubicación en vivo. Este modo no ejecuta las comprobaciones OTP/reset
+ni los flujos CRUD del smoke habitual.
+
+Configura en el entorno de Actions `pocketbase-staging`:
+
+- `PB_STAGING_DELETE_QA_EMAIL` y `PB_STAGING_DELETE_QA_PASSWORD`: credenciales
+  de una cuenta verificada que se pueda borrar de forma permanente.
+- La cuenta debe ser distinta de `PB_STAGING_SMOKE_EMAIL` y
+  `PB_STAGING_SMOKE_MEMBER_EMAIL`. Su correo o apodo debe identificarla como
+  `qa`, `test` o `staging`.
+- Para comprobar la cascada comunitaria, configura también
+  `PB_STAGING_SMOKE_EMAIL` y `PB_STAGING_SMOKE_PASSWORD` como cuenta observadora;
+  sin ambas credenciales, esas comprobaciones quedan omitidas. Las comprobaciones
+  de grupo y ubicación en vivo solo se ejecutan si esa cuenta tiene exactamente
+  un grupo QA/test/staging activo que administra.
+- Conserva `MTB_STAGING_SERVER` apuntando al servidor de staging confirmado; no
+  actives la opción contra una URL de producción.
+
+Una ejecución correcta elimina la cuenta QA y no se puede repetir con esas
+mismas credenciales. Si la preparación falla antes de invocar el borrado, la
+cuenta de prueba puede conservar algunos datos sintéticos; revisa el resultado y
+limpia esa cuenta en staging antes de reintentar. El workflow imprime también
+las comprobaciones de base de datos y almacenamiento que aún requieren acceso
+manual al NAS; no afirma que la purga física de snapshots o copias esté probada.
+
 ## Conclusión para la política de privacidad y Data Safety
 
 En este entorno STAGING, el endpoint de borrado aceptó la contraseña de

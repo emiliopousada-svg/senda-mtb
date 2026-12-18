@@ -751,8 +751,438 @@ async function runStagingSmoke({ server, email, password, memberEmail, memberPas
     return result;
 }
 
+function validateQaAccountEmail(email, forbiddenEmails = []) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+        throw new Error('Configura PB_STAGING_DELETE_QA_EMAIL para la cuenta desechable QA.');
+    }
+    const forbidden = new Set(
+        forbiddenEmails
+            .map(item => String(item || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+    if (forbidden.has(normalizedEmail)) {
+        throw new Error('La cuenta desechable QA debe ser distinta a las cuentas de smoke test.');
+    }
+
+    return normalizedEmail;
+}
+
+function validateQaAccountIdentity(email, nickname, forbiddenEmails = []) {
+    const normalizedEmail = validateQaAccountEmail(email, forbiddenEmails);
+    const normalizedNickname = String(nickname || '').trim();
+    const localPart = normalizedEmail.split('@')[0] || '';
+    const hasQaEmailMarker = /(^|[._+-])(qa|test|staging)([._+-]|$)/i.test(localPart);
+    const hasQaNicknameMarker = /\b(qa|test|staging)\b/i.test(normalizedNickname);
+    if (!hasQaEmailMarker && !hasQaNicknameMarker) {
+        throw new Error(
+            'La cuenta desechable debe identificarse inequívocamente como QA (en el correo o apodo: qa/test/staging).'
+        );
+    }
+}
+
+function isDedicatedStagingGroup(group) {
+    const name = String(group && group.name || '').trim();
+    return /(^|[._\s-])(qa|test|staging)([._\s-]|$)/i.test(name);
+}
+
+function findDedicatedObserverGroup(observerGroups) {
+    const groups = observerGroups && observerGroups.groups;
+    if (!Array.isArray(groups) || groups.length !== 1) return null;
+
+    const group = groups[0];
+    if (!group || !group.id || observerGroups.activeGroupId !== group.id
+        || !group.isAdmin || !group.inviteCode || !isDedicatedStagingGroup(group)) {
+        return null;
+    }
+
+    return group;
+}
+
+async function runStagingAccountDeletionSmoke({
+    server,
+    qaEmail,
+    qaPassword,
+    observerEmail = '',
+    observerPassword = '',
+    smokeMemberEmail = '',
+    fetchImpl = fetch
+}) {
+    const baseUrl = validateStagingServer(server);
+    if (!String(qaEmail || '').trim() || !String(qaPassword || '')) {
+        throw new Error('Configura PB_STAGING_DELETE_QA_EMAIL y PB_STAGING_DELETE_QA_PASSWORD.');
+    }
+    const forbiddenEmails = [observerEmail, smokeMemberEmail];
+    validateQaAccountEmail(qaEmail, forbiddenEmails);
+
+    const checks = [];
+    const recordCheck = (name, ok, detail) => {
+        checks.push({ name, ok, detail });
+    };
+
+    const health = await request(fetchImpl, baseUrl, '/api/health');
+    if (!health.ok) throw new Error(`El health check de PocketBase devolvió HTTP ${health.status}.`);
+    recordCheck('health', true, `HTTP ${health.status}`);
+
+    const qa = await login(fetchImpl, baseUrl, qaEmail, qaPassword, 'desechable QA');
+    validateQaAccountIdentity(qaEmail, qa.record.nickname, forbiddenEmails);
+    recordCheck('qa_auth', true, `Cuenta QA autenticada (${qa.record.id})`);
+
+    let observer = null;
+    let observerGroup = null;
+    if (String(observerEmail || '').trim() && String(observerPassword || '')) {
+        observer = await login(fetchImpl, baseUrl, observerEmail, observerPassword, 'observadora de staging');
+        if (observer.record.id === qa.record.id) {
+            throw new Error('La cuenta observadora y la cuenta QA deben ser distintas.');
+        }
+        const observerGroups = await expectSuccess(
+            await api(fetchImpl, baseUrl, '/api/mtb/groups/my', { token: observer.token }),
+            'La consulta del grupo dedicado de staging'
+        );
+        observerGroup = findDedicatedObserverGroup(observerGroups);
+        recordCheck('observer_auth', true, `Cuenta observadora autenticada (${observer.record.id})`);
+    }
+
+    const runId = crypto.randomUUID().slice(0, 8);
+    const created = {};
+
+    // 1. Garaje
+    const existingGarage = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/mtb/garage', { token: qa.token }),
+        'La lectura inicial del garaje QA'
+    );
+    const garageSnapshot = JSON.stringify({
+        version: 1,
+        activeBikeId: `qa-bike-${runId}`,
+        bikes: [{ id: `qa-bike-${runId}`, bikeName: `QA Trail ${runId}`, intervalKm: 500, entries: [] }]
+    });
+    const garageSaved = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/mtb/garage', {
+            token: qa.token,
+            method: 'POST',
+            body: { revision: Number(existingGarage.revision) || 0, snapshot: garageSnapshot }
+        }),
+        'La creación del garaje QA'
+    );
+    created.garageRevision = garageSaved.revision;
+    recordCheck('prepare_garage', true, `mtb_garages revisado (rev ${garageSaved.revision})`);
+
+    // 2. Preferencias
+    const existingPrefs = await expectSuccess(
+        await api(
+            fetchImpl,
+            baseUrl,
+            recordListRoute('mtb_user_preferences', `owner = "${qa.record.id}"`),
+            { token: qa.token }
+        ),
+        'La lectura inicial de preferencias QA'
+    );
+    const prefPayload = {
+        owner: qa.record.id,
+        preferences: { safetyContacts: [{ name: `Contacto QA ${runId}`, phone: '+34600000000' }] }
+    };
+    const prefRecord = existingPrefs.items && existingPrefs.items.length
+        ? await expectSuccess(
+            await api(fetchImpl, baseUrl, `/api/collections/mtb_user_preferences/records/${existingPrefs.items[0].id}`, {
+                token: qa.token,
+                method: 'PATCH',
+                body: { preferences: prefPayload.preferences }
+            }),
+            'La actualización de preferencias QA'
+        )
+        : await expectSuccess(
+            await api(fetchImpl, baseUrl, '/api/collections/mtb_user_preferences/records', {
+                token: qa.token,
+                method: 'POST',
+                body: prefPayload
+            }),
+            'La creación de preferencias QA'
+        );
+    created.preferencesId = prefRecord.id;
+    recordCheck('prepare_preferences', true, `mtb_user_preferences (${prefRecord.id})`);
+
+    // 3. Ruta privada con archivo track
+    const routeClientId = Date.now();
+    const trackContents = JSON.stringify({
+        points: [[42.430, -8.640], [42.431, -8.640], [42.432, -8.640]]
+    });
+    const routeRecord = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/collections/routes/records', {
+            token: qa.token,
+            method: 'POST',
+            body: makeRouteForm(qa.record.id, routeClientId, `QA Ruta ${runId}`, trackContents, `qa-track-${runId}.json`)
+        }),
+        'La creación de la ruta privada QA'
+    );
+    created.routeId = routeRecord.id;
+    created.routeTrackFile = routeRecord.track;
+    const fileTokenPayload = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/files/token', { token: qa.token, method: 'POST' }),
+        'La obtención del token de archivo QA'
+    );
+    const fileDownload = await request(
+        fetchImpl,
+        baseUrl,
+        `/api/files/routes/${routeRecord.id}/${encodeURIComponent(routeRecord.track)}?token=${encodeURIComponent(fileTokenPayload.token)}`
+    );
+    if (!fileDownload.ok) {
+        throw new Error(`No se pudo descargar el archivo track QA antes del borrado (HTTP ${fileDownload.status}).`);
+    }
+    recordCheck('prepare_route_and_file', true, `routes (${routeRecord.id}) + archivo ${routeRecord.track}`);
+
+    // 4. POI personal
+    const poiRecord = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/collections/map_pois/records', {
+            token: qa.token,
+            method: 'POST',
+            body: {
+                owner: qa.record.id,
+                clientId: `qa-poi-${runId}`,
+                type: 'fountain',
+                name: `Fuente QA ${runId}`,
+                lat: 42.431,
+                lng: -8.641
+            }
+        }),
+        'La creación del POI QA'
+    );
+    created.poiId = poiRecord.id;
+    recordCheck('prepare_poi', true, `map_pois (${poiRecord.id})`);
+
+    // 5. Ruta comunitaria propia + comentario + valoración
+    const communityTrack = JSON.stringify([
+        [[42.430, -8.640], [42.432, -8.640], [42.434, -8.640], [42.436, -8.640]]
+    ]);
+    const communityRoute = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/collections/community_routes/records', {
+            token: qa.token,
+            method: 'POST',
+            body: {
+                owner: qa.record.id,
+                title: `QA Ruta Comunidad ${runId}`,
+                province: 'Galicia',
+                difficulty: 'easy',
+                trackJson: communityTrack,
+                poisJson: '[]',
+                published: true
+            }
+        }),
+        'La creación de la ruta comunitaria QA'
+    );
+    created.communityRouteId = communityRoute.id;
+
+    const commentRecord = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/collections/community_route_comments/records', {
+            token: qa.token,
+            method: 'POST',
+            body: {
+                owner: qa.record.id,
+                route: communityRoute.id,
+                alias: qa.record.nickname,
+                comment: `Comentario QA ${runId}`
+            }
+        }),
+        'La creación del comentario comunitario QA'
+    );
+    created.commentId = commentRecord.id;
+
+    const ratingRecord = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/collections/community_route_ratings/records', {
+            token: qa.token,
+            method: 'POST',
+            body: {
+                owner: qa.record.id,
+                route: communityRoute.id,
+                rating: 5
+            }
+        }),
+        'La creación de la valoración comunitaria QA'
+    );
+    created.ratingId = ratingRecord.id;
+    recordCheck(
+        'prepare_community',
+        true,
+        `community_routes (${communityRoute.id}), comment (${commentRecord.id}), rating (${ratingRecord.id})`
+    );
+
+    // 6. Membresía de grupo y live_location (solo si hay grupo dedicado de staging aislado)
+    let joinedStagingGroup = false;
+    if (observer && observerGroup) {
+        await expectSuccess(
+            await api(fetchImpl, baseUrl, '/api/mtb/groups/join', {
+                token: qa.token,
+                method: 'POST',
+                body: { code: observerGroup.inviteCode }
+            }),
+            'La unión de la cuenta QA al grupo dedicado de staging'
+        );
+        joinedStagingGroup = true;
+        const locationRecord = await expectSuccess(
+            await api(fetchImpl, baseUrl, '/api/collections/live_locations/records', {
+                token: qa.token,
+                method: 'POST',
+                body: {
+                    owner: qa.record.id,
+                    groupCode: observerGroup.id,
+                    name: qa.record.nickname,
+                    lat: 42.431,
+                    lon: -8.641,
+                    accuracy: 8
+                }
+            }),
+            'La creación de ubicación en vivo QA'
+        );
+        created.liveLocationId = locationRecord.id;
+        recordCheck('prepare_group_and_live', true, `mtb_group_members + live_locations (${locationRecord.id})`);
+    } else {
+        recordCheck('prepare_group_and_live', true, 'Omitido (sin grupo dedicado de staging configurado)');
+    }
+
+    // 7. Ejecutar eliminación de cuenta
+    const deleteResult = await expectSuccess(
+        await api(fetchImpl, baseUrl, '/api/mtb/account/delete', {
+            token: qa.token,
+            method: 'POST',
+            body: { password: qaPassword }
+        }),
+        'La eliminación de la cuenta QA'
+    );
+    if (!deleteResult || deleteResult.ok !== true) {
+        throw new Error('POST /api/mtb/account/delete no devolvió { ok: true }.');
+    }
+    recordCheck('account_delete', true, 'POST /api/mtb/account/delete -> 200 { ok: true }');
+
+    // 8. Comprobar que la cuenta ya no existe y la sesión/token quedan invalidados
+    const reloginResponse = await request(fetchImpl, baseUrl, '/api/collections/users/auth-with-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identity: qaEmail, password: qaPassword })
+    });
+    expectDenied(reloginResponse, 'El reintento de login de la cuenta QA eliminada');
+    recordCheck('verify_user_deleted', true, `Re-login denegado (HTTP ${reloginResponse.status})`);
+
+    const refreshResponse = await api(fetchImpl, baseUrl, '/api/collections/users/auth-refresh', {
+        token: qa.token,
+        method: 'POST'
+    });
+    expectDenied(refreshResponse, 'La renovación de sesión con token de cuenta eliminada');
+    recordCheck('verify_token_invalidated', true, `auth-refresh denegado (HTTP ${refreshResponse.status})`);
+
+    const garageAfter = await api(fetchImpl, baseUrl, '/api/mtb/garage', { token: qa.token });
+    expectDenied(garageAfter, 'El acceso al garaje con token de cuenta eliminada');
+    recordCheck('verify_garage_inaccessible', true, `GET /api/mtb/garage denegado (HTTP ${garageAfter.status})`);
+
+    const fileAfter = await request(
+        fetchImpl,
+        baseUrl,
+        `/api/files/routes/${routeRecord.id}/${encodeURIComponent(routeRecord.track)}?token=${encodeURIComponent(fileTokenPayload.token)}`
+    );
+    expectDenied(fileAfter, 'La descarga del archivo track tras eliminar la cuenta');
+    recordCheck('verify_track_file_deleted', true, `Archivo track inaccesible (HTTP ${fileAfter.status})`);
+
+    // 9. Segundo intento de eliminación con el mismo token
+    const secondDelete = await api(fetchImpl, baseUrl, '/api/mtb/account/delete', {
+        token: qa.token,
+        method: 'POST',
+        body: { password: qaPassword }
+    });
+    expectDenied(secondDelete, 'El segundo intento de eliminación de la cuenta QA');
+    recordCheck('verify_second_delete_idempotent', true, `Segundo DELETE rechazado limpiamente (HTTP ${secondDelete.status})`);
+
+    // 10. Verificaciones cruzadas con cuenta observadora
+    if (observer) {
+        const communityCheck = await expectSuccess(
+            await api(
+                fetchImpl,
+                baseUrl,
+                recordListRoute('community_routes', `id = "${communityRoute.id}"`),
+                { token: observer.token }
+            ),
+            'La verificación de cascada en community_routes'
+        );
+        if (communityCheck.items && communityCheck.items.length) {
+            throw new Error(`La ruta comunitaria QA (${communityRoute.id}) sigue existiendo tras borrar la cuenta.`);
+        }
+        const commentsCheck = await expectSuccess(
+            await api(
+                fetchImpl,
+                baseUrl,
+                recordListRoute('community_route_comments', `route = "${communityRoute.id}"`),
+                { token: observer.token }
+            ),
+            'La verificación de cascada en community_route_comments'
+        );
+        if (commentsCheck.items && commentsCheck.items.length) {
+            throw new Error('Quedaron comentarios comunitarios huérfanos de la cuenta QA.');
+        }
+        const ratingsCheck = await expectSuccess(
+            await api(
+                fetchImpl,
+                baseUrl,
+                recordListRoute('community_route_ratings', `route = "${communityRoute.id}"`),
+                { token: observer.token }
+            ),
+            'La verificación de cascada en community_route_ratings'
+        );
+        if (ratingsCheck.items && ratingsCheck.items.length) {
+            throw new Error('Quedaron valoraciones comunitarias huérfanas de la cuenta QA.');
+        }
+        recordCheck('verify_community_cascade', true, 'community_routes, comments y ratings eliminados (0 registros)');
+
+        if (joinedStagingGroup) {
+            const rosterAfter = await expectSuccess(
+                await api(fetchImpl, baseUrl, '/api/mtb/groups/members', { token: observer.token }),
+                'La verificación de membresías del grupo tras borrar la cuenta QA'
+            );
+            if ((rosterAfter.members || []).some(member => member.userId === qa.record.id)) {
+                throw new Error('La cuenta QA sigue figurando en mtb_group_members tras ser eliminada.');
+            }
+            const liveAfter = await expectSuccess(
+                await api(fetchImpl, baseUrl, '/api/mtb/groups/live', { token: observer.token }),
+                'La verificación de live_locations tras borrar la cuenta QA'
+            );
+            if ((liveAfter.items || []).some(item => item.owner === qa.record.id)) {
+                throw new Error('La ubicación en vivo de la cuenta QA sigue activa tras ser eliminada.');
+            }
+            recordCheck('verify_group_and_live_deleted', true, 'Membresía y live_location eliminados del grupo');
+        }
+    }
+
+    return {
+        ok: true,
+        qaUserId: qa.record.id,
+        created,
+        checks,
+        manualNasChecks: [
+            'mtb_garages, mtb_user_preferences, routes, map_pois: confirmar 0 filas para owner = qaUserId en data.db',
+            'mtb_community_write_quota_events: confirmar 0 filas para owner = qaUserId en data.db',
+            'pb_data/storage: confirmar eliminación física de directorios de archivos de users y routes'
+        ]
+    };
+}
+
 async function main() {
     try {
+        const runAccountDeletion = process.env.PB_STAGING_RUN_ACCOUNT_DELETION === '1'
+            || process.argv.includes('--account-deletion');
+        if (runAccountDeletion) {
+            const result = await runStagingAccountDeletionSmoke({
+                server: process.env.MTB_STAGING_SERVER,
+                qaEmail: process.env.PB_STAGING_DELETE_QA_EMAIL,
+                qaPassword: process.env.PB_STAGING_DELETE_QA_PASSWORD,
+                observerEmail: process.env.PB_STAGING_SMOKE_EMAIL,
+                observerPassword: process.env.PB_STAGING_SMOKE_PASSWORD,
+                smokeMemberEmail: process.env.PB_STAGING_SMOKE_MEMBER_EMAIL
+            });
+            for (const check of result.checks) {
+                console.log(`[PASS] ${check.name}: ${check.detail}`);
+            }
+            for (const check of result.manualNasChecks) {
+                console.log(`[MANUAL] ${check}`);
+            }
+            console.log(`PocketBase staging account deletion smoke OK (qaUserId=${result.qaUserId}).`);
+            return;
+        }
         const result = await runStagingSmoke({
             server: process.env.MTB_STAGING_SERVER,
             email: process.env.PB_STAGING_SMOKE_EMAIL,
@@ -772,4 +1202,13 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { COMMUNITY_COLLECTIONS, runStagingSmoke, validateStagingServer };
+module.exports = {
+    COMMUNITY_COLLECTIONS,
+    findDedicatedObserverGroup,
+    isDedicatedStagingGroup,
+    runStagingAccountDeletionSmoke,
+    runStagingSmoke,
+    validateQaAccountEmail,
+    validateQaAccountIdentity,
+    validateStagingServer
+};

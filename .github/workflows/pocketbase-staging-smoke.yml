@@ -2,6 +2,12 @@ name: PocketBase staging smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      run_account_deletion:
+        description: Ejecutar borrado real de una cuenta QA desechable en staging
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,4 +31,12 @@ jobs:
           PB_STAGING_SMOKE_PASSWORD: ${{ secrets.PB_STAGING_SMOKE_PASSWORD }}
           PB_STAGING_SMOKE_MEMBER_EMAIL: ${{ secrets.PB_STAGING_SMOKE_MEMBER_EMAIL }}
           PB_STAGING_SMOKE_MEMBER_PASSWORD: ${{ secrets.PB_STAGING_SMOKE_MEMBER_PASSWORD }}
-        run: npm run test:pocketbase:staging
+          PB_STAGING_DELETE_QA_EMAIL: ${{ secrets.PB_STAGING_DELETE_QA_EMAIL }}
+          PB_STAGING_DELETE_QA_PASSWORD: ${{ secrets.PB_STAGING_DELETE_QA_PASSWORD }}
+          RUN_ACCOUNT_DELETION: ${{ inputs.run_account_deletion }}
+        run: |
+          if [ "$RUN_ACCOUNT_DELETION" = "true" ]; then
+            npm run test:pocketbase:staging -- --account-deletion
+          else
+            npm run test:pocketbase:staging
+          fi

@@ -7,6 +7,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.147] - 2026-12-18
+
+### Añadido
+- El workflow manual de PocketBase staging puede ejecutar, bajo una opción explícita, un smoke de borrado de cuenta QA desechable y mostrar las verificaciones manuales pendientes.
+- El smoke de borrado excluye las dos cuentas permanentes de staging, permite identificar la cuenta desechable mediante su apodo QA y solo usa grupos de observación activos marcados QA/test/staging.
+
 ### Corregido
 - El respaldo IGN de un estilo online carga la tesela como imagen directa cuando falla el proveedor, evitando el `fetch` CORS que el navegador bloquea; esta ruta directa no guarda la tesela en caché offline.
 

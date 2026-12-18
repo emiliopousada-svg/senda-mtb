@@ -4,7 +4,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
     COMMUNITY_COLLECTIONS,
+    findDedicatedObserverGroup,
+    isDedicatedStagingGroup,
+    runStagingAccountDeletionSmoke,
     runStagingSmoke,
+    validateQaAccountEmail,
+    validateQaAccountIdentity,
     validateStagingServer
 } = require('../scripts/pocketbase-staging-smoke.js');
 
@@ -324,4 +329,243 @@ test('staging smoke recovers an interrupted run with the member still in its ded
     assert.ok(revokeIndex >= 0 && revokeIndex < joinIndex);
     assert.equal(JSON.parse(joinCall.body).code, 'ROTATEDCODE12');
     assert.equal(mock.locations.size, 0);
+});
+
+test('staging account deletion smoke rejects production or non-QA accounts before making mutations', async () => {
+    const calls = [];
+    const fetchImpl = async url => {
+        calls.push(url.pathname);
+        if (url.pathname === '/api/health') return response({});
+        if (url.pathname === '/api/collections/users/auth-with-password') {
+            return response({ token: 'rider-token', record: { id: 'rider-id', verified: true, nickname: 'Rider' } });
+        }
+        throw new Error(`Unexpected request ${url.pathname}`);
+    };
+
+    assert.throws(() => validateQaAccountIdentity('rider@example.test', 'Rider'), /QA/);
+    assert.throws(() => validateQaAccountIdentity('qa-user@example.test', 'QA', ['qa-user@example.test']), /distinta/);
+    assert.doesNotThrow(() => validateQaAccountIdentity('rider@example.test', 'QA Rider'));
+    assert.equal(isDedicatedStagingGroup({ name: 'Senda QA group' }), true);
+    assert.equal(isDedicatedStagingGroup({ name: 'Weekend Riders' }), false);
+    const group = { id: 'group-id', name: 'Senda QA group', isAdmin: true, inviteCode: 'INVITECODE12' };
+    assert.equal(findDedicatedObserverGroup({ groups: [group], activeGroupId: 'group-id' }), group);
+    assert.equal(findDedicatedObserverGroup({ groups: [group], activeGroupId: '' }), null);
+
+    await assert.rejects(runStagingAccountDeletionSmoke({
+        server: 'https://mtbpro.ddns.net',
+        qaEmail: 'qa-delete@example.test',
+        qaPassword: 'qa-password',
+        fetchImpl
+    }), /no a producción/);
+
+    await assert.rejects(runStagingAccountDeletionSmoke({
+        server: 'https://pb-staging.example.test',
+        qaEmail: 'real-rider@example.test',
+        qaPassword: 'qa-password',
+        fetchImpl
+    }), /QA/);
+    assert.deepEqual(calls, ['/api/health', '/api/collections/users/auth-with-password']);
+
+    assert.throws(
+        () => validateQaAccountEmail('qa-member@example.test', ['owner@example.test', 'qa-member@example.test']),
+        /distinta/
+    );
+    await assert.rejects(runStagingAccountDeletionSmoke({
+        server: 'https://pb-staging.example.test',
+        qaEmail: 'qa-member@example.test',
+        qaPassword: 'qa-password',
+        smokeMemberEmail: 'qa-member@example.test',
+        fetchImpl
+    }), /distinta/);
+
+    assert.equal(calls.length, 2);
+});
+
+test('staging account deletion smoke aborts without calling delete if preparation fails', async () => {
+    const calls = [];
+    const fetchImpl = async (url, options = {}) => {
+        calls.push(url.pathname);
+        if (url.pathname === '/api/health') return response({});
+        if (url.pathname === '/api/collections/users/auth-with-password') {
+            return response({ token: 'qa-token', record: { id: 'qa-id', verified: true, nickname: 'QA Rider' } });
+        }
+        if (url.pathname === '/api/mtb/garage' && (options.method || 'GET') === 'GET') {
+            return response({ revision: 0, snapshot: null });
+        }
+        if (url.pathname === '/api/mtb/garage' && options.method === 'POST') {
+            return response({ message: 'Simulated garage failure' }, 500);
+        }
+        return response({ message: `Unexpected ${url.pathname}` }, 500);
+    };
+
+    await assert.rejects(runStagingAccountDeletionSmoke({
+        server: 'https://pb-staging.example.test',
+        qaEmail: 'qa-delete@example.test',
+        qaPassword: 'qa-password',
+        fetchImpl
+    }), /garaje QA/);
+
+    assert.equal(calls.includes('/api/mtb/account/delete'), false);
+});
+
+test('staging account deletion smoke exercises full QA data setup, deletion, and post-delete verification', async () => {
+    const calls = [];
+    let qaExists = true;
+    let qaJoinedGroup = false;
+    const garages = new Map();
+    const preferences = new Map();
+    const routes = new Map();
+    const pois = new Map();
+    const communityRoutes = new Map();
+    const comments = new Map();
+    const ratings = new Map();
+    const locations = new Map();
+
+    const fetchImpl = async (url, options = {}) => {
+        const path = url.pathname;
+        const method = options.method || 'GET';
+        const token = options.headers && options.headers.Authorization;
+        calls.push({ path, method, token });
+
+        if (path === '/api/health') return response({});
+        if (path === '/api/collections/users/auth-with-password') {
+            const creds = JSON.parse(options.body);
+            if (creds.identity === 'rider@example.test') {
+                if (!qaExists) return response({ message: 'Failed to authenticate.' }, 400);
+                return response({ token: 'qa-secret-token', record: { id: 'qa-id', verified: true, nickname: 'QA Rider' } });
+            }
+            if (creds.identity === 'owner@example.test') {
+                return response({ token: 'owner-secret-token', record: { id: 'owner-id', verified: true, nickname: 'Owner' } });
+            }
+            return response({ message: 'Failed to authenticate.' }, 400);
+        }
+
+        const isQa = qaExists && token === 'qa-secret-token';
+        const isObserver = token === 'owner-secret-token';
+        if (!isQa && !isObserver) {
+            if (path.startsWith('/api/files/routes/')) {
+                const fileToken = new URLSearchParams(url.search).get('token');
+                if (fileToken !== 'qa-file-token' || !routes.size) return response({ message: 'Not found' }, 404);
+                return response('{"points":[]}', 200, { 'Content-Type': 'application/json' });
+            }
+            return response({ message: 'Unauthorized' }, 401);
+        }
+
+        if (path === '/api/mtb/groups/my') {
+            if (isObserver) {
+                return response({
+                    groups: [{ id: 'group-id', name: 'Staging QA Group', isAdmin: true, inviteCode: 'INVITECODE12' }],
+                    activeGroupId: 'group-id'
+                });
+            }
+            return response({ groups: qaJoinedGroup ? [{ id: 'group-id', isAdmin: false }] : [] });
+        }
+        if (path === '/api/mtb/garage' && method === 'GET') {
+            const rec = garages.get('qa-id');
+            return response(rec || { revision: 0, snapshot: null });
+        }
+        if (path === '/api/mtb/garage' && method === 'POST') {
+            const body = JSON.parse(options.body);
+            garages.set('qa-id', { revision: body.revision + 1, snapshot: body.snapshot });
+            return response({ revision: body.revision + 1 });
+        }
+        if (path === '/api/collections/mtb_user_preferences/records' && method === 'GET') {
+            return response({ items: Array.from(preferences.values()) });
+        }
+        if (path === '/api/collections/mtb_user_preferences/records' && method === 'POST') {
+            const rec = { id: 'pref-1', ...JSON.parse(options.body) };
+            preferences.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/collections/routes/records' && method === 'POST') {
+            const form = options.body;
+            const rec = { id: 'route-1', owner: form.get('owner'), track: form.get('track').name };
+            routes.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/files/token' && method === 'POST') {
+            return response({ token: 'qa-file-token' });
+        }
+        if (path.startsWith('/api/files/routes/')) {
+            if (!routes.size) return response({ message: 'Not found' }, 404);
+            return response('{"points":[]}', 200, { 'Content-Type': 'application/json' });
+        }
+        if (path === '/api/collections/map_pois/records' && method === 'POST') {
+            const rec = { id: 'poi-1', ...JSON.parse(options.body) };
+            pois.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/collections/community_routes/records' && method === 'POST') {
+            const rec = { id: 'croute-1', ...JSON.parse(options.body) };
+            communityRoutes.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/collections/community_routes/records' && method === 'GET') {
+            return response({ items: Array.from(communityRoutes.values()) });
+        }
+        if (path === '/api/collections/community_route_comments/records' && method === 'POST') {
+            const rec = { id: 'comment-1', ...JSON.parse(options.body) };
+            comments.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/collections/community_route_comments/records' && method === 'GET') {
+            return response({ items: Array.from(comments.values()) });
+        }
+        if (path === '/api/collections/community_route_ratings/records' && method === 'POST') {
+            const rec = { id: 'rating-1', ...JSON.parse(options.body) };
+            ratings.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/collections/community_route_ratings/records' && method === 'GET') {
+            return response({ items: Array.from(ratings.values()) });
+        }
+        if (path === '/api/mtb/groups/join' && method === 'POST') {
+            qaJoinedGroup = true;
+            return response({ group: { id: 'group-id' } });
+        }
+        if (path === '/api/collections/live_locations/records' && method === 'POST') {
+            const rec = { id: 'live-1', ...JSON.parse(options.body) };
+            locations.set(rec.id, rec);
+            return response(rec);
+        }
+        if (path === '/api/mtb/account/delete' && method === 'POST') {
+            assert.equal(JSON.parse(options.body).password, 'qa-super-secret-password');
+            qaExists = false;
+            qaJoinedGroup = false;
+            garages.clear();
+            preferences.clear();
+            routes.clear();
+            pois.clear();
+            communityRoutes.clear();
+            comments.clear();
+            ratings.clear();
+            locations.clear();
+            return response({ ok: true });
+        }
+        if (path === '/api/mtb/groups/members') {
+            const members = [{ userId: 'owner-id', isAdmin: true }];
+            if (qaJoinedGroup) members.push({ userId: 'qa-id', isAdmin: false });
+            return response({ members });
+        }
+        if (path === '/api/mtb/groups/live') {
+            return response({ items: Array.from(locations.values()) });
+        }
+        return response({ message: `Unexpected ${method} ${path}` }, 500);
+    };
+
+    const result = await runStagingAccountDeletionSmoke({
+        server: 'https://pb-staging.example.test',
+        qaEmail: 'rider@example.test',
+        qaPassword: 'qa-super-secret-password',
+        observerEmail: 'owner@example.test',
+        observerPassword: 'owner-super-secret-password',
+        fetchImpl
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.qaUserId, 'qa-id');
+    assert.equal(qaExists, false);
+    const serialized = JSON.stringify(result);
+    assert.doesNotMatch(serialized, /qa-super-secret-password|owner-super-secret-password|qa-secret-token|owner-secret-token/);
+    assert.equal(calls.filter(call => call.path === '/api/mtb/account/delete').length, 2);
 });
