@@ -1247,7 +1247,7 @@ test('orphaned native recording positions are recovered into a paused draft with
     assert.equal(context.recordingNativeGpsSessionId, 'orphan-recording');
     assert.equal(context.startedAt, new Date(1700000000000).toISOString());
     assert.deepEqual(saved.map(item => item.stateVersion), [0, 1]);
-    assert.deepEqual(calls.find(call => call[0] === 'flush'), [
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.find(call => call[0] === 'flush'))), [
         'flush', { sessionId: 'orphan-recording', recordWhilePaused: true }
     ]);
     assert.ok(calls.some(call => call[0] === 'toast' && /recuperadas/.test(call[1])));
