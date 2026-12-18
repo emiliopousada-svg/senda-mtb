@@ -165,6 +165,45 @@ class SendaLocationStoreTest {
     }
 
     @Test
+    fun thirtyMinuteQueueSurvivesStoreRecreationWithoutAcknowledgement() {
+        val firstStore = requireNotNull(store)
+        firstStore.activateSession("long-offline-session", "recording")
+        val startAt = 1_765_000_000_000L
+
+        for (index in 0 until 1_800) {
+            val location = Location("test-provider").apply {
+                latitude = 42.0 + index / 1_000_000.0
+                longitude = -8.0
+                time = startAt + index * 1_000L
+                accuracy = 5f
+            }
+            assertTrue(firstStore.insertLocation("long-offline-session", location))
+        }
+
+        val lastSequence = firstStore.lastSequence("long-offline-session")
+        firstStore.close()
+        store = null
+
+        val reopened = SendaLocationStore(context)
+        store = reopened
+        val firstPage = reopened.pendingEventsPage("long-offline-session", 0L, 1_000)
+        val secondPage = reopened.pendingEventsPage(
+            "long-offline-session",
+            firstPage.events.last().sequence,
+            1_000
+        )
+
+        assertEquals(1_000, firstPage.events.size)
+        assertTrue(firstPage.hasMore)
+        assertEquals(800, secondPage.events.size)
+        assertFalse(secondPage.hasMore)
+        assertEquals(startAt, firstPage.events.first().timestamp)
+        assertEquals(startAt + 1_799_000L, secondPage.events.last().timestamp)
+        assertEquals(lastSequence, reopened.lastSequence("long-offline-session"))
+        assertEquals(1_800, reopened.pendingCount("long-offline-session"))
+    }
+
+    @Test
     fun databaseRejectsTwoActiveSessions() {
         val current = requireNotNull(store)
         current.activateSession("session-one", "recording")

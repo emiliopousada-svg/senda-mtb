@@ -7,6 +7,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.145] - 2026-12-18
+
+### Mejorado
+- **GPS nativo:** las grabaciones continúan capturando y guardando posiciones en SQLite aunque el WebView deje de enviar heartbeats; se conserva el timeout para seguimiento sin grabación.
+- **Diagnóstico GPS:** se registran resúmenes sin coordenadas de fixes recibidos/guardados, intervalos y errores de persistencia.
+
+### Validación
+- Suite JavaScript: 1.315 pruebas aprobadas; pruebas Android unitarias e instrumentadas y compilación debug aprobadas.
+- La continuidad con modo avión y pantalla bloqueada sigue pendiente de prueba física en Xiaomi Redmi Note 14 Pro.
+
 ## [0.2.144] - 2026-12-18
 
 ### Mejorado

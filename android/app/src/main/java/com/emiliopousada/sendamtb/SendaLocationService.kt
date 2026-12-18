@@ -97,6 +97,7 @@ class SendaLocationService : Service() {
     private lateinit var locationThread: HandlerThread
     private lateinit var locationHandler: Handler
     private lateinit var cpuWakeLock: SendaCpuWakeLock
+    private val gpsDiagnostics = SendaGpsDiagnostics()
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var locationWatchdog: Runnable? = null
@@ -128,6 +129,7 @@ class SendaLocationService : Service() {
         locationHandler = Handler(locationThread.looper)
         lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
         createNotificationChannel()
+        Log.i(TAG, "Location service created")
     }
 
     private fun noteJavascriptHeartbeat() {
@@ -206,6 +208,7 @@ class SendaLocationService : Service() {
         mainHandler.post {
             if (generation != commandGeneration) return@post
             stopping = false
+            if (activeSessionId != session.sessionId) gpsDiagnostics.reset()
             activeSessionId = session.sessionId
             activeSessionSnapshot = session
             lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
@@ -253,6 +256,7 @@ class SendaLocationService : Service() {
     }
 
     private fun stopWithoutActiveSession(startId: Int) {
+        Log.i(TAG, "Stopping location service without an active session")
         activeSessionId = null
         activeSessionSnapshot = null
         cancelLocationWatchdog()
@@ -286,6 +290,7 @@ class SendaLocationService : Service() {
                 }
                 if (active.sessionId != sessionId) return@worker
                 store.markInactive(sessionId, stoppedByUser = true)
+                Log.i(TAG, "Location service stopped from its notification")
                 val session = store.getSession(sessionId)
                 mainHandler.post finish@{
                     if (generation != commandGeneration) return@finish
@@ -463,11 +468,13 @@ class SendaLocationService : Service() {
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
         if (!fine) {
+            Log.e(TAG, "Precise location permission is missing while the GPS session is active")
             failSession(session.sessionId, "Falta el permiso de ubicación.")
             return
         }
 
         val request = buildSendaLocationRequest()
+        Log.i(TAG, "Requesting GPS updates; priority=high, intervalMs=1000, minDistanceM=0")
 
         val callback = object : LocationCallback() {
             private var lastAvailability: Boolean? = null
@@ -491,6 +498,7 @@ class SendaLocationService : Service() {
                     } catch (error: Exception) {
                         val message = error.message ?: "Error guardando una posición GPS."
                         insertionError = message
+                        Log.e(TAG, "SQLite write failed for a received GPS fix", error)
                         try {
                             store.setError(id, message)
                         } catch (persistError: Exception) {
@@ -498,12 +506,16 @@ class SendaLocationService : Service() {
                         }
                         false
                     }
+                    logGpsFixDiagnostic(location, saved)
                     if (!saved) {
                         val errorMessage = insertionError ?: try {
                             store.getSession(id)?.lastError
                         } catch (error: Exception) {
                             Log.e(TAG, "Could not read GPS session after a failed insert", error)
                             error.message ?: "No se pudo comprobar el estado de almacenamiento GPS."
+                        }
+                        if (insertionError == null) {
+                            Log.w(TAG, "A received GPS fix was not stored; the session is inactive, paused, or its queue is full")
                         }
                         if (!errorMessage.isNullOrBlank()) {
                             mainHandler.post {
@@ -539,11 +551,32 @@ class SendaLocationService : Service() {
             fused.requestLocationUpdates(request, callback, locationThread.looper)
                 .addOnFailureListener { error ->
                     val id = activeSessionId ?: return@addOnFailureListener
-                    if (!stopping) failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
+                    if (!stopping) {
+                        Log.e(TAG, "Android rejected the GPS location request", error)
+                        failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
+                    }
                 }
         } catch (error: SecurityException) {
+            Log.e(TAG, "Location permission was revoked while requesting GPS updates", error)
             failSession(session.sessionId, "Android ha revocado el permiso de ubicación.")
         }
+    }
+
+    private fun logGpsFixDiagnostic(location: Location, stored: Boolean) {
+        val elapsedRealtimeMs = if (location.elapsedRealtimeNanos > 0L) {
+            location.elapsedRealtimeNanos / 1_000_000L
+        } else {
+            SystemClock.elapsedRealtime()
+        }
+        val snapshot = gpsDiagnostics.recordFix(elapsedRealtimeMs, stored) ?: return
+        val lastInterval = snapshot.lastIntervalMs?.toString() ?: "n/a"
+        val maxInterval = snapshot.maxIntervalMs?.toString() ?: "n/a"
+        Log.i(
+            TAG,
+            "GPS diagnostic: received=${snapshot.receivedFixes}, stored=${snapshot.storedFixes}, " +
+                "notStored=${snapshot.notStoredFixes}, lastIntervalMs=$lastInterval, " +
+                "maxIntervalMs=$maxInterval, elapsedMs=${snapshot.elapsedMs}"
+        )
     }
 
     private fun notificationText(session: SendaLocationSession): String =
@@ -623,6 +656,10 @@ class SendaLocationService : Service() {
         cancelJavascriptHeartbeatWatchdog()
         val session = activeSessionSnapshot ?: return
         if (stopping || !session.active || session.paused) return
+        if (!shouldPauseForMissingJavascriptHeartbeat(session.mode)) {
+            Log.i(TAG, "JavaScript heartbeat watchdog not armed while recording; SQLite capture remains active")
+            return
+        }
 
         val watchdog = object : Runnable {
             override fun run() {
@@ -768,7 +805,12 @@ class SendaLocationService : Service() {
     }
 
     override fun onDestroy() {
-        Log.i(TAG, "Location service destroyed")
+        val session = activeSessionSnapshot
+        Log.i(
+            TAG,
+            "Location service destroyed; sessionActive=${session?.active == true}, " +
+                "paused=${session?.paused ?: true}, mode=${session?.mode ?: "none"}"
+        )
         stopping = true
         stopLocationUpdates()
         cancelJavascriptHeartbeatWatchdog()
