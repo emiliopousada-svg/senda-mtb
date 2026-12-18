@@ -45,6 +45,17 @@ Las pruebas automatizadas indicadas abajo prueban lógica con su alcance especí
 | Eventos y quedadas con inscripción | PENDIENTE | No se localizó un flujo completo de eventos/quedadas con backend y UI en el inventario del código revisado. | `TEST_PLAN.md` lo incluye como fase futura, no como prueba superada. | No anunciar esta función como disponible hasta implementar y verificar el flujo. |
 | Política de privacidad pública y declaraciones Play | EXTERNO, requiere actuación fuera del código | Requisitos detallados en [CHECKLIST_PLAY_STORE.md](CHECKLIST_PLAY_STORE.md) y datos pendientes en [SEGURIDAD_Y_PRIVACIDAD.md](SEGURIDAD_Y_PRIVACIDAD.md). | No se consultó Play Console ni existe evidencia de política pública. | Confirmar titular, contacto, proveedores, retención y datos reales; publicar política y completar Play Console. |
 
+## Actualización incremental — 2026-12-18 · 0.2.146
+
+Esta nota amplía el inventario del 2026-12-17; no sustituye su auditoría ni convierte pruebas automatizadas en evidencia de uso físico.
+
+- **Mapa:** «Centrar y seguir mi posición» refleja el estado de seguimiento en estilo y `aria-pressed`. El control «Norte arriba / dirección de la ruta» marca de igual forma el modo de orientación seleccionado. El cian indica estado activo; el estado inactivo queda oscuro.
+- **Acciones de actividad:** los controles conservan su jerarquía por función. «Finalizar» permanece visible y deshabilitado cuando no hay grabación; SOS mantiene su énfasis visual.
+- **Batería Android:** el primer inicio ofrece una indicación opcional y acceso a los ajustes de la aplicación. La app no cambia la preferencia del sistema; si el diálogo no puede mostrarse, se permite reintentar. Los nombres de las opciones dependen del fabricante y no se garantiza continuidad de GPS.
+- **Perfil:** el enlace a la solicitud web de eliminación ocupa su propio bloque adaptable. No se modificó el servicio ni el proceso de borrado.
+- **SOS:** sin una ubicación GPS válida, el mensaje indica que la ubicación no está disponible y no incluye un enlace de mapa inválido.
+- **Evidencia automatizada:** `npm test` (1.323 pruebas), `npm run test:browser` y `npm audit --audit-level=high` (0 vulnerabilidades) pasaron; build web y Android debug correctos. GPS físico, Doze y pantalla apagada siguen pendientes.
+
 ## Pruebas manuales registradas y pendientes
 
 **Realizadas:** arranque de la app debug en AVD API 36 x86_64 y captura temporal de Inicio, eliminada después; comprobaciones HTTP de solo lectura del catálogo/manifiesto y HEAD de tres recursos del grafo. Estas acciones no prueban GPS, instalación completa del grafo, uso offline o experiencia física.

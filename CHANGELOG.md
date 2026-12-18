@@ -7,6 +7,26 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.146] - 2026-12-18
+
+### Añadido
+- En el primer inicio de Android se informa sobre los ajustes opcionales de batería para reducir el riesgo de interrupciones en segundo plano y se ofrece abrir los ajustes de SENDA MTB. La app no modifica esa opción automáticamente y no se garantiza continuidad.
+
+### Mejorado
+- Los controles del mapa distinguen visualmente el seguimiento GPS activo y la orientación según la ruta; ambos usan un estado cian accesible y un estado inactivo oscuro.
+- Las acciones de grabación y seguimiento mantienen una jerarquía visual por función; «Finalizar» permanece visible pero deshabilitado sin actividad, y el acceso SOS conserva su énfasis.
+- El enlace web para solicitar la eliminación de cuenta en Perfil se organiza en un bloque adaptable para evitar solapamientos en pantallas estrechas.
+
+### Corregido
+- Si Android no puede presentar el aviso de batería, no se marca como mostrado y puede volver a intentarse en el siguiente inicio.
+
+### Validación
+- `npm test`: 1.323 pruebas aprobadas.
+- `npm run test:browser`: smoke offline aprobado.
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+- Build web de producción, sincronización Capacitor y `assembleDebug`: correctos.
+- Android físico y continuidad con pantalla apagada/Doze siguen pendientes de validación.
+
 ## [0.2.145] - 2026-12-18
 
 ### Mejorado

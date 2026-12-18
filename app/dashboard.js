@@ -9,20 +9,31 @@ async function dashboardMaybeShowBatteryGuidance() {
 
     try {
         if (localStorage.getItem(BATTERY_GUIDANCE_KEY) === 'shown') return false;
-        localStorage.setItem(BATTERY_GUIDANCE_KEY, 'shown');
     } catch (error) {
-        console.error('No se pudo recordar el aviso de batería:', error);
+        console.error('No se pudo comprobar si ya se mostró el aviso de batería:', error);
     }
 
+    let openSettings;
     try {
-        const openSettings = await modal({
+        openSettings = await modal({
             title: 'Grabación con pantalla apagada',
             message: 'Android puede limitar SENDA MTB en segundo plano. Para reducir el riesgo de interrupciones, abre los ajustes de la aplicación y busca Batería. Activa «Permitir actividad en segundo plano» o elige «Sin restricciones» si aparece. El nombre varía según el dispositivo; esta opción puede aumentar el consumo y no garantiza que Android mantenga la grabación.',
             ok: 'Abrir ajustes de SENDA MTB',
             cancel: 'Ahora no'
         });
-        if (openSettings !== true) return false;
+    } catch (error) {
+        console.error('No se pudo mostrar el aviso de batería:', error);
+        return false;
+    }
 
+    try {
+        localStorage.setItem(BATTERY_GUIDANCE_KEY, 'shown');
+    } catch (error) {
+        console.error('No se pudo recordar el aviso de batería:', error);
+    }
+    if (openSettings !== true) return false;
+
+    try {
         const plugin = capacitor.Plugins && capacitor.Plugins.LocationSettings;
         if (!plugin || typeof plugin.openAppSettings !== 'function') {
             throw new Error('El plugin de ajustes de Android no está disponible.');

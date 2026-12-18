@@ -9,6 +9,14 @@
 - Pruebas: `gps-location-settings.test.js` y `safety.test.js`; junto a pruebas de borrado: 48/48 aprobadas. Suite completa: 1.246/1.246; build Android debug correcto.
 - **Pendiente físico:** primera instalación, lectura/aceptación y declinación, solicitud precisa Android, GPS real, servicio foreground, segundo plano y pantalla apagada. No se ha conectado un teléfono ni se afirma continuidad de GPS.
 
+## Actualización incremental — 2026-12-18 · 0.2.146
+
+- En el primer inicio de Android, un aviso opcional explica cómo encontrar el ajuste de batería de SENDA MTB y permite abrir los ajustes de la aplicación. El usuario debe elegir manualmente «Permitir actividad en segundo plano» o «Sin restricciones» si el dispositivo ofrece esas opciones. La app no cambia el ajuste; las etiquetas varían por fabricante, puede aumentar el consumo y no garantiza que Android mantenga la grabación. Si el diálogo no puede mostrarse, el aviso puede reintentarse. La explicación de implementación también figura en [app/README.md](../../app/README.md).
+- En el mapa, el control GPS indica con cian y halo cuándo el seguimiento está activo. El control de orientación usa el mismo indicador para «dirección de la ruta»; «Norte arriba» aparece inactivo. El estilo refleja estado de interfaz, no confirma precisión ni disponibilidad de GPS.
+- La interfaz mantiene visible «Finalizar» cuando no hay grabación, en cuyo caso permanece deshabilitado. SOS mantiene un tratamiento visual destacado.
+- Sin una ubicación GPS válida, el mensaje SOS informa que no hay ubicación conocida y omite el enlace de mapa.
+- Suite automatizada: 1.323 pruebas aprobadas; smoke offline del navegador, build web de producción, sincronización Capacitor y `assembleDebug` correctos. No se han realizado pruebas físicas de esta actualización; siguen pendientes pantalla apagada, Doze y restricciones de fabricante.
+
 ## Arquitectura localizada
 
 | Función | Componente | Evidencia / estado |

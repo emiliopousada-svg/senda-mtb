@@ -196,6 +196,10 @@ test('SOS message labels the last known location and handles a missing fix', () 
     const withoutLocation = safetyBuildSOSMessage({});
     assert.match(withoutLocation, /no dispone de una ubicación conocida/);
     assert.doesNotMatch(withoutLocation, /maps\.google\.com/);
+
+    const nullLocation = safetyBuildSOSMessage({ lat: null, lon: null });
+    assert.match(nullLocation, /no dispone de una ubicación conocida/);
+    assert.doesNotMatch(nullLocation, /maps\.google\.com/);
 });
 
 test('SOS respects declined location disclosure and does not request a fresh fix', async () => {

@@ -107,6 +107,10 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null, nat
         },
         modal: async options => {
             batteryModalCalls.push(options);
+            if (nativeOptions.modalRejectCount > 0) {
+                nativeOptions.modalRejectCount--;
+                throw new Error('modal presentation failed');
+            }
             return nativeOptions.modalResult === true;
         },
         toast: message => batteryToasts.push(message),
@@ -181,6 +185,23 @@ test('Android first-launch battery guidance can be dismissed without opening set
     await Promise.all(domReadyResults);
 
     assert.equal(batteryModalCalls.length, 1);
+    assert.equal(batteryStorage.get('senda-mtb-battery-guidance-v1'), 'shown');
+    assert.equal(batterySettingsCalls.length, 0);
+});
+
+test('Android battery guidance can be retried when its dialog fails to display', async () => {
+    const {
+        context, domReadyResults, batteryStorage, batteryModalCalls, batterySettingsCalls, batteryErrors
+    } = dashboardContext('TrailRider', '', null, { platform: 'android', modalRejectCount: 1 });
+    await Promise.all(domReadyResults);
+
+    assert.equal(batteryModalCalls.length, 1);
+    assert.equal(batteryStorage.has('senda-mtb-battery-guidance-v1'), false);
+    assert.equal(batteryErrors.length, 1);
+
+    await context.dashboardMaybeShowBatteryGuidance();
+
+    assert.equal(batteryModalCalls.length, 2);
     assert.equal(batteryStorage.get('senda-mtb-battery-guidance-v1'), 'shown');
     assert.equal(batterySettingsCalls.length, 0);
 });
