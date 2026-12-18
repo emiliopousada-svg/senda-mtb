@@ -7,6 +7,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Corregido
+- El respaldo IGN de un estilo online carga la tesela como imagen directa cuando falla el proveedor, evitando el `fetch` CORS que el navegador bloquea; esta ruta directa no guarda la tesela en caché offline.
+
 ## [0.2.146] - 2026-12-18
 
 ### Añadido

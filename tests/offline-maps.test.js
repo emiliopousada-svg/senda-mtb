@@ -363,6 +363,98 @@ test('online tile requests start after Leaflet registers the returned tile', asy
     assert.deepEqual(completedTiles, [null]);
 });
 
+test('online map fallback loads IGN as an image instead of a CORS fetch', async () => {
+    const start = offlineMapsSource.indexOf('function createCachedOnlineTileLayer(');
+    const end = offlineMapsSource.indexOf('\nfunction createMapStyleLayer(', start);
+    const requestedUrls = [];
+    const imageSources = [];
+    const completedTiles = [];
+    const gridLayer = {
+        extend(definition) {
+            return class TestGridLayer {
+                constructor(options) {
+                    this.options = options;
+                    this._tiles = {};
+                    this._map = {};
+                    this.createTile = definition.createTile;
+                }
+
+                _tileCoordsToKey(coords) {
+                    return `${coords.x}:${coords.y}:${coords.z}`;
+                }
+
+                getTileSize() {
+                    return { x: 256, y: 256 };
+                }
+            };
+        }
+    };
+    const context = vm.createContext({
+        L: {
+            GridLayer: gridLayer,
+            Util: {
+                template(url, values) {
+                    return url.replace(/\{(\w+)\}/g, (_match, key) => values[key]);
+                }
+            }
+        },
+        document: {
+            createElement(tagName) {
+                return {
+                    tagName,
+                    style: {},
+                    children: [],
+                    setAttribute() {},
+                    appendChild(child) { this.children.push(child); }
+                };
+            }
+        },
+        trackMapTileResource: () => ({ active: true, cleanup: null }),
+        MAP_TILE_ZOOM_OFFSET: 0,
+        MAP_TILE_SIZE: 256,
+        MAP_MAX_ZOOM: 20,
+        MAP_TILE_FETCH_TIMEOUT_MS: 8000,
+        ONLINE_TILE_OFFLINE_CACHE_ENABLED: false,
+        navigator: { onLine: true },
+        attachMapTileResourceCleanup: layer => layer,
+        findCachedOfflineTile: async () => null,
+        ignTileUrl: (z, x, y) => `https://tms-mapa-raster.ign.es/1.0.0/mapa-raster/${z}/${x}/${2 ** z - 1 - y}.jpeg`,
+        fetchTileBlob: async url => {
+            requestedUrls.push(url);
+            throw new TypeError('Failed to fetch online style tile');
+        },
+        setMapTileImageSource(_resource, image, source, onLoad, onError) {
+            imageSources.push(source);
+            image.src = source;
+            if (source.startsWith('https://tiles.example/')) onError(new Error('Online tile unavailable'));
+            else onLoad();
+            return true;
+        },
+        console: { warn() {} }
+    });
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(offlineMapsSource.slice(start, end), context);
+
+    const layer = context.createCachedOnlineTileLayer(
+        'satellite',
+        'https://tiles.example/{z}/{y}/{x}',
+        { maxNativeZoom: 19, subdomains: ['a'] }
+    );
+    const coords = { x: 3, y: 4, z: 5 };
+    const tile = layer.createTile(coords, error => completedTiles.push(error));
+    layer._tiles['3:4:5'] = { el: tile };
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(requestedUrls, ['https://tiles.example/5/4/3']);
+    assert.deepEqual(imageSources, [
+        'https://tiles.example/5/4/3',
+        'https://tms-mapa-raster.ign.es/1.0.0/mapa-raster/5/3/27.jpeg'
+    ]);
+    assert.deepEqual(completedTiles, [null]);
+});
+
 test('tile fetches abort after their timeout and release their timer', async () => {
     let aborted = false;
     const context = vm.createContext({

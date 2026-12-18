@@ -9,6 +9,8 @@ La UI permite elegir OpenTopoMap, CyclOSM, OpenStreetMap, Esri Satellite y el ma
 
 La constante `ONLINE_TILE_OFFLINE_CACHE_ENABLED` está en `false`: las teselas de estilos online no se persisten para uso offline. La suite [tests/offline-maps.test.js](../../tests/offline-maps.test.js) verifica esa restricción. Es intencional mientras no se confirme autorización de almacenamiento offline de cada proveedor. El mapa IGN persistente es una descarga separada; no garantiza cobertura del resto de estilos.
 
+Si falla una tesela del estilo online y no hay una tesela IGN guardada disponible, el respaldo visible carga IGN como imagen directa en vez de pedirla con `fetch` CORS. Esto evita depender de cabeceras CORS del servicio para mostrar el respaldo, pero esa carga directa no se guarda en IndexedDB; para uso offline hay que descargar el mapa IGN explícitamente.
+
 No usar el servicio estándar de teselas de OpenStreetMap para descarga masiva/offline: véase la [política de teselas de OSM](https://operations.osmfoundation.org/policies/tiles/). La autorización, atribución y límites de los demás proveedores deben confirmarse contra sus condiciones vigentes antes de publicar o ampliar descargas.
 
 ## Mapas offline: IGN

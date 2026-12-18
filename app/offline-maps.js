@@ -813,9 +813,14 @@ function createCachedOnlineTileLayer(style, urlTemplate, options) {
                         const igZoom = Math.min(sourceCoords.z, 17);
                         const scale = Math.pow(2, sourceCoords.z - igZoom);
                         const igX = Math.floor(sourceCoords.x / scale), igY = Math.floor(sourceCoords.y / scale);
-                        const blob = await fetchAndStoreTile(igZoom, igX, igY, true, OFFLINE_BYTE_LIMIT, resource);
-                        if (!isCurrentTile()) return;
-                        showBlob(blob, igZoom, igX, igY);
+                        setMapTileImageSource(
+                            resource,
+                            img,
+                            ignTileUrl(igZoom, igX, igY),
+                            () => finish(null),
+                            error => finish(error),
+                            MAP_TILE_FETCH_TIMEOUT_MS
+                        );
                         return;
                     }
                     finish(new Error('No hay tesela online ni mapa IGN guardado para esta zona.'));
