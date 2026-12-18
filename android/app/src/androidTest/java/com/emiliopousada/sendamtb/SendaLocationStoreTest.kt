@@ -1,6 +1,5 @@
 package com.emiliopousada.sendamtb
 
-import android.database.sqlite.SQLiteBusyException
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
 import android.location.Location
@@ -239,7 +238,7 @@ class SendaLocationStoreTest {
 
         val result = retryTransientGpsSqliteWrite(sleep = { delays.add(it) }) {
             attempts++
-            if (attempts < 4) throw SQLiteBusyException("busy")
+            if (attempts < 4) throw SQLiteException("database is busy")
             "stored"
         }
 
