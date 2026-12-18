@@ -708,6 +708,8 @@ test('sustained route deviation requests an online reroute and replaces only the
         name: 'Test route'
     };
     context.followedRoute = route;
+    context.isRecording = true;
+    route.hasReachedRoute = true;
     const match = { index: 0, distance: 100, segmentId: 0 };
     const targetIndex = api.routeRejoinTargetIndex(route, match);
     context.offRouteState = true;
