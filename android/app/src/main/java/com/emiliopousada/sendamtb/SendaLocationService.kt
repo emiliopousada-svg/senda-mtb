@@ -9,7 +9,6 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.database.sqlite.SQLiteBusyException
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteTableLockedException
@@ -49,9 +48,12 @@ internal fun <T> retryTransientGpsSqliteWrite(
         try {
             return operation()
         } catch (error: SQLiteException) {
-            val transient = error is SQLiteBusyException
-                || error is SQLiteDatabaseLockedException
+            val message = error.message.orEmpty().lowercase()
+            val transient = error is SQLiteDatabaseLockedException
                 || error is SQLiteTableLockedException
+                || message.contains("database is locked")
+                || message.contains("database is busy")
+                || message.contains("table is locked")
             if (!transient || attempt + 1 >= maxAttempts) throw error
             sleep(50L shl attempt.coerceAtMost(5))
             attempt++
