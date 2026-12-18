@@ -109,7 +109,9 @@ test('sensor registry keeps valid entries and migrates the legacy heart-rate dev
         cadence: { id: 'AA:BB', name: 'Garmin', enabled: false }
     });
 
-    test('account deletion clears registered sensor switches after disconnecting', async () => {
+});
+
+test('account deletion clears registered sensor switches after disconnecting', async () => {
         const ctx = sensorsContext({
             storage: {
                 mtb_pro_ble_sensors_v1: JSON.stringify({
@@ -130,7 +132,6 @@ test('sensor registry keeps valid entries and migrates the legacy heart-rate dev
             assert.equal(ctx.elements.get(`sensor-${type}-enabled`).checked, false);
         }
         assert.equal(ctx.values.has('mtb_pro_ble_sensors_v1'), false);
-    });
 });
 
 test('reconnect delay backs off from 5 s up to 30 s', () => {
