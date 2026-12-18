@@ -168,9 +168,11 @@
 .profile-account-subsection[open] > summary::after { content:'−'; }
 .profile-account-subsection-content { display:grid; gap:10px; padding:0 0 12px; }
 .profile-account-subsection-content .profile-editor { border:0; border-top:1px solid rgba(255,255,255,.07); border-radius:0; background:transparent; box-shadow:none; padding:12px 0 2px; }
-.account-delete-section { margin-top:12px; }
-.account-delete-section > .btn { min-height:40px; }
-.account-delete-form { display:grid; gap:8px; margin-top:10px; padding:12px; border:1px solid rgba(240,108,120,.2); border-radius:12px; background:rgba(72,39,52,.16); }
+.account-delete-section { display:grid; min-width:0; gap:9px; margin-top:14px; padding:13px; border:1px solid rgba(240,108,120,.16); border-radius:14px; background:linear-gradient(145deg,rgba(72,39,52,.16),rgba(21,25,31,.7)); }
+.account-delete-section[hidden] { display:none !important; }
+.account-delete-section > .hint { margin:0; color:#aab5c3; font-size:.72rem; line-height:1.5; overflow-wrap:anywhere; }
+.account-delete-section > .btn { display:flex; width:100%; min-width:0; min-height:42px; align-items:center; justify-content:center; margin:0; padding:10px 12px; text-align:center; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
+.account-delete-form { display:grid; gap:8px; margin-top:0; padding:12px; border:1px solid rgba(240,108,120,.2); border-radius:12px; background:rgba(72,39,52,.16); }
 .account-delete-form[hidden] { display:none !important; }
 .account-delete-form h3 { color:#ffdce0; font-size:.82rem; }
 .account-delete-form label { color:#d3dce7; font-size:.75rem; font-weight:700; }
@@ -2045,12 +2047,10 @@ button:focus-visible {
 
 
 /* Fichas de rutas — Adventure Photo (solo presentación) */
-.side-controls #btn-center.active {
-    border-color: rgba(136, 182, 224, .8);
-    background: #263849;
-    color: #eaf3ff;
-    box-shadow: 0 5px 16px rgba(0, 0, 0, .45);
-}
+.side-controls #btn-center { border-color:rgba(255,255,255,.3); background:rgba(30,30,30,.9); color:#e7edf4; transition:background .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease; }
+.side-controls #btn-center.active { border:2px solid #a5f3fc; background:#0ea5e9; color:#082033; box-shadow:0 0 0 3px rgba(14,165,233,.24),0 0 18px rgba(14,165,233,.78); }
+#page-map #btn-map-north { border-color:rgba(255,255,255,.3); background:rgba(30,30,30,.9); color:#e7edf4; transition:background .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease; }
+#page-map #btn-map-north.route { border:2px solid #a5f3fc; background:#0ea5e9; color:#082033; box-shadow:0 0 0 3px rgba(14,165,233,.24),0 0 18px rgba(14,165,233,.78); }
 
 .route-card-designed {
     position: relative;

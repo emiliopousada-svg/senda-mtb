@@ -247,7 +247,9 @@ function updateMapZoomButtons() {
 }
 
 function updateCenterBtn() {
-    $('btn-center').classList.toggle('active', following);
+    const button = $('btn-center');
+    button.classList.toggle('active', following);
+    button.setAttribute('aria-pressed', String(following));
     const hasGpsFix = lastLat !== null && lastLon !== null;
     const centerIndicator = $('gps-center-indicator');
     if (centerIndicator) centerIndicator.hidden = !(following && hasGpsFix);

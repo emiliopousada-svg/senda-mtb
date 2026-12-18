@@ -68,6 +68,67 @@ async function run() {
             const accountPanel = document.getElementById('acc-logged');
             return accountForm?.style.display === 'none' && accountPanel?.style.display === 'block';
         }, null, { timeout: 10000 });
+        const mapControlColors = await page.evaluate(() => {
+            const inspect = (id, activeClass) => {
+                const button = document.getElementById(id);
+                if (!button) return null;
+                const wasActive = button.classList.contains(activeClass);
+                const originalStyle = button.getAttribute('style');
+                button.style.setProperty('transition', 'none', 'important');
+                button.classList.remove(activeClass);
+                const inactiveBackground = getComputedStyle(button).backgroundColor;
+                button.classList.add(activeClass);
+                const activeStyle = getComputedStyle(button);
+                const activeBackground = activeStyle.backgroundColor;
+                const activeShadow = activeStyle.boxShadow;
+                button.classList.toggle(activeClass, wasActive);
+                if (originalStyle === null) button.removeAttribute('style');
+                else button.setAttribute('style', originalStyle);
+                return { inactiveBackground, activeBackground, activeShadow };
+            };
+            return {
+                gpsFollow: inspect('btn-center', 'active'),
+                routeOrientation: inspect('btn-map-north', 'route')
+            };
+        });
+        if (!mapControlColors.gpsFollow
+            || mapControlColors.gpsFollow.activeBackground === mapControlColors.gpsFollow.inactiveBackground
+            || mapControlColors.gpsFollow.activeShadow === 'none'
+            || !mapControlColors.routeOrientation
+            || mapControlColors.routeOrientation.activeBackground === mapControlColors.routeOrientation.inactiveBackground
+            || mapControlColors.routeOrientation.activeShadow === 'none') {
+            throw new Error(`Los estados activos de los controles del mapa no se distinguen: ${JSON.stringify(mapControlColors)}.`);
+        }
+        const originalViewport = page.viewportSize() || { width: 1280, height: 720 };
+        await page.locator('button[data-page="4"]').last().dispatchEvent('click');
+        await page.locator('#acc-delete-web-link').waitFor({ state: 'visible' });
+        await page.setViewportSize({ width: 320, height: 900 });
+        const accountDeleteLayout = await page.evaluate(() => {
+            const link = document.getElementById('acc-delete-web-link');
+            const section = link?.closest('.account-delete-section');
+            const nextSection = document.querySelector('#profile-account-details .profile-account-subsection');
+            const cleanupStatus = document.getElementById('acc-delete-cleanup-status');
+            if (!link || !section || !nextSection || !cleanupStatus) return null;
+            const linkRect = link.getBoundingClientRect();
+            const sectionRect = section.getBoundingClientRect();
+            const nextRect = nextSection.getBoundingClientRect();
+            return {
+                linkFitsSection: linkRect.left >= sectionRect.left - 1
+                    && linkRect.right <= sectionRect.right + 1,
+                linkTextFits: link.scrollWidth <= link.clientWidth + 1,
+                nextSectionDoesNotOverlap: sectionRect.bottom <= nextRect.top + 1,
+                hiddenCleanupStatusStaysHidden: cleanupStatus.hidden
+                    && getComputedStyle(cleanupStatus).display === 'none'
+            };
+        });
+        if (!accountDeleteLayout
+            || !accountDeleteLayout.linkFitsSection
+            || !accountDeleteLayout.linkTextFits
+            || !accountDeleteLayout.nextSectionDoesNotOverlap
+            || !accountDeleteLayout.hiddenCleanupStatusStaysHidden) {
+            throw new Error(`La solicitud web de eliminación se solapa en el perfil: ${JSON.stringify(accountDeleteLayout)}.`);
+        }
+        await page.setViewportSize(originalViewport);
         await page.locator('button[data-page="3"]:visible').first().click();
         const routePlannerButton = page.locator('#route-planner-open');
         for (const tab of ['done', 'pending', 'trash', 'community']) {

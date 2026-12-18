@@ -126,6 +126,52 @@ test('Center button reactivates GPS follow immediately', () => {
     assert.equal(JSON.stringify(fixture.setViews), JSON.stringify([[[42.1, -8.2], 16]]));
 });
 
+test('center button exposes whether GPS follow is active', () => {
+    const start = mapSource.indexOf('function updateCenterBtn() {');
+    const end = mapSource.indexOf("\n$('btn-center').addEventListener", start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const classes = new Set();
+    const attributes = {};
+    const button = {
+        classList: {
+            toggle(name, force) {
+                if (force) classes.add(name);
+                else classes.delete(name);
+            }
+        },
+        setAttribute(name, value) { attributes[name] = value; }
+    };
+    const centerIndicator = { hidden: true };
+    const elements = new Map([
+        ['btn-center', button],
+        ['gps-center-indicator', centerIndicator]
+    ]);
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        following: true,
+        lastLat: 42.1,
+        lastLon: -8.2,
+        userMarker: null
+    });
+    vm.runInContext(
+        `${mapSource.slice(start, end)}\nglobalThis.testUpdateCenterBtn = updateCenterBtn;`,
+        context
+    );
+
+    context.testUpdateCenterBtn();
+    assert.equal(classes.has('active'), true);
+    assert.equal(attributes['aria-pressed'], 'true');
+    assert.equal(centerIndicator.hidden, false);
+
+    context.following = false;
+    context.testUpdateCenterBtn();
+    assert.equal(classes.has('active'), false);
+    assert.equal(attributes['aria-pressed'], 'false');
+    assert.equal(centerIndicator.hidden, true);
+});
+
 test('map follow handlers detach before rebinding', () => {
     const fixture = createFollowContext();
     const calls = [];
