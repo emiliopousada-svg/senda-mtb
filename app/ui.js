@@ -90,7 +90,13 @@ function mapPanelSyncActions() {
         $('btn-follow-route-label').textContent = canceling ? 'Cancelar seguimiento' : 'Seguir ruta';
         $('btn-follow-route-icon').textContent = canceling ? '×' : '↗';
     }
-    if (stop) stop.hidden = !isRecording;
+    if (stop) {
+        stop.hidden = false;
+        stop.disabled = !isRecording;
+        stop.title = isRecording
+            ? 'Mantén pulsado 1 segundo para finalizar la ruta'
+            : 'Inicia una actividad para poder finalizarla';
+    }
     if (actions) actions.classList.toggle('is-recording', Boolean(isRecording));
 }
 

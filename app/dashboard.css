@@ -1531,21 +1531,28 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-bottom-panel .map-live-stat[data-metric="avg-speed"] .m-val { color:#55baff; }
 .map-bottom-panel .map-live-stat .m-val small { color:#bec5ce; font-size:.52em; font-weight:650; }
 .map-bottom-panel .map-live-stat .m-lbl { color:#bec5ce; font-size:clamp(.48rem,1.8vw,.58rem); letter-spacing:.03em; }
-.map-bottom-panel .controls-overlay.map-recording-actions { display:grid; width:100%; max-width:440px; margin-inline:auto; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:8px; padding:0; border:0; }
+.map-bottom-panel .controls-overlay.map-recording-actions { display:grid; width:100%; max-width:440px; margin-inline:auto; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"start follow" "sos stop"; align-items:stretch; gap:8px; padding:0; border:0; }
 .map-recording-actions #btn-start,.map-recording-actions #btn-follow-route,.map-recording-actions #btn-stop { display:flex; width:auto; min-width:0; min-height:52px; height:auto; align-items:center; justify-content:center; gap:8px; border-radius:999px; font-size:clamp(.72rem,3vw,.9rem); font-weight:800; }
 .map-recording-actions #btn-stop[hidden],.map-recording-actions #btn-follow-route[hidden] { display:none; }
-.map-recording-actions #btn-start { border:2px solid #ff9d22; color:#fff; background:linear-gradient(100deg,rgba(83,45,9,.88),rgba(20,15,10,.96)); box-shadow:inset 0 0 20px rgba(255,151,27,.15); }
+.map-recording-actions #btn-start { grid-area:start; border:2px solid #10B981; color:#fff; background:#102a20; box-shadow:inset 0 0 16px rgba(16,185,129,.16); }
 .map-recording-actions #btn-start,.map-recording-actions #btn-stop { position:relative; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+.map-recording-actions #btn-follow-route { grid-area:follow; }
+.map-recording-actions #safety-quick-sos { grid-area:sos; border-color:#F87171; color:#fff; background:#DC2626; box-shadow:0 6px 18px rgba(220,38,38,.24); }
+.map-recording-actions #btn-stop { grid-area:stop; }
+.map-recording-actions #btn-stop:disabled { border:1px solid rgba(255,255,255,.14); color:#a0a7b0; background:linear-gradient(120deg,#3b4048,#292d34); box-shadow:none; cursor:not-allowed; opacity:.72; }
 .map-recording-hold-progress { position:absolute; z-index:1; right:10px; bottom:4px; left:10px; height:3px; border-radius:99px; background:currentColor; opacity:0; pointer-events:none; transform:scaleX(0); transform-origin:left center; }
 .map-recording-actions #btn-start.is-holding .map-recording-hold-progress,.map-recording-actions #btn-stop.is-holding .map-recording-hold-progress { opacity:.9; animation:map-recording-hold-fill 1s linear forwards; }
 @keyframes map-recording-hold-fill { to { transform:scaleX(1); } }
 .map-recording-hold-hint { grid-column:1/-1; margin:-3px 0 0; color:#aab5c3; font-size:.62rem; line-height:1.25; text-align:center; }
-.map-recording-actions #btn-start.recording { border-color:#ff9d22; color:#fff; background:linear-gradient(100deg,rgba(83,45,9,.88),rgba(20,15,10,.96)); }
-.map-recording-actions #btn-start[data-group-sharing="active"],.map-recording-actions #btn-start.recording[data-group-sharing="active"] { border-color:#60db87; box-shadow:inset 0 0 0 1px #60db87; }
+#page-map[data-recording-state="recording"] .map-recording-actions #btn-start { border-color:#F59E0B; color:#fff; background:#2B2112; box-shadow:inset 0 0 16px rgba(245,158,11,.16); }
 .map-recording-actions #btn-start[data-group-sharing="pending"],.map-recording-actions #btn-start.recording[data-group-sharing="pending"] { border-style:dashed; border-color:#ffd36b; }
-.map-recording-actions #ico-start { color:#ff741d; font-size:1.45rem; font-weight:900; letter-spacing:-.1em; }
-.map-recording-actions #btn-follow-route { border:1px solid rgba(92,174,255,.55); color:#eaf5ff; background:linear-gradient(120deg,rgba(24,66,94,.96),rgba(15,30,43,.98)); box-shadow:0 8px 22px rgba(0,0,0,.2); }
-.map-recording-actions #btn-follow-route.is-cancel,.map-recording-actions #btn-stop { border:0; color:#fff; background:linear-gradient(120deg,#f12e39,#b50012); box-shadow:0 8px 22px rgba(219,0,20,.25); }
+#page-map[data-recording-state="recording"] .map-recording-actions #btn-start #ico-start { color:#FDE68A; }
+#page-map[data-recording-state="recording"] .map-recording-actions #btn-start[data-group-sharing="active"] { border-color:#a8ffbf; box-shadow:0 0 0 1px rgba(134,255,167,.75),0 0 12px rgba(74,222,128,.95),0 0 26px rgba(74,222,128,.65),inset 0 0 16px rgba(74,222,128,.28); }
+#page-map[data-recording-state="recording"] .map-recording-actions #btn-start[data-group-sharing="pending"] { border-style:dashed; border-color:#ffd36b; }
+.map-recording-actions #ico-start { color:#10B981; font-size:1.45rem; font-weight:900; letter-spacing:-.1em; }
+.map-recording-actions #btn-follow-route { border:1px solid #38BDF8; color:#fff; background:#172536; box-shadow:0 8px 22px rgba(56,189,248,.12); }
+.map-recording-actions #btn-follow-route.is-cancel { border:1px solid #38BDF8; color:#fff; background:#172536; box-shadow:0 8px 22px rgba(56,189,248,.12); }
+.map-recording-actions #btn-stop:not(:disabled) { border:1px solid #EF4444; color:#FCA5A5; background:#242625; box-shadow:0 8px 22px rgba(0,0,0,.2); }
 .map-route-action-icon { font-size:1.2em; line-height:1; }
 .map-recording-actions #btn-stop > span:first-child { font-size:1.35rem; }
 .map-stop-label { font-size:inherit; }
@@ -2628,7 +2635,7 @@ button:focus-visible {
 .native-gps-events li { padding:8px; border:1px solid rgba(255,255,255,.07); border-radius:9px; background:rgba(5,10,17,.45); overflow-wrap:anywhere; }
 @media (max-width:420px) { .native-gps-actions { grid-template-columns:1fr; } }
 
-/* Seguridad: acciones directas y acceso SOS durante una actividad. */
+/* Seguridad: acciones directas y acceso SOS desde el mapa. */
 .safety-call-112 { display:flex; align-items:center; justify-content:center; min-height:54px; padding:12px; border-radius:12px; background:#b83232; color:#fff; font-size:1rem; font-weight:900; letter-spacing:.04em; text-decoration:none; text-align:center; }
 .safety-call-112:active,.safety-sos-button:active,.safety-quick-sos:active { filter:brightness(.88); }
 .safety-contact-item { flex-wrap:wrap; }

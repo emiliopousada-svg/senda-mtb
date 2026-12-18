@@ -375,11 +375,7 @@ html, body {
     background: rgba(255, 106, 0, 0.85);
 }
 
-.btn-danger-stop {
-    background: #d32f2f !important;
-    border: none !important;
-    display: none;
-}
+.btn-danger-stop { display: none; }
 
 /* Botones laterales del mapa (marcar fuente / parada) */
 .side-controls {

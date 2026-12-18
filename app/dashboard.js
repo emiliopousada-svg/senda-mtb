@@ -1,5 +1,41 @@
 'use strict';
 
+const BATTERY_GUIDANCE_KEY = 'senda-mtb-battery-guidance-v1';
+
+async function dashboardMaybeShowBatteryGuidance() {
+    const capacitor = typeof window !== 'undefined' ? window.Capacitor : null;
+    if (!capacitor || typeof capacitor.getPlatform !== 'function'
+        || capacitor.getPlatform() !== 'android') return false;
+
+    try {
+        if (localStorage.getItem(BATTERY_GUIDANCE_KEY) === 'shown') return false;
+        localStorage.setItem(BATTERY_GUIDANCE_KEY, 'shown');
+    } catch (error) {
+        console.error('No se pudo recordar el aviso de batería:', error);
+    }
+
+    try {
+        const openSettings = await modal({
+            title: 'Grabación con pantalla apagada',
+            message: 'Android puede limitar SENDA MTB en segundo plano. Para reducir el riesgo de interrupciones, abre los ajustes de la aplicación y busca Batería. Activa «Permitir actividad en segundo plano» o elige «Sin restricciones» si aparece. El nombre varía según el dispositivo; esta opción puede aumentar el consumo y no garantiza que Android mantenga la grabación.',
+            ok: 'Abrir ajustes de SENDA MTB',
+            cancel: 'Ahora no'
+        });
+        if (openSettings !== true) return false;
+
+        const plugin = capacitor.Plugins && capacitor.Plugins.LocationSettings;
+        if (!plugin || typeof plugin.openAppSettings !== 'function') {
+            throw new Error('El plugin de ajustes de Android no está disponible.');
+        }
+        await plugin.openAppSettings();
+        return true;
+    } catch (error) {
+        console.error('No se pudieron abrir los ajustes de batería:', error);
+        toast('No se pudieron abrir los ajustes. Ve a Ajustes > Aplicaciones > SENDA MTB > Batería.', 7000);
+        return false;
+    }
+}
+
 function dashboardUpdateGreeting() {
     const greeting = $('home-greeting');
     if (greeting) {
@@ -662,6 +698,7 @@ document.querySelectorAll('[data-recording]').forEach(button => {
 
 dashboardInitAvatarViewer();
 dashboardUpdateNav(currentPage);
+document.addEventListener('DOMContentLoaded', dashboardMaybeShowBatteryGuidance, { once: true });
 document.addEventListener('DOMContentLoaded', dashboardUpdateGreeting, { once: true });
 document.addEventListener('DOMContentLoaded', dashboardUpdateNetworkStatus, { once: true });
 document.addEventListener('visibilitychange', () => {

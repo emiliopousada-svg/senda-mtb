@@ -8,10 +8,15 @@ const vm = require('node:vm');
 
 const dashboardSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'dashboard.js'), 'utf8');
 
-function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
+function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null, nativeOptions = {}) {
     const documentListeners = new Map();
     const windowListeners = new Map();
     const intervalCallbacks = [];
+    const batteryStorage = nativeOptions.storage || new Map();
+    const batteryModalCalls = [];
+    const batterySettingsCalls = [];
+    const batteryToasts = [];
+    const batteryErrors = [];
     const greeting = { textContent: '' };
     const avatar = {
         hidden: true,
@@ -71,6 +76,17 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
         querySelector(selector) { return selector === 'span' ? this.label : null; },
         title: ''
     };
+    const locationSettingsPlugin = {
+        async openAppSettings() {
+            batterySettingsCalls.push(true);
+        }
+    };
+    const capacitor = nativeOptions.platform ? {
+        getPlatform: () => nativeOptions.platform,
+        Plugins: nativeOptions.settingsPluginAvailable === false
+            ? {}
+            : { LocationSettings: locationSettingsPlugin }
+    } : undefined;
     const context = vm.createContext({
         Cloud: { nickname, server: 'https://server.example' },
         savedRoutes: [],
@@ -84,7 +100,17 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
         AbortController,
         setTimeout,
         clearTimeout,
-        window: { addEventListener() {} },
+        window: { addEventListener() {}, Capacitor: capacitor },
+        localStorage: {
+            getItem(key) { return batteryStorage.has(key) ? batteryStorage.get(key) : null; },
+            setItem(key, value) { batteryStorage.set(key, String(value)); }
+        },
+        modal: async options => {
+            batteryModalCalls.push(options);
+            return nativeOptions.modalResult === true;
+        },
+        toast: message => batteryToasts.push(message),
+        console: { error: (...args) => batteryErrors.push(args) },
         document: {
             visibilityState: 'visible',
             addEventListener(name, listener) {
@@ -118,13 +144,77 @@ function dashboardContext(nickname, avatarUrl = '', homeRoutePreview = null) {
         return intervalCallbacks.length;
     };
     vm.runInContext(dashboardSource, context);
-    for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
+    const domReadyResults = [];
+    for (const callback of documentListeners.get('DOMContentLoaded') || []) {
+        domReadyResults.push(callback());
+    }
     return {
         context, greeting, avatar, avatarImage, avatarPlaceholder, avatarPreview,
         avatarDialog, avatarCloseButton, gps, mapGps, network, accountIndicator,
-        documentListeners, windowListeners, intervalCallbacks
+        documentListeners, windowListeners, intervalCallbacks, domReadyResults,
+        batteryStorage, batteryModalCalls, batterySettingsCalls, batteryToasts, batteryErrors
     };
 }
+
+test('Android first launch explains background battery settings and opens app settings on request', async () => {
+    const {
+        context, domReadyResults, batteryStorage, batteryModalCalls, batterySettingsCalls
+    } = dashboardContext('TrailRider', '', null, { platform: 'android', modalResult: true });
+    await Promise.all(domReadyResults);
+
+    assert.equal(batteryModalCalls.length, 1);
+    assert.equal(batteryModalCalls[0].title, 'Grabación con pantalla apagada');
+    assert.match(batteryModalCalls[0].message, /Permitir actividad en segundo plano/);
+    assert.match(batteryModalCalls[0].message, /no garantiza/);
+    assert.equal(batteryModalCalls[0].ok, 'Abrir ajustes de SENDA MTB');
+    assert.equal(batteryStorage.get('senda-mtb-battery-guidance-v1'), 'shown');
+    assert.equal(batterySettingsCalls.length, 1);
+
+    await context.dashboardMaybeShowBatteryGuidance();
+    assert.equal(batteryModalCalls.length, 1);
+    assert.equal(batterySettingsCalls.length, 1);
+});
+
+test('Android first-launch battery guidance can be dismissed without opening settings', async () => {
+    const { domReadyResults, batteryStorage, batteryModalCalls, batterySettingsCalls } =
+        dashboardContext('TrailRider', '', null, { platform: 'android' });
+    await Promise.all(domReadyResults);
+
+    assert.equal(batteryModalCalls.length, 1);
+    assert.equal(batteryStorage.get('senda-mtb-battery-guidance-v1'), 'shown');
+    assert.equal(batterySettingsCalls.length, 0);
+});
+
+test('battery guidance is not shown in the web preview or after it was already shown', async () => {
+    const web = dashboardContext('TrailRider', '', null, { platform: 'web', modalResult: true });
+    await Promise.all(web.domReadyResults);
+    assert.equal(web.batteryModalCalls.length, 0);
+    assert.equal(web.batterySettingsCalls.length, 0);
+
+    const storage = new Map([['senda-mtb-battery-guidance-v1', 'shown']]);
+    const android = dashboardContext('TrailRider', '', null, {
+        platform: 'android',
+        modalResult: true,
+        storage
+    });
+    await Promise.all(android.domReadyResults);
+    assert.equal(android.batteryModalCalls.length, 0);
+    assert.equal(android.batterySettingsCalls.length, 0);
+});
+
+test('battery guidance reports when Android app settings cannot be opened', async () => {
+    const { domReadyResults, batteryErrors, batterySettingsCalls, batteryToasts } =
+        dashboardContext('TrailRider', '', null, {
+            platform: 'android',
+            modalResult: true,
+            settingsPluginAvailable: false
+        });
+    await Promise.all(domReadyResults);
+
+    assert.equal(batterySettingsCalls.length, 0);
+    assert.equal(batteryErrors.length, 1);
+    assert.match(batteryToasts[0], /Ajustes > Aplicaciones > SENDA MTB > Batería/);
+});
 
 test('home greeting uses the account nickname and falls back when signed out', () => {
     const { context, greeting } = dashboardContext('TrailRider');

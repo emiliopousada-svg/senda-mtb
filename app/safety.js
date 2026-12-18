@@ -461,9 +461,7 @@ function safetyRenderLocation() {
 function safetyUpdateQuickButton() {
     const button = safetyElement('safety-quick-sos');
     if (!button) return;
-    const active = (typeof isRecording !== 'undefined' && Boolean(isRecording))
-        || (typeof followedRoute !== 'undefined' && Boolean(followedRoute));
-    button.hidden = !active;
+    button.hidden = false;
 }
 
 function safetyRender() {

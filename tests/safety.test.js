@@ -86,6 +86,17 @@ function loadSafetyUi(initialContacts = [], { initialStorage = {}, failSetItemOn
     return { getElement, openedUrls, handleBack: context.safetyHandleBackButton, context, storage };
 }
 
+test('quick SOS remains available without an active recording or route', () => {
+    const { getElement, context } = loadSafetyUi();
+    const button = getElement('safety-quick-sos');
+
+    assert.equal(button.hidden, false);
+    context.isRecording = true;
+    context.followedRoute = true;
+    context.safetyRender();
+    assert.equal(button.hidden, false);
+});
+
 test('closing safety returns to the tools hub without scrolling the horizontal carousel', () => {
     const { context } = loadSafetyUi();
 

@@ -44,6 +44,45 @@ test('map toggle stops bubbling before it replaces its contents', () => {
     assert.deepEqual(calls, [true]);
 });
 
+test('map finish action stays visible and is enabled only while recording', () => {
+    const elements = new Map([
+        ['btn-follow-route', {
+            hidden: true,
+            classList: { toggle() {} },
+            setAttribute() {}
+        }],
+        ['btn-follow-route-label', { textContent: '' }],
+        ['btn-follow-route-icon', { textContent: '' }],
+        ['btn-stop', { hidden: true, disabled: false, title: '' }]
+    ]);
+    const actions = { classList: classList() };
+    const context = vm.createContext({
+        $: id => elements.get(id),
+        document: { querySelector: () => actions },
+        followedRoute: false,
+        isRecording: false
+    });
+    const start = uiSource.indexOf('function mapPanelSyncActions() {');
+    const end = uiSource.indexOf('\nfunction mapPanelToggleHandleClick', start);
+    vm.runInContext(
+        `${uiSource.slice(start, end)}\nglobalThis.testMapPanelSyncActions = mapPanelSyncActions;`,
+        context
+    );
+
+    context.testMapPanelSyncActions();
+    assert.equal(elements.get('btn-stop').hidden, false);
+    assert.equal(elements.get('btn-stop').disabled, true);
+    assert.equal(elements.get('btn-stop').title, 'Inicia una actividad para poder finalizarla');
+    assert.equal(actions.classList.contains('is-recording'), false);
+
+    context.isRecording = true;
+    context.testMapPanelSyncActions();
+    assert.equal(elements.get('btn-stop').hidden, false);
+    assert.equal(elements.get('btn-stop').disabled, false);
+    assert.equal(elements.get('btn-stop').title, 'Mantén pulsado 1 segundo para finalizar la ruta');
+    assert.equal(actions.classList.contains('is-recording'), true);
+});
+
 test('recording hides the map panel and reopening restores its accessible controls', () => {
     const page = { classList: classList() };
     const profile = { classList: classList() };
