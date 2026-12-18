@@ -18,7 +18,7 @@ La página `eliminar-cuenta.html` ofrece un formulario de autoservicio que:
 
 El footer de la web enlaza a la página.
 
-**Despliegue:** GitHub Actions inició el workflow de GitHub Pages para el commit de merge `8bb6da0c42d7221b23f5d151de9adbd872950997` (run `50403709018`); en la última consulta seguía `in_progress`. La URL pública, TLS y el contenido servido todavía deben comprobarse desde un navegador externo. No declarar la página publicada hasta esa comprobación.
+**Despliegue:** GitHub Actions terminó correctamente el workflow de GitHub Pages para el commit de merge `8bb6da0c42d7221b23f5d151de9adbd872950997` (run `50403709018`, conclusión `success`). Esto acredita que el despliegue de Pages terminó, pero no sustituye la comprobación HTTP/TLS del dominio personalizado: las herramientas disponibles no pudieron abrir la URL pública. Confirmar desde navegador externo antes de declarar verificado el acceso público.
 
 **CORS:** PocketBase documenta que permite todos los orígenes por defecto salvo que se configure `--origins`; el formulario usa `credentials: omit` y necesita que el preflight permita `Content-Type` y `Authorization`. Esto hace viable el modelo según el comportamiento por defecto, pero no demuestra la configuración real de producción ni que Nginx preserve los encabezados. Comprobar `OPTIONS` desde el origen publicado y ambas llamadas desde navegador. No se ha enviado ninguna solicitud destructiva. Referencia: documentación oficial de PocketBase, https://pocketbase.io/docs/js-routing/.
 
