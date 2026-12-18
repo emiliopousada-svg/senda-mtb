@@ -536,7 +536,8 @@ function applyRecalculatedRoute(route, targetIndex, result, origin) {
 
 function requestRouteRecalculation(lat, lon, match) {
     const route = followedRoute;
-    if (!route || !Array.isArray(route.pts) || route.rerouting
+    if (!isRecording || isPaused || !route || !route.hasReachedRoute
+        || !Array.isArray(route.pts) || route.rerouting
         || Date.now() - (route.lastRecalculationAt || 0) < ROUTE_REROUTE_RETRY_MS) return;
     const targetIndex = routeRejoinTargetIndex(route, match);
     if (targetIndex === null || !Array.isArray(route.pts[targetIndex])) return;
@@ -768,7 +769,13 @@ function checkOffRoute(lat, lon, match) {
         playOffRouteSound();
         if (navigator.vibrate && localStorage.getItem('mtb_pro_route_vibration') !== '0') navigator.vibrate([200, 100, 200]);
     }
-    if (min > OFFROUTE_M) {
+    // La entrada se confirma únicamente con una posición próxima al trazado
+    // mientras hay una grabación activa; cargar/seguir una ruta no basta.
+    if (isRecording && !isPaused && min < BACKONROUTE_M) {
+        followedRoute.hasReachedRoute = true;
+    }
+    const canReroute = isRecording && !isPaused && followedRoute.hasReachedRoute === true;
+    if (min > OFFROUTE_M && canReroute) {
         if (!followedRoute.offRouteSince) followedRoute.offRouteSince = Date.now();
         followedRoute.offRouteFixCount = (followedRoute.offRouteFixCount || 0) + 1;
         if (followedRoute.offRouteFixCount >= ROUTE_REROUTE_MIN_FIXES
