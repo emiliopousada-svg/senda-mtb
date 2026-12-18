@@ -1188,6 +1188,59 @@ test('a draft with corrupt distance is discarded before prompting or restoring',
     assert.deepEqual(calls, [['get', 'draft'], ['get', 'draft'], ['delete', 'draft']]);
 });
 
+test('orphaned native GPS recovery persists the first fix date before checkpointing', async () => {
+    const calls = [];
+    let recoveryDraft;
+    const status = {
+        active: false,
+        paused: true,
+        sessionId: 'orphan-1',
+        mode: 'recording',
+        pendingCount: 1
+    };
+    const context = vm.createContext({
+        window: {
+            MtbNativeGps: {
+                isAvailable: () => true,
+                async getStatus() { return { ...status }; },
+                async pauseSession() {},
+                async discardSession() {},
+                async flush(options) {
+                    calls.push(['flush', options.recordWhilePaused]);
+                    await options.onFirstPosition(1001);
+                }
+            }
+        },
+        modal: async () => true,
+        restoreDraft(draft) {
+            recoveryDraft = draft;
+            context.startedAt = draft.startedAt;
+        },
+        async saveDraft() {
+            calls.push(['save', context.startedAt, context.draftStateVersion]);
+            return true;
+        },
+        startedAt: null,
+        draftStateVersion: 0,
+        toast() {},
+        console: { warn() {} }
+    });
+    const start = recordingSource.indexOf('async function recoverOrphanedNativeGpsRecording() {');
+    const end = recordingSource.indexOf('\nasync function maybeRestoreDraftForCurrentAccount()', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+    vm.runInContext(
+        `${recordingSource.slice(start, end)}\nglobalThis.recoverOrphanedNativeGpsRecording = recoverOrphanedNativeGpsRecording;`,
+        context
+    );
+
+    await context.recoverOrphanedNativeGpsRecording();
+
+    assert.equal(recoveryDraft.timeStats.timeReconstructionReady, true);
+    assert.equal(context.startedAt, new Date(1001).toISOString());
+    assert.equal(calls.filter(call => call[0] === 'save').length, 2);
+});
+
 test('a draft with invalid chunk hydration is discarded without replacing it', async () => {
     const { context, calls } = draftRestoreContext({
         format: 4,
@@ -1228,6 +1281,7 @@ test('orphaned native recording positions are recovered into a paused draft with
                 [42.1, -8.6, 100, 1700000000000],
                 [42.2, -8.7, 110, 1700000001000]
             ];
+            await options.onFirstPosition(context.points[0][3]);
         },
         async discardSession() { assert.fail('recovered positions must not be discarded'); }
     };
@@ -2123,6 +2177,7 @@ test('starting a route remembers its normalized activity type', () => {
         startAutoPauseMonitor() {},
         startRideAdvisories() {},
         following: false,
+        followedRoute: { hasReachedRoute: true },
         updateCenterBtn() {},
         publishMyLocation() {},
         startTrackingSafely() { calls.push(['tracking']); }
@@ -2137,6 +2192,7 @@ test('starting a route remembers its normalized activity type', () => {
 
     assert.equal(context.recordingActivityType, 'horse');
     assert.deepEqual(calls, [['remember', 'horse'], ['tracking']]);
+    assert.equal(context.followedRoute.hasReachedRoute, false);
 });
 
 test('adding a recording break updates draft state only when a separator is inserted', () => {

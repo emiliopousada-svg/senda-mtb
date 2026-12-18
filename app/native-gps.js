@@ -220,6 +220,7 @@ function createNativeGpsBridge(dependencies = {}) {
             let processed = 0;
             let pending = false;
             let batches = 0;
+            let firstPositionHandled = false;
             do {
                 const response = await api.getPendingEvents({
                     sessionId,
@@ -254,6 +255,10 @@ function createNativeGpsBridge(dependencies = {}) {
                         await onPosition(position, event);
                         appliedSessionId = sessionId;
                         appliedSequence = sequence;
+                    }
+                    if (!firstPositionHandled && typeof options.onFirstPosition === 'function') {
+                        firstPositionHandled = true;
+                        await options.onFirstPosition(event.timestamp);
                     }
 
                     batchCheckpoint = sequence;
@@ -724,7 +729,8 @@ function createNativeGpsBridge(dependencies = {}) {
         return drain({
             all: true,
             sessionId: options.sessionId,
-            recordWhilePaused: options.recordWhilePaused === true
+            recordWhilePaused: options.recordWhilePaused === true,
+            onFirstPosition: options.onFirstPosition
         });
     }
 

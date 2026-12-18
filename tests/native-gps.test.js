@@ -160,6 +160,28 @@ test('native GPS persists a batch checkpoint before acknowledging its SQLite eve
     assert.equal(f.saved.get('ride-1'), 1);
 });
 
+test('native GPS invokes the first-position callback before checkpointing', async () => {
+    const f = fixture();
+    await f.bridge.start();
+    f.addEvent(1);
+    const callbackCalls = [];
+
+    await f.bridge.flush({
+        async onFirstPosition(timestamp) {
+            callbackCalls.push(['first-position', timestamp]);
+            f.calls.push(['first-position', timestamp]);
+        }
+    });
+
+    const callbackIndex = f.calls.findIndex(call => call[0] === 'first-position');
+    const checkpointIndex = f.calls.findIndex(call =>
+        call[0] === 'checkpoint' && call[2] === 1
+    );
+    assert.ok(callbackIndex >= 0);
+    assert.ok(checkpointIndex > callbackIndex);
+    assert.equal(callbackCalls[0][1], 1001);
+});
+
 test('native GPS checkpoints and acknowledges a backlog once per batch', async () => {
     const f = fixture();
     f.addEvent(1);

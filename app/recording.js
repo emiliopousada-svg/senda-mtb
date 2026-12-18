@@ -1380,6 +1380,7 @@ function startRecording(activityType, shareLiveLocation = false) {
     startRideAdvisories();
     following = true;
     updateCenterBtn();
+    if (followedRoute) followedRoute.hasReachedRoute = false;
     if (typeof safetyOnRecordingStarted === 'function') {
         safetyOnRecordingStarted().catch(error => console.error('No se pudo activar la protección de ruta:', error));
     }
@@ -2763,6 +2764,14 @@ async function recoverOrphanedNativeGpsRecording() {
         startedAt: new Date().toISOString(),
         activityType: 'mtb',
         autoPaused: false,
+        timeStats: {
+            movingMs: 0,
+            stoppedMs: 0,
+            unknownMs: 0,
+            pausedMs: 0,
+            timeReconstructionReady: true,
+            at: Date.now()
+        },
         movingMs: 0,
         totalDistance: 0,
         savedAt: Date.now(),
@@ -2776,16 +2785,18 @@ async function recoverOrphanedNativeGpsRecording() {
     }
 
     try {
-        await nativeGps.flush({ sessionId, recordWhilePaused: true });
-        const firstTimestamp = points.reduce((earliest, point) =>
-            Array.isArray(point) && Number.isFinite(point[3])
-                ? Math.min(earliest, point[3]) : earliest, Infinity);
-        if (Number.isFinite(firstTimestamp)) {
-            startedAt = new Date(firstTimestamp).toISOString();
-            // startedAt forma parte del borrador; invalida expresamente la instantánea anterior.
-            draftStateVersion++;
-            if (!await saveDraft()) throw new Error('No se pudo guardar la fecha de inicio recuperada.');
-        }
+        await nativeGps.flush({
+            sessionId,
+            recordWhilePaused: true,
+            async onFirstPosition(timestamp) {
+                if (!Number.isFinite(timestamp)) return;
+                startedAt = new Date(timestamp).toISOString();
+                draftStateVersion++;
+                if (!await saveDraft()) {
+                    throw new Error('No se pudo guardar la fecha de inicio recuperada.');
+                }
+            }
+        });
         toast('Posiciones GPS recuperadas en un borrador nuevo y en pausa.', 7000);
     } catch (error) {
         console.warn('La cola GPS se conserva para continuar la recuperación:', error);

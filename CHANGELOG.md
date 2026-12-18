@@ -16,6 +16,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Corregido
 - Se corrigen fixtures de pruebas de recálculo y se independiza la prueba de borrado de sensores que estaba anidada accidentalmente.
+- La recuperación de una cola GPS huérfana guarda la fecha del primer punto antes de confirmar el lote y habilita la reconstrucción del tiempo de movimiento.
+- Una nueva grabación reinicia el estado de alcance de la ruta seguida para no reutilizar el alcance de una actividad anterior.
 
 ### Validación
 - Suite JavaScript, smoke offline de navegador, compilación Android debug, pruebas instrumentadas Android y CodeQL aprobados en CI.
