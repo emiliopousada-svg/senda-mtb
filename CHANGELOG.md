@@ -7,6 +7,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.144] - 2026-12-18
+
+### Mejorado
+- **GPS nativo:** recuperación explícita de posiciones pendientes cuando se pierde el borrador local, conservando la cola si se pospone la recuperación.
+- **Resiliencia GPS:** reintentos acotados ante bloqueos transitorios de SQLite y diagnóstico específico cuando se revoca el permiso de ubicación o se desactivan los servicios GPS.
+- **Seguimiento de rutas:** se evita recalcular antes de alcanzar el trazado y mientras la grabación está pausada o inactiva.
+
+### Corregido
+- Se corrigen fixtures de pruebas de recálculo y se independiza la prueba de borrado de sensores que estaba anidada accidentalmente.
+
+### Validación
+- Suite JavaScript, smoke offline de navegador, compilación Android debug, pruebas instrumentadas Android y CodeQL aprobados en CI.
+- La validación física de GPS con pantalla apagada y recuperación en un dispositivo real sigue pendiente.
+
+
 ## [0.2.142] - 2026-12-17
 
 ### Añadido
