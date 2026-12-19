@@ -5,6 +5,22 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.149] - 2026-12-19
+
+### Añadido
+- El planificador muestra el perfil de elevación de las rutas calculadas con el grafo offline, consultando el DEM activo cuando hay conexión. Las cotas se conservan para mostrar el perfil también al seguir la ruta.
+
+### Mejorado
+- El enlace de Perfil abre la página pública de eliminación de cuenta en `www.senda-mtb.es`; los entornos de desarrollo y staging siguen usando sus propios servidores.
+- El perfil de rutas planificadas limita los comandos SVG y conserva los extremos locales para evitar trazados excesivamente grandes.
+
+### Documentación
+- Se actualiza el estado del recurso web de eliminación y se documentan sus verificaciones pendientes de borrado real con cuenta QA.
+
+### Validación
+- `npm test` (1.334 aprobadas), `npm run build`, `npm run test:browser` y `gradlew :app:assembleDebug` completados correctamente; `git diff --check` sin errores.
+- No se ejecutó una eliminación real de cuenta ni una prueba física del dispositivo.
+
 ## [0.2.148] - 2026-12-19
 
 ### Mejorado

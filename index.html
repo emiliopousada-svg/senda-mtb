@@ -690,11 +690,21 @@
                     <p class="hint">Prioriza pistas forestales, caminos y senderos; penaliza las carreteras. La calidad depende de cómo esté cartografiada la zona en OpenStreetMap.</p>
                     <p id="route-planner-point-help" class="hint">En modo punto a punto, sales desde tu posición GPS. Marca hasta 3 puntos en orden; la ruta pasará por ellos y terminará en el último (o en el único marcado). Los kilómetros son aproximados y dependen de los caminos del grafo offline.</p>
                     <p id="route-planner-circular-help" class="hint" hidden>En modo circular, la ruta empieza y termina en tu ubicación GPS. Indica una distancia aproximada; el planificador compara varios circuitos y evita los que repiten una parte significativa del recorrido. Si el grafo no ofrece una vuelta suficientemente distinta, pedirá probar otra distancia o zona.</p>
-                    <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. No mide la dificultad técnica del terreno.</p>
+                    <p class="hint">La dificultad física es orientativa: kilómetros de ruta + 1 km equivalente por cada 100 m de subida. El perfil y el desnivel requieren conexión al DEM; la ruta sigue calculándose offline. No mide la dificultad técnica del terreno.</p>
                     <button class="btn" id="route-planner-calculate" type="button">Calcular ruta offline</button>
                     <p id="route-planner-status" class="hint" role="status" aria-live="polite">Esperando configuración.</p>
                     <p id="route-planner-result" class="hint" hidden></p>
                     <p id="route-planner-difficulty" class="hint" role="status" aria-live="polite"></p>
+                    <section id="route-planner-elevation" class="route-planner-elevation" aria-label="Perfil de elevación de la ruta calculada" hidden>
+                        <div class="route-planner-elevation-head">
+                            <strong>Perfil de elevación</strong>
+                            <span id="route-planner-elevation-summary"></span>
+                        </div>
+                        <svg viewBox="0 0 320 64" preserveAspectRatio="none" role="img" aria-label="Desnivel a lo largo de la ruta">
+                            <path id="route-planner-elevation-area"></path>
+                            <path id="route-planner-elevation-line"></path>
+                        </svg>
+                    </section>
                     <button class="btn secondary" id="route-planner-follow" type="button" hidden>Seguir esta ruta</button>
                 </section>
                 <div class="routes-divider"></div>
@@ -884,7 +894,7 @@
                                         <section class="account-delete-section" aria-labelledby="acc-delete-title">
                                             <button class="btn danger" id="acc-delete-toggle" type="button" aria-expanded="false" aria-controls="acc-delete-form">Eliminar cuenta</button>
                                             <p class="hint">Si ya no puedes abrir la aplicación, puedes solicitar el borrado desde la web.</p>
-                                            <a class="btn secondary" id="acc-delete-web-link" href="https://mtbpro.ddns.net/delete-account.html" target="_blank" rel="noopener noreferrer">Abrir solicitud web de eliminación</a>
+                                            <a class="btn secondary" id="acc-delete-web-link" target="_blank" rel="noopener noreferrer" hidden>Abrir solicitud web de eliminación</a>
                                             <form id="acc-delete-form" class="account-delete-form" hidden>
                                                 <h3 id="acc-delete-title">Borrar cuenta permanentemente</h3>
                                                 <p class="hint">Se eliminarán la cuenta y los datos sincronizados asociados, incluidas las rutas publicadas y la actividad comunitaria. Si administras un grupo, transfiere la administración o elimínalo antes.</p>

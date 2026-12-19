@@ -383,6 +383,133 @@ function routePlannerDifficulty(distanceMeters, ascentMeters) {
     return { label, effortKm, ascentPerKm };
 }
 
+function routePlannerClearElevationProfile() {
+    const profile = routePlannerElement('route-planner-elevation');
+    const area = routePlannerElement('route-planner-elevation-area');
+    const line = routePlannerElement('route-planner-elevation-line');
+    const summary = routePlannerElement('route-planner-elevation-summary');
+    if (profile) profile.hidden = true;
+    if (area) area.setAttribute('d', '');
+    if (line) line.setAttribute('d', '');
+    if (summary) summary.textContent = '';
+}
+
+function routePlannerRenderElevationProfile(routeId, samples, elevation) {
+    if (!routePlannerLastResult || routePlannerLastResult.id !== routeId) return false;
+    const profile = routePlannerElement('route-planner-elevation');
+    const area = routePlannerElement('route-planner-elevation-area');
+    const line = routePlannerElement('route-planner-elevation-line');
+    const summary = routePlannerElement('route-planner-elevation-summary');
+    if (!profile || !area || !line || !summary) {
+        throw new Error('No se pudo mostrar el perfil de elevación.');
+    }
+
+    const points = samples.map((sample, index) => ({
+        index,
+        altitude: Number(sample.elevationM)
+    }));
+    if (points.length < 2 || points.some(point => !Number.isFinite(point.altitude))) {
+        throw new Error('El servicio DEM no devolvió un perfil de elevación válido.');
+    }
+
+    let min = Infinity;
+    let max = -Infinity;
+    points.forEach(point => {
+        min = Math.min(min, point.altitude);
+        max = Math.max(max, point.altitude);
+    });
+    const range = Math.max(max - min, 1);
+    const coordinates = points.map(point => ({
+        ...point,
+        x: point.index / (points.length - 1) * 320,
+        y: 53 - ((point.altitude - min) / range) * 42
+    }));
+    let lineCoordinates = coordinates;
+    if (coordinates.length > 1280) {
+        const columns = new Array(321);
+        coordinates.forEach(point => {
+            const column = Math.max(0, Math.min(320, Math.floor(point.x)));
+            const current = columns[column];
+            if (!current) {
+                columns[column] = { first: point, last: point, top: point, bottom: point };
+                return;
+            }
+            current.last = point;
+            if (point.y < current.top.y) current.top = point;
+            if (point.y > current.bottom.y) current.bottom = point;
+        });
+        lineCoordinates = [];
+        columns.forEach(column => {
+            if (!column) return;
+            [column.first, column.top, column.bottom, column.last]
+                .sort((a, b) => a.index - b.index)
+                .forEach(point => {
+                    if (lineCoordinates[lineCoordinates.length - 1] !== point) {
+                        lineCoordinates.push(point);
+                    }
+                });
+        });
+    }
+
+    const path = lineCoordinates.map((point, index) =>
+        `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+    line.setAttribute('d', path);
+    area.setAttribute('d', `${path} L320,60 L0,60 Z`);
+    summary.textContent = `${Math.round(min)}–${Math.round(max)} m · +${elevation.ascentM} / −${elevation.descentM} m`;
+    profile.hidden = false;
+    return true;
+}
+
+function routePlannerAddElevationToRoutePoints(points, samples) {
+    if (typeof MTBGeoDistance === 'undefined'
+        || typeof MTBGeoDistance.distanceMeters !== 'function') {
+        throw new Error('No está disponible el cálculo de distancia para el perfil de elevación.');
+    }
+
+    const routeDistances = [0];
+    for (let index = 1; index < points.length; index++) {
+        const distance = MTBGeoDistance.distanceMeters(points[index - 1], points[index]);
+        if (!Number.isFinite(distance)) {
+            throw new Error('No se pudo asociar la elevación al trazado calculado.');
+        }
+        routeDistances.push(routeDistances[index - 1] + distance);
+    }
+
+    const sampleDistances = [0];
+    for (let index = 1; index < samples.length; index++) {
+        const previous = samples[index - 1];
+        const current = samples[index];
+        const distance = MTBGeoDistance.distanceMeters(
+            [previous.lat, previous.lon],
+            [current.lat, current.lon]
+        );
+        if (!Number.isFinite(distance)) {
+            throw new Error('El servicio DEM devolvió coordenadas no válidas.');
+        }
+        sampleDistances.push(sampleDistances[index - 1] + distance);
+    }
+
+    let sampleIndex = 0;
+    return points.map((point, index) => {
+        const distance = routeDistances[index];
+        while (sampleIndex + 1 < samples.length
+            && sampleDistances[sampleIndex + 1] < distance) {
+            sampleIndex++;
+        }
+        const before = samples[sampleIndex];
+        const after = samples[Math.min(sampleIndex + 1, samples.length - 1)];
+        const span = sampleDistances[sampleIndex + 1] - sampleDistances[sampleIndex];
+        const fraction = span > 0
+            ? Math.max(0, Math.min(1, (distance - sampleDistances[sampleIndex]) / span))
+            : 0;
+        const altitude = Number(before.elevationM)
+            + (Number(after.elevationM) - Number(before.elevationM)) * fraction;
+        const elevatedPoint = [...point];
+        elevatedPoint[2] = altitude;
+        return elevatedPoint;
+    });
+}
+
 async function routePlannerCalculateElevation(points) {
     if (!navigator.onLine || typeof cloudApi !== 'function'
         || typeof MTBElevationCorrection === 'undefined') return null;
@@ -405,14 +532,17 @@ async function routePlannerCalculateElevation(points) {
             elevationM: response.height[index]
         }));
     }
-    return MTBElevationCorrection.calculateGain(elevated);
+    return {
+        ...MTBElevationCorrection.calculateGain(elevated),
+        samples: elevated
+    };
 }
 
 async function routePlannerUpdateDifficulty(routeId, points, distanceMeters) {
     const output = routePlannerElement('route-planner-difficulty');
     if (!output) return;
     if (!navigator.onLine) {
-        output.textContent = 'Desnivel y dificultad física no disponibles sin conexión.';
+        output.textContent = 'Perfil de elevación y dificultad física no disponibles sin conexión.';
         return;
     }
     output.textContent = 'Calculando desnivel y dificultad física…';
@@ -422,19 +552,26 @@ async function routePlannerUpdateDifficulty(routeId, points, distanceMeters) {
         if (!routePlannerLastResult || routePlannerLastResult.id !== routeId) return;
         const difficulty = routePlannerDifficulty(distanceMeters, elevation.ascentM);
         if (!difficulty) throw new Error('No se pudo estimar la dificultad.');
+        const profiledPoints = routePlannerAddElevationToRoutePoints(
+            routePlannerLastResult.points,
+            elevation.samples
+        );
+        routePlannerRenderElevationProfile(routeId, elevation.samples, elevation);
+        routePlannerLastResult.points = profiledPoints;
         routePlannerLastResult.elevationGain = elevation.ascentM;
         routePlannerLastResult.elevationLoss = elevation.descentM;
         routePlannerLastResult.difficulty = difficulty.label;
         output.textContent = `Desnivel +${elevation.ascentM} m · Dificultad física: ${difficulty.label} · Índice ${difficulty.effortKm.toFixed(1)} km-equivalentes. No evalúa la dificultad técnica del terreno.`;
     } catch (error) {
         if (!routePlannerLastResult || routePlannerLastResult.id !== routeId) return;
-        output.textContent = 'Dificultad no disponible: faltan datos fiables de elevación.';
+        output.textContent = 'Perfil y dificultad no disponibles: no se obtuvieron datos fiables del DEM.';
         console.warn('No se pudo calcular la dificultad física de la ruta:', error);
     }
 }
 
 function routePlannerShowResult(result, activity, circular) {
     if (!map || typeof L === 'undefined') throw new Error('El mapa todavía no está disponible.');
+    routePlannerClearElevationProfile();
     if (routePlannerPreviewLayer) map.removeLayer(routePlannerPreviewLayer);
     routePlannerPreviewLayer = L.polyline(result.points, {
         color: activity === 'hiking' ? '#38bdf8' : '#ff9800',
@@ -479,6 +616,7 @@ async function routePlannerCalculate() {
     const followButton = routePlannerElement('route-planner-follow');
     if (resultLabel) resultLabel.hidden = true;
     if (followButton) followButton.hidden = true;
+    routePlannerClearElevationProfile();
     routePlannerLastResult = null;
     const controller = new AbortController();
     try {

@@ -3,7 +3,7 @@
 // ============================================================
 //  CONFIGURACIÓN
 // ============================================================
-const APP_VERSION = '0.2.148'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
+const APP_VERSION = '0.2.149'; // prepare-web.js la reemplaza por la versión de package.json en el bundle.
 const APP_BUILD = 'local'; // prepare-web.js la reemplaza por el número de ejecución de GitHub Actions.
 
 // ------------------------------------------------------------
@@ -54,6 +54,9 @@ function resolveAppConfig(envName, serverOverride, graphServerOverride) {
 
 const APP_CONFIG = resolveAppConfig(APP_ENV, APP_CLOUD_SERVER_OVERRIDE, APP_GRAPH_SERVER_OVERRIDE);
 const DEFAULT_CLOUD_SERVER = APP_CONFIG.cloudServer;
+const ACCOUNT_DELETION_WEB_URL = APP_CONFIG.isProduction
+    ? 'https://www.senda-mtb.es/eliminar-cuenta.html'
+    : `${APP_CONFIG.cloudServer.replace(/\/+$/, '')}/delete-account.html`;
 
 // ------------------------------------------------------------
 //  GRABACIÓN Y MAPAS (iguales en todos los entornos)

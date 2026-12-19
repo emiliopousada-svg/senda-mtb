@@ -24,7 +24,7 @@ FIT import uses the MIT-licensed `fit-file-parser` package, bundled into the off
 
 ## Offline route planner
 
-The route planner uses the current GPS position as its start and requires a downloaded regional routing graph. In point-to-point mode, the map selection defines the forward bearing; the planner adjusts the endpoint along that bearing to approach the 2–100 km target using the road/trail distance returned by the offline router. In circular mode, the route starts and ends at the same GPS coordinate. It compares two waypoint orders and prefers a route within 20% of the target with fewer repeated sections, measured by sampling the track; local trail connectivity can still make overlap unavoidable.
+The route planner uses the current GPS position as its start and requires a downloaded regional routing graph. In point-to-point mode, the map selection defines the forward bearing; the planner adjusts the endpoint along that bearing to approach the 2–100 km target using the road/trail distance returned by the offline router. In circular mode, the route starts and ends at the same GPS coordinate. It compares two waypoint orders and prefers a route within 20% of the target with fewer repeated sections, measured by sampling the track; local trail connectivity can still make overlap unavoidable. After route calculation, the planner can request elevation samples from the configured DEM service and display a profile alongside the existing ascent and difficulty summary. Route calculation and following remain local to the downloaded graph; elevation display requires network access to the DEM.
 
 ## Screen and GPS power use
 

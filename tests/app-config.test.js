@@ -23,7 +23,7 @@ function loadRuntime(configText) {
     const normalizeServer = cloudApiSource.match(/function normalizeServer\(v\) \{[\s\S]*?\n\}/);
     assert.ok(normalizeServer, 'normalizeServer() debe existir en app/cloud-api.js');
     const context = vm.createContext({ URL });
-    vm.runInContext(`${configText}\n${normalizeServer[0]}\n;globalThis.out = { APP_CONFIG, DEFAULT_CLOUD_SERVER, normalizeServer };`, context);
+    vm.runInContext(`${configText}\n${normalizeServer[0]}\n;globalThis.out = { APP_CONFIG, DEFAULT_CLOUD_SERVER, ACCOUNT_DELETION_WEB_URL, normalizeServer };`, context);
     return context.out;
 }
 
@@ -44,12 +44,33 @@ function getIndentedBlock(lines, headerIndex) {
 }
 
 test('sin compilar, la app usa producción y el servidor mtbpro.ddns.net', () => {
-    const { APP_CONFIG, DEFAULT_CLOUD_SERVER } = loadRuntime(configSource);
+    const { APP_CONFIG, DEFAULT_CLOUD_SERVER, ACCOUNT_DELETION_WEB_URL } = loadRuntime(configSource);
     assert.equal(APP_CONFIG.env, 'production');
     assert.equal(APP_CONFIG.isProduction, true);
     assert.equal(APP_CONFIG.allowLocalHttpServer, false);
     assert.equal(DEFAULT_CLOUD_SERVER, 'https://mtbpro.ddns.net');
     assert.equal(APP_CONFIG.graphServer, 'https://mtbpro.ddns.net');
+    assert.equal(ACCOUNT_DELETION_WEB_URL, 'https://www.senda-mtb.es/eliminar-cuenta.html');
+});
+
+test('la solicitud web de eliminación usa producción y sigue aislada por entorno', () => {
+    const production = loadRuntime(configSource);
+    const development = loadRuntime(buildConfig({ MTB_APP_ENV: 'development' }));
+    const staging = loadRuntime(buildConfig({
+        MTB_APP_ENV: 'staging',
+        MTB_CLOUD_SERVER: 'https://pruebas.example.com/'
+    }));
+
+    assert.equal(production.ACCOUNT_DELETION_WEB_URL, 'https://www.senda-mtb.es/eliminar-cuenta.html');
+    assert.equal(development.ACCOUNT_DELETION_WEB_URL, 'http://127.0.0.1:8090/delete-account.html');
+    assert.equal(staging.ACCOUNT_DELETION_WEB_URL, 'https://pruebas.example.com/delete-account.html');
+
+    const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const deleteLinkMarkup = indexHtml.match(/<a\b[^>]*id="acc-delete-web-link"[^>]*>/);
+    assert.ok(deleteLinkMarkup, 'debe existir el enlace web de eliminación');
+    assert.match(deleteLinkMarkup[0], /\shidden(?:\s|>)/);
+    assert.doesNotMatch(deleteLinkMarkup[0], /\shref=/, 'no debe incluir un destino de producción en el HTML inicial');
+    assert.match(cloudSource, /deleteWebLink\.href = ACCOUNT_DELETION_WEB_URL;[\s\S]*deleteWebLink\.hidden = false;/);
 });
 
 test('la compilación por defecto (releases) deja producción sin cambios', () => {

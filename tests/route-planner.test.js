@@ -18,6 +18,7 @@ function plannerApi() {
             hidden: false,
             children: [],
             listeners: new Map(),
+            attributes: new Map(),
             classList: {
                 toggle(name, force) {
                     if (force) classes.add(name);
@@ -26,7 +27,7 @@ function plannerApi() {
                 contains(name) { return classes.has(name); }
             },
             addEventListener(type, callback) { this.listeners.set(type, callback); },
-            setAttribute() {},
+            setAttribute(name, value) { this.attributes.set(name, value); },
             append(...children) { children.forEach(child => this.appendChild(child)); },
             appendChild(child) {
                 child.parentNode = this;
@@ -47,7 +48,9 @@ function plannerApi() {
     for (const id of [
         'page-map', 'route-planner-status', 'route-planner-destination',
         'route-planner-pick-destination', 'route-planner-remove-last',
-        'route-planner-result', 'route-planner-difficulty', 'route-planner-follow'
+        'route-planner-result', 'route-planner-difficulty', 'route-planner-elevation',
+        'route-planner-elevation-area', 'route-planner-elevation-line',
+        'route-planner-elevation-summary', 'route-planner-follow'
     ]) {
         elements.set(id, makeElement(id));
     }
@@ -91,6 +94,7 @@ function plannerApi() {
     const map = {
         removedMarkers: [],
         removedLayers: [],
+        addedLayers: [],
         removeLayer(layer) {
             if (layer && layer.isRoutePreview) this.removedLayers.push(layer);
             else this.removedMarkers.push(layer);
@@ -112,11 +116,12 @@ function plannerApi() {
             return {
                 isRoutePreview: true,
                 points,
-                addTo(target) { this.map = target; return this; },
+                addTo(target) { this.map = target; target.addedLayers.push(this); return this; },
                 getBounds() { return {}; }
             };
         }
     };
+    const navigator = { onLine: false };
     const context = vm.createContext({
         Math,
         Number,
@@ -130,7 +135,8 @@ function plannerApi() {
                 return element;
             }
         },
-        navigator: { onLine: false },
+        navigator,
+        MTBGeoDistance: require('../app/geo-distance.js'),
         $: getElement,
         map,
         L,
@@ -153,6 +159,9 @@ function plannerApi() {
             routePlannerCalculateCircular,
             routePlannerCircularOverlapRatio,
             routePlannerDifficulty,
+            routePlannerCalculateElevation,
+            routePlannerUpdateDifficulty,
+            routePlannerRenderElevationProfile,
             routePlannerShowResult,
             routePlannerClearPreviewForRoute,
             routePlannerChooseDestination,
@@ -161,6 +170,7 @@ function plannerApi() {
             routePlannerFinishDestinationPicking,
             routePlannerRemoveLastWaypoint,
             get waypoints() { return routePlannerWaypoints; },
+            get lastResult() { return routePlannerLastResult; },
             get picking() { return routePlannerPickingDestination; },
             get markers() { return routePlannerWaypointMarkers; }
         };
@@ -177,6 +187,8 @@ function plannerApi() {
     api.setDecodedPoints = points => { decodedPoints = points; };
     api.map = map;
     api.isFollowing = () => context.following;
+    api.navigator = navigator;
+    api.context = context;
     return api;
 }
 
@@ -305,6 +317,117 @@ test('circular and point-to-point summaries label distance as approximate', () =
 
     api.routePlannerShowResult(result, 'mtb', false);
     assert.match(api.elements.get('route-planner-result').textContent, /^12\.5 km aprox\./);
+});
+
+test('planned offline route keeps its geometry and shows the available DEM elevation profile', async () => {
+    const api = plannerApi();
+    const routePoints = [[42.5, -8.5], [42.51, -8.49]];
+    const routeId = api.routePlannerShowResult({
+        points: routePoints,
+        distanceMeters: 1500
+    }, 'mtb', false);
+    api.navigator.onLine = true;
+    api.context.MTBElevationCorrection = {
+        resampleRoute(points, spacing) {
+            assert.deepEqual(JSON.parse(JSON.stringify(points)), routePoints);
+            assert.equal(spacing, 50);
+            return [
+                { lat: 42.5, lon: -8.5 },
+                { lat: 42.505, lon: -8.495 },
+                { lat: 42.51, lon: -8.49 }
+            ];
+        },
+        calculateGain(samples) {
+            assert.deepEqual(
+                JSON.parse(JSON.stringify(samples.map(sample => sample.elevationM))),
+                [100, 160, 120]
+            );
+            return { ascentM: 60, descentM: 40 };
+        }
+    };
+    api.context.cloudApi = async (path, method, body) => {
+        assert.equal(path, '/api/mtb/elevation/height');
+        assert.equal(method, 'POST');
+        assert.equal(body.shape.length, 3);
+        return { height: [100, 160, 120] };
+    };
+
+    const elevation = await api.routePlannerCalculateElevation(routePoints);
+    await api.routePlannerUpdateDifficulty(routeId, routePoints, 1500);
+
+    assert.deepEqual(Array.from(elevation.samples, sample => sample.elevationM), [100, 160, 120]);
+    assert.equal(api.elements.get('route-planner-elevation').hidden, false);
+    assert.match(api.elements.get('route-planner-elevation-summary').textContent, /100–160 m · \+60 \/ −40 m/);
+    assert.match(api.elements.get('route-planner-elevation-line').attributes.get('d'), /^M0\.0,/);
+    assert.match(api.elements.get('route-planner-difficulty').textContent, /Desnivel \+60 m/);
+    assert.deepEqual(JSON.parse(JSON.stringify(api.map.addedLayers[0].points)), routePoints);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(api.lastResult.points.map(point => point.slice(0, 2)))),
+        routePoints
+    );
+    const routeAltitudes = Array.from(api.lastResult.points, point => point[2]);
+    assert.ok(Math.abs(routeAltitudes[0] - 100) < 0.01);
+    assert.ok(Math.abs(routeAltitudes[1] - 120) < 0.01);
+});
+
+test('missing network or DEM data leaves offline route available without a stale profile', async () => {
+    const api = plannerApi();
+    const routeId = api.routePlannerShowResult({
+        points: [[42.5, -8.5], [42.51, -8.49]],
+        distanceMeters: 1500
+    }, 'mtb', false);
+
+    assert.equal(api.elements.get('route-planner-elevation').hidden, true);
+    assert.equal(api.elements.get('route-planner-follow').hidden, false);
+    await api.routePlannerUpdateDifficulty(routeId, [[42.5, -8.5], [42.51, -8.49]], 1500);
+    assert.match(api.elements.get('route-planner-difficulty').textContent, /no disponibles sin conexión/);
+    assert.equal(api.elements.get('route-planner-elevation').hidden, true);
+});
+
+test('DEM request failure leaves the calculated route available to follow', async () => {
+    const api = plannerApi();
+    const routePoints = [[42.5, -8.5], [42.51, -8.49]];
+    const routeId = api.routePlannerShowResult({
+        points: routePoints,
+        distanceMeters: 1500
+    }, 'mtb', false);
+    api.navigator.onLine = true;
+    api.context.MTBElevationCorrection = {
+        resampleRoute() {
+            return [{ lat: 42.5, lon: -8.5 }, { lat: 42.51, lon: -8.49 }];
+        },
+        calculateGain() {
+            return { ascentM: 0, descentM: 0 };
+        }
+    };
+    api.context.cloudApi = async () => {
+        throw new Error('DEM temporalmente no disponible');
+    };
+
+    await api.routePlannerUpdateDifficulty(routeId, routePoints, 1500);
+
+    assert.equal(api.elements.get('route-planner-elevation').hidden, true);
+    assert.equal(api.elements.get('route-planner-follow').hidden, false);
+    assert.match(api.elements.get('route-planner-difficulty').textContent, /no se obtuvieron datos fiables del DEM/);
+    assert.deepEqual(JSON.parse(JSON.stringify(api.lastResult.points)), routePoints);
+});
+
+test('long planned elevation profiles retain local extremes with a bounded SVG path', () => {
+    const api = plannerApi();
+    const routeId = api.routePlannerShowResult({
+        points: [[42.5, -8.5], [42.51, -8.49]],
+        distanceMeters: 1500
+    }, 'mtb', false);
+    const samples = Array.from({ length: 5000 }, (_, index) => ({
+        elevationM: index === 800 ? 200 : index === 1800 ? 50 : 100
+    }));
+
+    api.routePlannerRenderElevationProfile(routeId, samples, { ascentM: 100, descentM: 50 });
+
+    const path = api.elements.get('route-planner-elevation-line').attributes.get('d');
+    assert.ok(path.split('L').length < 1300, 'SVG profile path should be pixel-bounded');
+    assert.match(path, /,11\.0/);
+    assert.match(path, /,53\.0/);
 });
 
 test('circular planner rejects every candidate when each repeats a significant section', async () => {
