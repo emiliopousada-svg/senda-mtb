@@ -30,10 +30,12 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 
-internal fun buildSendaLocationRequest(): LocationRequest {
-    return LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-        .setMinUpdateIntervalMillis(1000L)
-        .setMinUpdateDistanceMeters(0f)
+internal fun buildSendaLocationRequest(lowPower: Boolean = false): LocationRequest {
+    val intervalMillis = if (lowPower) 5_000L else 1_000L
+    val minDistanceMeters = if (lowPower) 5f else 0f
+    return LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMillis)
+        .setMinUpdateIntervalMillis(intervalMillis)
+        .setMinUpdateDistanceMeters(minDistanceMeters)
         .build()
 }
 
@@ -70,6 +72,7 @@ class SendaLocationService : Service() {
         const val EXTRA_SESSION_ID = "sessionId"
         const val EXTRA_MODE = "mode"
         const val EXTRA_PAUSED = "paused"
+        const val EXTRA_LOW_POWER = "lowPower"
         private const val CHANNEL_ID = "senda_native_gps"
         private const val ERROR_CHANNEL_ID = "senda_native_gps_errors"
         private const val NOTIFICATION_ID = 7312
@@ -183,7 +186,8 @@ class SendaLocationService : Service() {
                         store.updateSession(
                             id,
                             intent.getStringExtra(EXTRA_MODE) ?: "recording",
-                            intent.getBooleanExtra(EXTRA_PAUSED, false)
+                            intent.getBooleanExtra(EXTRA_PAUSED, false),
+                            intent.getBooleanExtra(EXTRA_LOW_POWER, false)
                         )
                         store.getSession(id)
                     }
@@ -215,7 +219,7 @@ class SendaLocationService : Service() {
             getSystemService(NotificationManager::class.java).cancel(ERROR_NOTIFICATION_ID)
             try {
                 startAsForeground(session)
-                if (session.paused) cpuWakeLock.release() else cpuWakeLock.acquire()
+                if (session.paused || session.lowPower) cpuWakeLock.release() else cpuWakeLock.acquire()
                 configureLocationUpdates(session)
                 scheduleJavascriptHeartbeatWatchdog()
                 Log.i(TAG, "Location service started; mode=${session.mode}, paused=${session.paused}")
@@ -473,8 +477,10 @@ class SendaLocationService : Service() {
             return
         }
 
-        val request = buildSendaLocationRequest()
-        Log.i(TAG, "Requesting GPS updates; priority=high, intervalMs=1000, minDistanceM=0")
+        val request = buildSendaLocationRequest(session.lowPower)
+        val intervalMillis = if (session.lowPower) 5_000 else 1_000
+        val minDistanceMeters = if (session.lowPower) 5 else 0
+        Log.i(TAG, "Requesting GPS updates; priority=high, intervalMs=$intervalMillis, minDistanceM=$minDistanceMeters")
 
         val callback = object : LocationCallback() {
             private var lastAvailability: Boolean? = null

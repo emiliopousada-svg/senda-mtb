@@ -15,7 +15,11 @@ function fixture(options = {}) {
         lastFixAt: 0, lastError: null, pendingCount: 0, lastSequence: 0,
         serviceRunning: false, stoppedByUser: false
     };
-    let session = { sessionId: 'ride-1', lastSequence: 0 };
+    let session = {
+        sessionId: 'ride-1',
+        lastSequence: 0,
+        lowPower: options.lowPower === true
+    };
     let appVisible = options.appVisible !== false;
     let timerId = 0;
 
@@ -30,6 +34,7 @@ function fixture(options = {}) {
             status.sessionId = args.sessionId;
             status.mode = args.mode;
             status.paused = false;
+            status.lowPower = args.lowPower === true;
             status.lastError = null;
             status.serviceRunning = true;
             status.stoppedByUser = false;
@@ -39,6 +44,7 @@ function fixture(options = {}) {
             if (!status.active || status.sessionId !== args.sessionId) throw new Error('inactive');
             status.mode = args.mode;
             status.paused = args.paused;
+            status.lowPower = args.lowPower === true;
             status.serviceRunning = true;
         },
         async stop(args) {
@@ -346,6 +352,18 @@ test('a new recording starts when Android has no prior GPS service session', asy
     assert.equal(await f.bridge.start(), true);
     assert.equal(f.bridge.isInterrupted(), false);
     assert.equal(f.calls.filter(call => call[0] === 'start').length, 1);
+});
+
+test('native GPS slows polling in low-power mode and restores normal polling on resume', async () => {
+    const f = fixture({ autoPoll: true, lowPower: true });
+
+    assert.equal(await f.bridge.start({ mode: 'recording', lowPower: true }), true);
+    assert.equal(f.calls.find(call => call[0] === 'start')[1].lowPower, true);
+    assert.ok(f.calls.some(call => call[0] === 'setTimeout' && call[1] === 5000));
+
+    f.setSession({ ...f.getSession(), lowPower: false });
+    assert.equal(await f.bridge.start({ mode: 'recording', lowPower: false }), true);
+    assert.ok(f.calls.some(call => call[0] === 'setTimeout' && call[1] === 1000));
 });
 
 test('starting an interrupted recording does not silently restart its stopped service', async () => {

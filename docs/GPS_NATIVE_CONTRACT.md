@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado:** integración operativa en Android outdoor en la versión `0.2.139`. La validación actual de `main` registra 1.217 pruebas aprobadas; siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
+**Estado:** integración operativa en Android outdoor; cambios de bajo consumo y contabilidad de cola incluidos en `0.2.148`. Siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
 
 ## 1. Objetivo y límites
 
@@ -16,7 +16,7 @@ La integración nativa se utiliza para grabación y seguimiento outdoor en Andro
 - **`SendaLocationStore`**: persistencia SQLite local de sesión, estado y cola de posiciones.
 - **Puente JavaScript:** consume eventos pendientes en orden, los convierte al objeto `Position` compatible con `onPos()` y confirma cada lote después de persistir su checkpoint.
 
-El plugin y el servicio obtienen el mismo `SendaLocationStore` de ámbito de proceso mediante `getInstance(applicationContext)`. Sus métodos sincronizados comparten así el mismo bloqueo y reutilizan el helper SQLite; el servicio no lo cierra en `onDestroy`, porque el plugin puede seguir utilizándolo. `getStatus()` obtiene sesión, secuencia y contador de pendientes en una única consulta. `getPendingEvents()` obtiene los eventos y `hasMore` con una consulta limitada a `limit + 1`, evitando la consulta adicional que antes comprobaba si quedaban filas. La base v3 registra también si el GPS se detuvo desde la notificación; las migraciones anteriores inicializan esa marca a falso.
+El plugin y el servicio obtienen el mismo `SendaLocationStore` de ámbito de proceso mediante `getInstance(applicationContext)`. Sus métodos sincronizados comparten así el mismo bloqueo y reutilizan el helper SQLite; el servicio no lo cierra en `onDestroy`, porque el plugin puede seguir utilizándolo. `getStatus()` obtiene sesión, secuencia y contador de pendientes en una única consulta. El contador pendiente se mantiene en `sessions` dentro de las mismas transacciones que insertan y confirman eventos; la migración v4 lo inicializa desde las filas existentes. `getPendingEvents()` obtiene los eventos y `hasMore` con una consulta limitada a `limit + 1`, evitando la consulta adicional que antes comprobaba si quedaban filas. La base v3 registra también si el GPS se detuvo desde la notificación; la v4 añade el estado de bajo consumo.
 
 No se añadirá otra conexión GPS de JavaScript ni se creará un segundo watcher en paralelo al proveedor activo.
 
@@ -29,7 +29,8 @@ Nombre del plugin: `SendaLocation`.
 ```js
 await SendaLocation.start({
   sessionId: 'identificador-estable-de-la-grabacion',
-  mode: 'recording' // o 'following'
+  mode: 'recording', // o 'following'
+  lowPower: false
 });
 ```
 
@@ -37,6 +38,7 @@ await SendaLocation.start({
 - Una sesión activa es exclusiva. Repetir `start` con el mismo ID es idempotente; intentar iniciar otro ID mientras existe una sesión activa se rechaza.
 - `recording` usa precisión alta y distancia mínima 0 m.
 - `following` usa precisión alta y distancia mínima 0 m.
+- `lowPower: true` se usa durante auto-pausa automática de una grabación; conserva precisión alta y aumenta el intervalo a 5 segundos con distancia mínima de 5 m. No equivale a una pausa manual.
 - El plugin comprueba permiso preciso y proveedor habilitado antes de aceptar la orden.
 - La respuesta `accepted` confirma que Android ha aceptado la orden de inicio, no que ya haya llegado la primera posición. El estado real se consulta con `getStatus()`.
 
@@ -46,7 +48,8 @@ await SendaLocation.start({
 await SendaLocation.setMode({
   sessionId,
   mode: 'recording', // o 'following'
-  paused: false
+  paused: false,
+  lowPower: false
 });
 ```
 
@@ -61,6 +64,7 @@ const status = await SendaLocation.getStatus();
 Devuelve:
 - `active`, `sessionId`, `mode`, `paused`.
 - `lastSequence`, `pendingCount`, `stoppedByUser`.
+- `lowPower`, que indica si la adquisición está en el modo de auto-pausa de bajo consumo.
 - `lastFixAt`, `lastError`, `serviceRunning`.
 
 `stoppedByUser` evita que la recuperación automática vuelva a arrancar una sesión detenida explícitamente desde la notificación. Un inicio solicitado por la app limpia la marca.
@@ -100,6 +104,7 @@ JavaScript solo confirma después de haber procesado correctamente cada evento a
 - SQLite es la fuente de verdad de la cola nativa; no se depende de memoria del servicio ni de callbacks Capacitor para conservar posiciones.
 - Cada posición recibe una secuencia creciente y única, además del timestamp original del proveedor.
 - La inserción del evento y la actualización de `last_fix_at` / `last_sequence` se ejecutan en una única transacción SQLite.
+- `pending_count` se incrementa al insertar y se decrementa al confirmar dentro de transacciones; la migración v4 reconstruye su valor para colas preexistentes.
 - Un índice único parcial impide que existan dos sesiones con `active = 1`. La migración conserva activa la sesión más recientemente actualizada si encuentra datos antiguos inconsistentes.
 - La cola no descarta silenciosamente eventos no confirmados. Límite: 250.000 eventos pendientes por sesión. Al alcanzarlo se registra un error y se conservan los eventos existentes.
 - Los eventos se conservan hasta confirmación; cerrar una sesión no debe borrar eventos pendientes.
@@ -111,7 +116,8 @@ Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`
 
 - **Inicio:** comprobar sesión, permiso preciso y proveedor habilitado; iniciar foreground service; solicitar actualizaciones. La respuesta inmediata del plugin es aceptación, no confirmación de primera posición.
 - **Arranque Android:** `onStartCommand()` publica primero la notificación foreground y después procesa SQLite en el `HandlerThread`; las decisiones de watchdog usan la instantánea de estado en memoria para no consultar la base desde el hilo principal.
-- **Pantalla apagada:** el servicio foreground mantiene la solicitud nativa y un `PARTIAL_WAKE_LOCK` mientras grabación o navegación estén activas. La CPU puede permanecer despierta y consumir más batería; se libera al pausar, detener, fallar o destruir el servicio. Una grabación no se pausa por falta de heartbeat JavaScript.
+- **Pantalla apagada:** el servicio foreground mantiene la solicitud nativa. El `PARTIAL_WAKE_LOCK` se libera durante pausa manual y auto-pausa de bajo consumo; en grabación activa y seguimiento puede mantener la CPU despierta y consumir más batería. Una grabación no se pausa por falta de heartbeat JavaScript.
+- **Auto-pausa de bajo consumo:** la grabación automática mantiene el GPS para detectar movimiento y reanudar, pero solicita fixes de alta precisión cada 5 segundos, con distancia mínima de 5 m, libera el wake lock de CPU y reduce el sondeo del puente JS a 5 segundos. Al reanudar, vuelve a 1 segundo y distancia mínima 0 m. La detección puede tardar algunos segundos más; la precisión sigue sujeta al proveedor Android y al dispositivo.
 - **Confirmación JS ausente:** una grabación en modo `recording` no depende del heartbeat del WebView: el servicio continúa capturando y guardando posiciones en SQLite aunque JavaScript esté suspendido. La cola, limitada a 250.000 eventos, se drena y confirma al volver a ejecutarse la interfaz. El modo `following` sin grabación mantiene el watchdog de heartbeat de 15 minutos; si vence, pausa las actualizaciones y conserva la cola.
 - **Notificación GPS:** su contenido abre SENDA y la acción `Detener GPS` detiene la adquisición y conserva los eventos pendientes para recuperarlos al volver a abrir la app. La marca de parada explícita evita que el puente la reinicie automáticamente.
 - **Error nativo:** el fallo se publica en una notificación separada de la notificación foreground, que se retira al detener el servicio; así el aviso no desaparece con él.
@@ -203,7 +209,7 @@ La versión `0.2.139` en `main` conserva la integración entre `SendaLocation` y
 - Si el servicio nativo no consigue iniciarse, la aplicación no arranca simultáneamente el watcher antiguo: mantiene el borrador y pausa la grabación para evitar una falsa sensación de seguimiento.
 - `SendaLocationService` mantiene un watchdog de 45 segundos basado en `Handler` y tiempo transcurrido. El `PARTIAL_WAKE_LOCK` mantiene la CPU activa durante parte del uso, pero no garantiza que el callback del `Handler` se ejecute puntualmente durante Doze. Cuando se ejecuta y no hay posiciones, vuelve a solicitar actualizaciones en el mismo servicio y sesión; no crea un segundo proveedor.
 - `getStatus()` expone si Android informa que el servicio está en ejecución. El puente usa este dato para intentar recuperar una sesión persistida mientras la app está visible; Android puede rechazar un inicio de FGS de ubicación desde segundo plano.
-- Grabación y navegación no aplican distancia mínima entre actualizaciones; el watchdog de silencio no debe interpretarse como prueba de pérdida de señal cuando el usuario permanece quieto.
+- La grabación activa y navegación no aplican distancia mínima entre actualizaciones. La auto-pausa de bajo consumo sí usa distancia mínima de 5 m; el watchdog de silencio no debe interpretarse como prueba de pérdida de señal cuando el usuario permanece quieto.
 - El puente JavaScript no intenta iniciar un FGS de ubicación cuando detecta que Android lo detuvo y la app está en segundo plano. Conserva los eventos nativos y reintenta al volver al foreground; el reinicio espontáneo del servicio queda a cargo del sistema (`START_STICKY`) y está sujeto a las políticas del dispositivo.
 
 ### Verificación restante

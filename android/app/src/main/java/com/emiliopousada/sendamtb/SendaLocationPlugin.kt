@@ -28,6 +28,7 @@ class SendaLocationPlugin : Plugin() {
     fun start(call: PluginCall) {
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         val mode = call.getString("mode") ?: "recording"
+        val lowPower = call.getBoolean("lowPower") ?: false
         if (sessionId.isBlank()) {
             call.reject("Falta el identificador de sesión GPS.")
             return
@@ -47,11 +48,12 @@ class SendaLocationPlugin : Plugin() {
 
         val store = SendaLocationStore.getInstance(getContext())
         try {
-            store.activateSession(sessionId, mode)
+            store.activateSession(sessionId, mode, lowPower)
             val intent = Intent(getContext(), SendaLocationService::class.java).apply {
                 action = SendaLocationService.ACTION_START
                 putExtra(SendaLocationService.EXTRA_SESSION_ID, sessionId)
                 putExtra(SendaLocationService.EXTRA_MODE, mode)
+                putExtra(SendaLocationService.EXTRA_LOW_POWER, lowPower)
             }
             startService(intent)
             call.resolve(JSObject().put("accepted", true).put("sessionId", sessionId))
@@ -67,6 +69,7 @@ class SendaLocationPlugin : Plugin() {
         val sessionId = call.getString("sessionId")?.trim().orEmpty()
         val mode = call.getString("mode") ?: "recording"
         val paused = call.getBoolean("paused") ?: false
+        val lowPower = call.getBoolean("lowPower") ?: false
         if (sessionId.isBlank() || (mode != "recording" && mode != "following")) {
             call.reject("Los datos del modo GPS no son válidos.")
             return
@@ -78,12 +81,13 @@ class SendaLocationPlugin : Plugin() {
             return
         }
         try {
-            store.updateSession(sessionId, mode, paused)
+            store.updateSession(sessionId, mode, paused, lowPower)
             val intent = Intent(getContext(), SendaLocationService::class.java).apply {
                 action = SendaLocationService.ACTION_UPDATE
                 putExtra(SendaLocationService.EXTRA_SESSION_ID, sessionId)
                 putExtra(SendaLocationService.EXTRA_MODE, mode)
                 putExtra(SendaLocationService.EXTRA_PAUSED, paused)
+                putExtra(SendaLocationService.EXTRA_LOW_POWER, lowPower)
             }
             startService(intent)
             call.resolve(JSObject().put("accepted", true))
@@ -123,6 +127,7 @@ class SendaLocationPlugin : Plugin() {
         response.put("lastFixAt", session?.lastFixAt ?: 0L)
         response.put("lastError", session?.lastError ?: JSONObject.NULL)
         response.put("stoppedByUser", session?.stoppedByUser ?: false)
+        response.put("lowPower", session?.lowPower ?: false)
         response.put("pendingCount", snapshot.pendingCount)
         response.put("lastSequence", snapshot.lastSequence)
         response.put("serviceRunning", isLocationServiceRunning())

@@ -848,7 +848,34 @@ function renderMapRouteProfile(r) {
             : routeProfilePointCount > 1 ? p.i / (routeProfilePointCount - 1) * 320 : 0,
         y: 53 - ((p.z - min) / range) * 42
     }));
-    const line = routeProfileCoords.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    let profileLineCoords = routeProfileCoords;
+    if (profileLineCoords.length > 1280) {
+        const columns = new Array(321);
+        routeProfileCoords.forEach(point => {
+            const column = Math.max(0, Math.min(320, Math.floor(point.x)));
+            const current = columns[column];
+            if (!current) {
+                columns[column] = { first: point, last: point, top: point, bottom: point };
+                return;
+            }
+            current.last = point;
+            if (point.y < current.top.y) current.top = point;
+            if (point.y > current.bottom.y) current.bottom = point;
+        });
+        profileLineCoords = [];
+        columns.forEach(column => {
+            if (!column) return;
+            [column.first, column.top, column.bottom, column.last]
+                .sort((a, b) => a.i - b.i)
+                .forEach(point => {
+                    if (profileLineCoords[profileLineCoords.length - 1] !== point) {
+                        profileLineCoords.push(point);
+                    }
+                });
+        });
+    }
+    const line = profileLineCoords.map((p, i) =>
+        `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     $('map-route-line').setAttribute('d', line);
     $('map-route-area').setAttribute('d', `${line} L320,60 L0,60 Z`);
     const gain = Number(r.elevationGain) || 0;

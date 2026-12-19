@@ -35,6 +35,8 @@ let draftSavedPointCount = 0;
 let draftSavedPointChunkCount = 0;
 let draftSavedPoiCount = 0;
 let draftSavedSensorSampleCount = 0;
+let recordingSensorSamplesRevision = 0;
+let draftSavedSensorSamplesRevision = 0;
 let draftSessionId = 0;
 let recordingLegacyIndoorDraftPreserved = false;
 let recordingProtectedDraftPreserved = false;
@@ -232,6 +234,7 @@ function startBgWatcher() {
             : ensureNavigationNativeGpsSession();
         if (!sessionId) throw new Error('No se pudo crear una sesión GPS nativa.');
         const mode = recordingNeedsGps ? 'recording' : 'following';
+        const lowPower = recordingNeedsGps && isPaused && autoPaused;
         if (typeof gpsNativeStartPending !== 'undefined') gpsNativeStartPending = true;
         const operation = nativeGpsLifecyclePromise.catch(() => {}).then(async () => {
             if (gpsBackgroundService) {
@@ -256,6 +259,7 @@ function startBgWatcher() {
             }
             const started = await nativeGps.start({
                 mode,
+                lowPower,
                 paused: false,
                 recordWhilePaused: isRecording && isPaused && !autoPaused
                     && Boolean(followedRoute)
@@ -299,6 +303,7 @@ function stopBgWatcher(options = {}) {
             if (isPaused && autoPaused) {
                 return nativeGps.start({
                     mode: 'recording',
+                    lowPower: true,
                     paused: false,
                     recordWhilePaused: false
                 });
@@ -1021,6 +1026,7 @@ function recordingCaptureSensorSample(at = Date.now()) {
     } else {
         return;
     }
+    recordingSensorSamplesRevision++;
     draftStateVersion++;
 }
 
@@ -1202,6 +1208,8 @@ function resetRecordingState() {
     recordingLiveLocationEnabled = false;
     recordingLiveLocationScope = '';
     recordingSensorSamples = [];
+    recordingSensorSamplesRevision = 0;
+    draftSavedSensorSamplesRevision = 0;
     recordingGpsInterruption = null;
     recordingPendingGpsGap = null;
     recordingGpsGapSummary = { count: 0, durationMs: 0, byReason: {} };
@@ -2218,6 +2226,7 @@ function saveDraft() {
                 poiCount: recordingPois.length,
                 sensorSampleCount: recordingSensorSamples.length,
                 sensorSampleChunkCount: Math.ceil(recordingSensorSamples.length / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE),
+                sensorSamplesRevision: recordingSensorSamplesRevision,
                 startedAt,
                 activityType: recordingActivityType,
                 garageBikeId: recordingGarageBikeId,
@@ -2276,7 +2285,8 @@ function persistPendingDraft() {
                     poiChunks.push({ index, poi: { ...recordingPois[index] } });
                 }
                 const sensorSampleChunks = [];
-                if (snapshot.value.sensorSampleCount > 0) {
+                if (snapshot.value.sensorSamplesRevision > draftSavedSensorSamplesRevision
+                    && snapshot.value.sensorSampleCount > 0) {
                     const firstChunk = Math.max(0,
                         Math.floor(Math.max(0, draftSavedSensorSampleCount - 1) / DRAFT_SENSOR_SAMPLES_CHUNK_SIZE));
                     for (let index = firstChunk; index < snapshot.value.sensorSampleChunkCount; index++) {
@@ -2299,6 +2309,7 @@ function persistPendingDraft() {
             draftSavedPointChunkCount = snapshot.value.pointChunkCount;
             draftSavedPoiCount = snapshot.value.poiCount;
             draftSavedSensorSampleCount = snapshot.value.sensorSampleCount;
+            draftSavedSensorSamplesRevision = snapshot.value.sensorSamplesRevision;
             draftSavedRevision = snapshot.revision;
         }
         return true;
@@ -2507,6 +2518,8 @@ function restoreDraft(d) {
     recordingSensorSamples = Array.isArray(d.sensorSamples)
         ? d.sensorSamples.filter(isValidRecordingSensorSample).map(sample => ({ ...sample }))
         : [];
+    recordingSensorSamplesRevision = 0;
+    draftSavedSensorSamplesRevision = 0;
     recordingGpsInterruption = d.gpsInterruption
         && typeof d.gpsInterruption.reason === 'string'
         ? { reason: d.gpsInterruption.reason, detectedAt: Number.isFinite(d.gpsInterruption.detectedAt)

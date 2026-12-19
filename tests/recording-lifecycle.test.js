@@ -701,6 +701,8 @@ function draftSaveContext(initialPoints, sensorSamples = [], saveDraftWrite = nu
         recordingLocalDataScope: '',
         recordingPois: [],
         recordingSensorSamples: sensorSamples,
+        recordingSensorSamplesRevision: sensorSamples.length ? 1 : 0,
+        draftSavedSensorSamplesRevision: 0,
         draftSaveTimer: null,
         draftSaveMaxWaitTimer: null,
         draftSavePromise: null,
@@ -1836,6 +1838,7 @@ test('draft autosaves append new POIs and sensor samples without copying prior p
 
     context.recordingPois.push(secondPoi);
     context.recordingSensorSamples.push({ elapsedSec: 2550, heartRateBpm: 141 });
+    context.recordingSensorSamplesRevision++;
     context.draftStateVersion++;
     await context.saveDraft();
 
@@ -1843,6 +1846,19 @@ test('draft autosaves append new POIs and sensor samples without copying prior p
     assert.deepEqual(Array.from(writes[1].sensorSampleChunks, chunk => [chunk.index, chunk.samples.length]), [
         [1, 11]
     ]);
+});
+
+test('draft checkpoints do not rewrite unchanged sensor sample chunks', async () => {
+    const samples = [{ elapsedSec: 5, heartRateBpm: 140 }];
+    const { context, writes } = draftSaveContext([], samples);
+
+    await context.saveDraft();
+    context.draftStateVersion++;
+    await context.saveDraft();
+
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].sensorSampleChunks.length, 1);
+    assert.equal(Array.from(writes[1].sensorSampleChunks).length, 0);
 });
 
 test('draft snapshots preserve the time categories for recovery', async () => {
@@ -2708,7 +2724,7 @@ test('native GPS shares one service between route navigation and recording modes
     assert.ok(navigationOnly.context.navigationNativeGpsSessionId);
     assert.deepEqual(
         JSON.parse(JSON.stringify(navigationOnly.calls.find(([name]) => name === 'nativeStart')[1])),
-        { mode: 'following', paused: false, recordWhilePaused: false }
+        { mode: 'following', lowPower: false, paused: false, recordWhilePaused: false }
     );
     assert.equal(navigationOnly.calls.some(([name]) => name === 'legacyStart'), false);
     const navigationSessionId = navigationOnly.context.navigationNativeGpsSessionId;
@@ -2723,7 +2739,7 @@ test('native GPS shares one service between route navigation and recording modes
     assert.equal(recordingAndNavigation.context.navigationNativeGpsSessionId, null);
     assert.deepEqual(
         JSON.parse(JSON.stringify(recordingAndNavigation.calls.find(([name]) => name === 'nativeStart')[1])),
-        { mode: 'recording', paused: false, recordWhilePaused: false }
+        { mode: 'recording', lowPower: false, paused: false, recordWhilePaused: false }
     );
 
     const manuallyPaused = await startWatcher({
@@ -2733,7 +2749,7 @@ test('native GPS shares one service between route navigation and recording modes
     });
     assert.deepEqual(
         JSON.parse(JSON.stringify(manuallyPaused.calls.find(([name]) => name === 'nativeStart')[1])),
-        { mode: 'following', paused: false, recordWhilePaused: true }
+        { mode: 'following', lowPower: false, paused: false, recordWhilePaused: true }
     );
 
     const automaticallyPaused = await startWatcher({
@@ -2744,7 +2760,7 @@ test('native GPS shares one service between route navigation and recording modes
     });
     assert.deepEqual(
         JSON.parse(JSON.stringify(automaticallyPaused.calls.find(([name]) => name === 'nativeStart')[1])),
-        { mode: 'recording', paused: false, recordWhilePaused: false }
+        { mode: 'recording', lowPower: true, paused: false, recordWhilePaused: false }
     );
 });
 

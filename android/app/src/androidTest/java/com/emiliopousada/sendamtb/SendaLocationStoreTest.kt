@@ -165,6 +165,87 @@ class SendaLocationStoreTest {
     }
 
     @Test
+    fun pendingCounterTracksPartialAcknowledgementsAndLowPowerMode() {
+        val current = requireNotNull(store)
+        current.activateSession("counter-session", "recording", lowPower = true)
+        val sequences = (1..3).map { index ->
+            val location = Location("test-provider").apply {
+                latitude = 42.0 + index / 1000.0
+                longitude = -8.0
+                time = 1_765_000_000_000L + index
+                accuracy = 5f
+            }
+            assertTrue(current.insertLocation("counter-session", location))
+            current.lastSequence("counter-session")
+        }
+
+        assertTrue(current.getActiveSession()?.lowPower == true)
+        assertEquals(3, current.pendingCount("counter-session"))
+        assertEquals(1, current.acknowledge("counter-session", sequences.first()))
+        assertEquals(2, current.pendingCount("counter-session"))
+        assertEquals(2, current.statusSnapshot().pendingCount)
+
+        current.updateSession("counter-session", "recording", paused = false, lowPower = false)
+        assertFalse(current.getActiveSession()?.lowPower ?: true)
+        assertEquals(2, current.acknowledge("counter-session", sequences.last()))
+        assertEquals(0, current.pendingCount("counter-session"))
+    }
+
+    @Test
+    fun versionThreeQueueIsCountedWhenTheDatabaseUpgrades() {
+        store?.close()
+        store = null
+        val database = context.openOrCreateDatabase("senda_location.db", 0, null)
+        database.execSQL(
+            """CREATE TABLE sessions (
+                session_id TEXT PRIMARY KEY NOT NULL,
+                mode TEXT NOT NULL,
+                paused INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 0,
+                last_fix_at INTEGER NOT NULL DEFAULT 0,
+                last_sequence INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                stopped_by_user INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        database.execSQL(
+            """CREATE TABLE events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                accuracy REAL,
+                altitude REAL,
+                altitude_accuracy REAL,
+                speed REAL,
+                heading REAL
+            )"""
+        )
+        database.execSQL("CREATE INDEX events_session_sequence ON events(session_id, sequence)")
+        database.execSQL("CREATE UNIQUE INDEX one_active_gps_session ON sessions(active) WHERE active = 1")
+        database.execSQL(
+            """INSERT INTO sessions (
+                   session_id, mode, paused, active, last_fix_at, last_sequence,
+                   last_error, stopped_by_user, updated_at
+               ) VALUES ('upgrade-session', 'recording', 0, 0, 0, 7, NULL, 0, 1)"""
+        )
+        database.execSQL(
+            """INSERT INTO events (sequence, session_id, timestamp, latitude, longitude)
+               VALUES (7, 'upgrade-session', 1765000000000, 42.0, -8.0)"""
+        )
+        database.version = 3
+        database.close()
+
+        val upgraded = SendaLocationStore(context)
+        store = upgraded
+        assertEquals(1, upgraded.pendingCount("upgrade-session"))
+        assertFalse(upgraded.getSession("upgrade-session")?.lowPower ?: true)
+        assertEquals(7L, upgraded.lastSequence("upgrade-session"))
+    }
+
+    @Test
     fun thirtyMinuteQueueSurvivesStoreRecreationWithoutAcknowledgement() {
         val firstStore = requireNotNull(store)
         firstStore.activateSession("long-offline-session", "recording")
@@ -268,6 +349,17 @@ class SendaLocationStoreTest {
     @Test
     fun routeFollowingAcceptsStationaryLocationCallbacks() {
         assertEquals(0f, buildSendaLocationRequest().minUpdateDistanceMeters, 0f)
+    }
+
+    @Test
+    fun automaticPauseUsesLessFrequentHighAccuracyLocationUpdates() {
+        val normal = buildSendaLocationRequest()
+        val lowPower = buildSendaLocationRequest(lowPower = true)
+
+        assertEquals(1_000L, normal.intervalMillis)
+        assertEquals(5_000L, lowPower.intervalMillis)
+        assertEquals(5_000L, lowPower.minUpdateIntervalMillis)
+        assertEquals(5f, lowPower.minUpdateDistanceMeters, 0f)
     }
 
     @Test

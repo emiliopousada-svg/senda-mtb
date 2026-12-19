@@ -14,12 +14,14 @@ function createNativeGpsBridge(dependencies = {}) {
         setTimeout: scheduleTimeout = setTimeout,
         clearTimeout: cancelTimeout = clearTimeout,
         pollIntervalMs = 1000,
+        lowPowerPollIntervalMs = 5000,
         batchSize = 250,
         autoPoll = true
     } = dependencies;
 
     let activeSessionId = null;
     let activeMode = 'recording';
+    let activeLowPower = false;
     let serviceActive = false;
     let servicePaused = true;
     let pauseTransition = false;
@@ -66,7 +68,8 @@ function createNativeGpsBridge(dependencies = {}) {
         const sequence = Number(value.lastSequence);
         return {
             sessionId: value.sessionId.trim(),
-            lastSequence: Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : 0
+            lastSequence: Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : 0,
+            lowPower: value.lowPower === true
         };
     }
 
@@ -155,9 +158,15 @@ function createNativeGpsBridge(dependencies = {}) {
         if (serviceActive && !servicePaused) schedulePoll();
     }
 
-    function schedulePoll(delay = pollIntervalMs) {
+    function schedulePoll(delay) {
         if (!autoPoll || pollTimer !== null || !serviceActive || servicePaused || pauseTransition
             || !isVisible()) return;
+        const session = currentSession();
+        const interval = delay === undefined
+            ? session && session.sessionId === activeSessionId && session.lowPower
+                ? Math.max(pollIntervalMs, lowPowerPollIntervalMs)
+                : pollIntervalMs
+            : delay;
         pollTimer = scheduleTimeout(async () => {
             pollTimer = null;
             try {
@@ -170,7 +179,7 @@ function createNativeGpsBridge(dependencies = {}) {
             } finally {
                 schedulePoll();
             }
-        }, Math.max(100, delay));
+        }, Math.max(100, interval));
     }
 
     async function acknowledge(api, sessionId, sequence) {
@@ -356,7 +365,11 @@ function createNativeGpsBridge(dependencies = {}) {
             const delay = delays[Math.min(recoveryAttempt, delays.length - 1)];
             recoveryAttempt++;
             try {
-                await api.start({ sessionId: activeSessionId, mode: activeMode });
+                const session = currentSession();
+                const lowPower = Boolean(session && session.sessionId === activeSessionId
+                    && session.lowPower);
+                await api.start({ sessionId: activeSessionId, mode: activeMode, lowPower });
+                activeLowPower = lowPower;
                 lastError = null;
             } catch (error) {
                 reportError(error);
@@ -386,6 +399,8 @@ function createNativeGpsBridge(dependencies = {}) {
                 if (!api) return false;
                 const mode = options.mode === 'following' ? 'following' : 'recording';
                 const paused = options.paused === true;
+                const lowPower = options.lowPower === true;
+                if (activeLowPower !== lowPower) clearPoll();
                 const status = await api.getStatus();
                 if (status && status.active && status.sessionId !== requestedSession.sessionId) {
                     throw new Error('Android mantiene otra sesión GPS activa.');
@@ -395,17 +410,24 @@ function createNativeGpsBridge(dependencies = {}) {
                     await api.setMode({
                         sessionId: requestedSession.sessionId,
                         mode,
-                        paused
+                        paused,
+                        lowPower
                     });
                 } else {
                     if (!canStartService()) return false;
-                    await api.start({ sessionId: requestedSession.sessionId, mode });
+                    await api.start({ sessionId: requestedSession.sessionId, mode, lowPower });
                     if (paused) {
-                        await api.setMode({ sessionId: requestedSession.sessionId, mode, paused: true });
+                        await api.setMode({
+                            sessionId: requestedSession.sessionId,
+                            mode,
+                            paused: true,
+                            lowPower
+                        });
                     }
                 }
                 activeSessionId = requestedSession.sessionId;
                 activeMode = mode;
+                activeLowPower = lowPower;
                 serviceActive = true;
                 servicePaused = paused;
                 interruptionRequiresManualResume = false;
@@ -426,7 +448,9 @@ function createNativeGpsBridge(dependencies = {}) {
             const drainAlreadyRunning = Boolean(drainPromise && drainSessionId === sessionId);
             const mode = options.mode === 'following' ? 'following' : 'recording';
             const paused = options.paused === true;
+            const lowPower = options.lowPower === true;
             const replayTransition = options.recordWhilePaused === true;
+            if (activeLowPower !== lowPower) clearPoll();
 
             if (activeSessionId && activeSessionId !== sessionId && serviceActive) {
                 throw new Error('Hay otra sesión GPS nativa activa. Finalízala antes de iniciar una nueva.');
@@ -457,12 +481,14 @@ function createNativeGpsBridge(dependencies = {}) {
                 }
 
                 if (status && status.active && status.sessionId === sessionId) {
-                    await api.setMode({ sessionId, mode, paused: paused || replayTransition });
+                    await api.setMode({
+                        sessionId, mode, paused: paused || replayTransition, lowPower
+                    });
                 } else {
                     if (!canStartService()) return false;
-                    await api.start({ sessionId, mode });
+                    await api.start({ sessionId, mode, lowPower });
                     if (paused || replayTransition) {
-                        await api.setMode({ sessionId, mode, paused: true });
+                        await api.setMode({ sessionId, mode, paused: true, lowPower });
                     }
                 }
 
@@ -473,11 +499,11 @@ function createNativeGpsBridge(dependencies = {}) {
                     activeMode = mode;
                     await drain({ all: true, sessionId, recordWhilePaused: true });
                     if (lifecycleGeneration !== startGeneration) {
-                        await api.setMode({ sessionId, mode, paused: true }).catch(() => {});
+                        await api.setMode({ sessionId, mode, paused: true, lowPower }).catch(() => {});
                         throw new Error('La transición GPS fue invalidada por una pausa posterior.');
                     }
                     if (!paused) {
-                        await api.setMode({ sessionId, mode, paused: false });
+                        await api.setMode({ sessionId, mode, paused: false, lowPower });
                         try {
                             const resumed = await api.getStatus();
                             if (!resumed || resumed.sessionId !== sessionId
@@ -490,7 +516,7 @@ function createNativeGpsBridge(dependencies = {}) {
                             servicePaused = false;
                         } catch (error) {
                             try {
-                                await api.setMode({ sessionId, mode, paused: true });
+                                await api.setMode({ sessionId, mode, paused: true, lowPower });
                                 serviceActive = true;
                                 servicePaused = true;
                             } catch (_) {
@@ -523,6 +549,7 @@ function createNativeGpsBridge(dependencies = {}) {
 
                 activeSessionId = sessionId;
                 activeMode = mode;
+                activeLowPower = lowPower;
                 serviceActive = true;
                 servicePaused = paused;
                 interruptionRequiresManualResume = false;
@@ -579,7 +606,12 @@ function createNativeGpsBridge(dependencies = {}) {
             }
             if (status && status.active) {
                 // Stop native inserts first, then persist the final fixes queued before pause.
-                await api.setMode({ sessionId, mode: options.mode || 'recording', paused: true });
+                await api.setMode({
+                    sessionId,
+                    mode: options.mode || 'recording',
+                    paused: true,
+                    lowPower: false
+                });
                 servicePaused = true;
                 await drain({
                     all: true,
@@ -599,6 +631,7 @@ function createNativeGpsBridge(dependencies = {}) {
                 if (confirmed && confirmed.sessionId === sessionId && confirmed.active === true) {
                     activeSessionId = sessionId;
                     activeMode = options.mode || 'recording';
+                    activeLowPower = false;
                     serviceActive = true;
                     servicePaused = confirmed.paused === true;
                     if (!servicePaused) schedulePoll();
@@ -607,6 +640,7 @@ function createNativeGpsBridge(dependencies = {}) {
             }
             activeSessionId = sessionId;
             activeMode = options.mode || 'recording';
+            activeLowPower = false;
             serviceActive = Boolean(status && status.active);
             servicePaused = true;
             clearPoll();
@@ -632,6 +666,7 @@ function createNativeGpsBridge(dependencies = {}) {
             if (activeSessionId === sessionId) {
                 activeSessionId = null;
                 activeMode = 'recording';
+                activeLowPower = false;
             }
             serviceActive = false;
             servicePaused = true;
@@ -657,7 +692,8 @@ function createNativeGpsBridge(dependencies = {}) {
                 await api.setMode({
                     sessionId,
                     mode: status.mode === 'following' ? 'following' : 'recording',
-                    paused: true
+                    paused: true,
+                    lowPower: false
                 });
                 servicePaused = true;
                 await api.stop({ sessionId });
@@ -678,6 +714,7 @@ function createNativeGpsBridge(dependencies = {}) {
             serviceActive = false;
             servicePaused = true;
             activeMode = 'recording';
+            activeLowPower = false;
             interruptionRequiresManualResume = false;
             manualResumeRequested = false;
             return true;
@@ -694,10 +731,12 @@ function createNativeGpsBridge(dependencies = {}) {
             await api.setMode({
                 sessionId: status.sessionId,
                 mode: status.mode === 'following' ? 'following' : 'recording',
-                paused: true
+                paused: true,
+                lowPower: false
             });
             activeSessionId = status.sessionId;
             activeMode = status.mode === 'following' ? 'following' : 'recording';
+            activeLowPower = false;
             serviceActive = true;
             servicePaused = true;
             return status;
@@ -715,10 +754,12 @@ function createNativeGpsBridge(dependencies = {}) {
             await api.setMode({
                 sessionId,
                 mode: status.mode === 'following' ? 'following' : 'recording',
-                paused: true
+                paused: true,
+                lowPower: false
             });
             activeSessionId = sessionId;
             activeMode = status.mode === 'following' ? 'following' : 'recording';
+            activeLowPower = false;
             serviceActive = true;
             servicePaused = true;
             return true;

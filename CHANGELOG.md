@@ -5,7 +5,22 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
-## [Unreleased]
+## [0.2.148] - 2026-12-19
+
+### Mejorado
+- La auto-pausa automática conserva la reanudación, pero reduce GPS a fixes de alta precisión cada 5 segundos/distancia mínima de 5 m, libera el wake lock de CPU y baja el sondeo JS a 5 segundos.
+- El perfil de elevación limita los nodos SVG al detalle visible por píxel y conserva los extremos locales de altura para rutas largas.
+- Los borradores no vuelven a escribir chunks de sensores cuando sus muestras no han cambiado.
+
+### Corregido
+- El contador de posiciones GPS pendientes se mantiene transaccionalmente en SQLite, evitando contar toda la cola en cada fix; la migración v4 reconstruye el contador existente.
+
+### Validación
+- `npm test`: 1.329 pruebas aprobadas, 0 fallidas.
+- `npm run test:browser`: smoke offline aprobado.
+- `npm run build`: build web de producción y sincronización Capacitor completados.
+- `:app:assembleDebug`: APK de depuración compilado correctamente; Kotlin y pruebas instrumentales compilan.
+- No se ha medido el consumo real de batería ni se han realizado pruebas físicas de GPS.
 
 ## [0.2.147] - 2026-12-18
 

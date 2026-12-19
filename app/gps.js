@@ -696,6 +696,7 @@ async function resumeGpsAfterForeground() {
         if (gpsNativeShouldOwnLocation()) {
             await nativeGps.start({
                 mode: followedRoute && isPaused ? 'following' : 'recording',
+                lowPower: Boolean(isRecording && isPaused && autoPaused),
                 paused: false
             });
             await nativeGps.flush();
@@ -1028,6 +1029,7 @@ if (typeof window !== 'undefined' && typeof createNativeGpsBridge === 'function'
             if (!sessionId) return null;
             return {
                 sessionId,
+                lowPower: Boolean(recordingSessionId && isPaused && autoPaused),
                 lastSequence: recordingSessionId
                     ? (Number.isSafeInteger(recordingNativeGpsLastSequence)
                         ? recordingNativeGpsLastSequence : 0)

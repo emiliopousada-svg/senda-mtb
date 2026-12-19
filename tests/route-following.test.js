@@ -528,6 +528,10 @@ test('route profile renders 100,000 elevation points without expanding math argu
     context.renderMapRouteProfile({ name: 'Long route', points, elevationGain: 0 });
 
     assert.equal(elements.get('map-route-alt').textContent, '100–117 m · +0 m');
+    const profilePath = elements.get('map-route-line').attributes.get('d');
+    assert.ok(profilePath.split('L').length < 1300, 'SVG profile path should be pixel-bounded');
+    assert.match(profilePath, /,11\.0/);
+    assert.match(profilePath, /,53\.0/);
 });
 
 test('route profile smooths altitude spikes using the statistics elevation tracker', () => {

@@ -14,7 +14,8 @@ internal data class SendaLocationSession(
     val active: Boolean,
     val lastFixAt: Long,
     val lastError: String?,
-    val stoppedByUser: Boolean = false
+    val stoppedByUser: Boolean = false,
+    val lowPower: Boolean = false
 )
 
 internal data class SendaLocationEvent(
@@ -42,7 +43,7 @@ internal data class SendaLocationStatusSnapshot(
 )
 
 internal class SendaLocationStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "senda_location.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "senda_location.db", null, 4) {
 
     companion object {
         const val MAX_PENDING_EVENTS = 250_000
@@ -76,6 +77,8 @@ internal class SendaLocationStore(context: Context) :
                 last_sequence INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT,
                 stopped_by_user INTEGER NOT NULL DEFAULT 0,
+                low_power INTEGER NOT NULL DEFAULT 0,
+                pending_count INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL
             )"""
         )
@@ -115,10 +118,21 @@ internal class SendaLocationStore(context: Context) :
                 "ALTER TABLE sessions ADD COLUMN stopped_by_user INTEGER NOT NULL DEFAULT 0"
             )
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE sessions ADD COLUMN low_power INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE sessions ADD COLUMN pending_count INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                """UPDATE sessions
+                   SET pending_count = (
+                       SELECT COUNT(*) FROM events
+                       WHERE events.session_id = sessions.session_id
+                   )"""
+            )
+        }
     }
 
     @Synchronized
-    fun activateSession(sessionId: String, mode: String) {
+    fun activateSession(sessionId: String, mode: String, lowPower: Boolean = false) {
         require(mode == "recording" || mode == "following") { "Modo GPS no válido." }
         val db = writableDatabase
         db.beginTransaction()
@@ -133,6 +147,7 @@ internal class SendaLocationStore(context: Context) :
                 put("paused", 0)
                 put("active", 1)
                 put("stopped_by_user", 0)
+                put("low_power", if (lowPower) 1 else 0)
                 put("updated_at", System.currentTimeMillis())
                 putNull("last_error")
             }
@@ -151,11 +166,12 @@ internal class SendaLocationStore(context: Context) :
     }
 
     @Synchronized
-    fun updateSession(sessionId: String, mode: String, paused: Boolean) {
+    fun updateSession(sessionId: String, mode: String, paused: Boolean, lowPower: Boolean? = null) {
         require(mode == "recording" || mode == "following") { "Modo GPS no válido." }
         val values = ContentValues().apply {
             put("mode", mode)
             put("paused", if (paused) 1 else 0)
+            lowPower?.let { put("low_power", if (it) 1 else 0) }
             put("updated_at", System.currentTimeMillis())
         }
         val changed = writableDatabase.update(
@@ -198,9 +214,8 @@ internal class SendaLocationStore(context: Context) :
         readableDatabase.rawQuery(
             """SELECT sessions.session_id, sessions.mode, sessions.paused,
                       sessions.active, sessions.last_fix_at, sessions.last_error,
-                      sessions.stopped_by_user, sessions.last_sequence,
-                      (SELECT COUNT(*) FROM events
-                       WHERE events.session_id = sessions.session_id)
+                      sessions.stopped_by_user, sessions.low_power,
+                      sessions.last_sequence, sessions.pending_count
                FROM sessions
                WHERE sessions.session_id = (
                    SELECT session_id FROM sessions
@@ -211,8 +226,8 @@ internal class SendaLocationStore(context: Context) :
             if (!cursor.moveToFirst()) return SendaLocationStatusSnapshot(null, 0, 0L)
             return SendaLocationStatusSnapshot(
                 cursor.toSession(),
-                cursor.getInt(8),
-                cursor.getLong(7)
+                cursor.getInt(9),
+                cursor.getLong(8)
             )
         }
     }
@@ -222,7 +237,7 @@ internal class SendaLocationStore(context: Context) :
             "sessions",
             arrayOf(
                 "session_id", "mode", "paused", "active", "last_fix_at",
-                "last_error", "stopped_by_user"
+                "last_error", "stopped_by_user", "low_power"
             ),
             null, null, null, null, "updated_at DESC", "1"
         ).use { cursor ->
@@ -239,7 +254,8 @@ internal class SendaLocationStore(context: Context) :
             val session = getSessionLocked(db, sessionId) ?: return false
             if (!session.active || session.paused) return false
 
-            if (pendingCountLocked(db, sessionId) >= MAX_PENDING_EVENTS) {
+            val pendingCount = pendingCountLocked(db, sessionId)
+            if (pendingCount >= MAX_PENDING_EVENTS) {
                 setErrorLocked(db, sessionId, "La cola local de posiciones ha alcanzado su límite de seguridad.")
             } else {
                 val values = ContentValues().apply {
@@ -262,6 +278,7 @@ internal class SendaLocationStore(context: Context) :
                     val update = ContentValues().apply {
                         put("last_fix_at", location.time)
                         put("last_sequence", inserted)
+                        put("pending_count", pendingCount + 1)
                         putNull("last_error")
                         put("updated_at", System.currentTimeMillis())
                     }
@@ -314,14 +331,33 @@ internal class SendaLocationStore(context: Context) :
     fun acknowledge(sessionId: String, throughSequence: Long): Int {
         require(throughSequence >= 0L) { "La secuencia de confirmación no es válida." }
         val db = writableDatabase
-        val maxSequence = lastSequence(sessionId)
-        require(throughSequence <= maxSequence) {
-            "La confirmación GPS supera la última posición guardada."
+        var removed = 0
+        db.beginTransaction()
+        try {
+            val maxSequence = lastSequenceLocked(db, sessionId)
+            require(throughSequence <= maxSequence) {
+                "La confirmación GPS supera la última posición guardada."
+            }
+            removed = db.delete(
+                "events", "session_id = ? AND sequence <= ?",
+                arrayOf(sessionId, throughSequence.toString())
+            )
+            if (removed > 0) {
+                val pendingCount = pendingCountLocked(db, sessionId)
+                check(pendingCount >= removed) { "El contador de posiciones GPS no es coherente." }
+                val values = ContentValues().apply {
+                    put("pending_count", pendingCount - removed)
+                }
+                val changed = db.update(
+                    "sessions", values, "session_id = ?", arrayOf(sessionId)
+                )
+                check(changed == 1) { "No se pudo actualizar el contador de posiciones GPS." }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        return db.delete(
-            "events", "session_id = ? AND sequence <= ?",
-            arrayOf(sessionId, throughSequence.toString())
-        )
+        return removed
     }
 
     @Synchronized
@@ -364,7 +400,7 @@ internal class SendaLocationStore(context: Context) :
             "sessions",
             arrayOf(
                 "session_id", "mode", "paused", "active", "last_fix_at",
-                "last_error", "stopped_by_user"
+                "last_error", "stopped_by_user", "low_power"
             ),
             "session_id = ?", arrayOf(sessionId), null, null, null, "1"
         ).use { cursor ->
@@ -377,7 +413,7 @@ internal class SendaLocationStore(context: Context) :
             "sessions",
             arrayOf(
                 "session_id", "mode", "paused", "active", "last_fix_at",
-                "last_error", "stopped_by_user"
+                "last_error", "stopped_by_user", "low_power"
             ),
             "active = 1", null, null, null, "updated_at DESC", "1"
         ).use { cursor ->
@@ -387,7 +423,7 @@ internal class SendaLocationStore(context: Context) :
 
     private fun pendingCountLocked(db: SQLiteDatabase, sessionId: String): Int {
         db.rawQuery(
-            "SELECT COUNT(*) FROM events WHERE session_id = ?",
+            "SELECT pending_count FROM sessions WHERE session_id = ?",
             arrayOf(sessionId)
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 0
@@ -405,7 +441,8 @@ internal class SendaLocationStore(context: Context) :
     private fun Cursor.toSession() = SendaLocationSession(
         getString(0), getString(1), getInt(2) != 0, getInt(3) != 0,
         getLong(4), if (isNull(5)) null else getString(5),
-        if (columnCount > 6) getInt(6) != 0 else false
+        if (columnCount > 6) getInt(6) != 0 else false,
+        getColumnIndex("low_power").let { if (it >= 0) getInt(it) != 0 else false }
     )
 
     private fun Cursor.toLocationEvent() = SendaLocationEvent(
