@@ -1,6 +1,6 @@
 # Pendientes y orden recomendado
 
-**Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario:** `main` posterior a `v0.2.149` (actualización 2026-12-20)
+**Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario:** `main` en `v0.2.150` (actualización 2026-12-20)
 
 ## Estado tras remediación — 2026-12-17
 

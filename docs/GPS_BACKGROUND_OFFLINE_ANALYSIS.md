@@ -5,7 +5,7 @@
 **Base:** `main` actualizado en `429c5e927bdc0e6ba805e048e66972c2bcd64376`  
 **Alcance:** auditoría estática, corrección y validación automatizada. No se ha probado aún en el Xiaomi Redmi Note 14 Pro.
 
-## Seguimiento — 2026-12-20 · estado de `main` tras `v0.2.149`
+## Seguimiento — 2026-12-20 · estado de `main` en `v0.2.150`
 
 El usuario informa que la grabación GPS continúa en segundo plano, sin datos móviles y con la pantalla apagada cuando espera a que el teléfono obtenga buena cobertura GPS antes de salir; si empieza a moverse inmediatamente, la grabación puede fallar o quedar incompleta. Es una observación práctica aportada por el usuario, no una prueba reproducida en esta revisión: no se adjuntó GPX, Logcat, modelo/versión de Android, duración ni estado de precisión.
 
@@ -14,7 +14,7 @@ La inspección del código confirma una explicación compatible con el fallo tem
 - `startRecording()` inicia el cronómetro y la sesión antes de que Android confirme que llegó una primera posición fiable.
 - El servicio nativo encola las posiciones recibidas, pero `onPos()` solo incorpora al track fixes con precisión informada de **30 m o mejor**. Las posiciones de peor precisión se descartan; los primeros segundos/minutos pueden quedar sin puntos aunque el servicio siga activo.
 - Para activar la ubicación por primera vez, abrir Mapa, usar el control GPS y aceptar el aviso y el permiso Android si aparecen; después, Inicio muestra los estados «Buscando», «Débil», «Aceptable», «Buena» y «Excelente» con hasta cuatro barras. Se recomienda esperar al exterior, con vista despejada del cielo, hasta al menos «Aceptable» (2 de 4 barras, precisión reportada de hasta 20 m según la clasificación de interfaz) antes de empezar a moverse. El control GPS de Mapa no muestra esas barras. «Débil» no es un umbral fiable para salir, aunque algunos fixes de hasta 30 m sí se aceptan. Esto es una recomendación operativa, no una nueva precondición impuesta por la app ni una garantía de calidad GNSS.
-- El watchdog nativo reiniciaba la solicitud de ubicación al cabo de 45 s sin recibir ningún fix, incluso durante adquisición inicial. Se cambió para dar **120 s** antes del primer fix y mantener **45 s** entre fixes posteriores. Esto evita reconfigurar tan pronto una adquisición fría; no garantiza que el dispositivo obtenga señal.
+- El watchdog nativo reiniciaba la solicitud de ubicación al cabo de 45 s sin recibir ningún fix, incluso durante adquisición inicial. Se cambió para dar **120 s** antes del primer fix y mantener **45 s** entre fixes posteriores. Esto evita reconfigurar tan pronto una solicitud inicial; no garantiza que el dispositivo obtenga señal.
 - Los diagnósticos nativos ahora incluyen la mejor precisión observada (en metros), además de recuentos e intervalos, sin guardar coordenadas en Logcat. `stored` cuenta inserciones SQLite y no significa que el punto haya superado el filtro JavaScript de 30 m.
 
 La desconexión de datos no debería desactivar por sí misma el GNSS ni la cola SQLite. No obstante, conectividad y fuentes asistidas pueden influir en el tiempo de adquisición de Fused Location Provider; debe verificarse el caso en modo avión y no asumir que el tiempo de primer fix será idéntico en todos los dispositivos.

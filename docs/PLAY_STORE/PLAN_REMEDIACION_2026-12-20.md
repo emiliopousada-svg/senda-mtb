@@ -1,6 +1,6 @@
 # Plan de remediación Google Play — 2026-12-20
 
-**Versión inspeccionada:** `0.2.149` (`package.json:3`)
+**Versión inspeccionada:** `0.2.150` (`package.json:3`)
 **Alcance inicial:** revisión del árbol de trabajo; el contenido previo describía únicamente el documento y el script de AAB. La actualización del 2026-12-20 amplía el alcance a la adquisición GPS inicial, documentación de pruebas y uso del Gradle Wrapper. No se consultó Play Console ni se probaron servicios remotos.
 
 ## Cambios aplicados
@@ -11,7 +11,7 @@
 ## Estado comprobable en el repo
 
 - **API Play:** `compileSdkVersion=36`, `targetSdkVersion=36`, `minSdkVersion=24` (`android/variables.gradle:1-4`). La guía actual de Google Play exige API 36 para nuevas apps y actualizaciones desde el 31-08-2026. Esto satisface el nivel objetivo a fecha de este documento, pero no garantiza aceptación.
-- **Identidad y versión:** `applicationId=com.emiliopousada.sendamtb`, versión `0.2.149`, código calculado determinísticamente desde SemVer (`android/app/build.gradle:15-23,51-60`).
+- **Identidad y versión:** `applicationId=com.emiliopousada.sendamtb`, versión `0.2.150`, código calculado determinísticamente desde SemVer (`android/app/build.gradle:15-23,51-60`).
 - **Release:** minificación activada y reglas ProGuard incluidas (`android/app/build.gradle:90-96`). La firma requiere secretos fuera del repo (`android/app/build.gradle:25-48`). El `.gitignore` excluye keystores y `.env` (`.gitignore:20-27`).
 - **Red:** el manifiesto deniega cleartext (`android/app/src/main/AndroidManifest.xml:10-17`) y el entorno de producción apunta a HTTPS (`app/config.js:18-23`). El host local se limita al entorno development (`app/config.js:31-35`).
 - **GPS/FGS:** se declaran ubicación precisa/aproximada, `FOREGROUND_SERVICE_LOCATION`, notificaciones y el servicio tipo `location` (`android/app/src/main/AndroidManifest.xml:53-56,76-83`). No se declara `ACCESS_BACKGROUND_LOCATION`. Se requiere la declaración FGS de Play y prueba real del flujo.

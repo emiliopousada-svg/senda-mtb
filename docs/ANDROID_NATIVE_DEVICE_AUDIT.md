@@ -7,7 +7,7 @@
 
 ## Seguimiento — 2026-12-20
 
-Este informe conserva su descripción histórica de `0.2.139`. En el `main` posterior a `v0.2.149`, el usuario reporta continuidad offline con pantalla apagada si espera cobertura GPS antes de salir; salir inmediatamente puede fallar. El código comienza cronómetro/sesión antes de un fix fiable y el filtro JavaScript descarta precisión peor que 30 m. Se amplió el margen de silencio antes del primer fix a 120 s y se registra `bestAccuracyM` agregado. No se aportó GPX/Logcat ni se reproduce aquí la prueba física. Véase [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
+Este informe conserva su descripción histórica de `0.2.139`. En el `main` de `v0.2.150`, el usuario reporta continuidad offline con pantalla apagada si espera cobertura GPS antes de salir; salir inmediatamente puede fallar. El código comienza cronómetro/sesión antes de un fix fiable y el filtro JavaScript descarta precisión peor que 30 m. Se amplió el margen de silencio antes del primer fix a 120 s y se registra `bestAccuracyM` agregado. No se aportó GPX/Logcat ni se reproduce aquí la prueba física. Véase [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## 1. Alcance
 

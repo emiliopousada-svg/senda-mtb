@@ -2,7 +2,7 @@
 
 **Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 
-> La auditoría inicial y la actualización de `0.2.146` son registros históricos. El seguimiento actual de `main` (`0.2.149` más cambios posteriores) está en la sección del 2026-12-20 y en [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
+> La auditoría inicial y la actualización de `0.2.146` son registros históricos. El seguimiento actual de `main` (`0.2.150`) está en la sección del 2026-12-20 y en [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## Seguimiento — 2026-12-20
 

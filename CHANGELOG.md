@@ -7,13 +7,26 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+## [0.2.150] - 2026-12-20
+
 ### Mejorado
 - El watchdog GPS permite hasta 120 segundos para recibir el primer fix antes de reconfigurar la solicitud y mantiene 45 segundos entre posiciones posteriores.
 - Los diagnósticos GPS agregan la mejor precisión observada, sin incluir coordenadas.
 - `android:aab` usa el Gradle Wrapper del proyecto, sin requerir Gradle instalado globalmente.
 
+### Corregido
+- Los callbacks GPS se asocian a la sesión que los creó, evitando que una respuesta tardía contamine la sesión siguiente o cambie su plazo de adquisición.
+
 ### Documentación
-- Se actualiza el análisis de adquisición GPS inicial, el umbral operativo de calidad indicado, sus límites de verificación física y los comandos de build Android.
+- Se documentan el umbral operativo «Aceptable», la diferencia entre el estado visible de GPS y un arranque frío GNSS, y los límites de verificación física.
+- Se actualizan requisitos y pasos para compilar APK/AAB con el Gradle Wrapper.
+
+### Validación
+- `npm test`: 1.334 aprobadas, 0 fallidas.
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+- `npm run build` y `npm run test:browser`: completados correctamente.
+- `node scripts/run-android-gradle.js :app:testDebugUnitTest assembleDebug`: `BUILD SUCCESSFUL`.
+- No se realizó prueba física GPS ni se subió el AAB a Google Play Console.
 
 ## [0.2.149] - 2026-12-19
 
