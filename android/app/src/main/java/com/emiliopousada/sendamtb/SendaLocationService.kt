@@ -30,6 +30,12 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 
+internal const val GPS_INITIAL_FIX_TIMEOUT_MS = 120_000L
+internal const val GPS_LOCATION_SILENCE_TIMEOUT_MS = 45_000L
+
+internal fun gpsLocationSilenceTimeoutMs(hasReceivedFix: Boolean): Long =
+    if (hasReceivedFix) GPS_LOCATION_SILENCE_TIMEOUT_MS else GPS_INITIAL_FIX_TIMEOUT_MS
+
 internal fun buildSendaLocationRequest(lowPower: Boolean = false): LocationRequest {
     val intervalMillis = if (lowPower) 5_000L else 1_000L
     val minDistanceMeters = if (lowPower) 5f else 0f
@@ -77,7 +83,6 @@ class SendaLocationService : Service() {
         private const val ERROR_CHANNEL_ID = "senda_native_gps_errors"
         private const val NOTIFICATION_ID = 7312
         private const val ERROR_NOTIFICATION_ID = 7313
-        private const val LOCATION_SILENCE_TIMEOUT_MS = 45_000L
         private const val JS_HEARTBEAT_TIMEOUT_MS = 15 * 60_000L
         private const val JS_HEARTBEAT_CHECK_INTERVAL_MS = 60_000L
         private const val LOCATION_TRANSITION_TIMEOUT_MS = 10_000L
@@ -106,6 +111,7 @@ class SendaLocationService : Service() {
     private var locationWatchdog: Runnable? = null
     private var locationWatchdogGeneration = 0L
     private var lastLocationReceivedElapsedRealtime = 0L
+    @Volatile private var hasReceivedLocationFix = false
     @Volatile private var lastJavascriptHeartbeatElapsedRealtime = 0L
     private var locationSilenceWarningShown = false
     @Volatile private var activeSessionId: String? = null
@@ -212,7 +218,10 @@ class SendaLocationService : Service() {
         mainHandler.post {
             if (generation != commandGeneration) return@post
             stopping = false
-            if (activeSessionId != session.sessionId) gpsDiagnostics.reset()
+            if (activeSessionId != session.sessionId) {
+                gpsDiagnostics.reset()
+                hasReceivedLocationFix = false
+            }
             activeSessionId = session.sessionId
             activeSessionSnapshot = session
             lastJavascriptHeartbeatElapsedRealtime = SystemClock.elapsedRealtime()
@@ -478,6 +487,7 @@ class SendaLocationService : Service() {
         }
 
         val request = buildSendaLocationRequest(session.lowPower)
+        val callbackSessionId = session.sessionId
         val intervalMillis = if (session.lowPower) 5_000 else 1_000
         val minDistanceMeters = if (session.lowPower) 5 else 0
         Log.i(TAG, "Requesting GPS updates; priority=high, intervalMs=$intervalMillis, minDistanceM=$minDistanceMeters")
@@ -494,28 +504,36 @@ class SendaLocationService : Service() {
             }
 
             override fun onLocationResult(result: LocationResult) {
-                val id = activeSessionId ?: return
-                if (stopping || result.locations.isEmpty()) return
+                if (stopping || activeSessionId != callbackSessionId || result.locations.isEmpty()) return
+                mainHandler.post {
+                    if (!stopping && activeSessionId == callbackSessionId) {
+                        hasReceivedLocationFix = true
+                    }
+                }
                 var storedLocation = false
                 for (location: Location in result.locations) {
                     var insertionError: String? = null
                     val saved = try {
-                        insertLocationWithBusyRetry(id, location)
+                        insertLocationWithBusyRetry(callbackSessionId, location)
                     } catch (error: Exception) {
                         val message = error.message ?: "Error guardando una posición GPS."
                         insertionError = message
                         Log.e(TAG, "SQLite write failed for a received GPS fix", error)
                         try {
-                            store.setError(id, message)
+                            store.setError(callbackSessionId, message)
                         } catch (persistError: Exception) {
                             Log.e(TAG, "Could not persist GPS storage failure", persistError)
                         }
                         false
                     }
-                    logGpsFixDiagnostic(location, saved)
+                    mainHandler.post {
+                        if (!stopping && activeSessionId == callbackSessionId) {
+                            logGpsFixDiagnostic(location, saved)
+                        }
+                    }
                     if (!saved) {
                         val errorMessage = insertionError ?: try {
-                            store.getSession(id)?.lastError
+                            store.getSession(callbackSessionId)?.lastError
                         } catch (error: Exception) {
                             Log.e(TAG, "Could not read GPS session after a failed insert", error)
                             error.message ?: "No se pudo comprobar el estado de almacenamiento GPS."
@@ -525,8 +543,8 @@ class SendaLocationService : Service() {
                         }
                         if (!errorMessage.isNullOrBlank()) {
                             mainHandler.post {
-                                if (!stopping && activeSessionId == id) {
-                                    failSession(id, errorMessage)
+                                if (!stopping && activeSessionId == callbackSessionId) {
+                                    failSession(callbackSessionId, errorMessage)
                                 }
                             }
                         }
@@ -536,7 +554,7 @@ class SendaLocationService : Service() {
                 }
                 if (storedLocation) {
                     mainHandler.post {
-                        if (stopping || activeSessionId != id) return@post
+                        if (stopping || activeSessionId != callbackSessionId) return@post
                         val current = activeSessionSnapshot ?: return@post
                         if (!current.active || current.paused) return@post
                         activeSessionSnapshot = current.copy(lastFixAt = result.lastLocation?.time ?: current.lastFixAt)
@@ -556,10 +574,12 @@ class SendaLocationService : Service() {
         try {
             fused.requestLocationUpdates(request, callback, locationThread.looper)
                 .addOnFailureListener { error ->
-                    val id = activeSessionId ?: return@addOnFailureListener
-                    if (!stopping) {
+                    if (!stopping && activeSessionId == callbackSessionId) {
                         Log.e(TAG, "Android rejected the GPS location request", error)
-                        failSession(id, error.message ?: "No se pudieron iniciar las actualizaciones GPS.")
+                        failSession(
+                            callbackSessionId,
+                            error.message ?: "No se pudieron iniciar las actualizaciones GPS."
+                        )
                     }
                 }
         } catch (error: SecurityException) {
@@ -574,14 +594,17 @@ class SendaLocationService : Service() {
         } else {
             SystemClock.elapsedRealtime()
         }
-        val snapshot = gpsDiagnostics.recordFix(elapsedRealtimeMs, stored) ?: return
+        val accuracyMeters = if (location.hasAccuracy()) location.accuracy else null
+        val snapshot = gpsDiagnostics.recordFix(elapsedRealtimeMs, stored, accuracyMeters) ?: return
         val lastInterval = snapshot.lastIntervalMs?.toString() ?: "n/a"
         val maxInterval = snapshot.maxIntervalMs?.toString() ?: "n/a"
+        val bestAccuracy = snapshot.bestAccuracyMeters?.toString() ?: "n/a"
         Log.i(
             TAG,
             "GPS diagnostic: received=${snapshot.receivedFixes}, stored=${snapshot.storedFixes}, " +
                 "notStored=${snapshot.notStoredFixes}, lastIntervalMs=$lastInterval, " +
-                "maxIntervalMs=$maxInterval, elapsedMs=${snapshot.elapsedMs}"
+                "maxIntervalMs=$maxInterval, bestAccuracyM=$bestAccuracy, " +
+                "elapsedMs=${snapshot.elapsedMs}"
         )
     }
 
@@ -631,7 +654,8 @@ class SendaLocationService : Service() {
                 if (!current.active || current.paused) return
 
                 val silentFor = SystemClock.elapsedRealtime() - lastLocationReceivedElapsedRealtime
-                if (silentFor < LOCATION_SILENCE_TIMEOUT_MS) {
+                val silenceTimeoutMs = gpsLocationSilenceTimeoutMs(hasReceivedLocationFix)
+                if (silentFor < silenceTimeoutMs) {
                     scheduleLocationWatchdog(current)
                     return
                 }
@@ -648,14 +672,17 @@ class SendaLocationService : Service() {
                 if (!locationSilenceWarningShown) {
                     locationSilenceWarningShown = true
                     updateNotification("Sin posiciones GPS; reintentando la señal.")
-                    Log.w(TAG, "No location fixes for ${LOCATION_SILENCE_TIMEOUT_MS}ms; reconfiguring updates")
+                    Log.w(TAG, "No location fixes for ${silenceTimeoutMs}ms; reconfiguring updates")
                 }
                 // Reconfigura el mismo servicio y la misma sesión: no crea otro proveedor GPS.
                 configureLocationUpdates(current)
             }
         }
         locationWatchdog = watchdog
-        mainHandler.postDelayed(watchdog, LOCATION_SILENCE_TIMEOUT_MS)
+        mainHandler.postDelayed(
+            watchdog,
+            gpsLocationSilenceTimeoutMs(hasReceivedLocationFix)
+        )
     }
 
     private fun scheduleJavascriptHeartbeatWatchdog() {

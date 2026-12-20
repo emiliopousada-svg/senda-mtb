@@ -1,12 +1,12 @@
 # Pendientes y orden recomendado
 
-**Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
+**Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario:** `main` posterior a `v0.2.149` (actualización 2026-12-20)
 
 ## Estado tras remediación — 2026-12-17
 
 Trabajo registrado en el commit de remediación de `audit/google-play-remediation-2026-12-17`, creado desde `a0851e6` y aplicado a `main` mediante avance rápido. Corregido en código: disclosure/consentimiento previo al GPS y recurso web de eliminación preparado y enlazado desde Perfil. Las pruebas automatizadas y compilación constan en [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). En ese momento quedaba pendiente sincronizar `main` con `origin`; los bloqueos aún vigentes se detallan a continuación.
 
-Siguen bloqueos reales: política de privacidad y enlace público; verificar el flujo de eliminación con una cuenta QA y resolver el caso de administradores de grupos; términos, denuncia, bloqueo y operación de moderación UGC. La página de eliminación ya está publicada y enlazada desde Perfil, pero no se completó un borrado real de prueba. No se modificaron permisos ni producción. Requieren dispositivo físico: primer consentimiento/permiso, GPS foreground/background/pantalla apagada, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
+La página de eliminación ya está publicada y enlazada desde Perfil, pero no se completó un borrado real de prueba. Siguen bloqueos reales: política de privacidad y enlace público; verificar el borrado con cuenta QA y resolver administradores de grupos; términos, denuncia, bloqueo y operación de moderación UGC. No se modificaron permisos ni producción. El usuario reporta que GPS Android funciona sin datos y con pantalla apagada tras esperar cobertura; salir de inmediato puede fallar. La causa plausible confirmada en código es el filtro de 30 m antes de añadir puntos; el watchdog inicial se amplió a 120 s y los logs agregan la mejor precisión. No se recibió GPX/Logcat para reproducción. Requieren evidencia física adicional: adquisición GPS y duración, Doze, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
 
 ## P0 — Bloqueos de política y privacidad
 
@@ -34,7 +34,7 @@ Siguen bloqueos reales: política de privacidad y enlace público; verificar el 
 
 | Pendiente | Estado | Criterio de cierre |
 |---|---|---|
-| Grabación, pausa, pantalla bloqueada y Doze | PENDIENTE | Completar las pruebas indicadas en [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md) con teléfono real, fabricante, Android y resultado observables. |
+| Grabación, primer fix, pantalla bloqueada y Doze | OBSERVACIÓN DE USUARIO / VALIDACIÓN FORMAL PENDIENTE | Comparar inicio tras esperar señal con salida inmediata; conservar GPX y Logcat anonimizados, modelo, Android, tiempo al primer fix y precisión. Completar además las pruebas de [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md). |
 | Recuperación GPS y borrador | PENDIENTE | Probar interrupción/retorno en condiciones seguras; documentar huecos y confirmar que no se inventan coordenadas ni distancia. |
 | Mapas IGN y routing sin conexión | PENDIENTE | Descargar de verdad, cambiar a modo avión, usar mapa y calcular/seguir ruta; registrar cobertura y límites. |
 | BLE y Wahoo | PENDIENTE | Probar modelos reales para HR/CSC/potencia; registrar protocolo, desconexión, reconexión y métricas. No afirmar compatibilidad de marca antes de hacerlo. |
@@ -51,7 +51,7 @@ Siguen bloqueos reales: política de privacidad y enlace público; verificar el 
 | App Links | PARCIAL | [assetlinks.json](../../assetlinks.json) está versionado y [scripts/prepare-web.js](../../scripts/prepare-web.js) lo copia a `www/.well-known/assetlinks.json`; el manifest declara `autoVerify` para `mtbpro.ddns.net`. No se verificó el recurso servido en producción ni su huella contra la firma de Play. | Probar el recurso HTTPS público y comparar su fingerprint con el certificado correcto de Play App Signing; probar reset de contraseña desde Android real. |
 | Confirmar backend de producción | EXTERNO | Confirmar que hooks y migraciones requeridos están desplegados, permisos de colecciones, cron de limpieza, TLS, backups, retenciones, Valhalla y configuración de email. No se validó el servidor en esta auditoría. |
 | Eventos/quedadas | PENDIENTE | No se encontró UI/endpoint; `TEST_PLAN.md` lo incluye como fase futura. Decidir si se elimina de expectativas/listing o si se implementa en una fase autorizada posterior. |
-| Sincronizar documentación antigua | PARCIAL | [SECURITY_AND_PRIVACY.md](../../SECURITY_AND_PRIVACY.md), [docs/ANDROID_NATIVE_DEVICE_AUDIT.md](../ANDROID_NATIVE_DEVICE_AUDIT.md) y [MAP_PROVIDERS.md](../../MAP_PROVIDERS.md) describen versiones anteriores; actualizar únicamente en una fase documental autorizada. |
+| Documentación histórica | ACTUALIZADA CON NOTAS DE ESTADO | Los informes con base `0.2.141`/`0.2.139` se conservan como fotografías históricas; los documentos GPS vigentes, inventario, evidencia, pruebas y este checklist enlazan el estado de 2026-12-20. Ver [análisis GPS](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md) y [contrato](../GPS_NATIVE_CONTRACT.md). |
 | Confirmar condiciones de descargas IGN | EXTERNO | [MAP_PROVIDERS.md](../../MAP_PROVIDERS.md) no acredita permiso ni tasa para descarga masiva desde el endpoint TMS; confirmar antes de ampliar o promocionar mapas offline. |
 
 ## Orden recomendado
@@ -61,7 +61,7 @@ Siguen bloqueos reales: política de privacidad y enlace público; verificar el 
 3. Ejecutar pruebas físicas GPS, sensores, alarmas, mapas y navegación; corregir cualquier fallo solo tras autorización del usuario.
 4. Inspeccionar manifiesto y firma del AAB candidato y verificar catálogo de dispositivos y App Links.
 5. Preparar capturas, vídeos, ficha, soporte y declarar FGS con su evidencia.
-6. Sincronizar documentación versionada, volver a ejecutar pruebas/build, revisar release y esperar aprobación antes de publicar.
+6. Completar validación reproducible del primer fix, volver a ejecutar pruebas/build y revisar artefactos; para publicar, usar un tag de release y esperar aprobación de Play.
 
-No se ha creado commit ni se ha publicado nada. El trabajo local queda a la espera de los datos del responsable, la revisión de términos/moderación UGC y la publicación externa; las pruebas físicas se detallan en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
+La actualización documental y el análisis GPS de 2026-12-20 se sincronizan con `main` mediante el commit de esta tarea; no implica una nueva release ni publicación en Play. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
 

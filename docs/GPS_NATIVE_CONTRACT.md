@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado:** integración operativa en Android outdoor; cambios de bajo consumo y contabilidad de cola incluidos en `0.2.148`. Siguen pendientes pruebas físicas prolongadas que cubran Doze, fabricantes y recuperación tras interrupciones.
+**Estado actualizado:** código de `main` posterior a `v0.2.149`. La integración Android incluye cola SQLite, diagnóstico agregado de precisión y una ventana ampliada para el primer fix. No equivale a certificar GNSS, Doze, modo avión ni políticas de fabricantes; ver [auditoría de continuidad GPS](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## 1. Objetivo y límites
 
@@ -115,13 +115,15 @@ JavaScript solo confirma después de haber procesado correctamente cada evento a
 Estados observables: `idle`, `starting`, `active`, `paused`, `stopping`, `error`.
 
 - **Inicio:** comprobar sesión, permiso preciso y proveedor habilitado; iniciar foreground service; solicitar actualizaciones. La respuesta inmediata del plugin es aceptación, no confirmación de primera posición.
+- **Adquisición inicial:** si todavía no ha llegado ningún fix, el watchdog permite hasta 120 s antes de reconfigurar la solicitud; tras recibir una posición, el límite de silencio vuelve a 45 s. La grabación y su cronómetro empiezan antes de ese primer fix. `onPos()` solo incorpora puntos con precisión de 30 m o mejor, así que las posiciones iniciales imprecisas pueden quedar fuera del track.
 - **Arranque Android:** `onStartCommand()` publica primero la notificación foreground y después procesa SQLite en el `HandlerThread`; las decisiones de watchdog usan la instantánea de estado en memoria para no consultar la base desde el hilo principal.
 - **Pantalla apagada:** el servicio foreground mantiene la solicitud nativa. El `PARTIAL_WAKE_LOCK` se libera durante pausa manual y auto-pausa de bajo consumo; en grabación activa y seguimiento puede mantener la CPU despierta y consumir más batería. Una grabación no se pausa por falta de heartbeat JavaScript.
 - **Auto-pausa de bajo consumo:** la grabación automática mantiene el GPS para detectar movimiento y reanudar, pero solicita fixes de alta precisión cada 5 segundos, con distancia mínima de 5 m, libera el wake lock de CPU y reduce el sondeo del puente JS a 5 segundos. Al reanudar, vuelve a 1 segundo y distancia mínima 0 m. La detección puede tardar algunos segundos más; la precisión sigue sujeta al proveedor Android y al dispositivo.
 - **Confirmación JS ausente:** una grabación en modo `recording` no depende del heartbeat del WebView: el servicio continúa capturando y guardando posiciones en SQLite aunque JavaScript esté suspendido. La cola, limitada a 250.000 eventos, se drena y confirma al volver a ejecutarse la interfaz. El modo `following` sin grabación mantiene el watchdog de heartbeat de 15 minutos; si vence, pausa las actualizaciones y conserva la cola.
 - **Notificación GPS:** su contenido abre SENDA y la acción `Detener GPS` detiene la adquisición y conserva los eventos pendientes para recuperarlos al volver a abrir la app. La marca de parada explícita evita que el puente la reinicie automáticamente.
 - **Error nativo:** el fallo se publica en una notificación separada de la notificación foreground, que se retira al detener el servicio; así el aviso no desaparece con él.
-- **Diagnóstico:** el servicio registra creación, inicio y destrucción, petición de actualizaciones, cambios de disponibilidad, errores de permisos y errores de escritura. Cada 15 segundos con fixes recibidos emite un resumen agregado de posiciones recibidas/guardadas, intervalos entre fixes y tiempo transcurrido, sin guardar coordenadas en Logcat.
+- **Diagnóstico:** el servicio registra creación, inicio y destrucción, petición de actualizaciones, cambios de disponibilidad, errores de permisos y errores de escritura. Cada 15 segundos con fixes recibidos emite un resumen agregado de posiciones recibidas/guardadas, intervalos, mejor precisión observada y tiempo transcurrido, sin guardar coordenadas en Logcat. `stored` significa persistido en SQLite, no aceptado necesariamente por el filtro JS del track.
+- **Sin datos:** el camino de captura y almacenamiento no necesita HTTP. GNSS puede funcionar sin datos si hay señal satelital suficiente, pero Fused Location Provider puede tardar más en adquisición fría; la conectividad y el hardware pueden afectar el tiempo hasta el primer fix.
 - **Transiciones:** retirar un callback anterior tiene un límite de 10 segundos; si Android no confirma la operación, la sesión falla explícitamente. Escrituras SQLite bloqueadas se reintentan una vez antes de detenerla.
 - **WebView recreado:** JavaScript consulta `getStatus()`, recupera primero el borrador IndexedDB y después solicita la cola pendiente.
 - **Proceso recreado por Android:** el servicio intenta restaurar la sesión persistida. Los eventos ya almacenados sobreviven.
@@ -168,7 +170,7 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 
 ## 8. Estrategia de validación
 
-**Validación automatizada registrada para `main` (versión `0.2.139`):**
+**Validación histórica registrada para `main` (`0.2.139`):**
 - `npm test`: 1.217 pruebas aprobadas.
 - `npm run build` y `npm run test:browser`: completados correctamente.
 - `npm audit --audit-level=high`: completado sin vulnerabilidades de nivel alto.
@@ -181,6 +183,8 @@ La restauración del borrador debe completarse antes de reproducir eventos pendi
 4. Verificar los comportamientos de inicio de FGS, permisos y batería en distintas versiones Android y fabricantes. `START_STICKY` no garantiza continuidad tras force-stop, revocación del permiso o apagado del dispositivo.
 
 La CI valida la compilación y el comportamiento automatizado, pero no sustituye las pruebas físicas de GPS ni certifica la continuidad bajo todas las políticas de batería de Android.
+
+**Seguimiento 2026-12-20:** el usuario informa que la grabación offline/pantalla apagada funciona si espera primero a que el GPS tenga buena cobertura; salir inmediatamente puede fallar. El código confirma el filtro de 30 m y el inicio de cronómetro antes del primer fix; se amplió la espera del watchdog inicial a 120 s y se añadió `bestAccuracyM` a los diagnósticos. No se ha reproducido la observación con el mismo dispositivo ni se ha adjuntado GPX/Logcat. El detalle está en [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## 9. Criterios para retirar el proveedor antiguo
 

@@ -31,7 +31,7 @@ El proyecto cuenta con especificaciones completas para cada área técnica y de 
 
 ## Desarrollo
 
-Requisitos: Node.js 22; para Android, JDK 21, Android SDK 36 y Gradle 8.13.
+Requisitos: Node.js 22; para Android, JDK 21 y Android SDK 36. Los comandos Android del proyecto usan el Gradle Wrapper (Gradle 8.13); no hace falta instalar Gradle globalmente.
 
 La fusión automática de PR está desactivada: GitHub debe configurar la protección de `main` para exigir la compilación Android y los análisis CodeQL antes de habilitarla de nuevo. Mientras tanto, revisa los resultados de CI antes de fusionar manualmente; desactivar la automatización no impide una fusión manual sin las comprobaciones.
 
@@ -39,10 +39,11 @@ La fusión automática de PR está desactivada: GitHub debe configurar la protec
 npm ci
 npm test
 npm run build
-gradle -p android assembleDebug
+npm run android:aab
 ```
 
-`npm run build` prepara `www/` y sincroniza Capacitor con Android. El APK debug se genera en `android/app/build/outputs/apk/debug/app-debug.apk`.
+`npm run build` prepara `www/` y sincroniza Capacitor con Android. Para generar el APK debug usa `node scripts/run-android-gradle.js assembleDebug`; queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
+`npm run android:aab` prepara los recursos y genera el AAB release; requiere que las variables de firma Android estén configuradas en el entorno.
 
 ### Desarrollo web
 

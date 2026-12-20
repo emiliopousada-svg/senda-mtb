@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [Unreleased]
+
+### Mejorado
+- El watchdog GPS permite hasta 120 segundos para recibir el primer fix antes de reconfigurar la solicitud y mantiene 45 segundos entre posiciones posteriores.
+- Los diagnósticos GPS agregan la mejor precisión observada, sin incluir coordenadas.
+- `android:aab` usa el Gradle Wrapper del proyecto, sin requerir Gradle instalado globalmente.
+
+### Documentación
+- Se actualiza el análisis de adquisición GPS inicial, el umbral operativo de calidad indicado, sus límites de verificación física y los comandos de build Android.
+
 ## [0.2.149] - 2026-12-19
 
 ### Añadido

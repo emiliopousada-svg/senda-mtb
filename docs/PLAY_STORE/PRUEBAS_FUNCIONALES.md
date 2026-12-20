@@ -1,5 +1,18 @@
 # Pruebas funcionales y automatizadas
 
+## Reejecución local posterior a `v0.2.149`
+
+| Comando | Resultado | Límite |
+|---|---|---|
+| `npm test` | **1.334 pruebas aprobadas, 0 fallidas**. | Suite Node; no prueba hardware ni servicios externos. |
+| `node scripts/run-android-gradle.js --version` | Gradle Wrapper **8.13** disponible y ejecutable. | Verifica el wrapper, no firma ni publica una release. |
+| `:app:testDebugUnitTest` desde `android` | **BUILD SUCCESSFUL**; compila Kotlin y ejecuta las pruebas JVM Android. | No usa ubicación GNSS real. |
+| `npm run test:browser` | Smoke offline aprobado: inicialización de la app sin errores de navegador. | No prueba GPS Android ni servicios reales. |
+| `npm run build` | Build web y sincronización Capacitor completados. | No genera ni publica una release. |
+| `node scripts/run-android-gradle.js assembleDebug` | **BUILD SUCCESSFUL**; APK debug compilado con Gradle Wrapper 8.13. | No es AAB firmado ni prueba física. |
+
+No se ha conectado un teléfono ni se ha reproducido la grabación GPS física; la observación descrita en [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md) sigue pendiente de evidencia del dispositivo.
+
 **Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 
 ## Reejecución en la rama de remediación — 2026-12-17

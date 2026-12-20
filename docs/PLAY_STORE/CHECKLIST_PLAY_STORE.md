@@ -2,6 +2,10 @@
 
 **Fecha:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 
+> Esta es una instantánea histórica. Para el estado inspeccionado el 2026-12-20 (`0.2.149`), cambios locales y plan priorizado, consultar [PLAN_REMEDIACION_2026-12-20.md](PLAN_REMEDIACION_2026-12-20.md).
+
+**Seguimiento GPS 2026-12-20:** el usuario informa que la grabación offline/pantalla apagada funciona al esperar señal; salir inmediatamente puede dejar el track incompleto. El código descarta fixes con precisión >30 m y ahora da 120 s al primer fix antes de reconfigurar. No se recibió evidencia física reproducible. El análisis y protocolo actual están en [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md).
+
 Estados y evidencia se limitan a lo inspeccionado en esta revisión; Play Console no fue consultada.
 
 ## Seguimiento de remediación — 2026-12-17

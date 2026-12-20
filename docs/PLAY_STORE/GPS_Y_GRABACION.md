@@ -2,6 +2,15 @@
 
 **Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 
+> La auditoría inicial y la actualización de `0.2.146` son registros históricos. El seguimiento actual de `main` (`0.2.149` más cambios posteriores) está en la sección del 2026-12-20 y en [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
+
+## Seguimiento — 2026-12-20
+
+- **Observación del usuario:** la grabación funciona en segundo plano, sin datos móviles y con la pantalla apagada si espera antes de salir a que el GPS tenga buena cobertura; empezar a moverse inmediatamente puede causar una grabación fallida/incompleta. No se aportó GPX, Logcat ni modelo/versión del teléfono, por lo que queda como resultado reportado y no como prueba reproducible adjunta.
+- **Causa compatible confirmada en código:** `startRecording()` inicia inmediatamente cronómetro y sesión; el filtro `onPos()` no añade al track fixes con precisión superior a 30 m. El servicio puede estar activo y guardar en SQLite posiciones que luego no forman parte del GPX.
+- **Mejora aplicada:** se extendió a 120 s el margen del watchdog antes de recibir el primer fix (45 s después de recibir posiciones), y se añadió `bestAccuracyM` a los diagnósticos agregados sin coordenadas. Esto no bloquea la grabación ni asegura calidad GNSS.
+- **Recomendación de uso y evidencia:** en exterior y con vista despejada del cielo, abrir Mapa y activar GPS desde su control; aceptar el aviso de ubicación y el permiso Android si se solicitan. Volver a Inicio y esperar hasta que el estado llegue al menos a «Aceptable» (2 de 4 barras; la interfaz clasifica así la precisión reportada de hasta 20 m) y se estabilice antes de salir. El control de Mapa no muestra las cuatro barras. «Débil» (1 barra) no es un umbral fiable para empezar: aunque el track acepta fixes hasta 30 m, su precisión puede empeorar y dejar huecos iniciales. Esta recomendación no garantiza calidad GNSS. Para validar el síntoma, comparar una grabación iniciada tras esperar señal con otra iniciada inmediatamente, conservando GPX y Logcat anonimizado. El modo avión no desactiva necesariamente el GNSS, pero puede afectar la adquisición asistida.
+
 ## Seguimiento de remediación — 2026-12-17
 
 - Se añadió en [app/gps.js](../../app/gps.js) un aviso destacado de ubicación con botones separados para aceptar o declinar, previo al acceso GPS y al permiso Android. El consentimiento aceptado se guarda localmente con versión; si se declina, la app no abre el watcher ni inicia grabación.
@@ -51,6 +60,8 @@ El manifest fuente [AndroidManifest.xml](../../android/app/src/main/AndroidManif
 
 La implementación está orientada a iniciar el FGS desde una acción visible del usuario. La continuación durante el uso de otra app o con la pantalla apagada depende de permisos concedidos, restricciones del sistema, energía y fabricante. No se debe presentar `START_STICKY` como garantía de reinicio: un force-stop, revocación de permisos, apagado o limitación del fabricante puede detener la sesión.
 
+El servicio permite hasta 120 s sin ningún fix antes de reconfigurar la solicitud inicial; después de recibir un fix, el silencio de 45 s vuelve a activar el watchdog. El filtro del track acepta solo precisión de 30 m o mejor. Una notificación de grabación activa o un watcher iniciado no prueban que ya exista un punto fiable en el GPX.
+
 La política de FGS de Play requiere declarar el tipo `location`, su finalidad, los efectos si se retrasa/interrumpe y un vídeo que demuestre el flujo. Estado de esa presentación: **EXTERNO / PENDIENTE**; véase [CHECKLIST_PLAY_STORE.md](CHECKLIST_PLAY_STORE.md).
 
 ## Verificación realizada
@@ -69,9 +80,10 @@ Realizar con un teléfono Android real y anotar marca/modelo, versión Android, 
 3. **Pantalla apagada:** iniciar grabación, bloquear el teléfono durante 20–30 minutos y volver a abrir. Grabar la notificación GPS persistente antes y después; comparar la continuidad de puntos y tiempos. No asumir precisión por un icono de estado.
 4. **Segundo plano/Doze:** con grabación activa, cambiar a otra app, esperar con pantalla apagada y repetir con ahorro de batería activado. Registrar si el sistema pausa/interrumpe; no desactivar optimizaciones como única prueba.
 5. **Pausa/reanudación:** probar pausa manual y reanudación; después probar auto-pausa tras detenerse y reanudar movimiento. Verificar que la pausa no conecta puntos con una línea falsa.
-6. **Pérdida de señal/reinicio del proceso:** probar en un lugar con pérdida GPS segura y controlada; documentar huecos. No force-stopear una salida real sin antes aceptar que esa prueba puede interrumpirla.
+6. **Primer fix y pérdida de señal:** para restablecer cada ensayo, finalizar la grabación previa, mantener SENDA en primer plano, desactivar la ubicación del sistema Android durante al menos 20 segundos y confirmar que SENDA indica GPS desactivado/sin señal; volver a activarla y registrar el estado en Inicio antes de iniciar. Este paso restablece el estado observable de la app, pero no demuestra que el receptor GNSS haya perdido datos asistidos ni garantiza un arranque frío. En el ensayo de espera, quedarse quieto hasta «Aceptable» (2 de 4 barras), iniciar la grabación y solo entonces empezar a moverse; en el ensayo inmediato, iniciar mientras aún busca y salir sin esperar. Registrar si la app mostraba búsqueda o ya tenía una posición disponible al pulsar «Iniciar»; si no se puede determinar, anotar el estado como desconocido. No inferir un arranque frío o caliente solo por el indicador. Comparar GPX y `bestAccuracyM`/intervalos de Logcat. Probar pérdida de señal en un lugar seguro y documentar huecos. No force-stopear una salida real sin aceptar que esa prueba puede interrumpirla.
 7. **Seguimiento:** iniciar una ruta guardada/importada, comprobar dirección, perfil y aviso de desvío; terminar seguimiento y confirmar que desaparece el trazado activo.
-8. **Detención explícita y recuperación:** comprobar parada desde la notificación y retorno a la app, que se muestra el error y que no se reinicia sin acción explícita.
+8. **Detención explícita:** comprobar parada desde la notificación y retorno a la app, que se muestra el error y que no se reinicia sin acción explícita.
+9. **Recreación controlada del proceso y cola:** en una prueba técnica corta, no durante una salida real, simular una terminación del proceso iniciada por Android (no usar «Forzar detención»), volver a abrir SENDA y comprobar el estado de sesión, la recuperación del borrador y que la cola SQLite se procese sin pérdida ni duplicados. Registrar si Android no recrea el servicio automáticamente; `START_STICKY` no garantiza ese comportamiento en todos los fabricantes.
 
 No enviar una captura de pantalla como sustituto del vídeo para el FGS si Play solicita vídeo. Un vídeo de revisión debe enseñar la acción del usuario que inicia la ubicación, la notificación foreground y el comportamiento visible ante una interrupción.
 
