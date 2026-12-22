@@ -5,6 +5,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.152] - 2026-12-22
+
+### Seguridad
+- Se actualiza `@capacitor/cli` a 8.7.1 en el lockfile y se fija `plist` en 5.0.1 para eliminar las alertas altas del audit sin degradar Capacitor.
+
+### Validación
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+- `npm test`: 1.342 aprobadas, 0 fallidas.
+- `npm run test:browser` y `npm run build`: completados correctamente.
+- No se ha generado APK/AAB firmado ni realizado prueba física BLE.
+
 ## [0.2.151] - 2026-12-22
 
 ### Corregido
