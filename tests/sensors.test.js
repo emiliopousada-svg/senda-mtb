@@ -468,3 +468,108 @@ test('a manual connection supersedes an automatic attempt and closes its stale s
     assert.notEqual(ctx.context.$('m-hr').textContent, 150);
     assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
 });
+
+test('starting a recording while a start-up attempt is in flight queues an immediate reconnect', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) }
+    });
+    let rejectFirst;
+    ctx.ble.connect = (id, _onValue, onDisconnect) => {
+        ctx.connects.push(['hr', id]);
+        if (ctx.connects.length === 1) {
+            return new Promise((_resolve, reject) => { rejectFirst = () => reject(new Error('timeout')); });
+        }
+        ctx.disconnectHandlers().hr = onDisconnect;
+        return Promise.resolve({ id });
+    };
+    ctx.context.initSensorConnections();
+    const firstAttempt = ctx.runTimers();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ctx.context.sensorStatesForTest.hr.connecting, true);
+
+    ctx.context.isRecording = true;
+    ctx.context.sensorsReconnectNow();
+    rejectFirst();
+    await firstAttempt;
+
+    assert.equal(ctx.timers.length, 1);
+    assert.equal(ctx.timers[0].ms, 300);
+    await ctx.runTimers();
+    assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.context.sensorStatesForTest.hr.connected, true);
+    assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
+});
+
+test('reconnecting falls back to exact-id scan discovery after a direct connection timeout', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) }
+    });
+    const scans = [];
+    ctx.ble.findDevice = async (service, deviceId, timeoutMs) => {
+        scans.push([service, deviceId, timeoutMs]);
+        return { deviceId: 'HR:01', name: 'Polar H10' };
+    };
+    ctx.ble.connect = async (id, _onValue, onDisconnect) => {
+        ctx.connects.push(['hr', id]);
+        if (ctx.connects.length === 1) throw new Error('Connection timeout');
+        ctx.disconnectHandlers().hr = onDisconnect;
+        return { id };
+    };
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+
+    assert.equal(scans.length, 1);
+    assert.deepEqual(scans[0], ['0000180d-0000-1000-8000-00805f9b34fb', 'HR:01', 4000]);
+    assert.equal(ctx.connects.length, 2);
+    assert.equal(ctx.context.sensorStatesForTest.hr.connected, true);
+    assert.equal(ctx.elements.get('sensor-hr-status').textContent, 'Conectado: Polar H10');
+});
+
+test('automatic reconnect initializes BLE only once until a status error resets it', async () => {
+    const ctx = sensorsContext({
+        storage: { mtb_pro_ble_sensors_v1: JSON.stringify({ hr: { id: 'HR:01', name: 'Polar H10' } }) },
+        available: false
+    });
+    let initCalls = 0;
+    ctx.ble.init = async () => { initCalls++; };
+    ctx.context.initSensorConnections();
+    await ctx.runTimers();
+    ctx.context.isRecording = true;
+    ctx.context.sensorsReconnectNow();
+    await ctx.runTimers();
+    assert.equal(initCalls, 1);
+    assert.equal(ctx.connects.length, 2);
+
+    ctx.ble.isEnabled = async () => { throw new Error('adapter error'); };
+    await ctx.runTimers();
+    ctx.ble.isEnabled = async () => true;
+    await ctx.runTimers();
+    assert.equal(initCalls, 2);
+});
+
+test('simultaneous automatic reconnects share the same BLE initialization', async () => {
+    const ctx = sensorsContext({
+        storage: {
+            mtb_pro_ble_sensors_v1: JSON.stringify({
+                hr: { id: 'HR:01', name: 'Polar H10' },
+                power: { id: 'PWR:01', name: 'Stages' }
+            })
+        }
+    });
+    let initCalls = 0;
+    let releaseInit;
+    ctx.ble.init = () => {
+        initCalls++;
+        return new Promise(resolve => { releaseInit = resolve; });
+    };
+
+    ctx.context.initSensorConnections();
+    ctx.timers.splice(0).forEach(timer => timer.fn());
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(initCalls, 1);
+    releaseInit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ctx.context.sensorStatesForTest.hr.connected, true);
+    assert.equal(ctx.context.sensorStatesForTest.power.connected, true);
+});

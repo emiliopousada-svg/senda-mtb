@@ -55,6 +55,13 @@ El reinicio de un servicio de ubicación desde segundo plano está sujeto a las 
 - La interpretación de muestras y las métricas deportivas permanecen en JavaScript.
 - No hay que crear una segunda conexión GATT paralela al plugin actual.
 
+### Reconexión automática
+
+- Los sensores registrados se intentan conectar al iniciar la app. Al comenzar o reanudar una grabación se solicita otra reconexión; si ya hay una conexión en curso, se conserva un reintento rápido para cuando termine.
+- La reconexión intenta primero GATT con un timeout de 10 segundos. Si falla durante una actividad, busca el servicio BLE durante un máximo de 4 segundos y solo acepta el `deviceId` registrado; no abre el selector de dispositivos.
+- La inicialización de BLE se comparte entre operaciones simultáneas. Si falla la consulta de estado del adaptador, se permite inicializar de nuevo en el siguiente intento.
+- Las pruebas de `tests/sensors.test.js`, `tests/ble.test.js` y `tests/recording-lifecycle.test.js` cubren reintentos, descubrimiento por ID exacto, inicialización concurrente y reanudación. No sustituyen la validación con sensores físicos.
+
 La continuidad BLE con pantalla apagada, la recuperación tras apagar/encender Bluetooth y la compatibilidad con distintos sensores requieren validación en dispositivos físicos. El comportamiento de un sensor concreto no debe generalizarse a todos los dispositivos compatibles.
 
 ## 4. Permisos y manifiesto Android

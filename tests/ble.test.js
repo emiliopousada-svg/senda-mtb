@@ -126,3 +126,30 @@ test('a disconnect during notification startup does not report a connected senso
     releaseStart();
     await assert.rejects(connecting, /desconect/);
 });
+
+test('findDevice returns only the exact registered deviceId and stops scanning', async () => {
+    const { ble, client } = bleContext();
+    let stopped = 0;
+    client.requestLEScan = async (_options, callback) => {
+        callback({ device: { deviceId: 'AA:BB:CC:DD:EE:02', name: 'Other HR' } });
+        callback({ device: { deviceId: 'aa:bb:cc:dd:ee:01', name: 'Polar H10' } });
+    };
+    client.stopLEScan = async () => { stopped++; };
+
+    const found = await ble.findDevice(ble.services.heartRate, 'AA:BB:CC:DD:EE:01', 500);
+
+    assert.deepEqual(found, { deviceId: 'aa:bb:cc:dd:ee:01', name: 'Polar H10' });
+    assert.equal(stopped, 1);
+});
+
+test('findDevice stops scanning and resolves null when the timeout expires', async () => {
+    const { ble, client } = bleContext();
+    let stopped = 0;
+    client.requestLEScan = async () => {};
+    client.stopLEScan = async () => { stopped++; };
+
+    const found = await ble.findDevice(ble.services.heartRate, 'AA:BB:CC:DD:EE:01', 20);
+
+    assert.equal(found, null);
+    assert.equal(stopped, 1);
+});

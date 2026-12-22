@@ -9,6 +9,7 @@ const CSC_CHAR = '00002a5b-0000-1000-8000-00805f9b34fb';
 const CYCLING_POWER_SERVICE = '00001818-0000-1000-8000-00805f9b34fb';
 const CYCLING_POWER_CHAR = '00002a63-0000-1000-8000-00805f9b34fb';
 const deviceSessions = new Map();
+let activeScanQueue = Promise.resolve();
 
 function channelKey(service, characteristic) {
   return `${service}|${characteristic}`;
@@ -94,6 +95,43 @@ window.MtbBle = {
   // Muestra el selector Bluetooth para un sensor BLE estándar.
   pick(services = [HR_SERVICE]) {
     return BleClient.requestDevice({ services });
+  },
+
+  // Escaneo silencioso serializado para redescubrir un sensor ya registrado por su deviceId exacto.
+  // Ayuda en Android cuando connectGatt directo falla en frío sin escaneo previo.
+  findDevice(service, deviceId, timeoutMs = 4000) {
+    const targetId = typeof deviceId === 'string' ? deviceId.trim().toLowerCase() : '';
+    if (!service || !targetId || typeof BleClient.requestLEScan !== 'function') {
+      return Promise.resolve(null);
+    }
+    const duration = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 4000;
+    const runScan = () => new Promise(resolve => {
+      let settled = false;
+      let timer = null;
+      const finish = device => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        Promise.resolve()
+          .then(() => typeof BleClient.stopLEScan === 'function' ? BleClient.stopLEScan() : undefined)
+          .catch(() => {})
+          .finally(() => resolve(device));
+      };
+      timer = setTimeout(() => finish(null), duration);
+      Promise.resolve()
+        .then(() => BleClient.requestLEScan({ services: [service], allowDuplicates: false }, result => {
+          const found = result && result.device;
+          const foundId = found && typeof found.deviceId === 'string' ? found.deviceId.trim().toLowerCase() : '';
+          if (foundId && foundId === targetId) finish(found);
+        }))
+        .catch(() => finish(null));
+    });
+    const scanPromise = activeScanQueue.then(runScan, runScan);
+    activeScanQueue = scanPromise.then(() => {}, () => {});
+    return scanPromise;
   },
 
   async connectCharacteristic(deviceId, service, characteristic, onValue, onDisconnect, options = {}) {

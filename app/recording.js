@@ -1501,6 +1501,7 @@ function resumeRecording(automatic = false, position = null, signalTimestamp = n
     publishMyLocation(true);
     startTrackingSafely(false, true, 'reanudar');
     if (typeof safetyRender === 'function') safetyRender();
+    if (typeof sensorsReconnectNow === 'function') sensorsReconnectNow();
     if (automatic) toast('Grabación reanudada automáticamente.');
 }
 

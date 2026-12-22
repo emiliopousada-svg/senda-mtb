@@ -102,16 +102,18 @@ const SENSOR_TYPES = ['hr', 'cadence', 'power', 'speed'];
 const SENSOR_RECONNECT_MIN_MS = 5000;
 const SENSOR_RECONNECT_MAX_MS = 30000;
 const SENSOR_CONNECT_TIMEOUT_MS = 10000;
+const SENSOR_SCAN_TIMEOUT_MS = 4000;
 const SENSOR_UI_UPDATE_INTERVAL_MS = 250;
 const CSC_EVENT_TICKS_PER_WRAP = 65536;
 const CSC_EVENT_TICKS_PER_SECOND = 1024;
 let nativeBleLoading = null;
+let nativeBleInitialization = null;
 let sensorUiTimer = null;
 const pendingSensorUiTypes = new Set();
 const sensorStates = Object.fromEntries(SENSOR_TYPES.map(type => [type, {
     connected: false, connecting: false, generation: 0, deviceId: null, deviceName: '',
     subscription: null, lastReadingAt: 0, lastCadenceAt: 0, previous: null, previousReceivedAt: 0, timer: null, readingTimer: null, attempt: 0, alerted: false,
-    connectingGeneration: null
+    connectingGeneration: null, pendingReconnect: false
 }]));
 const sensorConfigs = {
     hr: { service: '0000180d-0000-1000-8000-00805f9b34fb', characteristic: '00002a37-0000-1000-8000-00805f9b34fb', name: 'Pulsómetro', connect: 'connect' },
@@ -366,12 +368,25 @@ function endSensorConnection(type, generation) {
     if (state.connectingGeneration !== generation) return;
     state.connecting = false;
     state.connectingGeneration = null;
-    // Si el usuario lo reactivó mientras otra operación terminaba, se vuelve a intentar.
+    // Si el usuario lo reactivó o inició una actividad mientras otra operación terminaba, se vuelve a intentar.
     const entry = sensorRegistry[type];
     if (entry && entry.enabled && !state.connected && state.timer === null
-        && generation !== state.generation && isRideActive()) {
+        && isRideActive() && (generation !== state.generation || state.pendingReconnect)) {
+        state.pendingReconnect = false;
         scheduleSensorReconnect(type, 0, 300);
     }
+}
+
+function ensureNativeBleInitialized(ble) {
+    if (!nativeBleInitialization) {
+        nativeBleInitialization = Promise.resolve()
+            .then(() => ble.init())
+            .catch(error => {
+                nativeBleInitialization = null;
+                throw error;
+            });
+    }
+    return nativeBleInitialization;
 }
 
 function isRideActive() {
@@ -412,6 +427,7 @@ async function connectSensorDevice(type, device, generation, options = {}) {
     state.previousReceivedAt = 0;
     state.attempt = 0;
     state.alerted = false;
+    state.pendingReconnect = false;
     sensorRegistry[type] = { id: deviceId, name: device.name || (sensorRegistry[type] && sensorRegistry[type].name) || '', enabled: true };
     saveSensorRegistry();
     setSensorStatus(type, true, `Conectado: ${state.deviceName}`);
@@ -460,12 +476,20 @@ async function attemptSensorReconnect(type, allowWhileIdle = false) {
     if (!isNativeApp() || !entry || !entry.enabled || state.connected || state.connecting) return;
     if (!allowWhileIdle && !isRideActive()) return;
     if (typeof document !== 'undefined' && document.hidden && !isRideActive()) return;
+    state.pendingReconnect = false;
     const generation = state.generation;
     beginSensorConnection(type, generation);
     try {
         const ble = await loadNativeBle();
-        await ble.init();
-        if (!(await ble.isEnabled())) {
+        await ensureNativeBleInitialized(ble);
+        let enabled;
+        try {
+            enabled = await ble.isEnabled();
+        } catch (error) {
+            nativeBleInitialization = null;
+            throw error;
+        }
+        if (!enabled) {
             if (generation === state.generation) {
                 setSensorStatus(type, false, isRideActive()
                     ? 'Bluetooth apagado; se reintentará durante la actividad'
@@ -476,7 +500,31 @@ async function attemptSensorReconnect(type, allowWhileIdle = false) {
         }
         if (generation !== state.generation) return;
         setSensorStatus(type, false, `Buscando ${sensorLabel(type)}…`);
-        if (await connectSensorDevice(type, { deviceId: entry.id, name: entry.name }, generation, {
+        const target = { deviceId: entry.id, name: entry.name };
+        let directError = null;
+        try {
+            if (await connectSensorDevice(type, target, generation, {
+                timeout: SENSOR_CONNECT_TIMEOUT_MS
+            })) {
+                toast(`✅ ${sensorConfigs[type].name} conectado: ${sensorLabel(type)}`);
+                return;
+            }
+            return;
+        } catch (error) {
+            directError = error;
+        }
+        // En Android, connectGatt directo tras reiniciar la app puede fallar sin escaneo BLE previo.
+        if (generation !== state.generation || !sensorRegistry[type] || !sensorRegistry[type].enabled
+            || typeof ble.findDevice !== 'function' || (!isRideActive() && !allowWhileIdle)) {
+            throw directError;
+        }
+        let stillEnabled = false;
+        try { stillEnabled = await ble.isEnabled(); } catch (error) { stillEnabled = false; }
+        if (!stillEnabled) throw directError;
+        const found = await ble.findDevice(sensorConfigs[type].service, entry.id, SENSOR_SCAN_TIMEOUT_MS);
+        if (generation !== state.generation || !sensorRegistry[type] || !sensorRegistry[type].enabled) return;
+        if (!found) throw directError;
+        if (await connectSensorDevice(type, { deviceId: found.deviceId || entry.id, name: found.name || entry.name }, generation, {
             timeout: SENSOR_CONNECT_TIMEOUT_MS
         })) {
             toast(`✅ ${sensorConfigs[type].name} conectado: ${sensorLabel(type)}`);
@@ -488,22 +536,30 @@ async function attemptSensorReconnect(type, allowWhileIdle = false) {
         endSensorConnection(type, generation);
     }
     if (generation !== state.generation || state.connected
+        || state.timer !== null
         || !sensorRegistry[type] || !sensorRegistry[type].enabled) return;
     if (!isRideActive()) {
         setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}; se reintentará al iniciar una actividad`);
         return;
     }
     setSensorStatus(type, false, `Esperando a ${sensorLabel(type)}…`);
-    scheduleSensorReconnect(type, state.attempt + 1);
+    scheduleSensorReconnect(type, allowWhileIdle ? 0 : state.attempt + 1);
 }
 
-// Reintenta los sensores activados que estén esperando cuando comienza una actividad.
+// Reintenta los sensores activados que estén esperando cuando comienza o se reanuda una actividad.
 function sensorsReconnectNow() {
     if (!isNativeApp() || !isRideActive()) return;
     SENSOR_TYPES.forEach(type => {
         const state = sensorStates[type];
         const entry = sensorRegistry[type];
-        if (entry && entry.enabled && !state.connected && !state.connecting) scheduleSensorReconnect(type, 0, 300);
+        if (!entry || !entry.enabled || state.connected) return;
+        if (state.connecting) {
+            state.pendingReconnect = true;
+            state.attempt = 0;
+            return;
+        }
+        state.pendingReconnect = false;
+        scheduleSensorReconnect(type, 0, 300);
     });
 }
 
@@ -520,6 +576,7 @@ async function enableSensor(type) {
     if (saved && !saved.enabled) { saved.enabled = true; saveSensorRegistry(); }
     if (state.connected) return;
     clearSensorTimer(type);
+    state.pendingReconnect = false;
     // Sustituye cualquier intento automático en curso: esta operación pasa a ser la única activa.
     const generation = ++state.generation;
     beginSensorConnection(type, generation);
@@ -527,7 +584,7 @@ async function enableSensor(type) {
     toggle.disabled = true;
     try {
         const ble = await loadNativeBle();
-        await ble.init(); // pide los permisos de Bluetooth la primera vez
+        await ensureNativeBleInitialized(ble); // pide los permisos de Bluetooth la primera vez
         if (generation !== state.generation) return;
         if (!(await ble.isEnabled())) throw new Error('Activa el Bluetooth del móvil.');
         // 1) el sensor registrado, si está cerca
@@ -576,6 +633,7 @@ async function sensorsDisconnectForIdle() {
         clearSensorTimer(type);
         state.connecting = false;
         state.connectingGeneration = null;
+        state.pendingReconnect = false;
         state.deviceName = '';
         const deviceId = state.deviceId, subscription = state.subscription;
         state.deviceId = null;
@@ -606,6 +664,7 @@ async function sensorsClearDeletedAccountData() {
         clearSensorTimer(type);
         state.connecting = false;
         state.connectingGeneration = null;
+        state.pendingReconnect = false;
         state.deviceName = '';
         const deviceId = state.deviceId, subscription = state.subscription;
         let disconnected = true;
@@ -642,6 +701,7 @@ async function disableSensor(type, { forget = false } = {}) {
     const state = sensorStates[type], config = sensorConfigs[type];
     state.generation++;
     clearSensorTimer(type);
+    state.pendingReconnect = false;
     const deviceId = state.deviceId;
     const subscription = state.subscription;
     state.deviceId = null;

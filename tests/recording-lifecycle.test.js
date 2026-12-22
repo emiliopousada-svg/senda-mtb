@@ -522,6 +522,44 @@ test('recording cannot start or resume while app exit is in progress', async () 
     assert.equal(context.isPaused, true);
 });
 
+test('resumeRecording requests reconnection of registered Bluetooth sensors', () => {
+    let reconnectCalls = 0;
+    const context = vm.createContext({
+        appExitInProgress: false,
+        isPaused: true,
+        autoPaused: false,
+        segStart: null,
+        resumeBreak: false,
+        autoPauseAnchor: null,
+        autoPauseLastPosition: null,
+        autoPauseLastMovementAt: null,
+        autoPauseLastSignalAt: null,
+        autoPauseResumeCandidate: null,
+        unlockOffRouteSound() {},
+        refreshGpsMode() {},
+        setBtnState() {},
+        startTimers() {},
+        startAutoPauseMonitor() {},
+        startRideAdvisories() {},
+        publishMyLocation() {},
+        startTrackingSafely() {},
+        sensorsReconnectNow() { reconnectCalls++; },
+        localStorage: { getItem: () => '0' },
+        navigator: {},
+        toast() {}
+    });
+    const resumeStart = recordingSource.indexOf('function resumeRecording(');
+    const resumeEnd = recordingSource.indexOf('\nconst MAP_RECORDING_HOLD_MS', resumeStart);
+    assert.notEqual(resumeStart, -1);
+    assert.notEqual(resumeEnd, -1);
+    vm.runInContext(recordingSource.slice(resumeStart, resumeEnd), context);
+
+    context.resumeRecording();
+
+    assert.equal(reconnectCalls, 1);
+    assert.equal(context.isPaused, false);
+});
+
 test('app exit clears foreground GPS watch and retry timer', () => {
     const calls = [];
     const context = vm.createContext({
