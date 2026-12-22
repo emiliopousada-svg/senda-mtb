@@ -5,6 +5,8 @@
 **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Seguridad y privacidad de senda-mtb  
 
+> Fotografía técnica contrastada para `0.2.139`, no política pública ni revisión completa de `0.2.150`. Para el inventario Play Store más reciente disponible en el repo, consultar `docs/PLAY_STORE/PLAN_REMEDIACION_2026-12-20.md`; no se verificó configuración desplegada.
+
 ---
 
 ## 1. Principio Fundamental de Aislamiento

@@ -49,7 +49,7 @@ La documentación de contrato existente es [docs/GPS_NATIVE_CONTRACT.md](../GPS_
 5. JavaScript consume los eventos por secuencia, actualiza borrador/track y confirma el lote procesado.
 6. Pausa manual detiene adquisición para la grabación. La navegación puede seguir activa cuando la ruta continúa en seguimiento.
 7. La auto-pausa se basa en movimiento confirmado; no debe confundirse un hueco de señal con una parada real.
-8. El watchdog detecta silencio GPS (45 s) y ausencia prolongada de heartbeat JS (15 min). Conserva eventos y comunica el error/estado en vez de fabricar coordenadas.
+8. El watchdog permite hasta 120 s para el primer fix y detecta silencio durante 45 s después de recibir posiciones; el seguimiento sin grabación también vigila la ausencia prolongada de heartbeat JS (15 min). Conserva eventos y comunica el error/estado en vez de fabricar coordenadas.
 9. Una parada explícita desde la notificación no debe reiniciar silenciosamente el servicio.
 
 Los detalles de garantías de la cola, checkpoint, límites y transiciones están en el contrato de GPS. Las pruebas unitarias no demuestran callbacks puntuales con pantalla bloqueada.

@@ -5,7 +5,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
-## [Unreleased]
+## [0.2.151] - 2026-12-22
 
 ### Corregido
 - Las grabaciones iniciadas durante la restauración de sesión permanecen vinculadas al dispositivo en vez de asignarse al UID en caché.
@@ -13,6 +13,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Documentación
 - Se documentan la propiedad de rutas durante la restauración de sesión y las condiciones para reclamar datos locales.
+- Se armoniza la documentación Play Store, el estado del borrado web y las instrucciones de migración PocketBase; se marcan informes históricos y se anonimizan identificadores de staging.
+
+### Mejorado
+- Los sensores BLE guardados se vuelven a intentar al iniciar o reanudar una grabación. Si falla la conexión GATT directa, la app escanea brevemente el servicio y solo conecta el identificador de dispositivo ya registrado.
+- Las reconexiones automáticas comparten la inicialización BLE y preservan el reintento pendiente si una actividad comienza mientras hay una conexión en curso.
+
+### Validación
+- `npm test`: 1.342 aprobadas, 0 fallidas.
+- `npm run test:browser` y `npm run build` completados correctamente.
+- Pruebas JVM Android y `assembleDebug` completados correctamente con Gradle Wrapper 8.13.
+- No se ha generado AAB firmado ni realizado prueba física BLE.
 
 ## [0.2.150] - 2026-12-20
 

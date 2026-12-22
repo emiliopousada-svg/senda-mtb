@@ -10,11 +10,11 @@ Estados y evidencia se limitan a lo inspeccionado en esta revisión; Play Consol
 
 ## Seguimiento de remediación — 2026-12-17
 
-- Rama actual `audit/google-play-remediation-2026-12-17`, basada en `a0851e6`; cambios registrados en su commit de remediación.
+- Contexto histórico: rama `audit/google-play-remediation-2026-12-17`, basada en `a0851e6`; los cambios de remediación se registraron entonces y después se integraron.
 - El aviso de ubicación y el consentimiento antes del GPS están implementados en código y cubiertos por pruebas automatizadas. Aún requieren prueba física de primer inicio y permiso Android.
-- Se añadió el recurso local `delete-account.html`, el cliente web de eliminación y un enlace desde Perfil. Está empaquetado en `www` y Android, pero no se ha publicado ni verificado en `https://mtbpro.ddns.net`; por tanto, el requisito web sigue **PARCIAL**.
+- Se añadió el recurso local `delete-account.html`, el cliente web de eliminación y un enlace desde Perfil. El repo demuestra su implementación y empaquetado, pero no acredita la disponibilidad actual de la URL pública; el requisito web sigue **PARCIAL** hasta verificarlo.
 - La política pública sigue pendiente; no se añadieron datos legales/contacto inventados. La comunidad sigue pendiente de términos, denuncia, bloqueo y proceso de moderación.
-- Ejecución actual: `npm test` 1.246 aprobadas; `npm run test:browser`, `npm run build` y `:app:assembleDebug` aprobados. No implican aceptación de Play ni prueba física.
+- Resultado histórico de la remediación (2026-12-17): `npm test` 1.246 aprobadas; `npm run test:browser`, `npm run build` y `:app:assembleDebug` aprobados. Para 0.2.150, consultar [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). Ningún resultado implica aceptación de Play ni prueba física.
 
 ## Paquete Android
 

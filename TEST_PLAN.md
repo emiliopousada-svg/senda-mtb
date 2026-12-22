@@ -4,6 +4,8 @@
 **Última revisión:** 17 de diciembre de 2026 · aplicación `0.2.141`
 **Referencia:** Plan de pruebas de senda-mtb
 
+> Plan base revisado para `0.2.141`. Los resultados de la suite cambian con el código; para la evidencia registrada de `0.2.150`, consultar `docs/PLAY_STORE/PRUEBAS_FUNCIONALES.md`. Este plan no acredita pruebas físicas pendientes.
+
 ---
 
 ## 1. Estrategia de Pruebas

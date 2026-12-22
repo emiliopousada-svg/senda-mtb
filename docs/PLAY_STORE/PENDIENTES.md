@@ -1,19 +1,21 @@
 # Pendientes y orden recomendado
 
-**Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario:** `main` en `v0.2.150` (actualización 2026-12-20)
+**Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario inspeccionado:** `0.2.150` (2026-12-20)
+
+> Estado del repositorio. La página web de eliminación está implementada y enlazada desde Perfil, pero la publicación y disponibilidad actuales de la URL pública no se verifican aquí. Los resultados históricos de pruebas y compilación se identifican con su fecha en el expediente.
 
 ## Estado tras remediación — 2026-12-17
 
 Trabajo registrado en el commit de remediación de `audit/google-play-remediation-2026-12-17`, creado desde `a0851e6` y aplicado a `main` mediante avance rápido. Corregido en código: disclosure/consentimiento previo al GPS y recurso web de eliminación preparado y enlazado desde Perfil. Las pruebas automatizadas y compilación constan en [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md). En ese momento quedaba pendiente sincronizar `main` con `origin`; los bloqueos aún vigentes se detallan a continuación.
 
-La página de eliminación ya está publicada y enlazada desde Perfil, pero no se completó un borrado real de prueba. Siguen bloqueos reales: política de privacidad y enlace público; verificar el borrado con cuenta QA y resolver administradores de grupos; términos, denuncia, bloqueo y operación de moderación UGC. No se modificaron permisos ni producción. El usuario reporta que GPS Android funciona sin datos y con pantalla apagada tras esperar cobertura; salir de inmediato puede fallar. La causa plausible confirmada en código es el filtro de 30 m antes de añadir puntos; el watchdog inicial se amplió a 120 s y los logs agregan la mejor precisión. No se recibió GPX/Logcat para reproducción. Requieren evidencia física adicional: adquisición GPS y duración, Doze, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
+El recurso web de eliminación está implementado y enlazado desde Perfil; este checkout no acredita que esté publicado o accesible ahora. No se completó aquí un borrado real de prueba. Siguen pendientes la política de privacidad pública, verificar el borrado con cuenta QA y resolver administradores de grupos, además de términos, denuncia, bloqueo y operación de moderación UGC. No se modificaron permisos ni producción en la remediación documentada. El usuario reporta que GPS Android funciona sin datos y con pantalla apagada tras esperar cobertura; salir de inmediato puede fallar. El código descarta puntos con precisión peor de 30 m y el watchdog inicial se amplió a 120 s; esto no acredita una prueba física. No se recibió GPX/Logcat para reproducción. Requieren evidencia física adicional: adquisición GPS y duración, Doze, mapas offline, BLE, navegación y Guardian Mode. Requieren servicio/Play Console: publicación, configuración y declaraciones.
 
 ## P0 — Bloqueos de política y privacidad
 
 | Pendiente | Estado | Evidencia actual | Criterio de cierre |
 |---|---|---|---|
 | Publicar política de privacidad y enlazarla en app/ficha | PENDIENTE | No se añadió una política incompleta ni se inventó identidad/contacto. El disclosure GPS nuevo no la sustituye; [SEGURIDAD_Y_PRIVACIDAD.md](SEGURIDAD_Y_PRIVACIDAD.md) enumera los datos que faltan confirmar. | Confirmar titular legal, contacto, destinatarios, retención/backups/logs y procesos reales; publicar página HTTPS y enlazarla en app/Play Console. |
-| Proveer recurso web para borrado de cuenta/datos | PARCIAL | La página pública [eliminar-cuenta.html](https://www.senda-mtb.es/eliminar-cuenta.html) y su cliente JS son accesibles; el enlace de Perfil apunta a esa URL. La API de `mtbpro.ddns.net` responde a health checks. No se completó una eliminación real de prueba; el endpoint bloquea cuentas administradoras de grupos. | Probar con cuenta QA desechable sin sesión, comprobar borrado y tratamiento de errores; resolver grupo administrado y retenciones. |
+| Proveer recurso web para borrado de cuenta/datos | PARCIAL | El repo contiene `delete-account.html` y su cliente JS, y Perfil enlaza a la URL pública configurada. La disponibilidad pública actual y el resultado de health checks no se verificaron en esta auditoría. El endpoint de código bloquea cuentas administradoras de grupos. | Verificar URL pública y probar con cuenta QA desechable; comprobar borrado, tratamiento de errores, administradores de grupo y retenciones. |
 | Completar moderación de UGC | PENDIENTE | Rutas y comunidad permiten contenido de usuarios; no se encontraron términos aceptados, reporte, bloqueo ni proceso operativo. No se añadieron acciones que no tengan destino/proceso verificado. | Aprobar reglas/términos; implementar aceptación antes de publicar, denuncia de contenido/usuarios, bloqueo efectivo y mecanismo de revisión y actuación dentro de la app. |
 | Probar disclosure y permiso GPS | IMPLEMENTADO en código / PRUEBA FÍSICA PENDIENTE | Consentimiento previo a GPS; pruebas automáticas aprobadas. | Verificar en teléfono real instalación limpia, declinación, aceptación y permiso Android; registrar pantallas sin afirmar telemetría de campo. |
 
@@ -63,5 +65,5 @@ La página de eliminación ya está publicada y enlazada desde Perfil, pero no s
 5. Preparar capturas, vídeos, ficha, soporte y declarar FGS con su evidencia.
 6. Completar validación reproducible del primer fix, volver a ejecutar pruebas/build y revisar artefactos; para publicar, usar un tag de release y esperar aprobación de Play.
 
-La actualización documental y el análisis GPS de 2026-12-20 se sincronizan con `main` mediante el commit de esta tarea; no implica una nueva release ni publicación en Play. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
+La actualización documental y el análisis GPS de 2026-12-20 describen el estado inspeccionado de `0.2.150`; no implican una nueva release ni publicación en Play. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
 

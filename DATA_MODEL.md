@@ -2,6 +2,8 @@
 
 **Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.140` · **Referencia:** Documento Maestro del Proyecto senda-mtb
 
+> Fotografía del modelo contrastada para `0.2.140`; las fechas y versión no describen una revisión integral de `0.2.150`. Contrastar el outbox y las migraciones con `app/storage.js`, `app/sync-outbox.js` y `pb_migrations/` antes de usar este documento como especificación vigente.
+
 ---
 
 ## 1. Estrategia General de Persistencia

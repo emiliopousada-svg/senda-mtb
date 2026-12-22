@@ -5,6 +5,8 @@
 **Última revisión de implementación:** 16 de diciembre de 2026 · aplicación `0.2.139`
 **Referencia:** Proveedores de mapas y política offline de senda-mtb  
 
+> Estado de implementación contrastado para `0.2.139`. Los límites de servicios y condiciones de proveedores requieren comprobación externa; el documento no acredita disponibilidad o permiso operativo actual.
+
 ---
 
 ## 1. Alcance Cartográfico

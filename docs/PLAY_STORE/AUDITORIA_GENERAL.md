@@ -4,6 +4,8 @@
 **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **HEAD/base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 **Alcance:** inspección documental y de código, configuración Android, backend versionado, pruebas y activos locales. El hash es el commit base: los cambios funcionales de remediación existentes en el árbol de trabajo no están incluidos en ese commit. Esta fase solo modifica documentación; no cambia funcionalidades, permisos, producción o bases de datos.
 
+> Informe histórico basado en `0.2.141`. Para el estado de `0.2.150`, usar [PLAN_REMEDIACION_2026-12-20.md](PLAN_REMEDIACION_2026-12-20.md) y [PRUEBAS_FUNCIONALES.md](PRUEBAS_FUNCIONALES.md); los resultados de esta auditoría no son actuales.
+
 ## Seguimiento de remediación — 2026-12-17
 
 - **Rama de trabajo:** `audit/google-play-remediation-2026-12-17`, creada desde `audit/google-play-0.2.141`.

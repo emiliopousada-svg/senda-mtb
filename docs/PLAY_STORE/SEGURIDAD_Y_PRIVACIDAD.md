@@ -2,6 +2,8 @@
 
 **Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
 
+> Fotografía histórica de `0.2.141`. Para estado y pendientes de `0.2.150`, consultar [PLAN_REMEDIACION_2026-12-20.md](PLAN_REMEDIACION_2026-12-20.md). La publicación de la página web de eliminación y la configuración externa siguen sin quedar acreditadas por este archivo.
+
 ## Seguimiento de remediación — 2026-12-17
 
 - **Corregido en código:** aviso destacado, previo al acceso de GPS, que describe ubicación precisa, uso durante grabación/seguimiento incluso en segundo plano, sincronización potencial de actividad, publicación comunitaria explícita y peticiones de teselas. Declinar bloquea el acceso; pruebas automatizadas cubren aceptación/declinación y SOS.

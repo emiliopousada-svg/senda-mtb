@@ -3,13 +3,13 @@
 ## Resultado y alcance
 
 - **Fecha:** 2026-12-17
-- **Servidor utilizado:** `http://192.168.1.222:8092`
-- **Entorno:** el propietario confirmó que la infraestructura Docker del NAS identifica este host como el contenedor `pocketbase-staging`, con directorios separados para `pb_data`, `pb_hooks` y `pb_migrations`. También confirmó que producción usa otro contenedor en el puerto 8091. La comprobación de Docker la aportó el propietario; no se obtuvo acceso directo al NAS.
+- **Servidor utilizado:** instancia privada de staging de PocketBase (host y puerto omitidos).
+- **Entorno:** el propietario confirmó que staging y producción usan contenedores separados. Se omiten rutas internas y puertos; la comprobación de Docker la aportó el propietario y no se obtuvo acceso directo al NAS.
 - **PocketBase observado en el panel:** v0.36.2; el título del panel muestra “Acme”, no una etiqueta STAGING.
 - **Rama/commit local:** `main` / `b0883d80926c029e49448878259ccfccda476306`
 - **Producción:** no contactada.
 - **Código, hooks, migraciones y configuración:** no modificados.
-- **Cuenta ficticia creada y borrada:** `qjnxst3zd9etgd5`
+- **Cuenta ficticia creada y borrada:** identificador omitido.
 - **Contraseña:** omitida deliberadamente.
 - **Commit, push o merge:** no realizados.
 
@@ -35,14 +35,14 @@ sin asignarle grupo ni administración de grupos. El perfil quedó sin verificar
 
 | Categoría / colección | Identificador | Evidencia previa |
 |---|---|---|
-| Cuenta `users` y perfil | `qjnxst3zd9etgd5` | Perfil con apodo sintético, edad, peso, altura y localidad ficticia; lectura autenticada HTTP 200. |
-| Preferencias y contacto de emergencia (`mtb_user_preferences`) | `phql7ke60sg9z6p` | HTTP 200; incluye preferencias sintéticas y contacto ficticio. No se llamó ni envió mensaje al teléfono. |
-| Ruta privada GPS (`routes`) | `wy1dafd7htur9az` | HTTP 200; archivo `track_test_qgzhfs9sml.json`, con dos coordenadas ficticias. |
-| POI personal (`map_pois`) | `gmr395f863by8zs` | HTTP 200; punto de fuente ficticio, añadido como relación adicional de prueba. |
-| Garaje (`mtb_garages`) | `wxo2kmmt2ebfz1k` | Visible en la tabla administrativa asociado a la cuenta; revisión 1 y bicicleta/entrada de mantenimiento ficticias. El endpoint de garaje devolvió HTTP 200. |
-| Avatar privado | `avatar_test_dqw6klhkhr.jpg` | Carga de archivo sintético JPEG aceptada por HTTP 200. |
-| Avatar público consentido | `public_avatar_test_aeembvqc7a.jpg` | Carga aceptada por HTTP 200; descarga pública antes del borrado: HTTP 200. |
-| Foto de bicicleta | `bike_photo_test_wlxww7nbmx.jpg` | Carga de archivo sintético JPEG aceptada por HTTP 200. |
+| Cuenta `users` y perfil | ID omitido | Perfil con apodo sintético, edad, peso, altura y localidad ficticia; lectura autenticada HTTP 200. |
+| Preferencias y contacto de emergencia (`mtb_user_preferences`) | ID omitido | HTTP 200; incluye preferencias sintéticas y contacto ficticio. No se llamó ni envió mensaje al teléfono. |
+| Ruta privada GPS (`routes`) | ID y nombre de archivo omitidos | HTTP 200; track con dos coordenadas ficticias. |
+| POI personal (`map_pois`) | ID omitido | HTTP 200; punto de fuente ficticio, añadido como relación adicional de prueba. |
+| Garaje (`mtb_garages`) | ID omitido | Visible en la tabla administrativa asociado a la cuenta; revisión 1 y bicicleta/entrada de mantenimiento ficticias. El endpoint de garaje devolvió HTTP 200. |
+| Avatar privado | Nombre de archivo omitido | Carga de archivo sintético JPEG aceptada por HTTP 200. |
+| Avatar público consentido | Nombre de archivo omitido | Carga aceptada por HTTP 200; descarga pública antes del borrado: HTTP 200. |
+| Foto de bicicleta | Nombre de archivo omitido | Carga de archivo sintético JPEG aceptada por HTTP 200. |
 
 Las lecturas autenticadas previas del perfil, preferencias, ruta, POI y garaje
 respondieron HTTP 200. No se utilizaron fotos personales ni datos de terceros.
@@ -62,11 +62,11 @@ los registros residuales.
 
 | Registro | Resultado posterior |
 |---|---|
-| Cuenta/perfil `qjnxst3zd9etgd5` | GET autenticado: HTTP 404; filtro administrativo por ID: 0 resultados. |
-| Preferencias `phql7ke60sg9z6p` | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
-| Ruta privada `wy1dafd7htur9az` | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
-| POI `gmr395f863by8zs` | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
-| Garaje `wxo2kmmt2ebfz1k` | Filtro administrativo por `owner`: 0 resultados. |
+| Cuenta/perfil (ID omitido) | GET autenticado: HTTP 404; filtro administrativo por ID: 0 resultados. |
+| Preferencias (ID omitido) | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
+| Ruta privada (ID omitido) | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
+| POI (ID omitido) | GET autenticado: HTTP 404; filtro por `owner`: 0 resultados. |
+| Garaje (ID omitido) | Filtro administrativo por `owner`: 0 resultados. |
 
 ### Archivos
 

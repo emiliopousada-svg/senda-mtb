@@ -6,6 +6,8 @@
 **Commit auditado:** `b0883d8`
 **Tipo de revisión:** inspección de código y documentación versionada. Esta auditoría no modifica código ni confirma el estado real de PocketBase, Play Console, hosting, backups, SMTP ni proveedores externos.
 
+> Fotografía histórica de `0.2.142`. No representa una auditoría completa de `0.2.150`; usar el plan fechado 2026-12-20 como índice de pendientes actuales y volver a contrastar cada dato antes de declarar Data Safety.
+
 ## Alcance y criterio
 
 Esta auditoría identifica los datos que el repositorio recoge, procesa, envía, publica o conserva. Una afirmación marcada como **CONFIRMADO** significa que existe evidencia directa en código, migraciones, hooks o configuración versionada. **POR CONFIRMAR** significa que el repositorio no demuestra el despliegue, la configuración activa, la retención operativa o el comportamiento real.
