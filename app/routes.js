@@ -32,6 +32,18 @@ function routeLocalAccountIdentity(route) {
         ? JSON.stringify([route.remoteServer, route.remoteOwnerId]) : '';
 }
 
+function routeCanBeClaimedByAccount(route) {
+    if (!route || typeof route !== 'object') return false;
+    const hasStoredOwner = Boolean(
+        route.accountOwnerIdentity
+        || route.garageOwnerIdentity
+        || route.remoteId
+        || route.remoteOwnerId
+        || route.remoteServer
+    );
+    return !hasStoredOwner;
+}
+
 function routeBelongsToLocalAccount(route, identity = '') {
     const owner = routeLocalAccountIdentity(route);
     if (identity) return owner === identity;
@@ -58,8 +70,7 @@ async function routesReloadForCurrentAccount() {
         .sort((a, b) => b.id - a.id);
     trashedRoutes = allTrashedRoutes.filter(route => routeBelongsToLocalAccount(route, identity));
     unassignedRouteCount = identity
-        ? allRoutes.filter(route => !routeLocalAccountIdentity(route)
-            && route.localDataScope !== 'device').length
+        ? allRoutes.concat(allTrashedRoutes).filter(routeCanBeClaimedByAccount).length
         : 0;
     updateRouteSummaryCounts();
     renderSavedRoutes();
@@ -133,18 +144,18 @@ async function routesClaimUnassignedRoutes() {
     const identity = Cloud.localAccountIdentity;
     let candidates;
     try {
-        candidates = (await DB.all()).filter(route =>
-            !routeLocalAccountIdentity(route) && route.localDataScope !== 'device');
+        const [routes, trashed] = await Promise.all([DB.all(), DB.allTrashedRoutes()]);
+        candidates = routes.concat(trashed).filter(routeCanBeClaimedByAccount);
     } catch (error) {
-        console.error('No se pudieron leer las rutas antiguas para reclamarlas:', error);
-        toast('No se pudieron cargar las rutas antiguas para reclamarlas.', 6000);
+        console.error('No se pudieron leer las rutas locales para reclamarlas:', error);
+        toast('No se pudieron cargar las rutas locales para reclamarlas.', 6000);
         return false;
     }
     if (!candidates.length) {
         await routesReloadForCurrentAccount();
         return false;
     }
-    const message = `Se asignarán ${candidates.length} ruta(s) antigua(s) a la cuenta actual. ¿Confirmas que son tuyas?`;
+    const message = `Se asignarán todas estas ${candidates.length} ruta(s) local(es) a la cuenta actual en una sola acción. Continúa solo si todas te pertenecen; si el dispositivo es compartido o tienes dudas, cancela. ¿Confirmas que todas son tuyas?`;
     const confirmed = typeof modal === 'function'
         ? await modal({ message, ok: 'Reclamar' })
         : window.confirm(message);
@@ -161,7 +172,7 @@ async function routesClaimUnassignedRoutes() {
             claimed++;
         }
     } catch (error) {
-        console.error('No se pudieron reclamar todas las rutas antiguas:', error);
+        console.error('No se pudieron reclamar todas las rutas locales:', error);
         await routesReloadForCurrentAccount();
         toast(`Se reclamaron ${claimed} de ${candidates.length} rutas. No se pudo completar la operación.`, 7000);
         return false;
@@ -872,18 +883,18 @@ function renderSavedRoutes() {
         const banner = document.createElement('section');
         banner.className = 'routes-empty';
         const message = document.createElement('p');
-        message.textContent = `${unassignedRouteCount} ruta(s) local(es) antigua(s) no tienen propietario identificado. Permanecerán ocultas y sin sincronizar hasta que las reclames.`;
+        message.textContent = `${unassignedRouteCount} ruta(s) local(es) no tienen propietario de cuenta. Permanecerán ocultas y sin sincronizar hasta que confirmes reclamarlas.`;
         const claim = document.createElement('button');
         claim.type = 'button';
         claim.className = 'btn secondary';
-        claim.textContent = 'Reclamar rutas antiguas para esta cuenta';
+        claim.textContent = 'Reclamar rutas locales para esta cuenta';
         claim.addEventListener('click', async () => {
             claim.disabled = true;
             try {
                 await routesClaimUnassignedRoutes();
             } catch (error) {
-                console.error('No se pudo completar la reclamación de rutas antiguas:', error);
-                toast('No se pudo completar la reclamación de rutas antiguas.', 6000);
+                console.error('No se pudo completar la reclamación de rutas locales:', error);
+                toast('No se pudo completar la reclamación de rutas locales.', 6000);
             } finally {
                 claim.disabled = false;
             }

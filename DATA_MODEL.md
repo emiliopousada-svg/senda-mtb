@@ -43,6 +43,12 @@ Almacena cachés locales y avatares pendientes de subir, con claves compuestas p
 
 El acceso a `localStorage` no está centralizado en `app/storage.js`; las preferencias y datos auxiliares restantes se leen y escriben desde los módulos que los usan.
 
+## 2.6. Propiedad local de rutas y grabaciones
+
+Las rutas nuevas se vinculan a una cuenta solo cuando la sesión está activa en la app. Si una grabación empieza mientras se restaura la sesión, se conserva localmente con `localDataScope: "device"`; no se asigna al UID en caché mientras la restauración está pendiente. Tras iniciar sesión, el usuario puede reclamar rutas sin propietario identificado desde la pantalla de rutas.
+
+La reclamación asigna todas las rutas elegibles, incluidas las de la papelera, en una sola acción y requiere confirmación de que pertenecen a la cuenta actual. En dispositivos compartidos, debe cancelarse si no se puede confirmar la propiedad de todas. Las rutas con `accountOwnerIdentity`, `garageOwnerIdentity` o cualquier vínculo remoto (`remoteId`, `remoteOwnerId` o `remoteServer`) no se ofrecen para reclamar; los metadatos remotos incompletos también se preservan sin reasignarlos.
+
 ---
 
 ## 3. Almacenamiento Remoto (PocketBase: `https://mtbpro.ddns.net`)

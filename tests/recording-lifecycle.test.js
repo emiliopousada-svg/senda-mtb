@@ -2169,19 +2169,28 @@ test('last activity preference only stores supported activity types', () => {
     assert.deepEqual(storageCalls, [['setItem', 'mtb_pro_last_activity_type', 'running']]);
 });
 
-test('starting a route remembers its normalized activity type', () => {
+test('starting a route during session restoration keeps it device-scoped', () => {
     const calls = [];
     const context = vm.createContext({
         appExitInProgress: false,
         unlockOffRouteSound() {},
         navigator: { vibrate: null },
         localStorage: { getItem: () => '0' },
+        Cloud: {
+            sessionState: 'pending',
+            server: 'https://server.example',
+            uid: 'cached-user',
+            loggedIn: () => false,
+            localAccountIdentity: ''
+        },
         resetRecordingState() {},
         batteryWarnings: { clear() {} },
         batteryPollAt: 0,
         $: () => ({ textContent: '' }),
         ACTIVITY_TYPES: { mtb: {}, horse: {} },
         recordingActivityType: 'mtb',
+        recordingAccountOwnerIdentity: '',
+        recordingLocalDataScope: '',
         isRecording: false,
         isPaused: true,
         rememberLastRecordingActivityType: activityType => calls.push(['remember', activityType]),
@@ -2207,6 +2216,8 @@ test('starting a route remembers its normalized activity type', () => {
     context.startRecording('horse');
 
     assert.equal(context.recordingActivityType, 'horse');
+    assert.equal(context.recordingAccountOwnerIdentity, '');
+    assert.equal(context.recordingLocalDataScope, 'device');
     assert.deepEqual(calls, [['remember', 'horse'], ['tracking']]);
     assert.equal(context.followedRoute.hasReachedRoute, false);
 });

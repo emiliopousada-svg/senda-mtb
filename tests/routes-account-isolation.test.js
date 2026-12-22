@@ -43,6 +43,7 @@ function createContext({ loggedIn, identity, routes, trashedRoutes = [] }) {
     vm.runInContext(
         `${accountScopeSource}
         globalThis.belongsToAccount = routeBelongsToLocalAccount;
+        globalThis.canBeClaimedByAccount = routeCanBeClaimedByAccount;
         globalThis.reloadRoutes = routesReloadForCurrentAccount;`,
         context
     );
@@ -69,6 +70,15 @@ test('local routes are visible only to their owning account or their device scop
     assert.equal(context.belongsToAccount({}, ''), false);
 });
 
+test('routes with partial remote ownership metadata cannot be claimed', () => {
+    const context = createContext({ loggedIn: true, identity: '[]', routes: [] });
+
+    assert.equal(context.canBeClaimedByAccount({ remoteOwnerId: 'alice' }), false);
+    assert.equal(context.canBeClaimedByAccount({ remoteServer: 'https://pb.example' }), false);
+    assert.equal(context.canBeClaimedByAccount({ remoteId: 'remote-route-id' }), false);
+    assert.equal(context.canBeClaimedByAccount({ localDataScope: 'device' }), true);
+});
+
 test('account reload excludes other accounts and unassigned legacy routes from app state', async () => {
     const identityA = JSON.stringify(['https://pb.example', 'alice']);
     const identityB = JSON.stringify(['https://pb.example', 'bob']);
@@ -76,13 +86,20 @@ test('account reload excludes other accounts and unassigned legacy routes from a
         { id: 1, accountOwnerIdentity: identityA },
         { id: 2, accountOwnerIdentity: identityB },
         { id: 3 },
-        { id: 4, localDataScope: 'device' }
+        { id: 4, localDataScope: 'device' },
+        { id: 5, localDataScope: 'device', accountOwnerIdentity: identityB },
+        { id: 6, remoteOwnerId: 'alice' },
+        { id: 7, remoteServer: 'https://pb.example' }
     ];
-    const context = createContext({ loggedIn: true, identity: identityA, routes });
+    const trashedRoutes = [
+        { id: 8, trashedAt: '2026-12-01T00:00:00.000Z' },
+        { id: 9, trashedAt: '2026-12-02T00:00:00.000Z', remoteId: 'remote-route-id' }
+    ];
+    const context = createContext({ loggedIn: true, identity: identityA, routes, trashedRoutes });
 
     assert.equal(await context.reloadRoutes(), true);
     assert.deepEqual(Array.from(context.savedRoutes, route => route.id), [1]);
-    assert.equal(context.unassignedRouteCount, 1);
+    assert.equal(context.unassignedRouteCount, 3);
 });
 
 test('logged-out route reload keeps new device-only routes but hides account and legacy data', async () => {
@@ -114,22 +131,29 @@ test('device routes stay hidden until startup account restoration finishes', asy
     assert.deepEqual(Array.from(context.savedRoutes, route => route.id), [1]);
 });
 
-test('claiming legacy routes assigns only unowned routes to the confirmed account', async () => {
+test('claiming routes assigns only unowned legacy and device routes to the confirmed account', async () => {
     const identityA = JSON.stringify(['https://pb.example', 'alice']);
     const identityB = JSON.stringify(['https://pb.example', 'bob']);
     const routes = [
         { id: 1 },
         { id: 2, accountOwnerIdentity: identityA },
-        { id: 3, localDataScope: 'device', garageOwnerIdentity: identityA }
+        { id: 3, localDataScope: 'device', garageOwnerIdentity: identityA },
+        { id: 4, localDataScope: 'device' }
     ];
+    const trashedRoute = { id: 5, trashedAt: '2026-12-01T00:00:00.000Z' };
     let syncCount = 0;
+    let confirmationMessage = '';
     const context = vm.createContext({
         Cloud: { loggedIn: () => true, localAccountIdentity: identityB },
         DB: {
             async all() { return routes; },
+            async allTrashedRoutes() { return [trashedRoute]; },
             async put() {}
         },
-        modal: async () => true,
+        modal: async ({ message }) => {
+            confirmationMessage = message;
+            return true;
+        },
         routesReloadForCurrentAccount: async () => true,
         syncRoutes: async () => { syncCount++; },
         toast() {},
@@ -146,5 +170,11 @@ test('claiming legacy routes assigns only unowned routes to the confirmed accoun
     assert.equal(routes[0].localDataScope, 'account');
     assert.equal(routes[1].accountOwnerIdentity, identityA);
     assert.equal(routes[2].accountOwnerIdentity, undefined);
+    assert.equal(routes[3].accountOwnerIdentity, identityB);
+    assert.equal(routes[3].localDataScope, 'account');
+    assert.equal(trashedRoute.accountOwnerIdentity, identityB);
+    assert.equal(trashedRoute.localDataScope, 'account');
+    assert.match(confirmationMessage, /todas te pertenecen/);
+    assert.match(confirmationMessage, /dispositivo es compartido/);
     assert.equal(syncCount, 1);
 });

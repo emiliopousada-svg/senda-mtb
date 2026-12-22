@@ -7,6 +7,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ## [Unreleased]
 
+### Corregido
+- Las grabaciones iniciadas durante la restauración de sesión permanecen vinculadas al dispositivo en vez de asignarse al UID en caché.
+- La reclamación incluye rutas activas y en papelera, pero excluye registros con cualquier vínculo remoto incompleto y advierte que la acción asigna todas las rutas elegibles en bloque.
+
+### Documentación
+- Se documentan la propiedad de rutas durante la restauración de sesión y las condiciones para reclamar datos locales.
+
 ## [0.2.150] - 2026-12-20
 
 ### Mejorado

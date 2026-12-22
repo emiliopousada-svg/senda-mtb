@@ -1348,8 +1348,10 @@ function startRecording(activityType, shareLiveLocation = false) {
     recordingActivityType = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPES, activityType) ? activityType : 'mtb';
     recordingGarageBikeId = typeof garageFleet !== 'undefined' && garageFleet ? garageFleet.activeBikeId : 'default';
     recordingGarageOwnerIdentity = localStorage.getItem('mtb_pro_garage_account_owner') || '';
-    recordingAccountOwnerIdentity = typeof Cloud !== 'undefined' && Cloud.loggedIn()
-        ? Cloud.localAccountIdentity : '';
+    recordingAccountOwnerIdentity = '';
+    if (typeof Cloud !== 'undefined') {
+        if (Cloud.loggedIn()) recordingAccountOwnerIdentity = Cloud.localAccountIdentity;
+    }
     recordingLocalDataScope = recordingAccountOwnerIdentity ? 'account' : 'device';
     const liveLocationScope = typeof safetyCurrentGroupTrackingScope === 'function'
         ? safetyCurrentGroupTrackingScope()
