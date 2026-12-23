@@ -5,17 +5,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
-## [Sin publicar]
+## [0.2.153] - 2026-12-23
 
 ### Corregido
 - BLE usa parsers compartidos entre la app y el núcleo para decodificar datos de sensores de forma coherente.
 - El mapa inicial usa Santiago de Compostela como respaldo y solo restaura una ubicación guardada reciente y válida.
-- Se incorpora la copia de `assetlinks.json` para la raíz pública de PocketBase; el despliegue y la comprobación de App Links siguen pendientes.
+- Se incorpora `pb_public/.well-known/assetlinks.json` para el despliegue en la raíz pública de PocketBase; App Links sigue pendiente de despliegue y comprobación del certificado de Play.
 
 ### Validación
 - `npm test`: 1.349 aprobadas, 0 fallidas.
 - `npm run test:browser` y `npm run build`: completados correctamente.
-- No se generó una release nueva ni se verificó el flujo de login con credenciales de una cuenta real.
+- No se verificó el flujo de login con credenciales de una cuenta real ni se probó en dispositivo físico.
+- La compilación firmada APK/AAB requiere los secretos Android del entorno de release; esta preparación local no los contiene.
 
 ## [0.2.152] - 2026-12-22
 

@@ -63,7 +63,7 @@ El recurso web de eliminación está implementado y enlazado desde Perfil; este 
 3. Ejecutar pruebas físicas GPS, sensores, alarmas, mapas y navegación; corregir cualquier fallo solo tras autorización del usuario.
 4. Inspeccionar manifiesto y firma del AAB candidato y verificar catálogo de dispositivos y App Links.
 5. Preparar capturas, vídeos, ficha, soporte y declarar FGS con su evidencia.
-6. Completar validación reproducible del primer fix, volver a ejecutar pruebas/build y revisar artefactos; para publicar, usar un tag de release y esperar aprobación de Play.
+6. Para cada candidato, ejecutar pruebas/build, revisar firma, versionCode/versionName y artefactos; publicar el AAB en Play Console y esperar la aprobación de Play.
 
-La actualización documental y el análisis GPS de 2026-12-20 describen el estado inspeccionado de `0.2.150`; no implican una nueva release ni publicación en Play. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
+La release `0.2.153` incluye parsers BLE compartidos, validación de posición inicial del mapa y preparación del recurso App Links en el repositorio. La disponibilidad pública de App Links sigue bloqueada: el host respondió 404 el 2026-12-23. Las pruebas automatizadas (1.349), el build web/Capacitor y el smoke test offline pasaron en esta revisión; no se ha probado login con cuenta real, hardware físico ni se ha confirmado el certificado de Play App Signing. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
 
