@@ -7,6 +7,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'sensors.js'), 'utf8');
+const parserSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble-parsers.mjs'), 'utf8')
+    .replace(/^export /gm, '');
 
 function element(id) {
     return {
@@ -71,7 +73,7 @@ function sensorsContext({ storage = {}, available = true } = {}) {
         isRecording: false, isPaused: false,
         recordingActivityType: 'mtb', totalDistance: 0
     });
-    vm.runInContext(source, context);
+    vm.runInContext(`${parserSource}\nglobalThis.MTBBleParsers = { parseHr, parseCsc, parsePower };\n${source}`, context);
     vm.runInContext('globalThis.sensorStatesForTest = sensorStates;', context);
     const runTimers = async () => {
         const pending = timers.splice(0);

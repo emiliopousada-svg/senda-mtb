@@ -2,7 +2,7 @@
 // - Guarda el núcleo y los dominios diferidos para mantener la app disponible sin conexión.
 // - Los mapas offline (teselas del IGN) se guardan en IndexedDB desde la propia aplicación.
 // prepare-web.js sustituye la versión y el hash del service worker en cada build.
-const SHELL = 'mtbpro-shell-v__APP_VERSION__-v18-__SW_HASH__';
+const SHELL = 'mtbpro-shell-v__APP_VERSION__-v19-__SW_HASH__';
 const SHELL_PREFIX = 'mtbpro-shell-';
 const ROUTING_GRAPH_CACHE = 'mtbpro-routing-graphs-v1';
 const ROUTING_ENGINE_CACHE = 'mtbpro-routing-engine-v1';
@@ -56,6 +56,7 @@ const SHELL_URLS = [
   'app/core.bundle.js',
   ...DEFERRED_APP_URLS,
   'lib/ble.js',
+  'lib/ble-parsers.js',
   'lib/leaflet/leaflet.css',
   'lib/leaflet/leaflet.js',
   'lib/leaflet/leaflet.markercluster.js',

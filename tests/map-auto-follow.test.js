@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const mapSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'map.js'), 'utf8');
-const helperStart = mapSource.indexOf('let lastRidePreviewLayer');
+const helperStart = mapSource.indexOf('const ROUTE_DIRECTIONS_ATTRIBUTION');
 const helperEnd = mapSource.indexOf('\nfunction initMap()', helperStart);
 assert.notEqual(helperStart, -1);
 assert.notEqual(helperEnd, -1);
@@ -170,6 +170,39 @@ test('center button exposes whether GPS follow is active', () => {
     assert.equal(classes.has('active'), false);
     assert.equal(attributes['aria-pressed'], 'false');
     assert.equal(centerIndicator.hidden, true);
+});
+
+test('initial map center uses the fresh saved position and otherwise falls back to Galicia', () => {
+    const fixture = createFollowContext();
+    const now = Date.now();
+    const mapHelpers = mapSource.slice(mapSource.indexOf('function mapInitialCenter'), mapSource.indexOf('\nfunction mapCenterOnGps'));
+    vm.runInContext(`${mapHelpers}\nglobalThis.testMapInitialCenter = mapInitialCenter;`, fixture.context);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(fixture.context.testMapInitialCenter(
+        JSON.stringify({ coordinates: [43.2, -8.6], savedAt: now - 1000 }), now
+    ))), [43.2, -8.6]);
+    assert.deepEqual(JSON.parse(JSON.stringify(fixture.context.testMapInitialCenter(
+        JSON.stringify({ coordinates: [43.2, -8.6], savedAt: now - 31 * 24 * 60 * 60 * 1000 }), now
+    ))), [42.8782, -8.5448]);
+    assert.deepEqual(JSON.parse(JSON.stringify(fixture.context.testMapInitialCenter(
+        JSON.stringify([13.4125, 103.867]), now
+    ))), [42.8782, -8.5448]);
+});
+
+test('initial map center rejects invalid coordinates and future timestamps', () => {
+    const fixture = createFollowContext();
+    const now = Date.now();
+    const mapHelpers = mapSource.slice(mapSource.indexOf('function mapInitialCenter'), mapSource.indexOf('\nfunction mapCenterOnGps'));
+    vm.runInContext(`${mapHelpers}\nglobalThis.testMapInitialCenter = mapInitialCenter;`, fixture.context);
+
+    for (const saved of [
+        { coordinates: [91, 0], savedAt: now },
+        { coordinates: [42, -8], savedAt: now + 1000 },
+        { coordinates: [42], savedAt: now },
+        null
+    ]) {
+        assert.deepEqual(JSON.parse(JSON.stringify(fixture.context.testMapInitialCenter(JSON.stringify(saved), now))), [42.8782, -8.5448]);
+    }
 });
 
 test('map follow handlers detach before rebinding', () => {

@@ -84,7 +84,8 @@ No todo el código de dominio es un motor puro. Los módulos de funcionalidad su
 * **`community-performance.js`:** Cálculos y validaciones de rendimiento comunitario sin dependencias de UI ni persistencia del navegador.
 * **`src/fit-parser.mjs`:** Convierte datos FIT en segmentos normalizados sin acceder al DOM ni a `localStorage`; utiliza `fit-file-parser`.
 * **`gps.js`, `recording.js`, `stats.js` y módulos de comunidad:** Son controladores/orquestadores de funcionalidad, no motores puros; coordinan estado y servicios y varios interactúan directamente con DOM o almacenamiento.
-* **`src/ble.js`:** Adaptador de Bluetooth LE que usa APIs nativas y expone la interfaz mediante `window.MtbBle`; no es un módulo puro.
+* **`src/ble.js`:** Adaptador de Bluetooth LE que usa APIs nativas y expone la interfaz mediante `window.MtbBle`; gestiona sesiones GATT y notificaciones.
+* **`src/ble-parsers.mjs`:** Parsers puros compartidos por el adaptador Capacitor y la lectura Web Bluetooth. `prepare-web.js` los empaqueta como `lib/ble-parsers.js` antes del bundle principal.
 
 ### 2.3. Capa de Persistencia Local
 * **IndexedDB (`mtb_camboya_pro_db`, v3):** Las operaciones se encapsulan principalmente en `app/storage.js` y se exponen mediante `DB`.

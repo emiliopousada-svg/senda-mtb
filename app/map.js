@@ -6,6 +6,8 @@ let lastRidePreviewLayer = null;
 let routeDirectionsAttributionControl = null;
 const ROUTE_DIRECTIONS_ATTRIBUTION = 'Indicaciones: © <a href="https://www.openstreetmap.org/copyright">Colaboradores de OpenStreetMap</a>';
 const MAP_GPS_FOLLOW_RESUME_MS = 10000;
+const MAP_LAST_POSITION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MAP_DEFAULT_CENTER = Object.freeze([42.8782, -8.5448]);
 let mapFollowResumeTimer = null;
 let mapFollowInteractionDepth = 0;
 let mapFollowTouchGestureActive = false;
@@ -125,6 +127,25 @@ function mapFollowBindHandlers(targetMap) {
     mapFollowBoundContainer.addEventListener('wheel', mapFollowManualInput, { passive: true });
 }
 
+function mapInitialCenter(storedValue, now = Date.now()) {
+    try {
+        const saved = JSON.parse(storedValue);
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return MAP_DEFAULT_CENTER.slice();
+        const coordinates = saved.coordinates;
+        const savedAt = saved.savedAt;
+        if (!Array.isArray(coordinates) || coordinates.length !== 2
+            || !Number.isFinite(savedAt) || savedAt > now || now - savedAt > MAP_LAST_POSITION_MAX_AGE_MS) {
+            return MAP_DEFAULT_CENTER.slice();
+        }
+        const [lat, lon] = coordinates;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)
+            || lat < -90 || lat > 90 || lon < -180 || lon > 180) return MAP_DEFAULT_CENTER.slice();
+        return [lat, lon];
+    } catch (error) {
+        return MAP_DEFAULT_CENTER.slice();
+    }
+}
+
 function mapCenterOnGps() {
     mapFollowClearResumeTimer();
     if (lastLat === null) {
@@ -145,17 +166,7 @@ function initMap() {
         $('map').innerHTML = '<div style="padding:90px 24px; text-align:center; color:#b0b0b0;">No se pudo cargar el mapa (sin conexión y sin copia guardada). Puedes seguir grabando; el track se guarda igualmente.</div>';
         return;
     }
-    let center = [13.4125, 103.867];
-    try {
-        const lp = JSON.parse(localStorage.getItem('mtb_pro_last_pos'));
-        if (Array.isArray(lp) && lp.length === 2) {
-            const lat = Number(lp[0]), lon = Number(lp[1]);
-            if (Number.isFinite(lat) && Number.isFinite(lon)
-                && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
-                center = [lat, lon];
-            }
-        }
-    } catch (e) {}
+    const center = mapInitialCenter(localStorage.getItem('mtb_pro_last_pos'));
 
     const supportsRotation = typeof L.Map.prototype.setBearing === 'function';
     map = L.map('map', {

@@ -7,7 +7,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble.js'), 'utf8')
-    .replace("import { BleClient } from '@capacitor-community/bluetooth-le';", '');
+    .replace(/^import .*$/gm, '');
+const parserSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble-parsers.mjs'), 'utf8')
+    .replace(/^export /gm, '');
 
 function bleContext({ timer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout } = {}) {
     const calls = [];
@@ -30,7 +32,7 @@ function bleContext({ timer = globalThis.setTimeout, clearTimer = globalThis.cle
         clearTimeout: clearTimer,
         window: {}
     });
-    vm.runInContext(source, context);
+    vm.runInContext(`${parserSource}\n${source}`, context);
     return { ble: context.window.MtbBle, calls, client: context.BleClient };
 }
 

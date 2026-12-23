@@ -111,6 +111,15 @@ require('esbuild').buildSync({
 });
 
 require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'src', 'ble-parsers.mjs')],
+  bundle: true,
+  format: 'iife',
+  globalName: 'MTBBleParsers',
+  target: 'es2019',
+  outfile: path.join(www, 'lib/ble-parsers.js')
+});
+
+require('esbuild').buildSync({
   entryPoints: [path.join(root, 'src', 'ble.js')],
   bundle: true,
   minify: true,

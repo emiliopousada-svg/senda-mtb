@@ -260,6 +260,8 @@ test('BLE parseCsc and parsePower handle truncated DataViews without throwing Ra
     const bleSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble.js'), 'utf8')
         .replace(/^import .*$/gm, '')
         .replace('window.MtbBle =', 'globalThis.MtbBle =');
+    const parserSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ble-parsers.mjs'), 'utf8')
+        .replace(/^export /gm, '');
     const context = vm.createContext({
         window: {},
         BleClient: {},
@@ -268,7 +270,7 @@ test('BLE parseCsc and parsePower handle truncated DataViews without throwing Ra
         Number,
         Promise
     });
-    vm.runInContext(`${bleSource}\nglobalThis._testBle = { parseCsc, parsePower };`, context);
+    vm.runInContext(`${parserSource}\n${bleSource}\nglobalThis._testBle = { parseCsc, parsePower };`, context);
     const { parseCsc, parsePower } = context._testBle;
 
     const emptyView = new DataView(new ArrayBuffer(0));

@@ -910,7 +910,9 @@ function onPos(pos) {
 
     if (Date.now() - lastPosSave > 15000 && Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 500) {
         lastPosSave = Date.now();
-        try { localStorage.setItem('mtb_pro_last_pos', JSON.stringify(ll)); } catch (e) {}
+        try {
+            localStorage.setItem('mtb_pro_last_pos', JSON.stringify({ coordinates: ll, savedAt: Date.now() }));
+        } catch (e) {}
     }
 
     // Velocidad (siempre visible; 0 en pausa o casi parado)

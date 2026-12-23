@@ -7,7 +7,7 @@ let webHrConnectingGeneration = null, webHrReconnecting = false;
 const hrToggle = $('sensor-hr-enabled');
 
 function onHrChange(e) {
-    const bpm = parseHeartRateMeasurement(e.target && e.target.value);
+    const bpm = MTBBleParsers.parseHr(e.target && e.target.value);
     if (bpm === null) {
         clearTimeout(sensorStates.hr.readingTimer);
         sensorStates.hr.readingTimer = null;
@@ -23,19 +23,6 @@ function onHrChange(e) {
     sensorStates.hr.lastReadingAt = Date.now();
     scheduleSensorReadingExpiry('hr');
     renderSensorUiValue('hr');
-}
-
-// En 0x2A37 el bit 0 selecciona uint8/uint16 y los bits 1-2 informan del contacto
-// cuando el sensor lo soporta. Una lectura sin contacto no se muestra ni se graba.
-function parseHeartRateMeasurement(value) {
-    if (!value || value.byteLength < 1) return null;
-    const flags = value.getUint8(0);
-    const is16Bit = (flags & 0x01) !== 0;
-    const valueBytes = is16Bit ? 2 : 1;
-    if (value.byteLength < 1 + valueBytes) return null;
-    if ((flags & 0x04) !== 0 && (flags & 0x02) === 0) return null;
-    const bpm = is16Bit ? value.getUint16(1, true) : value.getUint8(1);
-    return Number.isInteger(bpm) && bpm > 0 ? bpm : null;
 }
 
 async function connectHr(device) {
