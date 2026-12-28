@@ -1,8 +1,9 @@
 # GPS, grabación y seguimiento
 
 **Auditoría:** 2026-12-17 · **Versión:** `0.2.141` · **Rama de trabajo:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
+**Actualización documental:** 2026-12-25 · **Versión actual contrastada:** `0.2.153`
 
-> La auditoría inicial y la actualización de `0.2.146` son registros históricos. El seguimiento actual de `main` (`0.2.150`) está en la sección del 2026-12-20 y en [GPS_BACKGROUND_OFFLINE_ANALYSIS.md](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
+> La auditoría inicial y la actualización de `0.2.146` son registros históricos. El seguimiento de `main` del 2026-12-20 describe `0.2.150`; esta ficha conserva ese corte histórico. Para los cambios de `0.2.153`, consultar las [notas de la release](../RELEASE_NOTES_0.2.153.md) y el [análisis GPS](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## Seguimiento — 2026-12-20
 

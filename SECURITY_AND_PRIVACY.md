@@ -2,10 +2,10 @@
 
 **Versión del documento:** 1.0  
 **Fecha de creación:** 16 de noviembre de 2026  
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
+**Última revisión:** 25 de diciembre de 2026 · aplicación `0.2.153`
 **Referencia:** Seguridad y privacidad de senda-mtb  
 
-> Fotografía técnica contrastada para `0.2.139`, no política pública ni revisión completa de `0.2.150`. Para el inventario Play Store más reciente disponible en el repo, consultar `docs/PLAY_STORE/PLAN_REMEDIACION_2026-12-20.md`; no se verificó configuración desplegada.
+> Fotografía técnica contrastada inicialmente para `0.2.139`, revisada documentalmente el 25 de diciembre de 2026 contra `0.2.153`. No sustituye una política pública ni acredita configuración externa desplegada. Para el inventario Play Store vigente, consultar `docs/PLAY_STORE/PENDIENTES.md`; no se verificó Play Console ni el servidor de producción en esta revisión.
 
 ---
 

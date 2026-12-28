@@ -1,6 +1,7 @@
 # Inventario funcional de SENDA MTB
 
 **Revisión documental:** 2026-12-17 · **Versión:** `0.2.141` · **Rama:** `audit/google-play-remediation-2026-12-17` · **Base:** `a0851e6fce8bd4d1da6b9b08fa6ff11b51302662`
+**Actualización documental:** 2026-12-25 · **Versión actual contrastada:** `0.2.153`
 **Alcance:** código y documentación registrados en el commit indicado. No representa una certificación de la instancia desplegada ni una prueba física.
 
 > El inventario original es una fotografía histórica. Actualización 2026-12-20: el usuario reporta grabación offline/pantalla apagada fiable tras esperar buena señal GPS; la inspección actual confirma que el track filtra fixes con precisión >30 m y la grabación no espera el primer fix. No se recibió evidencia técnica reproducible. Ver [GPS_Y_GRABACION.md](GPS_Y_GRABACION.md) y [análisis GPS](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md).

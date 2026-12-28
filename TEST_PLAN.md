@@ -1,10 +1,10 @@
 # senda-mtb — Plan de Pruebas y Criterios de Aceptación (TEST_PLAN.md)
 
 **Versión del documento:** 1.1 · **Fecha de creación:** 24 de noviembre de 2026
-**Última revisión:** 17 de diciembre de 2026 · aplicación `0.2.141`
+**Última revisión:** 25 de diciembre de 2026 · aplicación `0.2.153`
 **Referencia:** Plan de pruebas de senda-mtb
 
-> Plan base revisado para `0.2.141`. Los resultados de la suite cambian con el código; para la evidencia registrada de `0.2.150`, consultar `docs/PLAY_STORE/PRUEBAS_FUNCIONALES.md`. Este plan no acredita pruebas físicas pendientes.
+> Plan base revisado inicialmente para `0.2.141` y actualizado documentalmente el 25 de diciembre de 2026 para la aplicación `0.2.153`. Los resultados de la suite cambian con el código; consultar `CHANGELOG.md` y `docs/PLAY_STORE/PRUEBAS_FUNCIONALES.md` para la evidencia registrada. Este plan no acredita pruebas físicas pendientes.
 
 ---
 

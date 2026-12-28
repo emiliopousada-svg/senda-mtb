@@ -1,8 +1,8 @@
 # senda-mtb — Modelo de Datos (DATA_MODEL.md)
 
-**Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.140` · **Referencia:** Documento Maestro del Proyecto senda-mtb
+**Versión:** 1.2 · **Fecha:** 24 de noviembre de 2026 · **Última revisión:** 25 de diciembre de 2026 · aplicación `0.2.153` · **Referencia:** Documento Maestro del Proyecto senda-mtb
 
-> Fotografía del modelo contrastada para `0.2.140`; las fechas y versión no describen una revisión integral de `0.2.150`. Contrastar el outbox y las migraciones con `app/storage.js`, `app/sync-outbox.js` y `pb_migrations/` antes de usar este documento como especificación vigente.
+> Fotografía histórica del modelo contrastada inicialmente para `0.2.140`; revisada documentalmente el 25 de diciembre de 2026 contra la aplicación `0.2.153`. Contrastar el outbox y las migraciones con `app/storage.js`, `app/sync-outbox.js` y `pb_migrations/` antes de usar este documento como especificación vigente.
 
 ---
 

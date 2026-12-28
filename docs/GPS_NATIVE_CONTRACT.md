@@ -1,7 +1,7 @@
 # Contrato de GPS nativo — SENDA MTB
 
 **Base:** `main`
-**Estado actualizado:** código de `main` en `v0.2.150`. La integración Android incluye cola SQLite, diagnóstico agregado de precisión y una ventana ampliada para el primer fix. No equivale a certificar GNSS, Doze, modo avión ni políticas de fabricantes; ver [auditoría de continuidad GPS](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
+**Estado actualizado:** revisión documental el 2026-12-25 contra `main` en `v0.2.153`. La integración Android incluye cola SQLite, diagnóstico agregado de precisión y una ventana ampliada para el primer fix. No equivale a certificar GNSS, Doze, modo avión ni políticas de fabricantes; ver [auditoría de continuidad GPS](GPS_BACKGROUND_OFFLINE_ANALYSIS.md).
 
 ## 1. Objetivo y límites
 

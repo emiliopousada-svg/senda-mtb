@@ -1,5 +1,13 @@
 # Pruebas funcionales y automatizadas
 
+## Revisión documental actual — `v0.2.153`
+
+**Fecha:** 2026-12-25
+
+El `CHANGELOG.md` registra para `0.2.153` una suite de 1.349 pruebas aprobadas, el smoke offline y el build web/Capacitor completados. Esta revisión documental no reejecuta esos comandos; los límites históricos también siguen vigentes: no hay login real, AAB firmado local ni prueba física.
+
+Las notas de esta versión están en [RELEASE_NOTES_0.2.153.md](../RELEASE_NOTES_0.2.153.md).
+
 ## Validación local de `v0.2.150`
 
 | Comando | Resultado | Límite |

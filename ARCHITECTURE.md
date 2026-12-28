@@ -1,10 +1,10 @@
 # senda-mtb — Arquitectura del Sistema (ARCHITECTURE.md)
 
 **Versión del documento:** 1.0 · **Fecha de creación:** 24 de noviembre de 2026  
-**Última revisión:** 16 de diciembre de 2026 · aplicación `0.2.139`
+**Última revisión:** 25 de diciembre de 2026 · aplicación `0.2.153`
 **Referencia:** Arquitectura del sistema senda-mtb
 
-> Fotografía de arquitectura contrastada para `0.2.139`; no es una revisión completa de `0.2.150`. Para cambios recientes de GPS, consultar `docs/GPS_BACKGROUND_OFFLINE_ANALYSIS.md` y `docs/GPS_NATIVE_CONTRACT.md`.
+> Fotografía histórica contrastada inicialmente para `0.2.139`; revisada documentalmente el 25 de diciembre de 2026 contra la aplicación `0.2.153`. Para cambios recientes de GPS, consultar `docs/GPS_BACKGROUND_OFFLINE_ANALYSIS.md` y `docs/GPS_NATIVE_CONTRACT.md`.
 
 ---
 

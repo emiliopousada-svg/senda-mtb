@@ -3,6 +3,7 @@
 **Fecha de revisión:** 16 de diciembre de 2026  
 **Rama de referencia:** `main`  
 **Versión de la aplicación:** `0.2.139`
+**Actualización documental:** 2026-12-25 · **Versión actual contrastada:** `0.2.153`
 **Estado:** GPS nativo Android integrado; quedan validaciones físicas prolongadas y por fabricante.
 
 ## Seguimiento — 2026-12-20

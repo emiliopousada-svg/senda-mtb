@@ -1,6 +1,6 @@
 # senda-mtb — inventario de funciones y roadmap
 
-**Estado revisado:** 17 de diciembre de 2026 · aplicación `0.2.141`.
+**Estado revisado:** 25 de diciembre de 2026 · aplicación `0.2.153`.
 
 Este inventario separa lo que está implementado en el repositorio, lo que depende de desplegar hooks/migraciones o servicios externos y las propuestas futuras. Una función que existe en el código no se considera operativa en producción hasta comprobar también su configuración de servidor cuando la necesita.
 

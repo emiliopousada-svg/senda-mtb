@@ -1,6 +1,7 @@
 # Pendientes y orden recomendado
 
 **Auditoría base:** 2026-12-17 · **Versión base:** `0.2.141` · **Estado complementario inspeccionado:** `0.2.150` (2026-12-20)
+**Revisión documental:** 2026-12-25 · **Versión actual contrastada:** `0.2.153`
 
 > Estado del repositorio. La página web de eliminación está implementada y enlazada desde Perfil, pero la publicación y disponibilidad actuales de la URL pública no se verifican aquí. Los resultados históricos de pruebas y compilación se identifican con su fecha en el expediente.
 
@@ -53,7 +54,7 @@ El recurso web de eliminación está implementado y enlazado desde Perfil; este 
 | App Links | PENDIENTE DE DESPLIEGUE | El manifest declara `autoVerify` para `mtbpro.ddns.net`. El recurso público `https://mtbpro.ddns.net/.well-known/assetlinks.json` respondió 404 en la comprobación del 2026-12-23. La huella del APK público 0.2.152 coincide con la configurada en `assetlinks.json`, pero no se confirmó que sea el certificado de Play App Signing. El repo contiene copias fuente/build y PocketBase en `pb_public/.well-known/assetlinks.json`. | Desplegar la copia en el host real, comprobar HTTP 200 y JSON válido, contrastar con Play App Signing y probar reset de contraseña desde Android real. |
 | Confirmar backend de producción | EXTERNO | Confirmar que hooks y migraciones requeridos están desplegados, permisos de colecciones, cron de limpieza, TLS, backups, retenciones, Valhalla y configuración de email. No se validó el servidor en esta auditoría. |
 | Eventos/quedadas | PENDIENTE | No se encontró UI/endpoint; `TEST_PLAN.md` lo incluye como fase futura. Decidir si se elimina de expectativas/listing o si se implementa en una fase autorizada posterior. |
-| Documentación histórica | ACTUALIZADA CON NOTAS DE ESTADO | Los informes con base `0.2.141`/`0.2.139` se conservan como fotografías históricas; los documentos GPS vigentes, inventario, evidencia, pruebas y este checklist enlazan el estado de 2026-12-20. Ver [análisis GPS](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md) y [contrato](../GPS_NATIVE_CONTRACT.md). |
+| Documentación histórica | ACTUALIZADA CON NOTAS DE ESTADO | Los informes con base `0.2.141`/`0.2.139` se conservan como fotografías históricas; los documentos vigentes incluyen una revisión documental del 2026-12-25 contra `0.2.153`. Ver [análisis GPS](../GPS_BACKGROUND_OFFLINE_ANALYSIS.md), [contrato](../GPS_NATIVE_CONTRACT.md) y [notas 0.2.153](../RELEASE_NOTES_0.2.153.md). |
 | Confirmar condiciones de descargas IGN | EXTERNO | [MAP_PROVIDERS.md](../../MAP_PROVIDERS.md) no acredita permiso ni tasa para descarga masiva desde el endpoint TMS; confirmar antes de ampliar o promocionar mapas offline. |
 
 ## Orden recomendado
@@ -65,5 +66,5 @@ El recurso web de eliminación está implementado y enlazado desde Perfil; este 
 5. Preparar capturas, vídeos, ficha, soporte y declarar FGS con su evidencia.
 6. Para cada candidato, ejecutar pruebas/build, revisar firma, versionCode/versionName y artefactos; publicar el AAB en Play Console y esperar la aprobación de Play.
 
-La release `0.2.153` incluye parsers BLE compartidos, validación de posición inicial del mapa y preparación del recurso App Links en el repositorio. La disponibilidad pública de App Links sigue bloqueada: el host respondió 404 el 2026-12-23. Las pruebas automatizadas (1.349), el build web/Capacitor y el smoke test offline pasaron en esta revisión; no se ha probado login con cuenta real, hardware físico ni se ha confirmado el certificado de Play App Signing. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
+La release `0.2.153` incluye parsers BLE compartidos, validación de posición inicial del mapa y preparación del recurso App Links en el repositorio. La disponibilidad pública de App Links sigue bloqueada: el host respondió 404 el 2026-12-23. El `CHANGELOG.md` registra para esta release 1.349 pruebas automatizadas aprobadas, el build web/Capacitor y el smoke test offline completados; esta actualización documental no los reejecutó. No se ha probado login con cuenta real ni hardware físico, y no se ha confirmado el certificado de Play App Signing. Siguen pendientes los datos del responsable, moderación UGC, el flujo real QA de borrado y pruebas físicas indicadas en [GUIA_EVIDENCIAS_FISICAS.md](GUIA_EVIDENCIAS_FISICAS.md).
 
