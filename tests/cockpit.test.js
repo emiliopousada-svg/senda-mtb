@@ -8,6 +8,18 @@ const vm = require('node:vm');
 
 const cockpitSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'cockpit.js'), 'utf8');
 const uiSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'ui.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+test('cockpit has a direct return to the map and the map exposes offline status', () => {
+    const cockpitStart = indexSource.indexOf('<div class="page cockpit-page" id="page-cockpit">');
+    const cockpitEnd = indexSource.indexOf('<div class="page tools-page" id="page-tools">', cockpitStart);
+    assert.ok(cockpitStart >= 0 && cockpitEnd > cockpitStart);
+    assert.match(indexSource.slice(cockpitStart, cockpitEnd), /id="cockpit-map-return"[^>]*>Volver al mapa/);
+    assert.match(indexSource, /id="map-network-status"[^>]*role="status"/);
+    assert.match(indexSource, /id="route-planner-graph-status"[^>]*role="status"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'app', 'offline-route-graphs.js'), 'utf8'), /El planificador los usará automáticamente/);
+    assert.match(indexSource, /id="group-ranking-group-cta"/);
+});
 
 function cockpitContext() {
     const elements = new Map();
@@ -42,7 +54,7 @@ function cockpitContext() {
         ['dashboard-gps-status', 'GPS · Buena'],
         ['cockpit-time'], ['cockpit-distance'], ['cockpit-elevation'], ['cockpit-avg-speed'], ['cockpit-moving'],
         ['cockpit-heart-rate'], ['cockpit-cadence'], ['cockpit-power'], ['cockpit-speed'],
-        ['page-cockpit'], ['cockpit-oled-toggle'], ['cockpit-oled-status'],
+        ['page-cockpit'], ['cockpit-map-return'], ['cockpit-oled-toggle'], ['cockpit-oled-status'],
         ['cockpit-sensor-hr'], ['cockpit-sensor-cadence'], ['cockpit-sensor-power'],
         ['sensor-hr-status'], ['sensor-cadence-status'], ['sensor-power-status'],
         ['cockpit-speed-panel'], ['cockpit-speed-gauge'], ['cockpit-recording-state'],
@@ -88,6 +100,18 @@ function cockpitContext() {
     for (const callback of documentListeners.get('DOMContentLoaded') || []) callback();
     return { context, elements, appStateListeners, body, savedPreferences };
 }
+
+test('cockpit return opens the map with its activity and side controls expanded', () => {
+    const { context, elements } = cockpitContext();
+    const calls = [];
+    context.goToPage = page => calls.push(['page', page]);
+    context.mapPanelSetExpanded = expanded => calls.push(['panel', expanded]);
+    context.mapSideControlsSetVisible = visible => calls.push(['side', visible]);
+
+    elements.get('cockpit-map-return').handlers.click();
+
+    assert.deepEqual(calls, [['page', 0], ['panel', true], ['side', true]]);
+});
 
 test('cockpit mirrors ride metrics, live status and route into its own view', () => {
     const { context, elements, appStateListeners } = cockpitContext();

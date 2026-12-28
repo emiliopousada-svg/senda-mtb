@@ -131,7 +131,10 @@ async function getOfflineRoutingGraphForRoute(origin, destination) {
 }
 
 async function routingGraphRenderInstalled(status = $('offline-routing-graph-status')) {
-    if (!status) return;
+    const routeStatus = typeof $ === 'function' ? $('route-planner-graph-status') : null;
+    const targets = [...new Set([status, routeStatus].filter(Boolean))];
+    if (!targets.length) return;
+    const setStatus = message => targets.forEach(target => { target.textContent = message; });
     try {
         const installed = await Promise.all(Object.keys(REGION_BOUNDS).map(async region => ({
             region,
@@ -139,7 +142,7 @@ async function routingGraphRenderInstalled(status = $('offline-routing-graph-sta
         })));
         const ready = installed.filter(item => item.graph);
         if (!ready.length) {
-            status.textContent = 'No hay grafos offline compatibles instalados.';
+            setStatus('No hay grafos offline instalados. Descarga el grafo de caminos de la zona en Centro de control → Mapas para planificar sin conexión.');
             return;
         }
         const regionSelect = typeof $ === 'function' ? $('offline-region') : null;
@@ -148,10 +151,10 @@ async function routingGraphRenderInstalled(status = $('offline-routing-graph-sta
                 .find(item => item.value === region);
             return `${option ? option.text : region} (${graph.release})`;
         });
-        status.textContent = `Grafos offline listos: ${names.join(', ')}. Se usarán automáticamente al recalcular rutas dentro de una misma región.`;
+        setStatus(`Grafos offline listos: ${names.join(', ')}. El planificador los usará automáticamente dentro de esas regiones.`);
     } catch (error) {
         console.error('No se pudo comprobar el estado de los grafos offline:', error);
-        status.textContent = 'No se pudo comprobar el estado de los grafos offline.';
+        setStatus('No se pudo comprobar el estado de los grafos offline. Abre Centro de control → Mapas para volver a intentarlo.');
     }
 }
 

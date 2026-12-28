@@ -157,6 +157,15 @@ function dashboardUpdateGpsStatus() {
 }
 
 function dashboardUpdateNetworkStatus() {
+    const mapNetworkStatus = $('map-network-status');
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (mapNetworkStatus) {
+        mapNetworkStatus.hidden = online;
+        mapNetworkStatus.textContent = online ? '' : 'Sin conexión · usa mapas descargados';
+        mapNetworkStatus.setAttribute('aria-label', online
+            ? 'El dispositivo tiene conexión de red.'
+            : 'El dispositivo no tiene conexión. Usa mapas descargados para consultar el mapa.');
+    }
     if (!navigator.onLine) {
         dashboardCancelServerHealthRequest();
         dashboardSetServerStatus('offline');

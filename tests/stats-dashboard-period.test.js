@@ -10,6 +10,81 @@ const MTBElevationCorrection = require('../app/elevation-correction.js');
 const statsSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'stats.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
+test('statistics show an empty state when the selected period has no rides', () => {
+    const start = statsSource.indexOf('function refreshStats() {');
+    const end = statsSource.indexOf('\nfunction setStatsPeriod(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    let rides = [];
+    const emptyState = { hidden: true };
+    const context = vm.createContext({
+        currentPage: 1,
+        statsPeriod: 'weekly',
+        statsNeedsRefresh: true,
+        $: id => id === 'stats-empty-state' ? emptyState : null,
+        statsRangeRides: () => rides,
+        statsAnalyzeRoute: route => route,
+        statsAggregate: () => ({}),
+        statsRenderSummary() {},
+        statsRenderMtb() {},
+        statsRenderOverviewCharts() {},
+        statsRenderComparisons() {},
+        statsRenderEvolutionSummary() {},
+        statsRenderEvolutionChart() {},
+        statsRenderRecords() {},
+        statsRenderDashboard() {}
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    context.refreshStats();
+    assert.equal(emptyState.hidden, false);
+
+    rides = [{}];
+    context.refreshStats();
+    assert.equal(emptyState.hidden, true);
+});
+
+test('weekly goal editor validates, stores, synchronizes, and rerenders the goal', async () => {
+    const start = statsSource.indexOf('async function statsEditWeeklyGoal() {');
+    const end = statsSource.indexOf('\nfunction statsRenderDashboard(', start);
+    assert.notEqual(start, -1);
+    assert.notEqual(end, -1);
+
+    const values = new Map();
+    const responses = ['45', '2', null];
+    let syncCount = 0;
+    let renderCount = 0;
+    const context = vm.createContext({
+        localStorage: {
+            getItem: key => values.get(key) || null,
+            setItem: (key, value) => values.set(key, String(value))
+        },
+        modal: async () => responses.shift(),
+        queueCloudPreferencesSync: () => { syncCount += 1; },
+        statsRenderDashboard: () => { renderCount += 1; },
+        toast() {},
+        console
+    });
+    vm.runInContext(statsSource.slice(start, end), context);
+
+    assert.equal(await context.statsEditWeeklyGoal(), true);
+    assert.equal(values.get('mtb_pro_weekly_goal_km'), '45');
+    assert.equal(syncCount, 1);
+    assert.equal(renderCount, 1);
+    assert.equal(await context.statsEditWeeklyGoal(), false);
+    assert.equal(syncCount, 1);
+    assert.equal(await context.statsEditWeeklyGoal(), false);
+    assert.equal(syncCount, 1);
+});
+
+test('mobile navigation and offline planner use clear Spanish labels', () => {
+    assert.match(indexSource, /<span>Estadísticas<\/span>/);
+    assert.doesNotMatch(indexSource, /<span>Stats<\/span>/);
+    assert.match(indexSource, /Planificar ruta offline/);
+    assert.match(indexSource, /grafo regional descargado/);
+});
+
 test('legacy personal heart-rate maximum is session-only on web and can be reset to the age estimate', async () => {
     const start = statsSource.indexOf('let statsWeightKg = null;');
     const end = statsSource.indexOf('\nfunction statsApplyAccountProfile(', start);
@@ -726,7 +801,7 @@ test('home performance chart changes bucket labels and count for the selected pe
     assert.equal(elements.get('home-distance-chart')['aria-label'], 'Distancia recorrida por semana este mes');
 });
 
-test('home shows goal status as read-only and has no goal editor', () => {
+test('home shows the weekly goal and lets the user change it', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const home = html.slice(html.indexOf('<div class="page dashboard-page" id="page-home">'),
         html.indexOf('<div class="page cockpit-page" id="page-cockpit">'));
@@ -736,7 +811,7 @@ test('home shows goal status as read-only and has no goal editor', () => {
     assert.match(goalPanel[1], /id="home-week-goal-target"/);
     assert.match(goalPanel[1], /id="home-week-goal-progress"/);
     assert.match(goalPanel[1], /id="home-week-goal-caption"/);
-    assert.doesNotMatch(goalPanel[1], /<input\b|<select\b|contenteditable/i);
+    assert.match(goalPanel[1], /id="home-week-goal-edit"/);
 });
 
 test('dashboard weekly range includes recent rides from the prior calendar week', () => {

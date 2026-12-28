@@ -32,7 +32,7 @@
             <button class="sidebar-link sidebar-record" type="button" data-recording><span class="record-ring"></span>Grabación</button>
             <button class="sidebar-link" type="button" data-page="2"><span class="sidebar-icon">◉</span>Comunidad</button>
             <button class="sidebar-link" type="button" data-page="1"><span class="sidebar-icon">▥</span>Estadísticas</button>
-            <button class="sidebar-link tools-sidebar-link" type="button" data-page="7"><span class="sidebar-icon">☷</span>Más herramientas</button>
+            <button class="sidebar-link tools-sidebar-link" type="button" data-page="7"><span class="sidebar-icon">☷</span>Centro de control</button>
         </nav>
         <div class="sidebar-footer"><span class="sidebar-status-dot"></span><span>SENDA MTB <small>· LISTO PARA RODAR</small></span></div>
     </aside>
@@ -50,6 +50,7 @@
                 <div class="map-live-banner-head">
                     <span class="map-live-indicator" aria-hidden="true"></span>
                     <strong id="map-live-title">Lista para grabar</strong>
+                    <span id="map-network-status" class="map-network-status" role="status" aria-live="polite" hidden>Sin conexión · mapas descargados</span>
                     <button id="map-live-gps" class="map-live-gps" type="button" aria-live="polite" aria-label="Calidad GPS: Buscando">
                         <i aria-hidden="true"></i><span data-gps-status-label>GPS</span>
                     </button>
@@ -179,7 +180,7 @@
                         <span class="map-route-action-icon" id="btn-follow-route-icon" aria-hidden="true">↗</span>
                         <span id="btn-follow-route-label">Seguir ruta</span>
                     </button>
-                    <button id="safety-quick-sos" class="safety-quick-sos" type="button" aria-label="Preparar mensaje SOS">SOS</button>
+                    <button id="safety-quick-sos" class="safety-quick-sos" type="button" aria-label="Preparar SOS en WhatsApp; revisar y enviar manualmente" title="Abre WhatsApp con un borrador para revisar y enviar">SOS</button>
                     <button class="btn-icon-only btn-danger-stop" id="btn-stop" type="button" title="Inicia una actividad para poder finalizarla" aria-label="Finalizar ruta" disabled><span aria-hidden="true">⚑</span><span class="map-stop-label">Finalizar</span><span class="map-recording-hold-progress" aria-hidden="true"></span></button>
                     <p class="map-recording-hold-hint">Mantén pulsado 1 segundo para iniciar, pausar, reanudar o finalizar la grabación.</p>
                 </div>
@@ -199,6 +200,7 @@
                     <button class="stats-period-btn" data-stats-period="yearly" aria-pressed="false">Año</button>
                     <button class="stats-period-btn" data-stats-period="all" aria-pressed="false">Todo</button>
                 </div>
+                <p id="stats-empty-state" class="hint stats-empty-state" role="status" aria-live="polite" hidden>No hay salidas en este periodo. Elige otro periodo o graba/importa una ruta.</p>
                 <nav class="stats-tabs" aria-label="Secciones de estadísticas">
                     <button class="stats-tab active" type="button" data-stats-slide="0" aria-current="page">Resumen</button>
                     <button class="stats-tab" type="button" data-stats-slide="1">Rendimiento</button>
@@ -408,6 +410,7 @@
                     <p id="group-ranking-status" class="hint" role="status" aria-live="polite">Únete a un grupo para consultar sus marcas.</p>
                     <button class="btn-small secondary" id="group-rankings-refresh" type="button">Actualizar</button>
                 </div>
+                <button class="btn-small secondary" id="group-ranking-group-cta" type="button">Abrir Mi grupo</button>
                 <div class="group-ranking-filters">
                     <label for="group-ranking-bike-filter">Bicicleta</label>
                     <select id="group-ranking-bike-filter">
@@ -657,14 +660,15 @@
                         <button id="community-favorites-show" class="btn secondary" type="button">Ver mis favoritas</button>
                     </section>
                 </section>
-                <button class="btn route-planner-open" id="route-planner-open" type="button" aria-label="Crear ruta offline" aria-controls="route-planner" aria-expanded="false">
+                <button class="btn route-planner-open" id="route-planner-open" type="button" aria-label="Planificar ruta usando un grafo offline descargado" aria-controls="route-planner" aria-expanded="false">
                     <span class="route-planner-open-icon" aria-hidden="true">+</span>
-                    <span class="route-planner-open-label">Crear ruta offline</span>
+                    <span class="route-planner-open-label">Planificar ruta offline</span>
                     <span class="route-planner-open-arrow" aria-hidden="true">→</span>
                 </button>
+                <p id="route-planner-graph-status" class="hint route-planner-requirement" role="status" aria-live="polite">Comprobando los grafos de caminos instalados…</p>
                 <section class="card route-planner-card" id="route-planner" aria-labelledby="route-planner-title" hidden>
                     <header class="routes-section-header">
-                        <h2 id="route-planner-title">Crear ruta offline</h2>
+                    <h2 id="route-planner-title">Planificar ruta offline</h2>
                         <button class="btn secondary route-planner-back" id="route-planner-back" type="button" aria-label="Volver a rutas realizadas">Volver</button>
                     </header>
                     <div class="routes-filters route-planner-fields">
@@ -1093,7 +1097,7 @@
                     <article class="dashboard-panel weekly-panel" id="dashboard-weekly-panel">
                         <div class="panel-heading"><div><span class="eyebrow">CONSTANCIA</span><h2>Tu actividad</h2></div><span class="panel-symbol blue-symbol">◉</span></div>
                         <div class="weekly-summary"><div class="weekly-ring"><span id="home-week-ride-count">0</span><small>salidas</small></div><div><strong id="home-week-activity-km">0 km</strong><span>recorridos en los últimos 7 días</span><button class="text-link" type="button" data-page="1">Ver estadísticas <span>↗</span></button></div></div>
-                        <div class="weekly-goal"><div class="weekly-goal-heading"><span>Objetivo semanal</span><strong id="home-week-goal-target">100 km</strong></div><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo semanal"></progress><small id="home-week-goal-caption">0 de 100 km en los últimos 7 días</small></div>
+                        <div class="weekly-goal"><div class="weekly-goal-heading"><span>Objetivo semanal</span><span class="weekly-goal-target"><strong id="home-week-goal-target">100 km</strong><button id="home-week-goal-edit" class="weekly-goal-edit" type="button" aria-label="Cambiar objetivo semanal">Cambiar</button></span></div><progress id="home-week-goal-progress" max="100" value="0" aria-label="Progreso del objetivo semanal"></progress><small id="home-week-goal-caption">0 de 100 km en los últimos 7 días</small></div>
                     </article>
                 </section>
 
@@ -1107,6 +1111,7 @@
                         <span class="cockpit-title-brand">SENDA MTB</span>
                         <span class="cockpit-title-caption">COCKPIT</span>
                     </h1>
+                    <button class="cockpit-map-return" id="cockpit-map-return" type="button" aria-label="Volver al mapa y mostrar controles">Volver al mapa</button>
                 </header>
 
                 <div class="cockpit-status-row" aria-label="Estado de la actividad">
@@ -1368,7 +1373,7 @@
                     </section>
                 </section>
                 <section id="garage-workspace" class="safety-workspace garage-workspace" aria-labelledby="garage-title" hidden>
-                    <button id="garage-back" class="safety-back" type="button">← Más herramientas</button>
+                    <button id="garage-back" class="safety-back" type="button">← Centro de control</button>
                     <header class="safety-heading">
                         <span class="eyebrow">TU BICI</span>
                         <h2 id="garage-title">Garaje</h2>
@@ -1441,7 +1446,7 @@
                     </div>
                 </section>
                 <section id="safety-workspace" class="safety-workspace" aria-labelledby="safety-title" hidden>
-                    <button id="safety-back" class="safety-back" type="button">← Más herramientas</button>
+                    <button id="safety-back" class="safety-back" type="button">← Centro de control</button>
                     <header class="safety-heading">
                         <span class="eyebrow">PREPARACIÓN DE RUTA</span>
                         <h2 id="safety-title">Seguridad</h2>
@@ -1475,7 +1480,7 @@
                             </label>
                             <button id="safety-send-sos" class="safety-sos-button" type="button">Preparar SOS por WhatsApp</button>
                             <button id="safety-send-sms" class="safety-secondary-button" type="button">Preparar SOS por SMS</button>
-                            <p class="safety-note">La aplicación no envía mensajes automáticamente. Revisa el texto y pulsa Enviar. Si no se consigue una posición nueva, se indicará que se usa la última conocida.</p>
+                            <p class="safety-note">Se abrirá WhatsApp o Mensajes con un borrador para revisar y enviar. Puede incluir tu última ubicación disponible; la app no lo envía automáticamente.</p>
                         </section>
                     </div>
                 </section>
@@ -1546,8 +1551,8 @@
         <button class="nav-btn" data-page="3" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"></circle><circle cx="18" cy="6" r="2.4"></circle><path d="M8 17c3-1 3-7 8-8M11 9l2 3-3 2"></path></svg></span><span>Rutas</span></button>
         <button class="nav-btn" data-page="0" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"></path></svg></span><span>Mapa</span></button>
         <button class="nav-btn" data-page="2" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"></circle><circle cx="17" cy="9" r="2.4"></circle><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20zm12-5a4.5 4.5 0 0 1 5 4.5v.5h-4"></path></svg></span><span>Comunidad</span></button>
-        <button class="nav-btn" data-page="1" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 16l5-5 3 2 6-8"></path><path d="M15 5h4v4"></path></svg></span><span>Stats</span></button>
-        <button class="nav-btn" data-page="4" type="button" aria-label="Perfil y ajustes" title="Perfil y ajustes"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20v-1.4a6.5 6.5 0 0 1 13 0V20"></path></svg></span><span>Perfil</span></button>
+        <button class="nav-btn" data-page="1" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 16l5-5 3 2 6-8"></path><path d="M15 5h4v4"></path></svg></span><span>Estadísticas</span></button>
+        <button class="nav-btn" data-page="4" type="button" aria-label="Perfil" title="Perfil"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20v-1.4a6.5 6.5 0 0 1 13 0V20"></path></svg></span><span>Perfil</span></button>
     </nav>
 
     <div id="toast" role="status" aria-live="polite"></div>

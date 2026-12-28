@@ -805,6 +805,7 @@ function setRoutesTab(tab) {
     routesTab = tab;
     $('route-planner').hidden = true;
     $('route-planner-open').hidden = tab !== 'done';
+    $('route-planner-graph-status').hidden = tab !== 'done';
     $('route-planner-open').setAttribute('aria-expanded', 'false');
     if (tab === 'trash') {
         DB.purgeExpiredTrashedRoutes()
@@ -844,11 +845,13 @@ $('route-planner-open').addEventListener('click', () => {
     const openButton = $('route-planner-open');
     planner.hidden = false;
     openButton.hidden = true;
+    $('route-planner-graph-status').hidden = true;
     openButton.setAttribute('aria-expanded', 'true');
 });
 $('route-planner-back').addEventListener('click', () => {
     $('route-planner').hidden = true;
     $('route-planner-open').hidden = routesTab !== 'done';
+    $('route-planner-graph-status').hidden = routesTab !== 'done';
     $('route-planner-open').setAttribute('aria-expanded', 'false');
     if (!$('route-planner-open').hidden) $('route-planner-open').focus();
 });

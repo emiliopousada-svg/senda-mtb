@@ -796,6 +796,35 @@ function statsRenderOverviewCharts(analyses) {
     }
 }
 
+async function statsEditWeeklyGoal() {
+    let currentGoal = Number(localStorage.getItem('mtb_pro_weekly_goal_km'));
+    if (!Number.isInteger(currentGoal) || currentGoal < 5 || currentGoal > 1000) currentGoal = 100;
+    const response = await modal({
+        title: 'Objetivo semanal',
+        message: 'Elige un objetivo de distancia entre 5 y 1000 km. Se aplica a tus últimos 7 días.',
+        input: String(currentGoal),
+        ok: 'Guardar',
+        cancel: 'Cancelar'
+    });
+    if (response === null || response === false) return false;
+    const goal = Number(String(response).trim());
+    if (!Number.isInteger(goal) || goal < 5 || goal > 1000) {
+        toast('El objetivo debe ser un número entero entre 5 y 1000 km.');
+        return false;
+    }
+    try {
+        localStorage.setItem('mtb_pro_weekly_goal_km', String(goal));
+    } catch (error) {
+        console.error('No se pudo guardar el objetivo semanal:', error);
+        toast('No se pudo guardar el objetivo semanal en este dispositivo.');
+        return false;
+    }
+    if (typeof queueCloudPreferencesSync === 'function') queueCloudPreferencesSync();
+    statsRenderDashboard();
+    toast(`Objetivo semanal actualizado: ${goal} km.`);
+    return true;
+}
+
 function statsRenderDashboard() {
     const now = new Date();
     const weeklyRides = statsDashboardWeeklyRides(now);
@@ -1193,6 +1222,8 @@ function refreshStats() {
         return;
     }
     const rides = statsRangeRides(statsPeriod);
+    const emptyState = $('stats-empty-state');
+    if (emptyState) emptyState.hidden = rides.length > 0;
     const analyses = rides.map(statsAnalyzeRoute);
     const summary = statsAggregate(analyses);
     statsRenderSummary(summary);
@@ -1498,6 +1529,7 @@ function statsLoadAdvanced() {
 
 function initCharts() {
     statsLoadPreferences();
+    $('home-week-goal-edit')?.addEventListener('click', () => { void statsEditWeeklyGoal(); });
     document.querySelectorAll('[data-dashboard-period]').forEach(button =>
         button.addEventListener('click', () => statsSetDashboardPeriod(button.dataset.dashboardPeriod)));
     document.querySelectorAll('[data-stats-period]').forEach(button =>

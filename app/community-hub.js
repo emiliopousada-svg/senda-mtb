@@ -60,3 +60,16 @@ $('community-open-ranking')?.addEventListener('click', () => {
     communitySetSection('ranking');
     loadGroupRankings();
 });
+
+$('group-ranking-group-cta')?.addEventListener('click', () => {
+    if (!Cloud.loggedIn()) {
+        goToPage(4);
+        $('acc-email')?.focus();
+        return;
+    }
+    communitySetSection('group');
+    const target = typeof groupJoined !== 'undefined' && groupJoined
+        ? $('group-connected') : $('group-setup');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (typeof groupJoined === 'undefined' || !groupJoined) $('group-name')?.focus();
+});

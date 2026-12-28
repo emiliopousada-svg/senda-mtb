@@ -498,6 +498,9 @@ body::before {
 .weekly-goal { display:grid; grid-template-columns:1fr auto; align-items:center; gap:5px 10px; margin:0 16px 15px; padding-top:11px; border-top:1px solid rgba(255,255,255,.07); }
 .weekly-goal-heading { display:flex; align-items:center; justify-content:space-between; color:#aab5c4; font-size:.67rem; font-weight:700; }
 .weekly-goal-heading strong { color:#f1f5fa; font-size:.72rem; font-variant-numeric:tabular-nums; }
+.weekly-goal-target { display:inline-flex; align-items:center; gap:9px; }
+.weekly-goal-edit { min-height:32px; padding:4px 9px; border:1px solid rgba(255,255,255,.2); border-radius:8px; color:#f3f5f8; background:#202832; font:inherit; font-size:.65rem; font-weight:750; cursor:pointer; }
+.weekly-goal-edit:focus-visible { outline:2px solid #ff9858; outline-offset:2px; }
 .weekly-goal progress { grid-column:1/-1; width:100%; height:7px; overflow:hidden; border:0; border-radius:99px; background:#262f3a; accent-color:var(--mtb-orange); }
 .weekly-goal progress::-webkit-progress-bar { border-radius:99px; background:#262f3a; }
 .weekly-goal progress::-webkit-progress-value { border-radius:99px; background:linear-gradient(90deg,#ff761f,#ffad57); }
@@ -1099,6 +1102,8 @@ input:focus,select:focus,textarea:focus { border-color:rgba(22,140,255,.75); out
 .cockpit-page { background:radial-gradient(ellipse at 50% -12%,rgba(255,118,31,.13),transparent 40%),#0e1116; }
 .cockpit-content { width:100%; max-width:1420px; min-height:100%; margin:0 auto; padding:24px 22px 34px; }
 .cockpit-header { display:grid; justify-items:center; gap:9px; margin-bottom:15px; text-align:center; }
+.cockpit-map-return { min-height:40px; padding:7px 13px; border:1px solid rgba(255,255,255,.2); border-radius:10px; color:#f3f5f8; background:#1b222c; font:inherit; font-size:.78rem; font-weight:750; cursor:pointer; }
+.cockpit-map-return:focus-visible { outline:2px solid #ff9858; outline-offset:2px; }
 .cockpit-title { display:grid; width:100%; justify-items:center; gap:6px; margin:0; }
 .cockpit-title-brand { max-width:100%; color:#f3f5f8; font-size:clamp(1rem,5.5vw,2rem); font-weight:900; letter-spacing:clamp(.02em,.7vw,.075em); line-height:1; text-shadow:0 3px 20px rgba(0,0,0,.35); }
 .cockpit-title-caption { display:flex; align-items:center; gap:clamp(5px,2vw,9px); color:#ff9a5d; font-size:clamp(.5rem,2.2vw,.62rem); font-weight:800; letter-spacing:clamp(.12em,1.3vw,.3em); line-height:1; }
@@ -1501,6 +1506,7 @@ body.cockpit-oled-saver .mobile-nav { display:none; }
 .map-live-gps[data-gps-quality="2"] { color:#ffc247; }
 .map-live-gps[data-gps-quality="3"],.map-live-gps[data-gps-quality="4"] { color:#28d17c; }
 .map-live-gps i { width:7px; height:7px; border-radius:50%; background:currentColor; box-shadow:0 0 9px currentColor; }
+.map-network-status { flex:0 0 auto; padding:4px 6px; border:1px solid rgba(255,194,71,.35); border-radius:8px; color:#ffd166; background:rgba(70,48,8,.72); font-size:.62rem; font-weight:750; line-height:1.2; }
 .recording-gps-interruption { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:9px; padding:9px 10px; border:1px solid rgba(255,173,50,.38); border-radius:12px; background:rgba(120,72,8,.28); color:#ffe0a6; font-size:.68rem; line-height:1.4; }
 .recording-gps-interruption[hidden] { display:none !important; }
 .recording-gps-interruption button { flex:0 0 auto; min-height:36px; padding:0 10px; border:1px solid rgba(255,190,92,.46); border-radius:9px; background:rgba(255,173,50,.16); color:#fff1cf; font:inherit; font-size:.66rem; font-weight:800; cursor:pointer; }

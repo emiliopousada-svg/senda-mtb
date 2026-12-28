@@ -259,6 +259,7 @@ function renderPage(index) {
     if (index === 2) loadAppDomainForPage('community', index);
     if (index === 7) loadAppDomainForPage('tools', index);
     if (index === 3 && previousPage !== 3 && typeof renderSavedRoutes === 'function') renderSavedRoutes();
+    if (index === 3 && typeof routingGraphRenderInstalled === 'function') void routingGraphRenderInstalled();
     if (index === 0 && map) setTimeout(() => map.invalidateSize(), 150);
     if (index === 0 && typeof syncSharedPois === 'function') syncSharedPois();
     if ((index === 0 || index === 2) && typeof refreshFriends === 'function') refreshFriends();

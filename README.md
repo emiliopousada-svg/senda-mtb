@@ -29,6 +29,7 @@ El proyecto cuenta con especificaciones completas para cada área técnica y de 
 - [Auditoría de arquitectura Android (docs/ANDROID_NATIVE_DEVICE_AUDIT.md)](docs/ANDROID_NATIVE_DEVICE_AUDIT.md): Estado actual de GPS, BLE, ciclo de vida y validaciones pendientes.
 - [Historial de Cambios (CHANGELOG.md)](CHANGELOG.md): Registro de versiones y cambios del proyecto.
 - [Notas de la versión 0.2.153 (docs/RELEASE_NOTES_0.2.153.md)](docs/RELEASE_NOTES_0.2.153.md): Cambios y límites de validación registrados.
+- [Revisión de pantallas y mejoras UX (docs/REVISION_PANTALLAS_2026-12-28.md)](docs/REVISION_PANTALLAS_2026-12-28.md): Puntuaciones actuales, cambios aplicados y mejoras pendientes.
 - [Plan de Extracción (EXTRACTION_PLAN.md)](EXTRACTION_PLAN.md): Trazabilidad de código y aislamiento respecto al repositorio original.
 - [Guía de PocketBase (POCKETBASE.md)](POCKETBASE.md): Configuración de colecciones y hooks en el servidor independiente.
 

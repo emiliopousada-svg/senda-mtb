@@ -49,6 +49,16 @@ function cockpitInitOledSaver() {
     cockpitUpdateOledSaver();
 }
 
+function cockpitBindMapReturn() {
+    const button = $('cockpit-map-return');
+    if (!button) return;
+    button.addEventListener('click', () => {
+        if (typeof goToPage === 'function') goToPage(0);
+        if (typeof mapPanelSetExpanded === 'function') mapPanelSetExpanded(true);
+        if (typeof mapSideControlsSetVisible === 'function') mapSideControlsSetVisible(true);
+    });
+}
+
 function cockpitRender() {
     cockpitMetricBindings.forEach(([sourceId, targetId]) => {
         const source = $(sourceId);
@@ -121,6 +131,7 @@ function cockpitRender() {
 }
 
 cockpitInitOledSaver();
+cockpitBindMapReturn();
 if (typeof appStateSubscribe === 'function') {
     appStateSubscribe(() => {
         if (typeof currentPage === 'undefined' || currentPage === 6) cockpitRender();
