@@ -5,6 +5,27 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [0.2.154] - 2026-12-28
+
+### Mejorado
+- El objetivo semanal de Inicio se puede cambiar entre 5 y 1000 km y sincronizar con las preferencias de la cuenta.
+- El Mapa indica cuando el dispositivo queda sin conexión; Rutas muestra las regiones con grafos offline instalados y dónde descargarlos.
+- Comunidad ofrece un acceso directo a Mi grupo, y el retorno desde Cockpit abre el Mapa con los controles de actividad visibles.
+- Se armonizan los rótulos de Estadísticas, Centro de control, planificador offline y mensajes SOS.
+- Estadísticas comunica cuando el periodo seleccionado no contiene salidas.
+
+### Documentación
+- Se añade una revisión de pantallas con puntuaciones, correcciones aplicadas y pendientes de UX.
+
+### Validación
+- `npm test`: 1.354 pruebas aprobadas, 0 fallidas.
+- `npm run test:browser`: smoke offline aprobado.
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+- `npm run prepare-web`: completado para producción.
+- `npm run build`: la fase `npx cap sync` falló localmente en Node 26.15.1 al llamar a `os.userInfo()` (`uv_os_get_passwd: ENOMEM`). El workflow usa Node 22 y debe confirmar el build de release.
+- La generación firmada y publicación del APK/AAB quedan a cargo del workflow de la etiqueta.
+- No se ha realizado una prueba física Android ni validado hardware GPS/BLE.
+
 ## [0.2.153] - 2026-12-23
 
 ### Corregido

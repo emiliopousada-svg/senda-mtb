@@ -1,7 +1,7 @@
 # Revisión de pantallas y mejoras de UX
 
 **Fecha:** 2026-12-28
-**Versión de referencia:** `0.2.153`
+**Versión de referencia:** `0.2.154`
 **Alcance:** revisión del código de interfaz y los controladores de pantalla. Las puntuaciones son una valoración cualitativa de esta revisión, no una métrica automatizada.
 
 ## Puntuación actual
@@ -35,7 +35,7 @@
 
 - La app no tiene un endpoint ni un proceso operativo verificado para recibir denuncias y gestionar bloqueos/moderación de contenido comunitario. No se añadieron controles que no tuvieran un destino funcional.
 - Las puntuaciones se basan en código y pruebas automatizadas; no acreditan legibilidad exterior, uso con guantes, adaptación a todos los tamaños ni comportamiento en hardware Android real.
-- No se modificó el `CHANGELOG.md` de la release `0.2.153`: estos cambios pertenecen al trabajo posterior y no se presentan como parte de esa release.
+- Esta revisión se incorporó a las notas de la release `0.2.154`; la release `0.2.153` conserva su historial original.
 
 ## Validación registrada
 

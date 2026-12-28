@@ -1,6 +1,22 @@
 # Pruebas funcionales y automatizadas
 
+## Validación de `v0.2.154`
+
+**Fecha:** 2026-12-28
+
+- `npm test`: 1.354 pruebas aprobadas, 0 fallidas.
+- `npm run test:browser`: smoke offline aprobado, inicialización de la app sin errores de navegador.
+- `npm audit --audit-level=high`: 0 vulnerabilidades.
+- `npm run prepare-web`: completado para producción.
+- `npm run build`: falló en `npx cap sync` localmente con Node 26.15.1 al llamar a `os.userInfo()` (`uv_os_get_passwd: ENOMEM`). El workflow usa Node 22 y debe confirmar el build.
+- La generación firmada del APK/AAB queda pendiente del workflow de la etiqueta.
+- No se ha realizado una prueba física, no se verificó login con cuenta real y el AAB aún no se ha subido a Play Console.
+
+Las notas de esta versión están en [RELEASE_NOTES_0.2.154.md](../RELEASE_NOTES_0.2.154.md).
+
 ## Revisión documental actual — `v0.2.153`
+
+> Registro histórico de validación documental de la versión anterior.
 
 **Fecha:** 2026-12-25
 

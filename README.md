@@ -2,9 +2,9 @@
 
 App de ciclismo de montaña con GPS, registro de actividades, mapas offline, importación de rutas GPX/KML/GeoJSON/FIT, exportación GPX/TCX, estadísticas, sensores Bluetooth y funciones sociales.
 
-Versión indicada en el proyecto: **0.2.153**
+Versión indicada en el proyecto: **0.2.154**
 
-> Revisión documental: 25 de diciembre de 2026. Esta versión mantiene las fotografías históricas de auditorías anteriores y las limita a sus fechas y alcances. Los estados vigentes se contrastan con `package.json`, `app/config.js`, `CHANGELOG.md` y el expediente Play Store.
+> Revisión documental: 28 de diciembre de 2026. Esta versión mantiene las fotografías históricas de auditorías anteriores y las limita a sus fechas y alcances. Los estados vigentes se contrastan con `package.json`, `app/config.js`, `CHANGELOG.md` y el expediente Play Store.
 
 ## Identidad y alcance
 
@@ -29,6 +29,7 @@ El proyecto cuenta con especificaciones completas para cada área técnica y de 
 - [Auditoría de arquitectura Android (docs/ANDROID_NATIVE_DEVICE_AUDIT.md)](docs/ANDROID_NATIVE_DEVICE_AUDIT.md): Estado actual de GPS, BLE, ciclo de vida y validaciones pendientes.
 - [Historial de Cambios (CHANGELOG.md)](CHANGELOG.md): Registro de versiones y cambios del proyecto.
 - [Notas de la versión 0.2.153 (docs/RELEASE_NOTES_0.2.153.md)](docs/RELEASE_NOTES_0.2.153.md): Cambios y límites de validación registrados.
+- [Notas de la versión 0.2.154 (docs/RELEASE_NOTES_0.2.154.md)](docs/RELEASE_NOTES_0.2.154.md): Mejoras de pantallas, estados offline y accesos de navegación.
 - [Revisión de pantallas y mejoras UX (docs/REVISION_PANTALLAS_2026-12-28.md)](docs/REVISION_PANTALLAS_2026-12-28.md): Puntuaciones actuales, cambios aplicados y mejoras pendientes.
 - [Plan de Extracción (EXTRACTION_PLAN.md)](EXTRACTION_PLAN.md): Trazabilidad de código y aislamiento respecto al repositorio original.
 - [Guía de PocketBase (POCKETBASE.md)](POCKETBASE.md): Configuración de colecciones y hooks en el servidor independiente.
